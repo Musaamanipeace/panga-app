@@ -6,7 +6,7 @@ import Dexie, { type Table } from "dexie";
 import { getSessionUserId } from "../auth/sessionUserId";
 import { showToast } from "../components/ui";
 import { getAccountSetting, setAccountSetting } from "./accountSettings";
-import type { Reminder, ReminderFolder } from "./db";
+import type { DailyInsightReport, Reminder, ReminderFolder } from "./db";
 import { listWorkspaces, workspaceDbSuffix } from "./workspaceState";
 
 export const REMINDERS_MIGRATED_KEY = "remindersMigrated_v1";
@@ -15,6 +15,7 @@ export const WORKSPACE_REMINDERS_MOVED_KEY = "remindersMovedToAccount";
 export interface AccountDataDump {
   reminders: Reminder[];
   reminderFolders: ReminderFolder[];
+  dailyInsights?: DailyInsightReport[];
 }
 
 export function getAccountDbName(): string {
@@ -25,6 +26,7 @@ export function getAccountDbName(): string {
 class AccountDB extends Dexie {
   reminders!: Table<Reminder, string>;
   reminderFolders!: Table<ReminderFolder, string>;
+  dailyInsights!: Table<DailyInsightReport, string>;
 
   constructor() {
     super(getAccountDbName());
@@ -35,6 +37,11 @@ class AccountDB extends Dexie {
     this.version(2).stores({
       reminders: "id, folderId, triggerAt, status, updatedAt, syncStatus, externalUid",
       reminderFolders: "id, parentFolderId, order, updatedAt, syncStatus",
+    });
+    this.version(3).stores({
+      reminders: "id, folderId, triggerAt, status, updatedAt, syncStatus, externalUid",
+      reminderFolders: "id, parentFolderId, order, updatedAt, syncStatus",
+      dailyInsights: "id, cycleKey, generatedAt, updatedAt",
     });
   }
 }
@@ -174,25 +181,33 @@ export async function ensureAccountDbReady(): Promise<void> {
 
 export async function exportAccountDbState(): Promise<AccountDataDump> {
   await ensureAccountDbReady();
-  const [reminders, reminderFolders] = await Promise.all([
+  const [reminders, reminderFolders, dailyInsights] = await Promise.all([
     accountDb.reminders.toArray(),
     accountDb.reminderFolders.toArray(),
+    accountDb.dailyInsights.toArray().catch(() => [] as DailyInsightReport[]),
   ]);
-  return { reminders, reminderFolders };
+  return dailyInsights.length > 0
+    ? { reminders, reminderFolders, dailyInsights }
+    : { reminders, reminderFolders };
 }
 
 export async function importAccountDbState(data: Partial<AccountDataDump>): Promise<void> {
   if (!accountDb.isOpen()) await accountDb.open();
   const reminders = Array.isArray(data.reminders) ? data.reminders : [];
   const reminderFolders = Array.isArray(data.reminderFolders) ? data.reminderFolders : [];
-  await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders], async () => {
+  const dailyInsights = Array.isArray(data.dailyInsights) ? data.dailyInsights : [];
+  await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders, accountDb.dailyInsights], async () => {
     await accountDb.reminders.clear();
     await accountDb.reminderFolders.clear();
+    await accountDb.dailyInsights.clear();
     if (reminderFolders.length > 0) {
       await accountDb.reminderFolders.bulkPut(reminderFolders);
     }
     if (reminders.length > 0) {
       await accountDb.reminders.bulkPut(reminders);
+    }
+    if (dailyInsights.length > 0) {
+      await accountDb.dailyInsights.bulkPut(dailyInsights);
     }
   });
 }
@@ -201,9 +216,10 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
   if (!accountDb.isOpen()) await accountDb.open();
   const incomingReminders = Array.isArray(data.reminders) ? data.reminders : [];
   const incomingFolders = Array.isArray(data.reminderFolders) ? data.reminderFolders : [];
-  if (incomingReminders.length === 0 && incomingFolders.length === 0) return;
+  const incomingInsights = Array.isArray(data.dailyInsights) ? data.dailyInsights : [];
+  if (incomingReminders.length === 0 && incomingFolders.length === 0 && incomingInsights.length === 0) return;
 
-  await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders], async () => {
+  await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders, accountDb.dailyInsights], async () => {
     if (incomingFolders.length > 0) {
       const existingFolders = await accountDb.reminderFolders.toArray();
       const map = new Map<string, ReminderFolder>(existingFolders.map((f) => [f.id, f]));
@@ -222,23 +238,34 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
       }
       await accountDb.reminders.bulkPut([...map.values()]);
     }
+    if (incomingInsights.length > 0) {
+      const existingInsights = await accountDb.dailyInsights.toArray();
+      const map = new Map<string, DailyInsightReport>(existingInsights.map((i) => [i.id, i]));
+      for (const item of incomingInsights) {
+        if (!item || typeof item.id !== "string") continue;
+        map.set(item.id, pickNewer(map.get(item.id), item));
+      }
+      await accountDb.dailyInsights.bulkPut([...map.values()]);
+    }
   });
 }
 
 export async function hasAccountData(): Promise<boolean> {
   await ensureAccountDbReady();
-  const [remCount, folderCount] = await Promise.all([
+  const [remCount, folderCount, insightCount] = await Promise.all([
     accountDb.reminders.count(),
     accountDb.reminderFolders.count(),
+    accountDb.dailyInsights.count().catch(() => 0),
   ]);
-  return remCount > 0 || folderCount > 0;
+  return remCount > 0 || folderCount > 0 || insightCount > 0;
 }
 
 export async function clearAccountDbData(): Promise<void> {
   migrationInFlight = null;
   if (!accountDb.isOpen()) await accountDb.open();
-  await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders], async () => {
+  await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders, accountDb.dailyInsights], async () => {
     await accountDb.reminders.clear();
     await accountDb.reminderFolders.clear();
+    await accountDb.dailyInsights.clear();
   });
 }

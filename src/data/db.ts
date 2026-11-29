@@ -96,6 +96,7 @@ export interface Task {
   dueDate: number | null;
   order: number;              // sibling order under same parent / list
   tags: string[];
+  completedAt?: number | null;
   createdAt: number;
   updatedAt: number;
   syncStatus: SyncStatus;
@@ -456,6 +457,44 @@ export interface ThoughtEntry {
   noteId?: string | null;
   projectContext: string | null;
   createdAt: number;
+  updatedAt: number;
+}
+
+export interface DailyInsightTakeaway {
+  title: string;
+  detail: string;
+  workspaceName: string;
+}
+
+export interface DailyInsightAction {
+  action: string;
+  reason: string;
+  workspaceId: string | null;
+  workspaceName: string;
+  targetTab: string;
+  urgency: "now" | "today" | "soon";
+}
+
+export interface DailyInsightStats {
+  workspacesAnalyzed: number;
+  openTasks: number;
+  completedTasks: number;
+  dueTodayReminders: number;
+  overdueReminders: number;
+  thoughtsCount: number;
+}
+
+/** Account-level AI Daily Insights snapshot for a 10:00 AM daily cycle. */
+export interface DailyInsightReport {
+  id: string;
+  cycleKey: string;
+  headline: string;
+  keyTakeaways: DailyInsightTakeaway[];
+  doRightNow: DailyInsightAction[];
+  stats: DailyInsightStats;
+  provider: string;
+  model: string;
+  generatedAt: number;
   updatedAt: number;
 }
 
@@ -1083,6 +1122,60 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
   } catch {
     return empty;
   }
+}
+
+/** Toggle a task's completed state in any workspace (active or background) without switching active `db`. */
+export async function toggleTaskCompletionInWorkspace(workspaceId: string, taskId: string): Promise<Task | null> {
+  const applyToggle = async (conn: PangaDB): Promise<Task | null> => {
+    const existing = await conn.tasks.get(taskId);
+    if (!existing) return null;
+    const updatedAt = Date.now();
+    const completed = !existing.completed;
+    const status: TaskStatus = completed ? "completed" : "active";
+    const completedAt = completed ? updatedAt : null;
+    await conn.tasks.update(taskId, {
+      completed,
+      status,
+      completedAt,
+      updatedAt,
+      syncStatus: "pending",
+    });
+    return {
+      ...existing,
+      completed,
+      status,
+      completedAt,
+      updatedAt,
+      syncStatus: "pending",
+    };
+  };
+
+  let updated: Task | null = null;
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    updated = await applyToggle(db);
+  } else {
+    const userId = getSessionUserId();
+    const base = userId ? `panga-db-${userId}` : "panga-db-guest";
+    const dbName = `${base}${workspaceDbSuffix(workspaceId)}`;
+    const exists = await Dexie.exists(dbName);
+    if (!exists) return null;
+    const tempDb = new PangaDB(dbName);
+    try {
+      await tempDb.open();
+      updated = await applyToggle(tempDb);
+    } finally {
+      tempDb.close();
+    }
+  }
+
+  if (updated) {
+    notifyLocalDataMutated();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    }
+  }
+  return updated;
 }
 
 const LEGACY_SEED_PURGED_KEY = "legacySeedPurged";

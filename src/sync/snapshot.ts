@@ -11,6 +11,7 @@ import {
   switchWorkspaceDb,
   type Reminder,
   type ReminderFolder,
+  type DailyInsightReport,
 } from "../data/db";
 import {
   exportAccountDbState,
@@ -69,6 +70,7 @@ export interface SnapshotWorkspaces {
 export interface SnapshotAccountData {
   reminders: Reminder[];
   reminderFolders: ReminderFolder[];
+  dailyInsights?: DailyInsightReport[];
 }
 
 export interface Snapshot {

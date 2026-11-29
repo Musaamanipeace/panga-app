@@ -76,13 +76,18 @@ export async function addSubtask(parentId: string, title: string): Promise<Task>
 
 export async function updateTask(
   id: string,
-  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "tags">>
+  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "tags" | "completedAt">>
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();
   const next: Partial<Task> & { updatedAt: number; syncStatus: SyncStatus } = { ...changes, updatedAt, syncStatus: "pending" };
   if (changes.status !== undefined) next.completed = changes.status === "completed";
   if (changes.completed !== undefined) next.status = changes.completed ? "completed" : "active";
+  if (next.completed === true && next.completedAt === undefined) {
+    next.completedAt = updatedAt;
+  } else if (next.completed === false && next.completedAt === undefined) {
+    next.completedAt = null;
+  }
   await db.tasks.update(id, next);
   notifyLocalDataMutated();
 }
@@ -92,7 +97,17 @@ export async function toggleTaskCompleted(id: string): Promise<void> {
   const task = await db.tasks.get(id);
   if (!task) return;
   const completed = !task.completed;
-  await updateTask(id, { completed, status: completed ? "completed" : "active" });
+  await updateTask(id, {
+    completed,
+    status: completed ? "completed" : "active",
+    completedAt: completed ? now() : null,
+  });
+  void logActivity({
+    entityType: "task",
+    entityId: id,
+    action: "status_changed",
+    description: `${completed ? "Completed" : "Reopened"} task "${task.title}"`,
+  });
 }
 
 export async function deleteTask(id: string): Promise<void> {

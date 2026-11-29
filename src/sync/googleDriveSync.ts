@@ -172,6 +172,9 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
     if (Array.isArray(snap.accountData.reminderFolders)) {
       scanTimestamps(snap.accountData.reminderFolders);
     }
+    if (Array.isArray(snap.accountData.dailyInsights)) {
+      scanTimestamps(snap.accountData.dailyInsights);
+    }
   }
 
   return {
@@ -211,6 +214,9 @@ export function computeSnapshotDigest(snap: Snapshot): string {
       ? sortTablesForDigest({
           reminders: snap.accountData.reminders || [],
           reminderFolders: snap.accountData.reminderFolders || [],
+          ...(Array.isArray(snap.accountData.dailyInsights) && snap.accountData.dailyInsights.length > 0
+            ? { dailyInsights: snap.accountData.dailyInsights }
+            : {}),
         })
       : null,
     data: sortTablesForDigest(snap.data || {}),
@@ -458,6 +464,7 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
       return {
         reminders: Array.isArray(snap.accountData.reminders) ? snap.accountData.reminders : [],
         reminderFolders: Array.isArray(snap.accountData.reminderFolders) ? snap.accountData.reminderFolders : [],
+        dailyInsights: Array.isArray(snap.accountData.dailyInsights) ? snap.accountData.dailyInsights : [],
       };
     }
     const sources: Array<{ id: string; data: Record<string, any[]> }> =
@@ -515,6 +522,9 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
     accountData: {
       reminders: mergedAccountMap.reminders || [],
       reminderFolders: mergedAccountMap.reminderFolders || [],
+      ...(Array.isArray(mergedAccountMap.dailyInsights) && mergedAccountMap.dailyInsights.length > 0
+        ? { dailyInsights: mergedAccountMap.dailyInsights }
+        : {}),
     },
     data: stripWorkspaceReminders(activeData),
     ...(cleanedItems.length > 1 ? { workspaces: { activeId, items: cleanedItems } } : {}),

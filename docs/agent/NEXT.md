@@ -7,8 +7,9 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
-## Latest completed work (2026-11-27)
-- [x] Implemented full multi-stage plan covering nested parent/subworkspaces + starter templates (`Developer`, `Daily routine`, `Social events`), `Main (Global)` move prompt, Notes open-editor draft persistence, Thought Stream 5-item threshold + copy buttons, global cross-workspace search, Add Media tab (`panga/media` + local LRU cache), quiet Google Drive auto-sync, timed reminder alert banners + `NotificationSetup`, and RFC 5545 `.ics`/`.zip` import.
+## Latest completed work (2026-11-28)
+- [x] **AI-powered Daily Insights**: Scheduled daily at 10:00 AM local time (`AppShell` scheduler + manual Refresh), analyzing all workspaces and account reminders via BYOK Settings or `/api/insights/daily` (`gemini-4-hydrogen`), displaying Key Takeaways and What to Do Right Now with direct workspace/tab launch.
+- [x] **Track Record**: Cross-workspace progress tracker verifying completion rate, daily streak, list stalls, overdue tasks, completed task log (filterable by workspace, time period, and search with cross-workspace Reopen/Tick off), Daily Insights follow-through verification against completed tasks, and optional on-demand AI audit (`/api/insights/track-record`).
 
 ## Blockers
 - `/app/applet` contains no `.git` metadata directory in this sandbox, so `git pull`, branching, commits, and PR creation could not run here (`TODO(user)` run in git clone).

@@ -21,6 +21,7 @@ import DriveSyncReviewModal from "./DriveSyncReviewModal";
 import { useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { startReminderScheduler } from "../data/reminders";
+import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data/dailyInsights";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 
@@ -43,6 +44,7 @@ export default function AppShell() {
     void migrateStash();
     void captureAccountSettings();
     void startReminderScheduler();
+    startDailyInsightsScheduler();
     void ensureDefaultWorkspaceTemplates()
       .then(({ restored }) => {
         if (cancelled) return;
@@ -58,6 +60,7 @@ export default function AppShell() {
     window.addEventListener("panga-workspace-switched", onSwitched);
     return () => {
       cancelled = true;
+      stopDailyInsightsScheduler();
       window.removeEventListener("panga-workspace-switched", onSwitched);
     };
   }, []);

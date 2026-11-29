@@ -46,3 +46,9 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - **Nested workspaces alongside folders & split workspace controls**: Support parent workspaces and subworkspaces alongside existing note folders; separate the workspace switcher from a dedicated `+ Add workspace` button; support global cross-workspace search across all workspaces.
 - **Consistent mobile & desktop dismissal**: Include escape/dismiss buttons across components (bottom `Close`/`Cancel` for phone ergonomics alongside top-right `×` and `Escape` key).
 - **Google Drive auto-sync & alerts**: Auto-sync quietly after edits and prompt only on conflicts; include remaining in-app reminder alert banners and `.ics`/`.zip` calendar import.
+
+## 2026-11-28 — AI Daily Insights & Track Record
+
+- "An ai powered daily insights that updates at 10 am. It's based of all your workspaces. It basically tells you key takeaways and suggestions on what to do right now."
+- "And another called track record that checks against completed tasks."
+

@@ -10,6 +10,8 @@ import NotesPanel from "../components/home/NotesPanel";
 import HomeRemindersTab from "../components/home/HomeRemindersTab";
 import ClipboardPanel from "../components/home/ClipboardPanel";
 import HomeMediaTab from "../components/home/HomeMediaTab";
+import HomeDailyInsightsTab from "../components/home/HomeDailyInsightsTab";
+import HomeTrackRecordTab from "../components/home/HomeTrackRecordTab";
 import { HOME_TABS, type HomeTabId } from "../shortcuts";
 import {
   dismissReadAloudNotice,
@@ -149,6 +151,8 @@ export default function PangaHome() {
         {tab === "Reminders" && <HomeRemindersTab initialFolderId={folderId} initialReminderId={reminderId} />}
         {tab === "Clipboard" && <ClipboardPanel />}
         {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} />}
+        {tab === "Daily insights" && <HomeDailyInsightsTab />}
+        {tab === "Track record" && <HomeTrackRecordTab />}
       </section>
     </div>
   );

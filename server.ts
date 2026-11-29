@@ -1,5 +1,5 @@
 import express from "express";
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -389,6 +389,139 @@ app.post("/api/assistant/chat", rateLimit, async (req, res) => {
     console.error("Gemini API error:", error);
     res.status(500).json({
       error: error?.message || "Failed to generate AI response.",
+    });
+  }
+});
+
+// --- Daily Insights & Track Record server-side Gemini endpoints ---
+app.post("/api/insights/daily", rateLimit, async (req, res) => {
+  try {
+    const { digest, clientApiKey } = req.body ?? {};
+    const apiKey = process.env.GEMINI_API_KEY || (typeof clientApiKey === "string" ? clientApiKey.trim() : "");
+    if (!apiKey) {
+      return res.status(400).json({
+        error: "No AI API key configured. Add an API key in Settings → AI assistant or configure GEMINI_API_KEY on the server.",
+      });
+    }
+    if (!digest || typeof digest !== "object") {
+      return res.status(400).json({ error: "Missing cross-workspace digest." });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: `Analyze this cross-workspace user data digest and generate today's 10:00 AM Daily Insights.\n\n${JSON.stringify(digest)}`,
+      config: {
+        systemInstruction:
+          "You are Panga's cross-workspace daily briefing analyst. Produce strictly factual, concise key takeaways across all the user's workspaces and concrete suggestions for what to do right now. Only reference real workspaces, tasks, reminders, notes, or thoughts provided in the digest. Never invent items or metrics. Use exact workspaceId and workspaceName from the digest when targeting a workspace, and targetTab must be one of: 'Task lists', 'Reminders', 'Notes', 'Links', 'Clipboard', 'Media'. Urgency must be 'now', 'today', or 'soon'. Keep headline to 1 sentence, 3-5 keyTakeaways, and 3-5 doRightNow suggestions.",
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            headline: { type: Type.STRING },
+            keyTakeaways: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  title: { type: Type.STRING },
+                  detail: { type: Type.STRING },
+                  workspaceName: { type: Type.STRING },
+                },
+              },
+            },
+            doRightNow: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  action: { type: Type.STRING },
+                  reason: { type: Type.STRING },
+                  workspaceId: { type: Type.STRING },
+                  workspaceName: { type: Type.STRING },
+                  targetTab: { type: Type.STRING },
+                  urgency: { type: Type.STRING },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    res.json({
+      report: parsed,
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+    });
+  } catch (error: any) {
+    console.error("Daily insights Gemini error:", error);
+    res.status(500).json({
+      error: error?.message || "Failed to generate daily insights.",
+    });
+  }
+});
+
+app.post("/api/insights/track-record", rateLimit, async (req, res) => {
+  try {
+    const { summary, clientApiKey } = req.body ?? {};
+    const apiKey = process.env.GEMINI_API_KEY || (typeof clientApiKey === "string" ? clientApiKey.trim() : "");
+    if (!apiKey) {
+      return res.status(400).json({
+        error: "No AI API key configured. Add an API key in Settings → AI assistant or configure GEMINI_API_KEY on the server.",
+      });
+    }
+    if (!summary || typeof summary !== "object") {
+      return res.status(400).json({ error: "Missing track record summary." });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: `Check the user's execution track record against their completed tasks, open backlog, and daily suggestions.\n\n${JSON.stringify(summary)}`,
+      config: {
+        systemInstruction:
+          "You are Panga's Track Record reviewer. Evaluate follow-through strictly against the user's real completed tasks, overdue/open tasks, and daily insight actions in the payload. Never invent numbers or tasks. Provide a brief 1-2 sentence verdict, up to 3 concrete wins backed by completed tasks, up to 3 gaps/uncompleted items to address, and 1 specific next move.",
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            verdict: { type: Type.STRING },
+            wins: { type: Type.ARRAY, items: { type: Type.STRING } },
+            gaps: { type: Type.ARRAY, items: { type: Type.STRING } },
+            nextMove: { type: Type.STRING },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    res.json({
+      audit: parsed,
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+    });
+  } catch (error: any) {
+    console.error("Track record Gemini error:", error);
+    res.status(500).json({
+      error: error?.message || "Failed to run track record check.",
     });
   }
 });
