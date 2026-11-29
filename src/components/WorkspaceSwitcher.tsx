@@ -282,7 +282,6 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
             </button>
           </div>
           <input
-            autoFocus
             type="text"
             className="workspace-search"
             value={query}

@@ -51,4 +51,5 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 - "An ai powered daily insights that updates at 10 am. It's based of all your workspaces. It basically tells you key takeaways and suggestions on what to do right now."
 - "And another called track record that checks against completed tasks."
+- "On a phone, selecting workspaces automatically opens keyboard. I need that not happen, have it only open keyboard when I click the typing space , meaning I want to type"
 

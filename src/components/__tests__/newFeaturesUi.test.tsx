@@ -203,4 +203,24 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     });
     expect(host!.querySelector('[role="dialog"][aria-label="Add workspace"]')).toBeNull();
   });
+
+  it("opens the workspace switcher without auto-focusing the filter input", async () => {
+    await renderNode(
+      <>
+        <WorkspaceSwitcher onChanged={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const trigger = host!.querySelector<HTMLButtonElement>("button.workspace-trigger");
+    expect(trigger).not.toBeNull();
+
+    await act(async () => {
+      trigger!.click();
+    });
+
+    const searchInput = host!.querySelector<HTMLInputElement>("input.workspace-search");
+    expect(searchInput).not.toBeNull();
+    expect(document.activeElement).not.toBe(searchInput);
+  });
 });
