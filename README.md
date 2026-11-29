@@ -1,4 +1,4 @@
-# Panga - catch your train of thought, tick off tasks
+# Panga - catch your train of thought, tick off tasks!
 
 Offline-first PWA for computers and phones. Capture thoughts in one click, turn them into nested tasks in task lists, keep link folders, categorised notes (with voice typing, pause/resume read-aloud and proofreading), and reminders with selectable tones. Local-first with IndexedDB and unencrypted JSON snapshot export/import (no remote database or cloud sync).
 
