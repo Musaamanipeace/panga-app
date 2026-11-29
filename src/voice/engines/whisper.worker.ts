@@ -19,16 +19,23 @@ function isOldSafari(): boolean {
   const m = /Version\/(\d+)/.exec(ua);
   return !!m && Number(m[1]) < 26 && !("gpu" in navigator);
 }
+const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 const suffix = isOldSafari() ? "" : ".asyncify";
 env.allowLocalModels = false;
 env.useWasmCache = false;
 const host = import.meta.env.VITE_MODEL_HOST as string | undefined;
 if (host) env.remoteHost = host.endsWith("/") ? host : host + "/";
-const onnxEnv = env.backends.onnx as unknown as { wasm: { wasmPaths: unknown } };
+const onnxEnv = env.backends.onnx as unknown as {
+  wasm: { wasmPaths: unknown; numThreads?: number; proxy?: boolean };
+};
 onnxEnv.wasm.wasmPaths = {
   mjs: `${self.location.origin}/ort/ort-wasm-simd-threaded${suffix}.mjs`,
   wasm: `${self.location.origin}/ort/ort-wasm-simd-threaded${suffix}.wasm`,
 };
+onnxEnv.wasm.numThreads = (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated
+  ? Math.min(4, navigator.hardwareConcurrency || 2)
+  : 1;
+onnxEnv.wasm.proxy = false;
 
 let transcriber: any = null;
 let loadedRepo = "";
@@ -36,7 +43,7 @@ let device = "wasm";
 let job: Promise<unknown> = Promise.resolve();
 
 async function build(repo: string, progress_callback: (p: unknown) => void) {
-  const gpu = typeof navigator !== "undefined" ? (navigator as any).gpu : undefined;
+  const gpu = !isMobileUa && typeof navigator !== "undefined" ? (navigator as any).gpu : undefined;
   if (gpu) {
     try {
       const adapter = await gpu.requestAdapter();

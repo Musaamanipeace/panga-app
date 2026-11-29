@@ -379,11 +379,15 @@ export const SETTINGS_KEYS = {
 
 // Derive a stable, per-user database name from the logged-in user ID.
 // This ensures each user gets their own isolated IndexedDB database.
-export function getUserDbName(): string {
+export function getWorkspaceDbName(workspaceId: string = getActiveWorkspaceId()): string {
   const userId = getSessionUserId();
   const base = userId ? `panga-db-${userId}` : "panga-db-guest";
   // The default workspace keeps the legacy name so existing data stays in place.
-  return `${base}${workspaceDbSuffix()}`;
+  return `${base}${workspaceDbSuffix(workspaceId)}`;
+}
+
+export function getUserDbName(): string {
+  return getWorkspaceDbName();
 }
 
 export interface Draft {
@@ -498,7 +502,7 @@ export interface DailyInsightReport {
   updatedAt: number;
 }
 
-class PangaDB extends Dexie {
+export class PangaDB extends Dexie {
   projects!: Table<Project, string>;
   tasks!: Table<Task, string>;
   taskLists!: Table<TaskList, string>;
@@ -1013,24 +1017,32 @@ class PangaDB extends Dexie {
 // Use switchUserAccount() to switch between user databases after sign-in.
 export let db: PangaDB = new PangaDB();
 
+let workspaceSwitchChain: Promise<void> = Promise.resolve();
+
 /**
  * Closes the current workspace Dexie connection only, leaving account-level
- * stores untouched. Used when switching or inspecting workspaces.
+ * stores untouched. Serialized so rapid switches never race and close a newly
+ * created DB instance mid-open.
  */
-export async function switchWorkspaceDb(): Promise<void> {
-  try {
-    if (db && db.isOpen()) {
-      await db.close();
+export function switchWorkspaceDb(): Promise<void> {
+  const run = async () => {
+    try {
+      if (db && db.isOpen()) {
+        await db.close();
+      }
+    } catch (e) {
+      console.warn("switchWorkspaceDb close error:", e);
     }
-  } catch (e) {
-    console.warn("switchWorkspaceDb close error:", e);
-  }
-  db = new PangaDB();
-  try {
-    await db.open();
-  } catch (e) {
-    console.warn("switchWorkspaceDb open error:", e);
-  }
+    db = new PangaDB();
+    try {
+      await db.open();
+    } catch (e) {
+      console.warn("switchWorkspaceDb open error:", e);
+    }
+  };
+  const next = workspaceSwitchChain.then(run, run);
+  workspaceSwitchChain = next.catch(() => {});
+  return next;
 }
 
 /**

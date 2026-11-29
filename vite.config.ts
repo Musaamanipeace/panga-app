@@ -59,12 +59,23 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,ico}"],
         // The speech runtime (WebAssembly) is ~40 MB. Never precache it at
         // install time; it is cached the first time voice input is used.
-        globIgnores: ["ort/**"],
+        globIgnores: ["ort/**", "assets/aistudio/**"],
         // The speech-model worker bundle is larger than Workbox's 2 MB default.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: "index.html",
-        // Never serve the SPA shell for the vanilla Puter edition or API routes.
-        navigateFallbackDenylist: [/^\/api\//, /^\/health/, /^\/ort\//, /^\/privacy\.html/],
+        // Never serve the SPA shell for API routes, assets, runtime WASM, or the SW files themselves.
+        navigateFallbackDenylist: [
+          /^\/api\//,
+          /^\/health/,
+          /^\/ort\//,
+          /^\/assets\//,
+          /^\/icons\//,
+          /^\/voice\//,
+          /^\/sw\.js$/,
+          /^\/registerSW\.js$/,
+          /^\/manifest\.webmanifest$/,
+          /^\/privacy\.html/,
+        ],
         // makes the SW fetch() the request itself, and that fetch is governed by the
         // With no matching route, the browser loads cross-origin requests natively.
         //

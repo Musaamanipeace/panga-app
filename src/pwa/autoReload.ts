@@ -41,7 +41,6 @@ export interface AutoReloadOptions {
 export function createAutoReloadController(options: AutoReloadOptions = {}) {
   const doReload = options.reload ?? (() => window.location.reload());
   const now = options.now ?? (() => Date.now());
-
   let reloading = false;
   let pendingReload = false;
   let blurAttached = false;
@@ -129,7 +128,6 @@ export function setupAutoUpdateReload(loadRegisterSW?: RegisterSWLoader): void {
   // Only reload when replacing an *existing* controlling service worker so a
   // first-time visitor's initial SW claim does not trigger an extra reload.
   let hadController = Boolean(navigator.serviceWorker.controller);
-
   navigator.serviceWorker.addEventListener("controllerchange", () => {
     if (!hadController) {
       hadController = true;
@@ -148,7 +146,6 @@ export function setupAutoUpdateReload(loadRegisterSW?: RegisterSWLoader): void {
           immediate: true,
           onRegisteredSW(_swUrl, registration) {
             if (!registration) return;
-
             const checkForUpdate = () => {
               const ts = Date.now();
               if (ts - lastCheckAt < UPDATE_THROTTLE_MS) return;
@@ -157,7 +154,6 @@ export function setupAutoUpdateReload(loadRegisterSW?: RegisterSWLoader): void {
                 /* offline or aborted update check */
               });
             };
-
             document.addEventListener("visibilitychange", () => {
               if (document.visibilityState === "visible") {
                 checkForUpdate();

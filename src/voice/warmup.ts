@@ -32,11 +32,25 @@ function set(next: WarmupState) {
   listeners.forEach((l) => l(state));
 }
 
-/** Call once at app start. Safe to call repeatedly; a cached model is instant. */
+export function isMobileOrConstrainedDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  const nav = navigator as unknown as {
+    deviceMemory?: number;
+    connection?: { saveData?: boolean };
+  };
+  if (nav.connection?.saveData) return true;
+  if (typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4) return true;
+  return false;
+}
+
+/** Call once at app start. Safe to call repeatedly; loads lazily on mobile to save RAM. */
 export function warmupVoiceModel(): void {
   if (typeof window === "undefined") return;
   const prefs = getVoicePrefs();
   if (resolveEngineId(prefs.engine) !== "local") return;
+  if (isMobileOrConstrainedDevice()) return;
 
   const run = () => {
     const model = getVoicePrefs().model;
@@ -60,6 +74,6 @@ export function warmupVoiceModel(): void {
   const w = window as unknown as {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
   };
-  if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 3000 });
-  else window.setTimeout(run, 1200);
+  if (w.requestIdleCallback) w.requestIdleCallback(run, { timeout: 5000 });
+  else window.setTimeout(run, 2500);
 }

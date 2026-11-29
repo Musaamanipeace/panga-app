@@ -5,11 +5,7 @@
   "framework": "vite",
   "rewrites": [
     {
-      "source": "/puter/(.*)",
-      "destination": "/puter/$1"
-    },
-    {
-      "source": "/(.*)",
+      "source": "/((?!api/|assets/|ort/|icons/|voice/|sw\\.js|registerSW\\.js|workbox-|manifest\\.webmanifest|favicon\\.svg|privacy\\.html).*)",
       "destination": "/index.html"
     }
   ],
@@ -36,7 +32,16 @@
       ]
     },
     {
-      "source": "/sw.js",
+      "source": "/assets/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
+      "source": "/(index\\.html|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js)",
       "headers": [
         {
           "key": "Cache-Control",

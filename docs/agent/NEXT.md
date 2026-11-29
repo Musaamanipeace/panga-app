@@ -10,7 +10,9 @@
 ## Latest completed work (2026-11-28)
 - [x] **AI-powered Daily Insights**: Scheduled daily at 10:00 AM local time (`AppShell` scheduler + manual Refresh), analyzing all workspaces and account reminders via BYOK Settings or `/api/insights/daily` (`gemini-4-hydrogen`), displaying Key Takeaways and What to Do Right Now with direct workspace/tab launch.
 - [x] **Track Record**: Cross-workspace progress tracker verifying completion rate, daily streak, list stalls, overdue tasks, completed task log (filterable by workspace, time period, and search with cross-workspace Reopen/Tick off), Daily Insights follow-through verification against completed tasks, and optional on-demand AI audit (`/api/insights/track-record`).
+- [x] **Inline Thought Editing & Workspace Option Kept**: Added inline editing in `ThoughtStream` and `ThoughtTrain` while preserving `GlobalWorkspacePrompt` / workspace filing for thoughts.
+- [x] **Mobile Chrome Stability, PWA Auto-Reload & CI Fix**: Prevented mobile boot OOM in Whisper warmup/worker, updated `vercel.json` / `vite.config.ts` / `main.tsx` (`autoReload.ts`), and serialized IndexedDB workspace switches to fix CI `DatabaseClosedError`.
 
 ## Blockers
-- `/app/applet` contains no `.git` metadata directory in this sandbox, so `git pull`, branching, commits, and PR creation could not run here (`TODO(user)` run in git clone).
+- `/app/applet` contains no `.git` metadata directory in this sandbox, so committing and pushing these workspace fixes to `Musaamanipeace/panga-app` `main` (for GitHub CI and Vercel deployment) must be performed from your local git clone (`TODO(user)`).
 

@@ -47,7 +47,13 @@ export async function clearThoughts(): Promise<void> {
 
 export async function updateThought(id: string, changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId">>): Promise<void> {
   if (!db.isOpen()) await db.open();
-  await db.trainOfThought.update(id, { ...changes, updatedAt: Date.now() });
+  const next: Partial<ThoughtEntry> & { updatedAt: number } = { ...changes, updatedAt: Date.now() };
+  if (changes.text !== undefined) {
+    const trimmed = changes.text.trim();
+    if (!trimmed) return;
+    next.text = trimmed;
+  }
+  await db.trainOfThought.update(id, next);
   notifyLocalDataMutated();
   window.dispatchEvent(new CustomEvent("panga-data-updated"));
 }

@@ -428,6 +428,10 @@ export async function runTrackRecordAiCheck(report: TrackRecordReport): Promise<
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ summary: payload }),
     });
+    const contentType = res.headers?.get?.("content-type") ?? "";
+    if (contentType && !contentType.includes("application/json")) {
+      throw new Error("Add an AI API key in Settings → AI assistant to run the AI Track Record check.");
+    }
     if (!res.ok) {
       let message = `Failed to run track record check (${res.status})`;
       try {
@@ -435,7 +439,7 @@ export async function runTrackRecordAiCheck(report: TrackRecordReport): Promise<
         if (err?.error) message = err.error;
       } catch {
         const txt = await res.text().catch(() => "");
-        if (txt) message = txt;
+        if (txt && !txt.trimStart().startsWith("<")) message = txt;
       }
       throw new Error(message);
     }

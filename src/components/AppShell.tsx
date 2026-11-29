@@ -41,9 +41,9 @@ export default function AppShell() {
 
   useEffect(() => {
     let cancelled = false;
-    void migrateStash();
-    void captureAccountSettings();
-    void startReminderScheduler();
+    void migrateStash().catch(() => {});
+    void captureAccountSettings().catch(() => {});
+    void Promise.resolve(startReminderScheduler()).catch(() => {});
     startDailyInsightsScheduler();
     void ensureDefaultWorkspaceTemplates()
       .then(({ restored }) => {

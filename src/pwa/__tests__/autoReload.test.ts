@@ -46,14 +46,12 @@ describe("PWA autoReload controller", () => {
 
     const reload = vi.fn();
     const ctrl = createAutoReloadController({ reload, now: () => 50_000 });
-
     expect(ctrl.scheduleReload()).toBe(false);
     expect(ctrl.isPending()).toBe(true);
     expect(reload).not.toHaveBeenCalled();
 
     input.blur();
     input.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
-
     expect(ctrl.isPending()).toBe(false);
     expect(reload).toHaveBeenCalledTimes(1);
   });

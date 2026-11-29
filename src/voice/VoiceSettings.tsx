@@ -174,7 +174,7 @@ export default function VoiceSettings() {
             </p>
           )}
           <p className="settings-help" style={{ marginBottom: 0 }}>
-            The selected model warms up on app start. The manual download above is only needed to guarantee offline use on a new device.
+            On desktop, the selected model warms up on app start. On mobile, it loads on demand when you tap the mic or Download above to save memory.
           </p>
         </>
       )}

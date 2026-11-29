@@ -2,14 +2,12 @@
 // Preloaded workspace templates (Developer, Daily routine, Social events) that users
 // can delete at any time and restore on demand without touching existing workspaces.
 
-import { db, notifyLocalDataMutated, switchWorkspaceDb } from "./db";
+import { PangaDB, db, getWorkspaceDbName, notifyLocalDataMutated } from "./db";
 import { getAccountSetting, setAccountSetting } from "./accountSettings";
 import {
   DEFAULT_WORKSPACE_ID,
   addWorkspaceEntry,
-  getActiveWorkspaceId,
   listWorkspaces,
-  setActiveWorkspaceId,
   type WorkspaceTemplateId,
 } from "./workspaceState";
 import { newId, now } from "./utils";
@@ -78,14 +76,14 @@ Common scripts across projects (customize per repo):
 - **Tests**: \`npm test\`
 `;
 
-/** Seed starter data for a template into the currently open workspace Dexie instance. */
-export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId): Promise<void> {
-  if (!db.isOpen()) await db.open();
+/** Seed starter data for a template into the provided Dexie instance. */
+export async function seedTemplateIntoDb(conn: PangaDB, templateId: WorkspaceTemplateId): Promise<void> {
+  if (!conn.isOpen()) await conn.open();
   const t = now();
 
   if (templateId === "developer") {
     const folderId = newId();
-    await db.noteFolders.add({
+    await conn.noteFolders.add({
       id: folderId,
       parentFolderId: null,
       title: "Dev reference",
@@ -95,7 +93,7 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
       syncStatus: "pending",
     });
 
-    await db.notes.bulkAdd([
+    await conn.notes.bulkAdd([
       {
         id: newId(),
         folderId,
@@ -120,7 +118,7 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
 
     const gitListId = newId();
     const scriptsListId = newId();
-    await db.taskLists.bulkAdd([
+    await conn.taskLists.bulkAdd([
       {
         id: gitListId,
         folderId: null,
@@ -150,7 +148,7 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
       "git diff --staged",
       "git stash push -u -m \"wip\"",
     ];
-    await db.tasks.bulkAdd(
+    await conn.tasks.bulkAdd(
       gitCommands.map((cmd, idx) => ({
         id: newId(),
         listId: gitListId,
@@ -174,7 +172,7 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
       "npm run lint",
       "npm test",
     ];
-    await db.tasks.bulkAdd(
+    await conn.tasks.bulkAdd(
       scriptItems.map((cmd, idx) => ({
         id: newId(),
         listId: scriptsListId,
@@ -200,7 +198,7 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
   }
 
   if (templateId === "social-events") {
-    await db.taskLists.add({
+    await conn.taskLists.add({
       id: newId(),
       folderId: null,
       title: "Upcoming events",
@@ -210,7 +208,7 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
       updatedAt: t,
       syncStatus: "pending",
     });
-    await db.noteFolders.add({
+    await conn.noteFolders.add({
       id: newId(),
       parentFolderId: null,
       title: "Event plans",
@@ -219,7 +217,7 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
       updatedAt: t,
       syncStatus: "pending",
     });
-    await db.linkFolders.add({
+    await conn.linkFolders.add({
       id: newId(),
       parentFolderId: null,
       title: "Venues & invites",
@@ -231,10 +229,18 @@ export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId)
   }
 }
 
+/** Seed starter data for a template into the currently open workspace Dexie instance. */
+export async function seedTemplateIntoCurrentDb(templateId: WorkspaceTemplateId): Promise<void> {
+  await seedTemplateIntoDb(db, templateId);
+}
+
+let ensureTemplatesInFlight: Promise<{ restored: string[] }> | null = null;
+
 /**
  * Ensures the 3 default templates exist on first launch, or recreates missing ones
  * when the user explicitly clicks "Restore default templates".
- * Existing user workspaces are never overwritten.
+ * Existing user workspaces are never overwritten, and each seeded workspace uses
+ * an isolated connection so the active workspace DB is never interrupted.
  */
 export async function ensureDefaultWorkspaceTemplates(options?: {
   forceRestore?: boolean;
@@ -244,11 +250,12 @@ export async function ensureDefaultWorkspaceTemplates(options?: {
     return { restored: [] };
   }
 
-  const prevActive = getActiveWorkspaceId();
-  const existing = listWorkspaces();
-  const restored: string[] = [];
+  if (ensureTemplatesInFlight) return ensureTemplatesInFlight;
 
-  try {
+  const run = (async () => {
+    const existing = listWorkspaces();
+    const restored: string[] = [];
+
     for (const tpl of DEFAULT_TEMPLATE_DEFS) {
       const hasMatch = existing.some(
         (w) =>
@@ -258,22 +265,26 @@ export async function ensureDefaultWorkspaceTemplates(options?: {
       if (hasMatch) continue;
 
       const created = addWorkspaceEntry(tpl.name, { templateId: tpl.id });
-      setActiveWorkspaceId(created.id);
-      await switchWorkspaceDb();
-      await seedTemplateIntoCurrentDb(tpl.id);
+      const tempDb = new PangaDB(getWorkspaceDbName(created.id));
+      try {
+        await tempDb.open();
+        await seedTemplateIntoDb(tempDb, tpl.id);
+      } finally {
+        tempDb.close();
+      }
       restored.push(tpl.name);
     }
     setAccountSetting(TEMPLATES_SEEDED_KEY, true);
-  } finally {
-    if (getActiveWorkspaceId() !== prevActive) {
-      setActiveWorkspaceId(prevActive);
-      await switchWorkspaceDb();
-    }
-  }
 
-  if (restored.length > 0 && typeof window !== "undefined") {
-    notifyLocalDataMutated();
-    window.dispatchEvent(new CustomEvent("panga-data-updated"));
-  }
-  return { restored };
+    if (restored.length > 0 && typeof window !== "undefined") {
+      notifyLocalDataMutated();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    }
+    return { restored };
+  })();
+
+  ensureTemplatesInFlight = run.finally(() => {
+    ensureTemplatesInFlight = null;
+  });
+  return ensureTemplatesInFlight;
 }

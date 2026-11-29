@@ -300,6 +300,7 @@ export async function getLatestDailyInsight(): Promise<DailyInsightReport | null
 
 let inFlightGeneration: Promise<DailyInsightReport> | null = null;
 let lastAutoAttemptCycleKey: string | null = null;
+let serverInsightsEndpointMissing = false;
 
 export async function generateDailyInsights(options?: {
   nowMs?: number;
@@ -322,6 +323,7 @@ export async function generateDailyInsights(options?: {
     let modelLabel = "gemini-4-hydrogen";
 
     if (await hasConfiguredByokKey()) {
+      serverInsightsEndpointMissing = false;
       const prompt = [
         "Generate today's 10:00 AM Daily Insights JSON from this cross-workspace digest.",
         "Return strict JSON ONLY with keys:",
@@ -346,14 +348,22 @@ export async function generateDailyInsights(options?: {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ digest }),
       });
+      const contentType = res.headers?.get?.("content-type") ?? "";
+      if (contentType && !contentType.includes("application/json")) {
+        serverInsightsEndpointMissing = true;
+        throw new Error("Add an AI API key in Settings → AI assistant to generate Daily insights.");
+      }
       if (!res.ok) {
+        if (res.status === 404 || res.status === 405) {
+          serverInsightsEndpointMissing = true;
+        }
         let message = `Failed to generate daily insights (${res.status})`;
         try {
           const err = (await res.json()) as { error?: string };
           if (err?.error) message = err.error;
         } catch {
           const txt = await res.text().catch(() => "");
-          if (txt) message = txt;
+          if (txt && !txt.trimStart().startsWith("<")) message = txt;
         }
         throw new Error(message);
       }
@@ -365,6 +375,7 @@ export async function generateDailyInsights(options?: {
       if (!data.report || typeof data.report !== "object") {
         throw new Error("Invalid daily insights payload received from server.");
       }
+      serverInsightsEndpointMissing = false;
       rawReport = data.report;
       providerLabel = data.provider || "gemini";
       modelLabel = data.model || "gemini-4-hydrogen";
@@ -413,6 +424,7 @@ export async function deleteDailyInsight(id: string): Promise<void> {
 }
 
 let schedulerStarted = false;
+let startupTimer: number | undefined;
 let intervalTimer: number | undefined;
 let boundaryTimer: number | undefined;
 let visibilityHandler: (() => void) | null = null;
@@ -428,6 +440,7 @@ function isVitestEnv(): boolean {
  */
 export async function runDailyInsightsTick(nowMs = Date.now()): Promise<DailyInsightReport | null> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  if (serverInsightsEndpointMissing && !(await hasConfiguredByokKey())) return null;
   const win = getDailyInsightsWindow(nowMs);
   if (lastAutoAttemptCycleKey === win.cycleKey) return null;
   const latest = await getLatestDailyInsight();
@@ -463,7 +476,7 @@ export function startDailyInsightsScheduler(): void {
   const check = () => {
     void runDailyInsightsTick();
   };
-  check();
+  startupTimer = window.setTimeout(check, 4_000);
   scheduleNext10AmBoundary();
   intervalTimer = window.setInterval(check, 60_000);
 
@@ -481,6 +494,10 @@ export function startDailyInsightsScheduler(): void {
 }
 
 export function stopDailyInsightsScheduler(): void {
+  if (startupTimer !== undefined) {
+    window.clearTimeout(startupTimer);
+    startupTimer = undefined;
+  }
   if (intervalTimer !== undefined) {
     window.clearInterval(intervalTimer);
     intervalTimer = undefined;
