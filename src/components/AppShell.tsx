@@ -43,13 +43,15 @@ export default function AppShell() {
     void migrateStash();
     void captureAccountSettings();
     void startReminderScheduler();
-    void ensureDefaultWorkspaceTemplates().then(({ restored }) => {
-      if (cancelled) return;
-      if (restored.length > 0) {
-        notifyWorkspaceUpdated();
-        setWorkspaceEpoch((n) => n + 1);
-      }
-    });
+    void ensureDefaultWorkspaceTemplates()
+      .then(({ restored }) => {
+        if (cancelled) return;
+        if (restored.length > 0) {
+          notifyWorkspaceUpdated();
+          setWorkspaceEpoch((n) => n + 1);
+        }
+      })
+      .catch(() => {});
     const onSwitched = () => {
       if (!cancelled) setWorkspaceEpoch((n) => n + 1);
     };

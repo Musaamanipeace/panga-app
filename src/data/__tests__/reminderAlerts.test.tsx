@@ -8,6 +8,7 @@ import { accountDb, ensureAccountDbReady } from "../accountDb";
 import {
   createReminder,
   runReminderSchedulerTick,
+  showReminderNotification,
   snoozeReminder,
 } from "../reminders";
 import ReminderAlertBanner from "../../components/alerts/ReminderAlertBanner";
@@ -49,6 +50,7 @@ describe("Timed reminder alert scheduler & ReminderAlertBanner", () => {
     root = null;
     host = null;
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("alerts timed due reminders once per triggerAt, skips plain reminders, and re-arms after snooze", async () => {
@@ -106,6 +108,36 @@ describe("Timed reminder alert scheduler & ReminderAlertBanner", () => {
     }
   });
 
+  it("falls back to ServiceWorkerRegistration.showNotification when Notification constructor throws (Android Chrome)", async () => {
+    const swShown: string[] = [];
+    const ThrowingNotification = vi.fn(function ThrowingNotification() {
+      throw new TypeError("Illegal constructor");
+    }) as any;
+    ThrowingNotification.permission = "granted";
+    vi.stubGlobal("Notification", ThrowingNotification);
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        getRegistration: vi.fn(async () => ({
+          showNotification: vi.fn(async (title: string) => {
+            swShown.push(title);
+          }),
+        })),
+      },
+    });
+
+    const rem = await createReminder({
+      message: "Take pills",
+      triggerAt: Date.now() - 1000,
+      timed: true,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+    showReminderNotification(rem);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(swShown).toEqual(["Panga: Take pills"]);
+  });
+
   it("renders banner alerts with Done, 10m snooze, and non-destructive Dismiss", async () => {
     await renderBanner();
 
@@ -141,6 +173,7 @@ describe("Timed reminder alert scheduler & ReminderAlertBanner", () => {
     expect(doneBtn).toBeDefined();
     await act(async () => {
       doneBtn!.click();
+      await new Promise((r) => setTimeout(r, 30));
     });
     expect(await accountDb.reminders.get(rem.id)).toBeUndefined();
   });

@@ -153,13 +153,20 @@ export function showReminderNotification(
   }
   if (!options.bypassOsToggle && !getOsNotificationsEnabled()) return;
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
+  const title = `Panga: ${reminder.message}`;
+  const notifOpts = {
+    body: [formatReminderSummaryWhen(reminder), reminder.location].filter(Boolean).join(" · "),
+    tag: `reminder-${reminder.id}`,
+  };
   try {
-    new Notification(`Panga: ${reminder.message}`, {
-      body: [formatReminderSummaryWhen(reminder), reminder.location].filter(Boolean).join(" · "),
-      tag: `reminder-${reminder.id}`,
-    });
+    new Notification(title, notifOpts);
   } catch {
-    /* ignore browser Notification constructor issues */
+    if (typeof navigator !== "undefined" && navigator.serviceWorker?.getRegistration) {
+      void navigator.serviceWorker
+        .getRegistration()
+        .then((reg) => reg?.showNotification(title, notifOpts))
+        .catch(() => {});
+    }
   }
 }
 
