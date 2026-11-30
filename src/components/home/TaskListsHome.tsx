@@ -18,7 +18,43 @@ import {
   type TaskList,
 } from "../../data/taskLists";
 import { ProofreadTrigger } from "../Proofread";
-import { confirmDelete, useAsync } from "../ui";
+import { CopyButton, confirmDelete, useAsync } from "../ui";
+
+function formatTaskTreeLines(nodes: TaskNode[], depth = 0): string[] {
+  const lines: string[] = [];
+  const indent = "  ".repeat(depth);
+  for (const node of nodes) {
+    const box = node.task.completed ? "[x]" : "[ ]";
+    lines.push(`${indent}- ${box} ${node.task.title}`);
+    if (node.children.length > 0) {
+      lines.push(...formatTaskTreeLines(node.children, depth + 1));
+    }
+  }
+  return lines;
+}
+
+function formatTaskListForCopy(title: string, listTasks: Task[]): string {
+  const byId = new Map<string, TaskNode>();
+  const roots: TaskNode[] = [];
+  for (const t of listTasks) byId.set(t.id, { task: t, children: [] });
+  for (const t of listTasks) {
+    const n = byId.get(t.id)!;
+    if (t.parentId && byId.has(t.parentId)) byId.get(t.parentId)!.children.push(n);
+    else roots.push(n);
+  }
+  const sortNodes = (nodes: TaskNode[]) => {
+    nodes.sort((a, b) => a.task.order - b.task.order || a.task.createdAt - b.task.createdAt);
+    for (const child of nodes) sortNodes(child.children);
+  };
+  sortNodes(roots);
+  const lines = formatTaskTreeLines(roots);
+  return lines.length > 0 ? `# ${title}\n${lines.join("\n")}` : title;
+}
+
+function formatTaskNodeForCopy(node: TaskNode): string {
+  if (node.children.length === 0) return node.task.title;
+  return [node.task.title, ...formatTaskTreeLines(node.children, 1)].join("\n");
+}
 
 /** Flat task lists: lists and their checklist items, no folder tree. */
 export default function TaskListsHome({
@@ -180,6 +216,16 @@ export default function TaskListsHome({
                 <h2 className="tl-title">{list.title}</h2>
               )}
               <div className="tl-head-actions">
+                <CopyButton
+                  text={() =>
+                    formatTaskListForCopy(
+                      list.title,
+                      allTasks.filter((t) => t.listId === list.id)
+                    )
+                  }
+                  tooltip="Copy task list"
+                  title={`Copy ${list.title}`}
+                />
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
@@ -374,6 +420,11 @@ function TaskTreeNode({
               {open ? "Hide" : "Show"}
             </button>
           )}
+          <CopyButton
+            text={() => formatTaskNodeForCopy(node)}
+            tooltip="Copy task"
+            title={`Copy ${task.title}`}
+          />
           <button type="button" className="btn-secondary btn-small clickable" onClick={() => setEditing(true)}>
             Edit
           </button>

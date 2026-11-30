@@ -64,3 +64,4 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 - "Quick links would serve better as a static component atop, I should be able to hide the homepage ai assistant and thought tracker, leaving the thoughts button and the ai assistant button. Intact, instead of hiding them, let's remove them. This must be confused with deleting the features entirely, just restricting the access. They are redundant where they are presently. In the header add a tabs button that drops down to all tab routes."
 - Confirmed keeping on-page `<nav className="pg-chips">`: "Keep them."
+- "task list and task list items do not have a copy button. they need one."

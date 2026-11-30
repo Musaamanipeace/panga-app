@@ -1,6 +1,7 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
-## 2026-11-30 — Static Quick links atop Home, header Tabs dropdown & removed inline homepage AI/Thoughts cards
+## 2026-11-30 — Task list/item Copy buttons, Static Quick links atop Home, header Tabs dropdown & removed inline homepage AI/Thoughts cards
+- **Task list & item Copy buttons (`TaskListsHome.tsx`, `PangaHome.test.tsx`)**: Added `CopyButton` to the selected task list header (`.tl-head-actions`, copying `# <List Title>` + hierarchical `- [ ]` / `- [x]` checklist lines) and to each task/subtask item (`.tl-task-actions`, copying the task title plus indented subtasks when present).
 - **Homepage declutter & static Quick links (`PangaHome.tsx`, `PangaHome.test.tsx`)**: Removed the inline `<ThoughtStream />` and `<CommandBox />` cards from `/home`, keeping `ThoughtTrain` (via header `💭 Thoughts` and `?capture=1`) and `AssistantPanel` (via floating AI Assistant FAB) plus all underlying features/stores intact. Moved `<ShortcutsBar />` ("Quick links") directly beneath `.pg-head` statically atop `/home` while preserving `<nav className="pg-chips">`.
 - **Header Tabs dropdown (`AppShell.tsx`, `panga-ui.css`, `AppShell.test.tsx`)**: Added a `Tabs` dropdown button to `.app-header` listing all 8 section routes (`HOME_TABS`) with active route highlighting, shortcut badges, outside-click/Escape/bottom-Close dismissal.
 

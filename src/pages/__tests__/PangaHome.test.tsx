@@ -98,12 +98,19 @@ describe("Panga home (smoke)", () => {
     expect(host.textContent).toContain("copied snippet 123");
   });
 
-  it("shows flat task lists (no folders) and opens a list's tasks", async () => {
+  it("shows flat task lists (no folders), opens a list's tasks, and provides Copy buttons for the list and each task item", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
     const { createTaskList } = await import("../../data/taskLists");
-    const { createTask } = await import("../../data/tasks");
+    const { addSubtask, createTask } = await import("../../data/tasks");
 
     const list = await createTaskList({ title: "compound" });
-    await createTask({ listId: list.id, title: "sweep" });
+    const sweep = await createTask({ listId: list.id, title: "sweep" });
+    await addSubtask(sweep.id, "broom porch");
     await createTask({ listId: list.id, title: "mop" });
     await createTask({ listId: list.id, title: "dig" });
 
@@ -119,6 +126,23 @@ describe("Panga home (smoke)", () => {
     expect(host.textContent).toContain("sweep");
     expect(host.textContent).toContain("mop");
     expect(host.textContent).toContain("dig");
+
+    const listCopyBtn = host.querySelector('.tl-head-actions button[title="Copy compound"]');
+    expect(listCopyBtn).not.toBeNull();
+    await click(listCopyBtn);
+    expect(writeText).toHaveBeenCalledWith(
+      "# compound\n- [ ] sweep\n  - [ ] broom porch\n- [ ] mop\n- [ ] dig"
+    );
+
+    const mopCopyBtn = host.querySelector('.tl-task-actions button[title="Copy mop"]');
+    expect(mopCopyBtn).not.toBeNull();
+    await click(mopCopyBtn);
+    expect(writeText).toHaveBeenCalledWith("mop");
+
+    const sweepCopyBtn = host.querySelector('.tl-task-actions button[title="Copy sweep"]');
+    expect(sweepCopyBtn).not.toBeNull();
+    await click(sweepCopyBtn);
+    expect(writeText).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
   });
 
   it("no longer has a Proofread tab; Grammar & Spelling is offered inside Notes", async () => {
