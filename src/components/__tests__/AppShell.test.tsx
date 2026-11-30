@@ -94,12 +94,50 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(header.textContent).toContain("Search");
     expect(header.textContent).toContain("💭 Thoughts");
     expect(header.textContent).toContain("📋 Paste");
+    expect(header.textContent).toContain("Tabs");
     expect(header.textContent).toContain("Menu");
     expect(header.textContent).not.toContain("Shortcuts");
     expect(header.textContent).not.toContain("Settings");
     expect(header.textContent).not.toContain("Exit");
     expect(header.textContent).not.toContain("Guest");
     expect(header.textContent).not.toContain("Local only");
+  });
+
+  it("opens Tabs dropdown to all tab routes, navigates on selection, and keeps Thoughts & AI assistant buttons", async () => {
+    await mount("/settings");
+
+    // Thoughts header button & AI Assistant FAB remain intact.
+    expect(buttonByText("💭 Thoughts")).toBeDefined();
+    expect(host.querySelector(".assistant-fab")).not.toBeNull();
+
+    await click(buttonByText("Tabs"));
+    const tabsMenu = host.querySelector('[role="menu"][aria-label="Tab routes"]');
+    expect(tabsMenu).not.toBeNull();
+    const items = [...tabsMenu!.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
+    expect(items.map((a) => a.querySelector("span")?.textContent)).toEqual([
+      "Task lists",
+      "Links",
+      "Notes",
+      "Reminders",
+      "Clipboard",
+      "Media",
+      "Daily insights",
+      "Track record",
+    ]);
+
+    const mediaLink = items.find((a) => a.textContent?.includes("Media"));
+    await click(mediaLink);
+    expect(latestLocation).toBe("/home?tab=Media");
+    expect(host.querySelector('[role="menu"][aria-label="Tab routes"]')).toBeNull();
+
+    await click(buttonByText("Tabs"));
+    const activeLink = host.querySelector('[role="menu"][aria-label="Tab routes"] a[aria-current="page"]');
+    expect(activeLink?.textContent).toContain("Media");
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('[role="menu"][aria-label="Tab routes"]')).toBeNull();
   });
 
   it("opens Shortcuts from the Menu dropdown listing tabs, Search, Voice dictation and ?", async () => {

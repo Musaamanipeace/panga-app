@@ -59,3 +59,8 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 - "to this current state, add multiselect on the manage workspaces so i can delete multiple workspaces. replace the online status with a sync status."
 - "and in the media tab, i want to be able to store text files as well. .md, .sh, .txt, what other text file would yourecomend? would you recomend spreadsheets and pdfs as well? html too? i would think so"
+
+## 2026-11-30 — Static Quick links atop, remove redundant homepage AI/Thoughts cards, keep buttons & add header Tabs dropdown
+
+- "Quick links would serve better as a static component atop, I should be able to hide the homepage ai assistant and thought tracker, leaving the thoughts button and the ai assistant button. Intact, instead of hiding them, let's remove them. This must be confused with deleting the features entirely, just restricting the access. They are redundant where they are presently. In the header add a tabs button that drops down to all tab routes."
+- Confirmed keeping on-page `<nav className="pg-chips">`: "Keep them."

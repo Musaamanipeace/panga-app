@@ -1,8 +1,5 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import ThoughtStream from "../components/home/ThoughtStream";
-import { CAPTURE_INPUT_ID } from "../components/home/ThoughtStream";
-import CommandBox from "../components/home/CommandBox";
 import ShortcutsBar from "../components/home/ShortcutsBar";
 import TaskListsHome from "../components/home/TaskListsHome";
 import HomeLinksTab from "../components/home/HomeLinksTab";
@@ -35,10 +32,12 @@ export default function PangaHome() {
   const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
   const sync = useSyncIndicator();
 
-  // Launched from the "Quick capture" app shortcut: put the cursor in the capture box.
+  // Launched from the "Quick capture" app shortcut: open the Thought train drawer.
   useEffect(() => {
     if (params.get("capture") === "1") {
-      const t = window.setTimeout(() => document.getElementById(CAPTURE_INPUT_ID)?.focus(), 150);
+      const t = window.setTimeout(() => {
+        window.dispatchEvent(new Event("panga-open-thoughts"));
+      }, 150);
       return () => window.clearTimeout(t);
     }
   }, [params]);
@@ -87,6 +86,8 @@ export default function PangaHome() {
         </div>
       </header>
 
+      <ShortcutsBar />
+
       {voiceNotice && (
         <section className="pg-card" role="status" aria-label="Read aloud status notice" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <span style={{ fontSize: 13 }}>
@@ -116,10 +117,6 @@ export default function PangaHome() {
           </div>
         </section>
       )}
-
-      <ThoughtStream />
-      <CommandBox />
-      <ShortcutsBar />
 
       <nav className="pg-chips" aria-label="Sections">
         {HOME_TABS.map((t) => (

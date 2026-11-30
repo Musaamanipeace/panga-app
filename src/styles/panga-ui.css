@@ -1196,6 +1196,26 @@ body { background: var(--color-page); color: var(--color-text); }
   margin-top: 8px;
   border-top: 1px solid var(--color-border);
 }
+.header-tab-item {
+  justify-content: space-between;
+  gap: 10px;
+}
+.header-menu-item-active {
+  background: var(--color-tint);
+  color: var(--color-accent-primary);
+  font-weight: 600;
+}
+.header-tab-kbd {
+  border: 1px solid var(--color-border-strong);
+  border-radius: 4px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--color-text-muted);
+  background: var(--color-bg-subtle);
+  font-family: ui-monospace, monospace;
+  white-space: nowrap;
+}
 .modal-close-x {
   display: inline-flex;
   align-items: center;

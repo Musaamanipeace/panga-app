@@ -16,7 +16,7 @@ import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { notifyWorkspaceUpdated } from "../ai/agent";
 import { confirmAction, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
-import { SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
+import { HOME_TABS, SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
 import { useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { useSyncIndicator } from "../sync/syncStatus";
@@ -29,16 +29,25 @@ import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 export default function AppShell() {
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [tabsOpen, setTabsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [theme, setThemeState] = useState<ThemeId>(() => getTheme());
+  const tabsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const drive = useGoogleDriveSync({ enableAutoSync: true });
   const sync = useSyncIndicator();
+  const activeTabParam = new URLSearchParams(location.search).get("tab");
+  const activeHomeTab =
+    location.pathname === "/home"
+      ? HOME_TABS.some((t) => t.id === activeTabParam)
+        ? (activeTabParam as string)
+        : "Task lists"
+      : null;
 
   useEffect(() => {
     let cancelled = false;
@@ -81,6 +90,7 @@ export default function AppShell() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        setTabsOpen(false);
         setShortcutsOpen(false);
         setMenuOpen(false);
         return;
@@ -89,15 +99,18 @@ export default function AppShell() {
       if (!match) return;
       e.preventDefault();
       if (match.type === "tab") {
+        setTabsOpen(false);
         setShortcutsOpen(false);
         setMenuOpen(false);
         setSearchOpen(false);
         navigate(homeTabRoute(match.tabId));
       } else if (match.type === "search") {
+        setTabsOpen(false);
         setShortcutsOpen(false);
         setMenuOpen(false);
         setSearchOpen((o) => !o);
       } else if (match.type === "shortcuts") {
+        setTabsOpen(false);
         setMenuOpen(false);
         setSearchOpen(false);
         setShortcutsOpen((o) => !o);
@@ -117,9 +130,12 @@ export default function AppShell() {
 
   // Close popovers when clicking outside them.
   useEffect(() => {
-    if (!shortcutsOpen && !menuOpen) return;
+    if (!tabsOpen && !shortcutsOpen && !menuOpen) return;
     function onPointerDown(e: MouseEvent) {
       const target = e.target as Node | null;
+      if (target && tabsRef.current && !tabsRef.current.contains(target)) {
+        setTabsOpen(false);
+      }
       if (target && menuRef.current && !menuRef.current.contains(target)) {
         setShortcutsOpen(false);
         setMenuOpen(false);
@@ -127,7 +143,7 @@ export default function AppShell() {
     }
     document.addEventListener("mousedown", onPointerDown);
     return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [shortcutsOpen, menuOpen]);
+  }, [tabsOpen, shortcutsOpen, menuOpen]);
 
   function handleExit() {
     setMenuOpen(false);
@@ -200,6 +216,58 @@ export default function AppShell() {
           📋 Paste
         </button>
 
+        <div className="header-popover-wrap" ref={tabsRef}>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable header-btn"
+            aria-expanded={tabsOpen}
+            aria-haspopup="menu"
+            onClick={() => {
+              setMenuOpen(false);
+              setShortcutsOpen(false);
+              setTabsOpen((o) => !o);
+            }}
+          >
+            Tabs ▾
+          </button>
+          {tabsOpen && (
+            <div className="header-popover dropdown-anim" role="menu" aria-label="Tab routes">
+              <div className="panel-head-row">
+                <strong className="panel-head-title">Tabs</strong>
+                <button
+                  type="button"
+                  className="modal-close-x clickable"
+                  aria-label="Close tabs"
+                  onClick={() => setTabsOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+              {HOME_TABS.map((t) => {
+                const isActive = activeHomeTab === t.id;
+                return (
+                  <Link
+                    key={t.id}
+                    to={homeTabRoute(t.id)}
+                    className={`header-menu-item header-tab-item clickable${isActive ? " header-menu-item-active" : ""}`}
+                    role="menuitem"
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => setTabsOpen(false)}
+                  >
+                    <span>{t.id}</span>
+                    <kbd className="header-tab-kbd">{t.shortcut}</kbd>
+                  </Link>
+                );
+              })}
+              <div className="panel-foot-row">
+                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setTabsOpen(false)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
         <div className="header-popover-wrap" ref={menuRef}>
           <button
             type="button"
@@ -207,6 +275,7 @@ export default function AppShell() {
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             onClick={() => {
+              setTabsOpen(false);
               setShortcutsOpen(false);
               setMenuOpen((o) => !o);
             }}

@@ -1,5 +1,9 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-11-30 — Static Quick links atop Home, header Tabs dropdown & removed inline homepage AI/Thoughts cards
+- **Homepage declutter & static Quick links (`PangaHome.tsx`, `PangaHome.test.tsx`)**: Removed the inline `<ThoughtStream />` and `<CommandBox />` cards from `/home`, keeping `ThoughtTrain` (via header `💭 Thoughts` and `?capture=1`) and `AssistantPanel` (via floating AI Assistant FAB) plus all underlying features/stores intact. Moved `<ShortcutsBar />` ("Quick links") directly beneath `.pg-head` statically atop `/home` while preserving `<nav className="pg-chips">`.
+- **Header Tabs dropdown (`AppShell.tsx`, `panga-ui.css`, `AppShell.test.tsx`)**: Added a `Tabs` dropdown button to `.app-header` listing all 8 section routes (`HOME_TABS`) with active route highlighting, shortcut badges, outside-click/Escape/bottom-Close dismissal.
+
 ## 2026-11-29 — Media tab text files, Manage workspaces multiselect delete & Sync status indicator
 - **Media tab text files (`db.ts`, `media.ts`, `HomeMediaTab.tsx`, `search.ts`, `panga-ui.css`)**: Added `MediaKind = "text"` support for `.md`, `.sh`, `.txt`, `.html`, `.csv`, `.tsv`, `.json`, `.yaml`/`.yml`, `.toml`, `.ini`/`.conf`/`.env`, `.log`, `.sql`, `.xml`, code/diff files, and `text/*` MIME types with extension-based MIME fallback, a `Text (N)` filter tab, safe escaped `<pre>` snippet previews & modal viewer (`Copy text` + `Download`), and updated `media.test.ts` + `HomeMediaTab.test.tsx`.
 - **Manage workspaces multiselect delete (`workspaces.ts`, `WorkspaceSwitcher.tsx`, `panga-ui.css`)**: Added `deleteWorkspaces(ids)` batch deletion and per-workspace selection checkboxes (excluding `Main`), `Select all (N)`, and single-confirm `Delete selected (N)` inside `Manage workspaces`.

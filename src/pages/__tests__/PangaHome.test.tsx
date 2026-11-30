@@ -129,14 +129,30 @@ describe("Panga home (smoke)", () => {
     expect(byText("Grammar & Spelling")).toBeDefined();
   });
 
-  it("renders the Quick links card immediately below the AI CommandBox section", async () => {
-    await mount("/home");
-    const cards = [...host.querySelectorAll(".pg-home > section.pg-card")];
-    const aiIdx = cards.findIndex((c) => c.querySelector('textarea[placeholder*="Tell Panga what to do"]'));
-    const quickLinksIdx = cards.findIndex((c) => c.getAttribute("aria-label") === "Quick links");
-    expect(aiIdx).toBeGreaterThanOrEqual(0);
-    expect(quickLinksIdx).toBe(aiIdx + 1);
-    expect(cards[quickLinksIdx].querySelector(".shortcuts-title")?.textContent).toBe("Quick links");
+  it("places Quick links statically atop /home, omits inline Thought tracker and AI CommandBox, and wires ?capture=1 to Thought train", async () => {
+    const openThoughtsListener = vi.fn();
+    window.addEventListener("panga-open-thoughts", openThoughtsListener);
+    try {
+      await mount("/home?capture=1");
+      await settle(180);
+
+      const children = [...host.querySelectorAll(".pg-home > *")];
+      const headIdx = children.findIndex((el) => el.classList.contains("pg-head"));
+      const quickLinksIdx = children.findIndex((el) => el.getAttribute("aria-label") === "Quick links");
+      const chipsIdx = children.findIndex((el) => el.classList.contains("pg-chips"));
+
+      expect(headIdx).toBe(0);
+      expect(quickLinksIdx).toBe(1);
+      expect(chipsIdx).toBeGreaterThan(quickLinksIdx);
+      expect(children[quickLinksIdx].querySelector(".shortcuts-title")?.textContent).toBe("Quick links");
+
+      // Inline homepage Thought tracker & AI CommandBox are no longer rendered on /home.
+      expect(host.querySelector('textarea[placeholder*="Tell Panga what to do"]')).toBeNull();
+      expect(host.querySelector("#panga-capture-input")).toBeNull();
+      expect(openThoughtsListener).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("panga-open-thoughts", openThoughtsListener);
+    }
   });
 
   it("replaces the duplicate Panga heading and Online/Offline label with live Sync status", async () => {
