@@ -27,6 +27,11 @@ import {
 import { getDriveAutoSyncEnabled } from "../data/accountSettings";
 import { uploadPendingMediaToDrive } from "../data/media";
 import { confirmAction, showToast } from "../components/ui";
+import {
+  notifySyncStatusListeners,
+  resetDriveSyncRuntime,
+  setDriveSyncRuntime,
+} from "./syncStatus";
 
 const AUTO_SYNC_DEBOUNCE_MS = 2200;
 
@@ -90,11 +95,13 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     async (opts?: { interactive?: boolean; openReview?: boolean }): Promise<DriveSyncReport | null> => {
       setError(null);
       setChecking(true);
+      setDriveSyncRuntime({ syncing: true, error: null });
       try {
         let token = await getDriveAccessToken();
         let uid = getGoogleAuthState().user?.uid ?? null;
         if (!token) {
           if (!opts?.interactive) {
+            setDriveSyncRuntime({ syncing: false });
             return null;
           }
           const signedIn = await googleSignIn();
@@ -104,6 +111,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
         const nextReport = await inspectDriveSync(token, uid);
         setReport(nextReport);
         setBaseline(getDriveSyncBaseline(uid));
+        setDriveSyncRuntime({ syncing: false, reportStatus: nextReport.status, error: null });
         if (opts?.openReview) {
           setModalOpen(true);
         }
@@ -111,6 +119,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       } catch (err: unknown) {
         const msg = err instanceof Error ? err.message : "Could not check Google Drive.";
         setError(msg);
+        setDriveSyncRuntime({ syncing: false, error: msg });
         if (err instanceof DriveAuthExpiredError) {
           showToast(msg, "error");
         } else if (opts?.interactive || opts?.openReview) {
@@ -119,6 +128,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
         return null;
       } finally {
         setChecking(false);
+        setDriveSyncRuntime({ syncing: false });
       }
     },
     []
@@ -139,6 +149,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     }
 
     const execute = async () => {
+      setDriveSyncRuntime({ syncing: true, error: null });
       try {
         // Upload any cached local media blobs first so exported snapshots include their Drive routes.
         await uploadPendingMediaToDrive(token).catch(() => {});
@@ -154,6 +165,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
             snapshot: rep.localSnapshot,
           });
           setBaseline(next);
+          setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
           notifySyncStateUpdated();
         } else if (rep.status === "remote_ahead" && rep.remoteFile && rep.remoteSnapshot) {
           const next = await pullSnapshotFromDrive({
@@ -162,14 +174,21 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
             remoteSnapshot: rep.remoteSnapshot,
           });
           setBaseline(next);
+          setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
           notifySyncStateUpdated();
         } else if (rep.status === "conflict") {
           // Prompt only when a genuine two-way conflict occurs — never silently overwrite.
+          setDriveSyncRuntime({ syncing: false, reportStatus: "conflict", error: null });
           setModalOpen(true);
+        } else {
+          setDriveSyncRuntime({ syncing: false, reportStatus: rep.status, error: null });
         }
       } catch (err: unknown) {
         if (err instanceof DriveAuthExpiredError) {
           setError(err.message);
+          setDriveSyncRuntime({ syncing: false, error: err.message });
+        } else {
+          setDriveSyncRuntime({ syncing: false });
         }
         // Keep background errors non-intrusive; next edit or reconnect retries cleanly.
       }
@@ -201,6 +220,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
 
     function onLocalMutated() {
       markLocalMutation();
+      notifySyncStatusListeners();
       scheduleSync(AUTO_SYNC_DEBOUNCE_MS);
     }
 
@@ -250,22 +270,26 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     if (!report) return false;
     setBusy(true);
     setError(null);
+    setDriveSyncRuntime({ syncing: true, error: null });
     try {
       const session = await ensureTokenInteractive();
       if (!session) return false;
       const next = await mergeAndSyncDrive(session.token, { uid: session.uid, report });
       setBaseline(next);
       setModalOpen(false);
+      setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
       notifySyncStateUpdated();
       showToast("Merged local and Google Drive backups.", "success");
       return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to merge and sync with Google Drive.";
       setError(msg);
+      setDriveSyncRuntime({ syncing: false, error: msg });
       showToast(msg, "error");
       return false;
     } finally {
       setBusy(false);
+      setDriveSyncRuntime({ syncing: false });
     }
   }, [report, ensureTokenInteractive]);
 
@@ -273,6 +297,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     if (!report) return false;
     setBusy(true);
     setError(null);
+    setDriveSyncRuntime({ syncing: true, error: null });
     try {
       const session = await ensureTokenInteractive();
       if (!session) return false;
@@ -283,16 +308,19 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       });
       setBaseline(next);
       setModalOpen(false);
+      setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
       notifySyncStateUpdated();
       showToast("Saved backup to Google Drive.", "success");
       return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to save backup to Google Drive.";
       setError(msg);
+      setDriveSyncRuntime({ syncing: false, error: msg });
       showToast(msg, "error");
       return false;
     } finally {
       setBusy(false);
+      setDriveSyncRuntime({ syncing: false });
     }
   }, [report, ensureTokenInteractive]);
 
@@ -300,6 +328,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     if (!report?.remoteFile || !report.remoteSnapshot) return false;
     setBusy(true);
     setError(null);
+    setDriveSyncRuntime({ syncing: true, error: null });
     try {
       const uid = getGoogleAuthState().user?.uid ?? null;
       const next = await pullSnapshotFromDrive({
@@ -309,22 +338,26 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       });
       setBaseline(next);
       setModalOpen(false);
+      setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
       notifySyncStateUpdated();
       showToast("Restored backup from Google Drive.", "success");
       return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to restore backup from Google Drive.";
       setError(msg);
+      setDriveSyncRuntime({ syncing: false, error: msg });
       showToast(msg, "error");
       return false;
     } finally {
       setBusy(false);
+      setDriveSyncRuntime({ syncing: false });
     }
   }, [report]);
 
   const handleDeleteRemoteBackup = useCallback(async (): Promise<boolean> => {
     setError(null);
     setBusy(true);
+    setDriveSyncRuntime({ syncing: true, error: null });
     try {
       const session = await ensureTokenInteractive();
       if (!session) return false;
@@ -344,16 +377,19 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       await deleteDriveBackup(session.token, { uid: session.uid, fileId: current.remoteFile.id });
       setBaseline(null);
       setReport(null);
+      setDriveSyncRuntime({ syncing: false, reportStatus: "no_remote", error: null });
       notifySyncStateUpdated();
       showToast("Deleted Google Drive backup.", "info");
       return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Failed to delete Google Drive backup.";
       setError(msg);
+      setDriveSyncRuntime({ syncing: false, error: msg });
       showToast(msg, "error");
       return false;
     } finally {
       setBusy(false);
+      setDriveSyncRuntime({ syncing: false });
     }
   }, [ensureTokenInteractive]);
 
@@ -362,6 +398,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     setReport(null);
     setModalOpen(false);
     setError(null);
+    resetDriveSyncRuntime();
     notifySyncStateUpdated();
     showToast("Signed out of Google.", "info");
   }, []);

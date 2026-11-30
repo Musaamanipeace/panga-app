@@ -12,6 +12,8 @@
 - [x] **Track Record**: Cross-workspace progress tracker verifying completion rate, daily streak, list stalls, overdue tasks, completed task log (filterable by workspace, time period, and search with cross-workspace Reopen/Tick off), Daily Insights follow-through verification against completed tasks, and optional on-demand AI audit (`/api/insights/track-record`).
 - [x] **Inline Thought Editing & Workspace Option Kept**: Added inline editing in `ThoughtStream` and `ThoughtTrain` while preserving `GlobalWorkspacePrompt` / workspace filing for thoughts.
 - [x] **Mobile Chrome Stability, PWA Auto-Reload & CI Fix**: Prevented mobile boot OOM in Whisper warmup/worker, updated `vercel.json` / `vite.config.ts` / `main.tsx` (`autoReload.ts`), and serialized IndexedDB workspace switches to fix CI `DatabaseClosedError`.
+- [x] **Manage Workspaces Multiselect Delete & Sync Status**: Added checkboxes + `Select all` + `Delete selected (N)` in Manage workspaces (`deleteWorkspaces`), and replaced the `Online`/`Offline` indicator in Home and Menu with live Google Drive sync status (`useSyncIndicator`).
+- [x] **Media Tab Text Files**: Added `.md`, `.sh`, `.txt`, `.html`, `.csv`/`.tsv`, config, code, and `text/*` support (`MediaKind = "text"`), `Text (N)` filter tab, safe plain-text preview cards/modal (`Copy text` + `Download`), and Drive route upload (`panga/media`).
 
 ## Blockers
 - `/app/applet` contains no `.git` metadata directory in this sandbox, so committing and pushing these workspace fixes to `Musaamanipeace/panga-app` `main` (for GitHub CI and Vercel deployment) must be performed from your local git clone (`TODO(user)`).

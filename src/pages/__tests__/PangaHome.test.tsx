@@ -1,10 +1,13 @@
 import "fake-indexeddb/auto";
-import { afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import PangaHome from "../PangaHome";
 import { ensureSeedData, db } from "../../data/db";
+import * as googleAuth from "../../sync/googleAuth";
+import { saveDriveSyncBaseline } from "../../sync/googleDriveSync";
+import { resetDriveSyncRuntime } from "../../sync/syncStatus";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -62,6 +65,10 @@ afterEach(async () => {
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
+  vi.restoreAllMocks();
+  resetDriveSyncRuntime();
+  localStorage.removeItem("panga_drive_local_mutation_at");
+  localStorage.removeItem("panga_drive_sync_baseline_u-sync-test");
 });
 
 describe("Panga home (smoke)", () => {
@@ -132,25 +139,61 @@ describe("Panga home (smoke)", () => {
     expect(cards[quickLinksIdx].querySelector(".shortcuts-title")?.textContent).toBe("Quick links");
   });
 
-  it("replaces the duplicate Panga heading with live Online/Offline status", async () => {
+  it("replaces the duplicate Panga heading and Online/Offline label with live Sync status", async () => {
     await mount("/home");
     const head = host.querySelector(".pg-head");
     expect(head).not.toBeNull();
     expect(head!.querySelector("h1")).toBeNull();
     const status = head!.querySelector(".pg-connection-status");
     expect(status).not.toBeNull();
-    expect(status!.textContent).toMatch(/Online|Offline/);
+    expect(status!.textContent).toContain("Local only");
+    expect(status!.getAttribute("data-sync")).toBe("local");
 
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
+
+    saveDriveSyncBaseline({
+      uid: "u-sync-test",
+      fileId: "file-1",
+      fileName: "panga-backup.json",
+      remoteModifiedTime: "2026-11-29T10:00:00.000Z",
+      lastSyncedAt: new Date(Date.now() + 60_000).toISOString(),
+      lastSyncedDigest: "abc_10",
+    });
+    vi.spyOn(googleAuth, "getGoogleAuthState").mockReturnValue({
+      ready: true,
+      user: { uid: "u-sync-test", email: "user@example.com", displayName: "User" },
+      hasAccessToken: true,
+      needsAuth: false,
+      signingIn: false,
+      error: null,
+    });
+
+    await mount("/home");
+    const signedInStatus = host.querySelector(".pg-head .pg-connection-status");
+    expect(signedInStatus).not.toBeNull();
+    expect(signedInStatus!.textContent).toContain("Synced");
+    expect(signedInStatus!.getAttribute("data-sync")).toBe("synced");
+
+    await act(async () => {
+      localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
+      window.dispatchEvent(new Event("panga-local-mutated"));
+    });
+    expect(signedInStatus!.textContent).toContain("Pending sync");
+    expect(signedInStatus!.getAttribute("data-sync")).toBe("pending");
+
+    const onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await act(async () => {
       window.dispatchEvent(new Event("offline"));
     });
-    expect(status!.textContent).toContain("Offline");
-    expect(status!.getAttribute("data-online")).toBe("false");
+    expect(signedInStatus!.textContent).toContain("Sync offline");
+    expect(signedInStatus!.getAttribute("data-sync")).toBe("offline");
 
+    onlineSpy.mockReturnValue(true);
     await act(async () => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(status!.textContent).toContain("Online");
-    expect(status!.getAttribute("data-online")).toBe("true");
+    expect(signedInStatus!.textContent).toContain("Pending sync");
   });
 });

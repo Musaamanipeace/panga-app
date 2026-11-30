@@ -54,3 +54,8 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "On a phone, selecting workspaces automatically opens keyboard. I need that not happen, have it only open keyboard when I click the typing space , meaning I want to type"
 - "All I asked for was to be able to edit text saved as thoughts. What you added was the option to save in different workspaces. The app we have built , chrome gives the error could not load the page on mobile phone. App keeps crashing after a minute or so. Cl tests failed even though vercel deployment succeeded. But changes are not present."
 - "Keep the option for saving thoughts in specific workspace"
+
+## 2026-11-29 — Workspace multiselect, sync status & Media tab text files
+
+- "to this current state, add multiselect on the manage workspaces so i can delete multiple workspaces. replace the online status with a sync status."
+- "and in the media tab, i want to be able to store text files as well. .md, .sh, .txt, what other text file would yourecomend? would you recomend spreadsheets and pdfs as well? html too? i would think so"

@@ -19,15 +19,168 @@ export const MAX_CACHED_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB on-device cache
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico"]);
 const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm", "opus", "weba"]);
+export const TEXT_EXTS = new Set([
+  "txt",
+  "md",
+  "markdown",
+  "sh",
+  "bash",
+  "zsh",
+  "csv",
+  "tsv",
+  "json",
+  "jsonl",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "conf",
+  "cfg",
+  "env",
+  "log",
+  "sql",
+  "xml",
+  "html",
+  "htm",
+  "css",
+  "scss",
+  "js",
+  "mjs",
+  "cjs",
+  "ts",
+  "tsx",
+  "jsx",
+  "py",
+  "rb",
+  "go",
+  "rs",
+  "java",
+  "c",
+  "h",
+  "cpp",
+  "diff",
+  "patch",
+]);
+
+const TEXT_MIME_TYPES = new Set([
+  "application/json",
+  "application/ld+json",
+  "application/x-sh",
+  "application/x-shellscript",
+  "application/xml",
+  "application/xhtml+xml",
+  "application/javascript",
+  "application/x-javascript",
+  "application/typescript",
+  "application/sql",
+  "application/yaml",
+  "application/x-yaml",
+  "application/toml",
+  "application/csv",
+]);
+
+const TEXT_MIME_BY_EXT: Record<string, string> = {
+  txt: "text/plain",
+  log: "text/plain",
+  md: "text/markdown",
+  markdown: "text/markdown",
+  sh: "application/x-sh",
+  bash: "application/x-sh",
+  zsh: "application/x-sh",
+  csv: "text/csv",
+  tsv: "text/tab-separated-values",
+  json: "application/json",
+  jsonl: "application/json",
+  yaml: "text/yaml",
+  yml: "text/yaml",
+  toml: "application/toml",
+  ini: "text/plain",
+  conf: "text/plain",
+  cfg: "text/plain",
+  env: "text/plain",
+  sql: "application/sql",
+  xml: "application/xml",
+  html: "text/html",
+  htm: "text/html",
+  css: "text/css",
+  scss: "text/x-scss",
+  js: "text/javascript",
+  mjs: "text/javascript",
+  cjs: "text/javascript",
+  ts: "text/plain",
+  tsx: "text/plain",
+  jsx: "text/plain",
+  py: "text/x-python",
+  rb: "text/x-ruby",
+  go: "text/plain",
+  rs: "text/plain",
+  java: "text/plain",
+  c: "text/plain",
+  h: "text/plain",
+  cpp: "text/plain",
+  diff: "text/x-diff",
+  patch: "text/x-diff",
+};
+
+export const MEDIA_FILE_ACCEPT = [
+  "image/*",
+  "audio/*",
+  "text/*",
+  ...Array.from(TEXT_EXTS, (ext) => `.${ext}`),
+].join(",");
+
+export function inferTextMimeType(fileName: string): string {
+  const lower = fileName.trim().toLowerCase();
+  if (lower === ".env" || lower.startsWith(".env.")) return "text/plain";
+  const ext = lower.includes(".") ? lower.split(".").pop() ?? "" : "";
+  return TEXT_MIME_BY_EXT[ext] ?? "text/plain";
+}
 
 export function inferMediaKind(file: { type?: string | null; name?: string | null }): MediaKind | null {
-  const mime = (file.type || "").toLowerCase();
+  const mime = (file.type || "").toLowerCase().split(";")[0].trim();
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("audio/")) return "audio";
-  const ext = (file.name || "").split(".").pop()?.toLowerCase() ?? "";
+  if (mime.startsWith("text/") || TEXT_MIME_TYPES.has(mime)) return "text";
+  const fileName = (file.name || "").trim();
+  const ext = fileName.includes(".") ? fileName.split(".").pop()?.toLowerCase() ?? "" : "";
   if (IMAGE_EXTS.has(ext)) return "image";
   if (AUDIO_EXTS.has(ext)) return "audio";
+  if (TEXT_EXTS.has(ext)) return "text";
+  const baseName = fileName.toLowerCase();
+  if (baseName === ".env" || baseName.startsWith(".env.")) return "text";
   return null;
+}
+
+export async function readTextBlobPreview(
+  blob: Blob,
+  maxChars = 60_000
+): Promise<{ text: string; truncated: boolean }> {
+  // Slice raw bytes generously (UTF-8 max 4 bytes/char) before decoding so large logs stay lightweight on mobile.
+  const byteLimit = Math.max(4096, maxChars * 4);
+  const rawSize = typeof blob.size === "number" ? blob.size : 0;
+  const slicedByBytes = rawSize > byteLimit;
+  const slice = slicedByBytes && typeof blob.slice === "function" ? blob.slice(0, byteLimit) : blob;
+  let text = "";
+  if (typeof slice.text === "function") {
+    text = await slice.text();
+  } else if (typeof slice.arrayBuffer === "function") {
+    const buf = await slice.arrayBuffer();
+    text = new TextDecoder("utf-8").decode(buf);
+  } else if (typeof FileReader !== "undefined" && typeof Blob !== "undefined" && slice instanceof Blob) {
+    text = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.onerror = () => reject(reader.error ?? new Error("Could not read text file."));
+      reader.readAsText(slice);
+    });
+  } else if (typeof Response !== "undefined") {
+    text = await new Response(slice as unknown as BodyInit).text();
+  }
+  const truncated = slicedByBytes || text.length > maxChars;
+  return {
+    text: text.length > maxChars ? text.slice(0, maxChars) : text,
+    truncated,
+  };
 }
 
 export function formatBytes(bytes: number): string {
@@ -88,13 +241,52 @@ export async function pruneMediaBlobCache(): Promise<void> {
   }
 }
 
+let cachedBlobCloneSupport: boolean | null = null;
+function supportsBlobStructuredClone(): boolean {
+  if (cachedBlobCloneSupport !== null) return cachedBlobCloneSupport;
+  try {
+    if (typeof structuredClone !== "function" || typeof Blob === "undefined") {
+      cachedBlobCloneSupport = false;
+    } else {
+      const cloned = structuredClone(new Blob(["ok"], { type: "text/plain" }));
+      cachedBlobCloneSupport = cloned instanceof Blob && typeof cloned.slice === "function";
+    }
+  } catch {
+    cachedBlobCloneSupport = false;
+  }
+  return cachedBlobCloneSupport;
+}
+
+async function readBlobBytes(blob: Blob): Promise<Uint8Array | undefined> {
+  try {
+    if (typeof blob.arrayBuffer === "function") {
+      return new Uint8Array(await blob.arrayBuffer());
+    }
+    if (typeof FileReader !== "undefined") {
+      const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error ?? new Error("Could not read blob bytes."));
+        reader.readAsArrayBuffer(blob);
+      });
+      return new Uint8Array(buf);
+    }
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 export async function cacheMediaBlob(id: string, blob: Blob, mimeType?: string): Promise<void> {
   if (!db.isOpen()) await db.open();
+  const resolvedMime = mimeType || blob.type || "application/octet-stream";
+  const bytes = supportsBlobStructuredClone() ? undefined : await readBlobBytes(blob);
   await db.mediaBlobs.put({
     id,
-    mimeType: mimeType || blob.type || "application/octet-stream",
+    mimeType: resolvedMime,
     size: blob.size,
     blob,
+    ...(bytes ? { bytes } : {}),
     updatedAt: now(),
   });
   await pruneMediaBlobCache();
@@ -103,10 +295,17 @@ export async function cacheMediaBlob(id: string, blob: Blob, mimeType?: string):
 export async function getCachedMediaBlob(id: string): Promise<Blob | null> {
   if (!db.isOpen()) await db.open();
   const row = await db.mediaBlobs.get(id);
-  if (!row?.blob) return null;
+  if (!row) return null;
+  let blob: Blob | null = null;
+  if (typeof Blob !== "undefined" && row.blob instanceof Blob) {
+    blob = row.blob;
+  } else if (row.bytes && typeof Blob !== "undefined") {
+    blob = new Blob([new Uint8Array(row.bytes)], { type: row.mimeType || "application/octet-stream" });
+  }
+  if (!blob) return null;
   // Touch LRU timestamp cleanly in background.
   void db.mediaBlobs.update(id, { updatedAt: now() }).catch(() => {});
-  return row.blob;
+  return blob;
 }
 
 export async function listMediaItems(): Promise<MediaItem[]> {
@@ -123,8 +322,8 @@ export async function uploadMediaItemToDrive(id: string, explicitToken?: string 
   if (!db.isOpen()) await db.open();
   const item = await db.mediaItems.get(id);
   if (!item) return null;
-  const blobRow = await db.mediaBlobs.get(id);
-  if (!blobRow?.blob) {
+  const cachedBlob = await getCachedMediaBlob(id);
+  if (!cachedBlob) {
     await db.mediaItems.update(id, {
       uploadStatus: "error",
       uploadError: "Local file preview expired before uploading to Google Drive.",
@@ -136,7 +335,7 @@ export async function uploadMediaItemToDrive(id: string, explicitToken?: string 
   if (!token) return item;
 
   try {
-    const uploaded = await uploadMediaFileToDrive(token, blobRow.blob, item.fileName, item.mimeType);
+    const uploaded = await uploadMediaFileToDrive(token, cachedBlob, item.fileName, item.mimeType);
     const updatedAt = now();
     await db.mediaItems.update(id, {
       driveFileId: uploaded.driveFileId,
@@ -170,13 +369,21 @@ export async function createMediaFromFile(
 ): Promise<MediaItem> {
   const kind = inferMediaKind({ type: file.type, name: file.name });
   if (!kind) {
-    throw new Error("Unsupported file type. Select an image or audio file.");
+    throw new Error("Unsupported file type. Select an image, audio, or text file.");
   }
   if (!db.isOpen()) await db.open();
 
   const blob = file instanceof Blob ? file : file.blob;
   const fileName = file.name?.trim() || `${kind}-${Date.now()}`;
-  const mimeType = file.type || blob.type || (kind === "image" ? "image/png" : "audio/mpeg");
+  const rawMime = file.type || blob.type || "";
+  const mimeType =
+    rawMime && rawMime !== "application/octet-stream"
+      ? rawMime
+      : kind === "image"
+        ? "image/png"
+        : kind === "audio"
+          ? "audio/mpeg"
+          : inferTextMimeType(fileName);
   const baseTitle = fileName.replace(/\.[^/.]+$/, "");
   const title = opts?.title?.trim() || baseTitle || fileName;
   const durationSeconds = kind === "audio" ? await readAudioDuration(blob) : null;

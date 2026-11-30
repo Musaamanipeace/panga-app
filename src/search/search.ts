@@ -190,7 +190,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           type: "file",
           key: `ws-${wsId}-media-${m.id}`,
           title: m.title || m.fileName,
-          subtitle: `${m.kind === "audio" ? "Audio" : "Image"} · ${m.driveRoute}`,
+          subtitle: `${m.kind === "audio" ? "Audio" : m.kind === "text" ? "Text" : "Image"} · ${m.driveRoute}`,
           workspaceId: wsId,
           workspaceName: label,
           route: `/home?tab=Media&media=${m.id}`,

@@ -19,6 +19,7 @@ import {
   isReadAloudNoticeDismissed,
   type VoiceStatus,
 } from "../speech/tts";
+import { useSyncIndicator } from "../sync/syncStatus";
 
 export default function PangaHome() {
   const [params, setParams] = useSearchParams();
@@ -32,18 +33,7 @@ export default function PangaHome() {
   const reminderId = params.get("reminder") ?? null;
   const mediaId = params.get("media") ?? null;
   const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
-  const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
-
-  useEffect(() => {
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, []);
+  const sync = useSyncIndicator();
 
   // Launched from the "Quick capture" app shortcut: put the cursor in the capture box.
   useEffect(() => {
@@ -79,10 +69,11 @@ export default function PangaHome() {
           className="pg-connection-status"
           role="status"
           aria-live="polite"
-          data-online={online ? "true" : "false"}
+          data-sync={sync.state}
+          title={sync.detail}
         >
           <span className="pg-status-dot" aria-hidden="true" />
-          <span>{online ? "Online" : "Offline"}</span>
+          <span>{sync.label}</span>
         </div>
         <div className="pg-actions">
           <button

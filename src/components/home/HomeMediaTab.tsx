@@ -5,6 +5,8 @@ import {
   formatBytes,
   listMediaItems,
   loadMediaPreviewBlob,
+  MEDIA_FILE_ACCEPT,
+  readTextBlobPreview,
   updateMediaItem,
   uploadMediaItemToDrive,
   uploadPendingMediaToDrive,
@@ -27,6 +29,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
+  const [textPreviews, setTextPreviews] = useState<Record<string, { text: string; truncated: boolean }>>({});
   const [lightboxItem, setLightboxItem] = useState<MediaItem | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -34,6 +37,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
   const [auth, setAuth] = useState<GoogleAuthState | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const urlsRef = useRef<Record<string, string>>({});
+  const loadedTextIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     return subscribeGoogleAuth(setAuth);
@@ -51,13 +55,27 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
     return () => window.removeEventListener("panga-data-updated", onUpdate);
   }, [reload]);
 
-  // Resolve cached / Drive preview object URLs for visible media items.
+  // Resolve cached / Drive preview object URLs (image/audio) and plain-text snippets (text).
   useEffect(() => {
     let cancelled = false;
     void (async () => {
       const token = await getDriveAccessToken();
       for (const item of items) {
         if (cancelled) return;
+        if (item.kind === "text") {
+          if (loadedTextIdsRef.current.has(item.id)) continue;
+          try {
+            const loaded = await loadMediaPreviewBlob(item, token);
+            if (cancelled || !loaded) continue;
+            const preview = await readTextBlobPreview(loaded.blob, 60_000);
+            if (cancelled) continue;
+            loadedTextIdsRef.current.add(item.id);
+            setTextPreviews((prev) => ({ ...prev, [item.id]: preview }));
+          } catch {
+            /* text preview unavailable offline until Drive token/connection is live */
+          }
+          continue;
+        }
         if (urlsRef.current[item.id]) continue;
         try {
           const loaded = await loadMediaPreviewBlob(item, token);
@@ -112,12 +130,12 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
       await reload();
       if (savedCount > 0) {
         if (uploadedCount === savedCount) {
-          showToast(`Saved ${savedCount} media file${savedCount > 1 ? "s" : ""} to Google Drive.`, "success");
+          showToast(`Saved ${savedCount} file${savedCount > 1 ? "s" : ""} to Google Drive.`, "success");
         } else if (uploadedCount > 0) {
           showToast(`Uploaded ${uploadedCount} to Drive; ${savedCount - uploadedCount} queued locally.`, "info");
         } else {
           showToast(
-            `Cached ${savedCount} media file${savedCount > 1 ? "s" : ""} locally. Connect Google Drive to upload.`,
+            `Cached ${savedCount} file${savedCount > 1 ? "s" : ""} locally. Connect Google Drive to upload.`,
             "info"
           );
         }
@@ -192,9 +210,38 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
         return next;
       });
     }
+    if (loadedTextIdsRef.current.has(item.id)) {
+      loadedTextIdsRef.current.delete(item.id);
+      setTextPreviews((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
     await deleteMediaItem(item.id);
     if (lightboxItem?.id === item.id) setLightboxItem(null);
     await reload();
+  }
+
+  async function handleDownloadItem(item: MediaItem) {
+    try {
+      const token = await getDriveAccessToken();
+      const loaded = await loadMediaPreviewBlob(item, token);
+      if (!loaded) {
+        showToast("Connect Google Drive to download this file.", "info");
+        return;
+      }
+      const url = URL.createObjectURL(loaded.blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = item.fileName || item.title;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Download failed.", "error");
+    }
   }
 
   const filtered = useMemo(
@@ -212,7 +259,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
         <div>
           <h2>Media</h2>
           <p className="tl-empty" style={{ margin: "4px 0 0" }}>
-            Save images &amp; audio to Google Drive (<code>panga/media</code>). JSON backups store routes only while recent previews cache locally.
+            Save images, audio &amp; text files to Google Drive (<code>panga/media</code>). JSON backups store routes only while recent files cache locally.
           </p>
         </div>
         <div className="tl-head-actions">
@@ -232,7 +279,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
             disabled={uploading}
             onClick={() => fileInputRef.current?.click()}
           >
-            {uploading ? "Uploading…" : "+ Add image / sound"}
+            {uploading ? "Uploading…" : "+ Add file"}
           </button>
         </div>
       </header>
@@ -240,9 +287,9 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
       <input
         ref={fileInputRef}
         type="file"
-        accept="image/*,audio/*"
+        accept={MEDIA_FILE_ACCEPT}
         multiple
-        aria-label="Add image or sound files"
+        aria-label="Add image, audio, or text files"
         style={{ display: "none" }}
         onChange={(e) => {
           void handleFiles(e.target.files);
@@ -263,7 +310,9 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
           void handleFiles(e.dataTransfer.files);
         }}
       >
-        <span>Drop image or audio files here, or click <strong>+ Add image / sound</strong>.</span>
+        <span>
+          Drop image, audio, or text files (<code>.md</code>, <code>.sh</code>, <code>.txt</code>, <code>.html</code>, …) here, or click <strong>+ Add file</strong>.
+        </span>
         <span className="media-drive-state">
           {auth?.hasAccessToken
             ? "Google Drive connected"
@@ -302,19 +351,29 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
           >
             Audio ({items.filter((m) => m.kind === "audio").length})
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={filter === "text"}
+            className={`rem-view-tab${filter === "text" ? " rem-view-tab-active" : ""}`}
+            onClick={() => setFilter("text")}
+          >
+            Text ({items.filter((m) => m.kind === "text").length})
+          </button>
         </div>
       </div>
 
       {filtered.length === 0 ? (
         <p className="tl-empty tl-empty-pane">
           {items.length === 0
-            ? "No media files yet. Add an image or sound recording to save its route here and upload to Drive."
+            ? "No files yet. Add an image, sound recording, or text file to save its route here and upload to Drive."
             : `No ${filter} files in this workspace.`}
         </p>
       ) : (
         <ul className="media-grid">
           {filtered.map((item) => {
             const url = previewUrls[item.id];
+            const textPreview = textPreviews[item.id];
             const isHighlighted = initialMediaId === item.id;
             const isEditing = editingId === item.id;
             return (
@@ -340,6 +399,27 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
                             ? "Loading preview…"
                             : "Connect Drive to load image"
                           : "Preview unavailable offline"}
+                      </div>
+                    )}
+                  </div>
+                ) : item.kind === "text" ? (
+                  <div className="media-text-wrap">
+                    {textPreview ? (
+                      <button
+                        type="button"
+                        className="media-text-btn clickable"
+                        onClick={() => setLightboxItem(item)}
+                        aria-label={`Preview ${item.title}`}
+                      >
+                        <pre className="media-text-preview">{textPreview.text.slice(0, 600)}</pre>
+                      </button>
+                    ) : (
+                      <div className="media-placeholder">
+                        {item.driveFileId
+                          ? auth?.hasAccessToken
+                            ? "Loading text…"
+                            : "Connect Drive to load text file"
+                          : "Text cached pending"}
                       </div>
                     )}
                   </div>
@@ -382,7 +462,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
                   <div className="media-card-body">
                     <div className="media-card-title">{item.title}</div>
                     <div className="media-card-meta">
-                      <span>{item.kind === "audio" ? "Audio" : "Image"}</span>
+                      <span>{item.kind === "audio" ? "Audio" : item.kind === "text" ? "Text" : "Image"}</span>
                       <span>· {formatBytes(item.size)}</span>
                       {item.durationSeconds ? <span>· {formatDuration(item.durationSeconds)}</span> : null}
                       <span>
@@ -412,6 +492,15 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
 
                 <div className="media-card-actions">
                   <CopyButton text={item.driveUrl || item.driveRoute} label="Copy route" />
+                  {item.kind === "text" && textPreview && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => setLightboxItem(item)}
+                    >
+                      View
+                    </button>
+                  )}
                   {item.uploadStatus !== "uploaded" && (
                     <button
                       type="button"
@@ -467,10 +556,33 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
                 ×
               </button>
             </div>
-            {previewUrls[lightboxItem.id] && (
-              <img src={previewUrls[lightboxItem.id]} alt={lightboxItem.title} className="media-lightbox-img" />
+            {lightboxItem.kind === "text" ? (
+              <>
+                {textPreviews[lightboxItem.id]?.truncated && (
+                  <p className="media-drive-state" style={{ margin: "0 0 6px" }}>
+                    Showing first 60,000 characters. Use Download for the full file.
+                  </p>
+                )}
+                <pre className="media-lightbox-text">
+                  {textPreviews[lightboxItem.id]?.text ?? "Text preview unavailable offline."}
+                </pre>
+              </>
+            ) : (
+              previewUrls[lightboxItem.id] && (
+                <img src={previewUrls[lightboxItem.id]} alt={lightboxItem.title} className="media-lightbox-img" />
+              )
             )}
             <div className="panel-foot-row">
+              {lightboxItem.kind === "text" && textPreviews[lightboxItem.id] && (
+                <CopyButton text={textPreviews[lightboxItem.id].text} label="Copy text" />
+              )}
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => void handleDownloadItem(lightboxItem)}
+              >
+                Download
+              </button>
               <button type="button" className="btn-secondary btn-small clickable" onClick={() => setLightboxItem(null)}>
                 Close
               </button>

@@ -223,4 +223,74 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(searchInput).not.toBeNull();
     expect(document.activeElement).not.toBe(searchInput);
   });
+
+  it("supports multiselect checkboxes and bulk deletion in Manage workspaces", async () => {
+    const alpha = await createWorkspace("Alpha");
+    const beta = await createWorkspace("Beta");
+    await createWorkspace("Gamma");
+    expect(alpha.id).toBeTruthy();
+
+    await renderNode(
+      <>
+        <WorkspaceSwitcher onChanged={() => {}} />
+        <ToastContainer />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>("button.workspace-trigger")!.click();
+    });
+    const manageBtn = [...host!.querySelectorAll("button")].find((b) =>
+      b.textContent?.trim() === "Manage workspaces"
+    );
+    expect(manageBtn).toBeDefined();
+    await act(async () => {
+      manageBtn!.click();
+    });
+
+    // Main (Global) cannot be selected/deleted; custom workspaces get checkboxes.
+    expect(host!.querySelector('input[aria-label="Select Main"]')).toBeNull();
+    const checkAlpha = host!.querySelector<HTMLInputElement>('input[aria-label="Select Alpha"]');
+    const checkBeta = host!.querySelector<HTMLInputElement>('input[aria-label="Select Beta"]');
+    const checkGamma = host!.querySelector<HTMLInputElement>('input[aria-label="Select Gamma"]');
+    expect(checkAlpha).not.toBeNull();
+    expect(checkBeta).not.toBeNull();
+    expect(checkGamma).not.toBeNull();
+
+    await act(async () => {
+      checkAlpha!.click();
+      checkGamma!.click();
+    });
+
+    const bulkBtn = [...host!.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Delete selected (2)")
+    ) as HTMLButtonElement | undefined;
+    expect(bulkBtn).toBeDefined();
+    expect(bulkBtn!.disabled).toBe(false);
+
+    await act(async () => {
+      bulkBtn!.click();
+    });
+
+    const confirmDialog = host!.querySelector('[role="dialog"][aria-label="Delete 2 workspaces?"]');
+    expect(confirmDialog).not.toBeNull();
+    const confirmBtn = [...confirmDialog!.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Delete 2"
+    );
+    await act(async () => {
+      confirmBtn!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 80));
+    });
+
+    const { listWorkspaces, getActiveWorkspaceId } = await import("../../data/workspaceState");
+    const remainingNames = listWorkspaces().map((w) => w.name);
+    expect(remainingNames).toEqual(["Main", "Beta"]);
+    expect(remainingNames).not.toContain("Alpha");
+    expect(remainingNames).not.toContain("Gamma");
+    expect(beta.id).toBeTruthy();
+    expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+  });
 });

@@ -7,6 +7,7 @@ import { getAIApiKey, getAIProvider, setAIApiKey, setAIProvider } from "../setti
 import {
   createWorkspace,
   deleteWorkspace,
+  deleteWorkspaces,
   getActiveWorkspaceId,
   listWorkspaces,
   renameWorkspace,
@@ -56,6 +57,19 @@ describe("workspaces", () => {
 
     await deleteWorkspace(ws.id);
     expect(listWorkspaces().some((w) => w.id === ws.id)).toBe(false);
+    expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+  });
+
+  it("bulk deletes multiple selected workspaces while protecting Main", async () => {
+    const w1 = await createWorkspace("One");
+    const w2 = await createWorkspace("Two");
+    const w3 = await createWorkspace("Three");
+    expect(getActiveWorkspaceId()).toBe(w3.id);
+
+    const count = await deleteWorkspaces([DEFAULT_WORKSPACE_ID, w1.id, w3.id]);
+    expect(count).toBe(2);
+    expect(listWorkspaces().map((w) => w.name)).toEqual(["Main", "Two"]);
+    expect(w2.id).toBeTruthy();
     expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
   });
 

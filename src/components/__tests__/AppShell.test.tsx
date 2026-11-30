@@ -132,7 +132,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(menu!.textContent).toContain("Settings");
     expect(menu!.textContent).toContain("Upload JSON");
     expect(menu!.textContent).toContain("Start afresh");
-    expect(menu!.textContent).toMatch(/Online|Offline/);
+    expect(menu!.textContent).toMatch(/Sync: (Local only|Synced|Pending sync|Syncing…|Sync offline|Sync paused|Sync conflict|Sync error)/);
     const exitBtn = [...menu!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Exit");
     expect(exitBtn).toBeDefined();
 

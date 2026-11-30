@@ -6,11 +6,13 @@ import { exportSnapshot } from "../../sync/snapshot";
 import {
   cacheMediaBlob,
   createMediaFromFile,
+  getCachedMediaBlob,
   inferMediaKind,
   listMediaItems,
   loadMediaPreviewBlob,
   MAX_CACHED_MEDIA_BLOBS,
   pruneMediaBlobCache,
+  readTextBlobPreview,
   uploadMediaItemToDrive,
 } from "../media";
 
@@ -29,14 +31,34 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     vi.restoreAllMocks();
   });
 
-  it("infers image and audio kinds accurately and rejects unsupported files", async () => {
+  it("infers image, audio, and text kinds accurately and rejects unsupported binary files", async () => {
     expect(inferMediaKind({ type: "image/webp", name: "photo.webp" })).toBe("image");
     expect(inferMediaKind({ type: "", name: "voice-memo.mp3" })).toBe("audio");
-    expect(inferMediaKind({ type: "text/plain", name: "readme.txt" })).toBeNull();
+    expect(inferMediaKind({ type: "text/plain", name: "readme.txt" })).toBe("text");
+    expect(inferMediaKind({ type: "", name: "notes.md" })).toBe("text");
+    expect(inferMediaKind({ type: "application/octet-stream", name: "deploy.sh" })).toBe("text");
+    expect(inferMediaKind({ type: "text/html", name: "page.html" })).toBe("text");
+    expect(inferMediaKind({ type: "", name: "sheet.csv" })).toBe("text");
+    expect(inferMediaKind({ type: "", name: ".env.local" })).toBe("text");
+    expect(inferMediaKind({ type: "application/octet-stream", name: "installer.exe" })).toBeNull();
 
     await expect(
-      createMediaFromFile(new File(["hello"], "readme.txt", { type: "text/plain" }))
+      createMediaFromFile(new File([new Uint8Array([0x4d, 0x5a])], "installer.exe", { type: "application/octet-stream" }))
     ).rejects.toThrow("Unsupported file type");
+
+    const mdItem = await createMediaFromFile(new File(["# Title\nBody"], "notes.md", { type: "" }));
+    expect(mdItem.kind).toBe("text");
+    expect(mdItem.mimeType).toBe("text/markdown");
+    expect(mdItem.driveRoute).toBe("panga/media/notes.md");
+
+    const shItem = await createMediaFromFile(new File(["#!/bin/sh\necho hi"], "deploy.sh", { type: "" }));
+    expect(shItem.kind).toBe("text");
+    expect(shItem.mimeType).toBe("application/x-sh");
+
+    const blob = await getCachedMediaBlob(shItem.id);
+    expect(blob).not.toBeNull();
+    const preview = await readTextBlobPreview(blob!, 8);
+    expect(preview).toEqual({ text: "#!/bin/s", truncated: true });
   });
 
   it("stores only lightweight metadata & Drive route in JSON snapshots while caching binary preview locally", async () => {

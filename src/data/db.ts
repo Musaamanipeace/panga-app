@@ -420,7 +420,7 @@ export interface PdfDoc {
   updatedAt: number;
 }
 
-export type MediaKind = "image" | "audio";
+export type MediaKind = "image" | "audio" | "text";
 
 /** Light media route saved in JSON & synced with Google Drive (never embeds binary data). */
 export interface MediaItem {
@@ -449,6 +449,7 @@ export interface MediaBlobCache {
   mimeType: string;
   size: number;
   blob: Blob;
+  bytes?: Uint8Array;
   updatedAt: number;
 }
 

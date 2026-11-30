@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createWorkspace,
   deleteWorkspace,
+  deleteWorkspaces,
   formatWorkspaceLabel,
   getActiveWorkspace,
   listWorkspaces,
@@ -13,7 +14,7 @@ import {
 } from "../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../data/workspaceState";
 import { DEFAULT_TEMPLATE_DEFS, ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
-import { confirmDelete, showToast } from "./ui";
+import { confirmAction, confirmDelete, showToast } from "./ui";
 
 interface TreeRow {
   workspace: WorkspaceInfo;
@@ -73,6 +74,8 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   const [newTemplateId, setNewTemplateId] = useState<"" | WorkspaceTemplateId>("");
   const [creating, setCreating] = useState(false);
   const [restoring, setRestoring] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [, bump] = useState(0);
@@ -102,6 +105,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     setSwitcherOpen(false);
     setAddOpen(false);
     setManaging(false);
+    setSelectedIds(new Set());
     setNewName("");
     setNewParentId("");
     setNewTemplateId("");
@@ -182,8 +186,58 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     }
     const wasActive = id === active.id;
     await deleteWorkspace(id);
+    setSelectedIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
     if (wasActive) onChanged();
     bump((n) => n + 1);
+  }
+
+  function toggleSelected(id: string) {
+    if (id === DEFAULT_WORKSPACE_ID) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function handleBulkDelete() {
+    const targets = workspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID && selectedIds.has(w.id));
+    if (targets.length === 0 || bulkDeleting) return;
+    const confirmed =
+      targets.length === 1
+        ? await confirmDelete({
+            kind: "workspace",
+            name: targets[0].name,
+            detail: "All of its tasks, notes, links, media links, and clips are removed. Your reminders and AI keys are not affected.",
+          })
+        : await confirmAction({
+            title: `Delete ${targets.length} workspaces?`,
+            message: `Delete ${targets.map((w) => w.name).join(", ")}? All of their tasks, notes, links, media links, and clips are removed. Your reminders and AI keys are not affected.`,
+            confirmLabel: `Delete ${targets.length}`,
+            cancelLabel: "Cancel",
+            danger: true,
+          });
+    if (!confirmed) return;
+    setBulkDeleting(true);
+    try {
+      const activeDeleted = targets.some((w) => w.id === active.id);
+      const count = await deleteWorkspaces(targets.map((w) => w.id));
+      setSelectedIds(new Set());
+      if (activeDeleted) onChanged();
+      bump((n) => n + 1);
+      showToast(
+        count === 1 ? `Deleted workspace "${targets[0].name}".` : `Deleted ${count} workspaces.`,
+        "info"
+      );
+    } finally {
+      setBulkDeleting(false);
+    }
   }
 
   async function handleRestoreTemplates() {
@@ -232,6 +286,22 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   }
 
   const nonMainWorkspaces = workspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID);
+  const deletableFiltered = filtered.filter(({ workspace }) => workspace.id !== DEFAULT_WORKSPACE_ID);
+  const selectedDeletableIds = nonMainWorkspaces.filter((w) => selectedIds.has(w.id)).map((w) => w.id);
+  const allFilteredSelected =
+    deletableFiltered.length > 0 && deletableFiltered.every(({ workspace }) => selectedIds.has(workspace.id));
+
+  function toggleSelectAllFiltered() {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (allFilteredSelected) {
+        for (const { workspace } of deletableFiltered) next.delete(workspace.id);
+      } else {
+        for (const { workspace } of deletableFiltered) next.add(workspace.id);
+      }
+      return next;
+    });
+  }
 
   return (
     <div className="workspace-bar" ref={wrapRef}>
@@ -301,7 +371,12 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
               className={`workspace-item clickable${managing ? " workspace-item-on" : ""}`}
               role="menuitem"
               aria-pressed={managing}
-              onClick={() => setManaging((m) => !m)}
+              onClick={() => {
+                setManaging((m) => {
+                  if (m) setSelectedIds(new Set());
+                  return !m;
+                });
+              }}
             >
               {managing ? "Done managing" : "Manage workspaces"}
             </button>
@@ -315,6 +390,27 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
               >
                 {restoring ? "Restoring…" : "Restore default templates"}
               </button>
+            )}
+            {managing && deletableFiltered.length > 0 && (
+              <div className="workspace-bulk-bar">
+                <label className="workspace-select-all">
+                  <input
+                    type="checkbox"
+                    aria-label="Select all workspaces"
+                    checked={allFilteredSelected}
+                    onChange={toggleSelectAllFiltered}
+                  />
+                  <span>Select all ({deletableFiltered.length})</span>
+                </label>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable workspace-delete"
+                  disabled={selectedDeletableIds.length === 0 || bulkDeleting}
+                  onClick={() => void handleBulkDelete()}
+                >
+                  {bulkDeleting ? "Deleting…" : `Delete selected (${selectedDeletableIds.length})`}
+                </button>
+              </div>
             )}
           </div>
           <ul className="workspace-list">
@@ -330,6 +426,15 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                 {managing ? (
                   <div className="workspace-manage-item">
                     <div className="workspace-manage-top">
+                      {w.id !== DEFAULT_WORKSPACE_ID && (
+                        <input
+                          type="checkbox"
+                          className="workspace-select-check"
+                          aria-label={`Select ${w.name}`}
+                          checked={selectedIds.has(w.id)}
+                          onChange={() => toggleSelected(w.id)}
+                        />
+                      )}
                       <input
                         className="workspace-rename"
                         defaultValue={w.name}

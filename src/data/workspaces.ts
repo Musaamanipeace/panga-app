@@ -2,7 +2,7 @@
 // Workspace switching. Each workspace is its own IndexedDB under the same account;
 // BYOK credentials live in the account-level store, so they are untouched by switches.
 
-import { db, switchWorkspaceDb } from "./db";
+import { db, notifyLocalDataMutated, switchWorkspaceDb } from "./db";
 import {
   getAllAccountSettings,
   isAccountSettingKey,
@@ -102,4 +102,38 @@ export async function deleteWorkspace(id: string): Promise<void> {
   } catch (e) {
     console.warn("deleteWorkspace error:", e);
   }
+  notifyLocalDataMutated();
+}
+
+/** Deletes multiple non-default workspaces and their databases cleanly in one batch. */
+export async function deleteWorkspaces(ids: string[]): Promise<number> {
+  const uniqueIds = [...new Set(ids)].filter((id) => id !== DEFAULT_WORKSPACE_ID);
+  if (uniqueIds.length === 0) return 0;
+
+  if (uniqueIds.includes(getActiveWorkspaceId())) {
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+  }
+
+  const userId = getSessionUserId();
+  const base = userId ? `panga-db-${userId}` : "panga-db-guest";
+  let deleted = 0;
+
+  for (const id of uniqueIds) {
+    if (!listWorkspaces().some((w) => w.id === id)) continue;
+    removeWorkspaceEntry(id);
+    try {
+      await Dexie.delete(`${base}${workspaceDbSuffix(id)}`);
+    } catch (e) {
+      console.warn("deleteWorkspaces error:", e);
+    }
+    deleted++;
+  }
+
+  if (deleted > 0) {
+    notifyLocalDataMutated();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    }
+  }
+  return deleted;
 }

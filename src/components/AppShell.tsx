@@ -19,6 +19,7 @@ import { stopSpeaking } from "../speech/tts";
 import { SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
 import { useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { useSyncIndicator } from "../sync/syncStatus";
 import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { startReminderScheduler } from "../data/reminders";
 import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data/dailyInsights";
@@ -32,12 +33,12 @@ export default function AppShell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [theme, setThemeState] = useState<ThemeId>(() => getTheme());
-  const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const drive = useGoogleDriveSync({ enableAutoSync: true });
+  const sync = useSyncIndicator();
 
   useEffect(() => {
     let cancelled = false;
@@ -75,17 +76,6 @@ export default function AppShell() {
   useEffect(() => {
     stopSpeaking();
   }, [location.pathname]);
-
-  useEffect(() => {
-    const goOnline = () => setOnline(true);
-    const goOffline = () => setOnline(false);
-    window.addEventListener("online", goOnline);
-    window.addEventListener("offline", goOffline);
-    return () => {
-      window.removeEventListener("online", goOnline);
-      window.removeEventListener("offline", goOffline);
-    };
-  }, []);
 
   // Global keyboard shortcuts across tabs, search, and the shortcuts popover.
   useEffect(() => {
@@ -336,8 +326,8 @@ export default function AppShell() {
               >
                 Privacy Policy
               </a>
-              <div className="header-menu-status" aria-live="polite">
-                {online ? "Online" : "Offline"}
+              <div className="header-menu-status" aria-live="polite" title={sync.detail}>
+                Sync: {sync.label}
               </div>
               <div className="header-menu-install">
                 <InstallButton />
