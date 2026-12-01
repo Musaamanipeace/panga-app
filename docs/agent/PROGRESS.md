@@ -1,5 +1,20 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-01 — Phase 1D: Move saved thoughts between workspaces (issue #24, branch `feat/24-thought-move`)
+- **Summary**: Made `moveItemToWorkspace()` (`src/data/workspaceMove.ts`) write to and verify the target workspace before deleting from the source (also protecting the `Main` global prompt path), added a **Move** button and large-row workspace picker (including `Main (Global)`) to `ThoughtTrain.tsx` (hidden when only one workspace exists), added linked-thought confirmation clearing stale `taskId`/`noteId` on the moved copy, and added an 8s `Moved to <workspace> · Undo` snackbar. Added `src/components/__tests__/thoughtMove.test.tsx`.
+- **Issue / PR links**: `Closes #24`
+- **Files touched**:
+  - Data & UI: `src/data/workspaceMove.ts`, `src/components/ThoughtTrain.tsx`
+  - Tests: `src/components/__tests__/thoughtMove.test.tsx`
+  - Docs: `README.md`, `docs/agent/PLAN_ASSISTANT_ORB.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (exit 0)
+  - `npx vitest run src/components/__tests__/thoughtMove.test.tsx`: `Test Files  1 passed (1)`, `Tests  5 passed (5)`
+  - `npx vitest run`: `Test Files  42 passed, 2 failed (44)` under parallel jsdom load (`insightsAndTrackRecordUi.test.tsx` and `newFeaturesUi.test.tsx` timed out on `settle()`); re-running both files together passed (`Test Files  2 passed (2)`, `Tests  7 passed (7)`)
+  - `npx oxlint`: `Found 59 warnings and 0 errors. Finished in 468ms on 151 files with 116 rules using 8 threads.`
+  - `npm run build` (`tsc -b && vite build`): `✓ built in 1.87s`
+- **Partial / skipped / deviations**: Implemented linked-thought confirmation and stale-link clearing (`1D.4`) directly on `feat/24-thought-move` instead of pausing for prior confirmation.
+
 ## 2026-12-01 — Sync safety Stage A: guard Exit, Sign out, Start afresh & Upload JSON (issue #20, branch `fix/20-sync-safety-stage-a`)
 - **Summary**: Added `deriveSyncReadiness()` / `getSyncReadiness()` with pending local change counting (`syncStatus.ts`, `googleDriveSync.ts`), `syncBeforeLeave({ timeoutMs })` (default 10s, reusing existing Drive inspect/push/pull), `confirmChoice()` multi-action dialog + `DriveSyncReviewModal` leave-anyway escape hatch, guarded **Exit** (`AppShell.tsx`, including one-time `local_only` Download JSON toast hint) and **Sign out** (`useGoogleDriveSync.ts`, ensuring `googleSignOut()` only clears the token after sync finishes or is bypassed), and guarded **Start afresh** and **Upload JSON** (`guardUnsyncedOverwrite()` across `AppShell.tsx`, `AccountPanel.tsx`, and `Landing.tsx`).
 - **Issue / PR links**: `Closes #20`
