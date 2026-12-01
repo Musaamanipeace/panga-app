@@ -1,5 +1,19 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-01 — Assistant Phase 1 quick fixes (issue #18, branch `fix/18-assistant-quick-fixes`)
+- **Summary**: Fixed the four Assistant bugs without changing agent behavior: kept failed user messages visible with inline `Failed · Retry · Edit` (no duplicate user message on Retry, Edit restores text to composer, input cleared only after DB persistence), added `Copy` button under every assistant reply (`Copied` confirmation), replaced the permanent undo strip and duplicate Undo toast with one 8s auto-dismissing/swipeable Undo snackbar for the latest batch + 24h `History → Activity` with `Undo` and `Clear`, and decluttered the panel to a single-row header (`Assistant`, `History`, `New`, `×`), no duplicate bottom Close footer, one scroll area, and bottom-pinned composer.
+- **Issue / PR links**: `Closes #18`
+- **Files touched**:
+  - UI & styles: `src/components/AssistantPanel.tsx`, `src/index.css`
+  - Tests: `src/components/__tests__/AssistantPanel.test.tsx`, `src/components/__tests__/layoutRegression.test.tsx`
+  - Docs: `docs/agent/PLAN_ASSISTANT_ORB.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/USER_RULES.md`, `docs/agent/DECISIONS.md`
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (exit 0)
+  - `npx vitest run`: `Test Files  41 passed (41)`, `Tests  210 passed (210)` (`Duration  67.07s`)
+  - `npx oxlint`: `Found 50 warnings and 0 errors. Finished in 204ms on 148 files with 116 rules using 8 threads.`
+  - `npm run build` (`tsc -b && vite build`): `✓ built in 1.43s`
+- **Partial / skipped / deviations**: none.
+
 ## 2026-12-01 — Actionable Sync status button on Home and in Menu
 - **Summary**: Converted the static `Sync` status indicator on Home (`.pg-connection-status`) and inside `AppShell` Menu (`Sync: <label>`) into actionable buttons backed by `useGoogleDriveSync().syncNow()` so pressing it signs in/reconnects if paused, pushes local changes, pulls remote updates, opens `DriveSyncReviewModal` on conflicts, or confirms Drive is up to date. Also fixed a tight 80ms wait in `insightsAndTrackRecordUi.test.tsx`.
 - **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).
