@@ -6,6 +6,7 @@ import { getGoogleAuthState, subscribeGoogleAuth, type GoogleAuthState } from ".
 import {
   getDriveSyncBaseline,
   getLastLocalMutationAt,
+  getPendingLocalChangesCount,
   type DriveSyncBaseline,
   type DriveSyncStatus,
 } from "./googleDriveSync";
@@ -155,6 +156,96 @@ export function getSyncIndicator(): SyncIndicator {
     baseline,
     lastLocalMutationAt,
     runtime,
+  });
+}
+
+export type SyncReadinessStatus = "synced" | "dirty" | "blocked" | "local_only";
+
+export type SyncReadinessReason =
+  | "synced"
+  | "dirty"
+  | "offline"
+  | "needs_auth"
+  | "error"
+  | "conflict"
+  | "local_only";
+
+export interface SyncReadiness {
+  status: SyncReadinessStatus;
+  waitingChanges: number;
+  reason: SyncReadinessReason;
+}
+
+export function deriveSyncReadiness(params: {
+  auth: GoogleAuthState;
+  online: boolean;
+  baseline: DriveSyncBaseline | null;
+  lastLocalMutationAt: number;
+  runtime: DriveSyncRuntime;
+  pendingChanges: number;
+}): SyncReadiness {
+  const { auth, online, baseline, lastLocalMutationAt, runtime: rt, pendingChanges } = params;
+  const indicator = deriveSyncIndicator({
+    auth,
+    online,
+    baseline,
+    lastLocalMutationAt,
+    runtime: rt,
+  });
+
+  if (indicator.state === "local") {
+    return { status: "local_only", waitingChanges: 0, reason: "local_only" };
+  }
+
+  const baselineSyncedMs = baseline?.lastSyncedAt ? Date.parse(baseline.lastSyncedAt) || 0 : 0;
+  const hasLocalDirtySignal =
+    rt.reportStatus === "local_ahead" ||
+    rt.reportStatus === "no_remote" ||
+    !baseline ||
+    lastLocalMutationAt > baselineSyncedMs ||
+    pendingChanges > 0;
+  const waitingChanges = hasLocalDirtySignal ? Math.max(1, pendingChanges) : 0;
+
+  if (indicator.state === "paused") {
+    return { status: "blocked", waitingChanges, reason: "needs_auth" };
+  }
+  if (indicator.state === "offline") {
+    return { status: "blocked", waitingChanges, reason: "offline" };
+  }
+  if (indicator.state === "error") {
+    return { status: "blocked", waitingChanges, reason: "error" };
+  }
+  if (indicator.state === "conflict") {
+    return { status: "blocked", waitingChanges: Math.max(1, pendingChanges), reason: "conflict" };
+  }
+  if (indicator.state === "syncing") {
+    return hasLocalDirtySignal
+      ? { status: "dirty", waitingChanges, reason: "dirty" }
+      : { status: "synced", waitingChanges: 0, reason: "synced" };
+  }
+  if (indicator.state === "pending" || hasLocalDirtySignal) {
+    if (rt.reportStatus === "remote_ahead" && !hasLocalDirtySignal) {
+      return { status: "synced", waitingChanges: 0, reason: "synced" };
+    }
+    return { status: "dirty", waitingChanges, reason: "dirty" };
+  }
+
+  return { status: "synced", waitingChanges: 0, reason: "synced" };
+}
+
+export function getSyncReadiness(): SyncReadiness {
+  const auth = getGoogleAuthState();
+  const online = typeof navigator !== "undefined" ? navigator.onLine : true;
+  const baseline = getDriveSyncBaseline(auth.user?.uid);
+  const lastLocalMutationAt = getLastLocalMutationAt();
+  const pendingChanges = getPendingLocalChangesCount();
+  return deriveSyncReadiness({
+    auth,
+    online,
+    baseline,
+    lastLocalMutationAt,
+    runtime,
+    pendingChanges,
   });
 }
 

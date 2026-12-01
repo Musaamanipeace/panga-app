@@ -22,6 +22,7 @@ const DRIVE_FILES_API = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3/files";
 const BASELINE_STORAGE_KEY = "panga_drive_sync_baseline";
 const LOCAL_MUTATION_STORAGE_KEY = "panga_drive_local_mutation_at";
+const PENDING_CHANGES_STORAGE_KEY = "panga_drive_pending_changes";
 
 export interface DriveFileMeta {
   id: string;
@@ -99,6 +100,7 @@ export function getDriveSyncBaseline(uid?: string | null): DriveSyncBaseline | n
 export function saveDriveSyncBaseline(baseline: DriveSyncBaseline): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   localStorage.setItem(baselineKey(baseline.uid), JSON.stringify(baseline));
+  clearPendingLocalChanges();
 }
 
 export function clearDriveSyncBaseline(uid?: string | null): void {
@@ -109,6 +111,19 @@ export function clearDriveSyncBaseline(uid?: string | null): void {
 export function markLocalMutation(): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   localStorage.setItem(LOCAL_MUTATION_STORAGE_KEY, String(Date.now()));
+  const next = getPendingLocalChangesCount() + 1;
+  localStorage.setItem(PENDING_CHANGES_STORAGE_KEY, String(next));
+}
+
+export function getPendingLocalChangesCount(): number {
+  if (typeof window === "undefined" || !window.localStorage) return 0;
+  const raw = Number(localStorage.getItem(PENDING_CHANGES_STORAGE_KEY) || "0");
+  return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+}
+
+export function clearPendingLocalChanges(): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  localStorage.removeItem(PENDING_CHANGES_STORAGE_KEY);
 }
 
 export function getLastLocalMutationAt(): number {

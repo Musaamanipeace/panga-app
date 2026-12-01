@@ -12,14 +12,14 @@ import { pasteWithFeedback } from "./quickPaste";
 import { migrateStash } from "../data/clips";
 import { clearAllLocalData } from "../data/db";
 import { exitToLanding, resetGuestSession } from "../auth/session";
-import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
+import { downloadSnapshot, importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { notifyWorkspaceUpdated } from "../ai/agent";
-import { confirmAction, showToast } from "./ui";
+import { confirmAction, confirmChoice, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
 import { HOME_TABS, SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
-import { useGoogleDriveSync } from "../sync/useGoogleDriveSync";
-import { useSyncIndicator } from "../sync/syncStatus";
+import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
 import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { startReminderScheduler } from "../data/reminders";
 import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data/dailyInsights";
@@ -32,6 +32,7 @@ export default function AppShell() {
   const [tabsOpen, setTabsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [pendingExitAfterModal, setPendingExitAfterModal] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [theme, setThemeState] = useState<ThemeId>(() => getTheme());
   const tabsRef = useRef<HTMLDivElement>(null);
@@ -157,14 +158,93 @@ export default function AppShell() {
     return () => document.removeEventListener("mousedown", onPointerDown);
   }, [tabsOpen, shortcutsOpen, menuOpen]);
 
-  function handleExit() {
-    setMenuOpen(false);
+  const finishExit = useCallback(() => {
+    setPendingExitAfterModal(false);
     exitToLanding();
     navigate("/", { replace: true });
+  }, [navigate]);
+
+  async function handleExit() {
+    setMenuOpen(false);
+    const readiness = getSyncReadiness();
+
+    if (readiness.status === "local_only") {
+      try {
+        if (!localStorage.getItem("panga_local_exit_hint_seen")) {
+          localStorage.setItem("panga_local_exit_hint_seen", "1");
+          showToast(
+            "Saved on this device only — nothing is backed up to Google Drive.",
+            "info",
+            5000,
+            { label: "Download JSON", onClick: () => void downloadSnapshot() }
+          );
+        }
+      } catch {
+        // Ignore storage errors for the one-time hint
+      }
+      finishExit();
+      return;
+    }
+
+    if (readiness.status === "synced") {
+      finishExit();
+      return;
+    }
+
+    let conflictDetected = readiness.reason === "conflict";
+    if (readiness.status === "dirty") {
+      showToast("Saving to Google Drive...", "info");
+      const outcome = await drive.syncBeforeLeave();
+      if (outcome === "done") {
+        finishExit();
+        return;
+      }
+      if (outcome === "conflict") {
+        conflictDetected = true;
+      }
+    }
+
+    if (conflictDetected) {
+      setPendingExitAfterModal(true);
+      if (drive.report) {
+        drive.setModalOpen(true);
+      } else {
+        await drive.openSyncReview();
+      }
+      return;
+    }
+
+    const latest = getSyncReadiness();
+    const count = Math.max(1, latest.waitingChanges || readiness.waitingChanges);
+    const choice = await confirmChoice<"download" | "leave" | "stay">({
+      title: "Changes not backed up to Drive",
+      message: `${count} change${count === 1 ? "" : "s"} aren't backed up to Drive yet.`,
+      choices: [
+        { value: "download", label: "Download JSON backup" },
+        { value: "leave", label: "Exit anyway (kept on this device)", danger: true },
+        { value: "stay", label: "Stay", primary: true },
+      ],
+      cancelValue: "stay",
+    });
+
+    if (choice === "download") {
+      await downloadSnapshot();
+      showToast("JSON backup downloaded.", "success");
+      return;
+    }
+    if (choice === "leave") {
+      finishExit();
+    }
   }
 
   async function handleMenuUploadJson(file: File) {
     try {
+      const ok = await guardUnsyncedOverwrite({
+        title: "Replace unsynced local data?",
+        detail: "Uploading a JSON backup will replace your current local data.",
+        proceedLabel: "Upload anyway",
+      });
+      if (!ok) return;
       const snapshot = await readSnapshotFile(file);
       await importSnapshot(snapshot);
       notifyWorkspaceUpdated();
@@ -178,14 +258,24 @@ export default function AppShell() {
 
   async function handleMenuStartAfresh() {
     setMenuOpen(false);
-    const confirmed = await confirmAction({
-      title: "Start afresh?",
-      message: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device, in every workspace.",
-      confirmLabel: "Start afresh",
-      cancelLabel: "Cancel",
-      danger: true,
-    });
-    if (!confirmed) return;
+    const readiness = getSyncReadiness();
+    if (readiness.status === "dirty" || readiness.status === "blocked") {
+      const ok = await guardUnsyncedOverwrite({
+        title: "Start afresh?",
+        detail: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device, in every workspace.",
+        proceedLabel: "Start afresh anyway",
+      });
+      if (!ok) return;
+    } else {
+      const confirmed = await confirmAction({
+        title: "Start afresh?",
+        message: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device, in every workspace.",
+        confirmLabel: "Start afresh",
+        cancelLabel: "Cancel",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
 
     try {
       await clearAllLocalData();
@@ -428,7 +518,7 @@ export default function AppShell() {
                 type="button"
                 className="header-menu-item header-menu-danger clickable"
                 role="menuitem"
-                onClick={handleExit}
+                onClick={() => void handleExit()}
               >
                 Exit
               </button>
@@ -495,24 +585,42 @@ export default function AppShell() {
         report={drive.report}
         busy={drive.busy}
         accountEmail={drive.auth.user?.email}
+        leaveActionLabel={pendingExitAfterModal ? "Exit anyway" : drive.leaveActionLabel}
+        onLeaveAnyway={
+          pendingExitAfterModal
+            ? () => {
+                drive.setModalOpen(false);
+                finishExit();
+              }
+            : drive.onLeaveAnyway
+        }
         onMerge={() => {
           void drive.handleMerge().then((ok) => {
             if (ok) {
               notifyWorkspaceUpdated();
               setWorkspaceEpoch((n) => n + 1);
+              if (pendingExitAfterModal) finishExit();
             }
           });
         }}
-        onPushLocal={() => void drive.handlePushLocal()}
+        onPushLocal={() => {
+          void drive.handlePushLocal().then((ok) => {
+            if (ok && pendingExitAfterModal) finishExit();
+          });
+        }}
         onPullRemote={() => {
           void drive.handlePullRemote().then((ok) => {
             if (ok) {
               notifyWorkspaceUpdated();
               setWorkspaceEpoch((n) => n + 1);
+              if (pendingExitAfterModal) finishExit();
             }
           });
         }}
-        onClose={() => drive.setModalOpen(false)}
+        onClose={() => {
+          setPendingExitAfterModal(false);
+          drive.setModalOpen(false);
+        }}
       />
     </div>
   );
