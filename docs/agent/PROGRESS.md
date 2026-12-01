@@ -1,5 +1,19 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-01 — Sync safety Stage A: guard Exit, Sign out, Start afresh & Upload JSON (issue #20, branch `fix/20-sync-safety-stage-a`)
+- **Summary**: Added `deriveSyncReadiness()` / `getSyncReadiness()` with pending local change counting (`syncStatus.ts`, `googleDriveSync.ts`), `syncBeforeLeave({ timeoutMs })` (default 10s, reusing existing Drive inspect/push/pull), `confirmChoice()` multi-action dialog + `DriveSyncReviewModal` leave-anyway escape hatch, guarded **Exit** (`AppShell.tsx`, including one-time `local_only` Download JSON toast hint) and **Sign out** (`useGoogleDriveSync.ts`, ensuring `googleSignOut()` only clears the token after sync finishes or is bypassed), and guarded **Start afresh** and **Upload JSON** (`guardUnsyncedOverwrite()` across `AppShell.tsx`, `AccountPanel.tsx`, and `Landing.tsx`).
+- **Issue / PR links**: `Closes #20`
+- **Files touched**:
+  - Sync & UI: `src/sync/googleDriveSync.ts`, `src/sync/syncStatus.ts`, `src/sync/useGoogleDriveSync.ts`, `src/components/ui.tsx`, `src/components/DriveSyncReviewModal.tsx`, `src/components/AppShell.tsx`, `src/components/AccountPanel.tsx`, `src/pages/Landing.tsx`
+  - Tests: `src/sync/__tests__/syncReadiness.test.ts`, `src/sync/__tests__/syncBeforeLeave.test.tsx`
+  - Docs: `README.md`, `docs/agent/PLAN_ASSISTANT_ORB.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/DECISIONS.md`
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (exit 0)
+  - `npx vitest run`: `Test Files  43 passed (43)`, `Tests  221 passed (221)` (`Duration  76.67s`)
+  - `npx oxlint`: `Found 59 warnings and 0 errors. Finished in 318ms on 150 files with 116 rules using 8 threads.`
+  - `npm run build` (`tsc -b && vite build`): `✓ built in 1.63s`
+- **Partial / skipped / deviations**: none.
+
 ## 2026-12-01 — Assistant Phase 1 quick fixes (issue #18, branch `fix/18-assistant-quick-fixes`)
 - **Summary**: Fixed the four Assistant bugs without changing agent behavior: kept failed user messages visible with inline `Failed · Retry · Edit` (no duplicate user message on Retry, Edit restores text to composer, input cleared only after DB persistence), added `Copy` button under every assistant reply (`Copied` confirmation), replaced the permanent undo strip and duplicate Undo toast with one 8s auto-dismissing/swipeable Undo snackbar for the latest batch + 24h `History → Activity` with `Undo` and `Clear`, and decluttered the panel to a single-row header (`Assistant`, `History`, `New`, `×`), no duplicate bottom Close footer, one scroll area, and bottom-pinned composer.
 - **Issue / PR links**: `Closes #18`
