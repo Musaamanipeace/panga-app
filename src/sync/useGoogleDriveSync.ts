@@ -34,9 +34,124 @@ import {
 } from "./syncStatus";
 
 const AUTO_SYNC_DEBOUNCE_MS = 2200;
+export const DEFAULT_SYNC_BEFORE_LEAVE_TIMEOUT_MS = 10_000;
+
+export type SyncBeforeLeaveOutcome =
+  | "done"
+  | "conflict"
+  | "offline"
+  | "needsAuth"
+  | "error"
+  | "timeout";
 
 let sharedAutoSyncInFlight: Promise<void> | null = null;
 let sharedAutoSyncPendingAgain = false;
+
+async function executeSyncBeforeLeaveCore(): Promise<{
+  outcome: SyncBeforeLeaveOutcome;
+  report?: DriveSyncReport;
+  baseline?: DriveSyncBaseline | null;
+  errorMessage?: string;
+}> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { outcome: "offline" };
+  }
+
+  const auth = getGoogleAuthState();
+  if (!auth.user) {
+    return { outcome: "done" };
+  }
+  if (auth.needsAuth) {
+    return { outcome: "needsAuth" };
+  }
+
+  const token = await getDriveAccessToken();
+  if (!token) {
+    return { outcome: "needsAuth" };
+  }
+
+  setDriveSyncRuntime({ syncing: true, error: null });
+  try {
+    if (sharedAutoSyncInFlight) {
+      await sharedAutoSyncInFlight.catch(() => {});
+    }
+
+    await uploadPendingMediaToDrive(token).catch(() => {});
+    const rep = await inspectDriveSync(token, auth.user.uid);
+
+    if (rep.status === "no_remote" || rep.status === "local_ahead") {
+      const next = await pushSnapshotToDrive(token, {
+        uid: auth.user.uid,
+        fileId: rep.remoteFile?.id ?? null,
+        snapshot: rep.localSnapshot,
+      });
+      setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("panga-drive-sync-updated"));
+      }
+      return { outcome: "done", report: rep, baseline: next };
+    }
+
+    if (rep.status === "remote_ahead" && rep.remoteFile && rep.remoteSnapshot) {
+      const next = await pullSnapshotFromDrive({
+        uid: auth.user.uid,
+        remoteFile: rep.remoteFile,
+        remoteSnapshot: rep.remoteSnapshot,
+      });
+      setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("panga-drive-sync-updated"));
+      }
+      return { outcome: "done", report: rep, baseline: next };
+    }
+
+    if (rep.status === "conflict") {
+      setDriveSyncRuntime({ syncing: false, reportStatus: "conflict", error: null });
+      return { outcome: "conflict", report: rep };
+    }
+
+    setDriveSyncRuntime({ syncing: false, reportStatus: rep.status, error: null });
+    return { outcome: "done", report: rep };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : "Could not sync with Google Drive.";
+    setDriveSyncRuntime({ syncing: false, error: msg });
+    if (err instanceof DriveAuthExpiredError) {
+      return { outcome: "needsAuth", errorMessage: msg };
+    }
+    return { outcome: "error", errorMessage: msg };
+  } finally {
+    setDriveSyncRuntime({ syncing: false });
+  }
+}
+
+async function runSyncBeforeLeaveWithTimeout(opts?: { timeoutMs?: number }): Promise<{
+  outcome: SyncBeforeLeaveOutcome;
+  report?: DriveSyncReport;
+  baseline?: DriveSyncBaseline | null;
+  errorMessage?: string;
+}> {
+  const timeoutMs = opts?.timeoutMs ?? DEFAULT_SYNC_BEFORE_LEAVE_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<{ outcome: "timeout" }>((resolve) => {
+    timer = setTimeout(() => {
+      setDriveSyncRuntime({ syncing: false });
+      resolve({ outcome: "timeout" });
+    }, Math.max(0, timeoutMs));
+  });
+
+  try {
+    return await Promise.race([executeSyncBeforeLeaveCore(), timeoutPromise]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+export async function syncBeforeLeave(opts?: {
+  timeoutMs?: number;
+}): Promise<SyncBeforeLeaveOutcome> {
+  const res = await runSyncBeforeLeaveWithTimeout(opts);
+  return res.outcome;
+}
 
 export interface UseGoogleDriveSyncOptions {
   /** Only AppShell should pass true so background listeners run once app-wide. */
@@ -481,6 +596,23 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     showToast("Signed out of Google.", "info");
   }, []);
 
+  const hookSyncBeforeLeave = useCallback(
+    async (opts?: { timeoutMs?: number }): Promise<SyncBeforeLeaveOutcome> => {
+      setError(null);
+      setChecking(true);
+      try {
+        const res = await runSyncBeforeLeaveWithTimeout(opts);
+        if (res.report) setReport(res.report);
+        if (res.baseline !== undefined) setBaseline(res.baseline);
+        if (res.errorMessage) setError(res.errorMessage);
+        return res.outcome;
+      } finally {
+        setChecking(false);
+      }
+    },
+    []
+  );
+
   return {
     auth,
     report,
@@ -494,6 +626,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     refreshInspection,
     runQuietAutoSync,
     syncNow,
+    syncBeforeLeave: hookSyncBeforeLeave,
     openSyncReview,
     handleMerge,
     handlePushLocal,
