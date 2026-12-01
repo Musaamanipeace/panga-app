@@ -122,14 +122,18 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
 
     await act(async () => {
       workRow.click();
-      await new Promise((r) => setTimeout(r, 50));
     });
 
     // Source is empty, target has the thought, sync mutation fired
-    expect(await listThoughts()).toHaveLength(0);
-    const inWork = await readThoughtsFromWorkspace(work.id);
-    expect(inWork).toHaveLength(1);
-    expect(inWork[0].text).toBe("Move me to Work");
+    await vi.waitFor(
+      async () => {
+        expect(await listThoughts()).toHaveLength(0);
+        const inWork = await readThoughtsFromWorkspace(work.id);
+        expect(inWork).toHaveLength(1);
+        expect(inWork[0].text).toBe("Move me to Work");
+      },
+      { timeout: 3000 }
+    );
     expect(mutatedSpy).toHaveBeenCalled();
 
     // Snackbar shows Moved to Work + Undo
@@ -140,11 +144,15 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
     ) as HTMLButtonElement;
     await act(async () => {
       undoBtn.click();
-      await new Promise((r) => setTimeout(r, 50));
     });
 
-    expect(await listThoughts()).toHaveLength(1);
-    expect(await readThoughtsFromWorkspace(work.id)).toHaveLength(0);
+    await vi.waitFor(
+      async () => {
+        expect(await listThoughts()).toHaveLength(1);
+        expect(await readThoughtsFromWorkspace(work.id)).toHaveLength(0);
+      },
+      { timeout: 3000 }
+    );
     window.removeEventListener("panga-local-mutated", mutatedSpy);
   });
 
@@ -179,12 +187,16 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
 
     await act(async () => {
       mainRow.click();
-      await new Promise((r) => setTimeout(r, 50));
     });
 
-    expect(await listThoughts()).toHaveLength(0);
-    const inMain = await readThoughtsFromWorkspace(DEFAULT_WORKSPACE_ID);
-    expect(inMain.some((t) => t.text === "Return to Main")).toBe(true);
+    await vi.waitFor(
+      async () => {
+        expect(await listThoughts()).toHaveLength(0);
+        const inMain = await readThoughtsFromWorkspace(DEFAULT_WORKSPACE_ID);
+        expect(inMain.some((t) => t.text === "Return to Main")).toBe(true);
+      },
+      { timeout: 3000 }
+    );
   });
 
   it("confirms before moving a linked thought and clears stale taskId/noteId on the moved copy", async () => {
@@ -246,15 +258,17 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
     await db.open();
     const th = await addThought("Keep me safe");
 
-    const origPut = PangaDB.prototype.open;
+    const origOpen = PangaDB.prototype.open;
     let callCount = 0;
-    vi.spyOn(PangaDB.prototype, "open").mockImplementation(async function (this: PangaDB) {
+    vi.spyOn(PangaDB.prototype, "open").mockImplementation(function (this: PangaDB) {
       callCount++;
       // First open is source (or db is already open), target open fails
       if (this.name === getWorkspaceDbName(work.id)) {
-        throw new Error("Simulated target DB write failure");
+        return Promise.reject(new Error("Simulated target DB write failure")) as ReturnType<
+          typeof origOpen
+        >;
       }
-      return origPut.call(this);
+      return origOpen.call(this);
     });
 
     await expect(
