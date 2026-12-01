@@ -1804,8 +1804,50 @@ button:active,
   width: 420px;
   max-width: 95vw;
 }
+.assistant-header {
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.assistant-header-title {
+  margin: 0;
+  font-size: 16px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.assistant-header-actions {
+  flex-wrap: nowrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.assistant-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+.assistant-history-view {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.assistant-history-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+.assistant-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .assistant-log {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 12px;
   display: flex;
@@ -1819,6 +1861,48 @@ button:active,
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
+}
+.assistant-message-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+.assistant-message-fail-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  font-size: 12px;
+  opacity: 0.95;
+}
+.assistant-inline-action {
+  background: none;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.assistant-undo-snackbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+  font-size: 13px;
+  touch-action: pan-y;
+}
+.assistant-undo-snackbar-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .assistant-message-user {
   align-self: flex-end;
@@ -1865,10 +1949,9 @@ button:active,
 }
 .approval-box {
   background: var(--color-tint);
-  border-top: 1px solid #86efac;
+  border: 1px solid #86efac;
+  border-radius: var(--radius);
   padding: 12px 14px;
-  max-height: 180px;
-  overflow-y: auto;
 }
 .approval-box h3 {
   margin: 0 0 8px 0;

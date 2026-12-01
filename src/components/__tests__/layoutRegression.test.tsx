@@ -44,7 +44,7 @@ afterEach(async () => {
 });
 
 describe("Viewport, layout & z-index regressions", () => {
-  it("aligns the Assistant FAB tooltip inside the right viewport edge and places Close in the bottom footer", async () => {
+  it("aligns the Assistant FAB tooltip inside the right viewport edge and uses a single-row header without duplicate bottom Close", async () => {
     await mountNode(<AssistantPanel />);
     const fab = host.querySelector(".assistant-fab") as HTMLButtonElement | null;
     expect(fab).not.toBeNull();
@@ -55,10 +55,14 @@ describe("Viewport, layout & z-index regressions", () => {
     });
     const header = host.querySelector(".assistant-panel .drawer-header");
     const footer = host.querySelector(".assistant-panel .assistant-footer");
+    const tabsRow = host.querySelector(".assistant-panel .assistant-tabs");
     expect(header).not.toBeNull();
-    expect(footer).not.toBeNull();
-    expect(header!.textContent).not.toContain("Close");
-    expect(footer!.textContent).toContain("Close");
+    expect(footer).toBeNull();
+    expect(tabsRow).toBeNull();
+    expect(header!.textContent).toContain("Assistant");
+    expect(header!.textContent).toContain("History");
+    expect(header!.textContent).toContain("New");
+    expect(header!.querySelector('button[aria-label="Close assistant"]')).not.toBeNull();
   });
 
   it("renders HomeLinksTab with responsive split-pane classes and no fixed flex sidebar on outer root", async () => {

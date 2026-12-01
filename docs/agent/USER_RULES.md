@@ -69,3 +69,6 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 ## 2026-12-01 — Actionable sync status
 - "there is a synced status. it need be actionable. press it, and you can continue syncing."
+
+## 2026-12-01 — Assistant Phase 1: uncluttered screen & 24h Undo Activity
+- "proced with phase 1 with your recomendation, as slong as the screen is not declutered. id radher press a small button to access all my undoables" (24h Undo expiry in History → Activity, keeping the main assistant screen uncluttered).
