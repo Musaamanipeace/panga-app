@@ -506,13 +506,22 @@ export function CopyButton({
      if (!(await confirmAction({ title: "Replace data?", message: "…", confirmLabel: "Replace" }))) return;
 ------------------------------------------------------------------------- */
 
+interface ConfirmChoiceOption {
+  value: string;
+  label: string;
+  primary?: boolean;
+  danger?: boolean;
+}
+
 interface ConfirmRequest {
   title: string;
   message: ReactNode;
   confirmLabel: string;
   cancelLabel: string;
   danger: boolean;
-  resolve: (ok: boolean) => void;
+  choices?: ConfirmChoiceOption[];
+  cancelValue?: string;
+  resolve: (value: any) => void;
 }
 
 const confirmState: {
@@ -573,6 +582,28 @@ export function confirmDelete(opts: {
   });
 }
 
+/** Multi-choice confirmation dialog sharing ConfirmDialogHost. */
+export function confirmChoice<T extends string>(opts: {
+  title: string;
+  message: ReactNode;
+  choices: Array<{ value: T; label: string; primary?: boolean; danger?: boolean }>;
+  cancelValue: T;
+}): Promise<T> {
+  return new Promise<T>((resolve) => {
+    confirmState.queue.push({
+      title: opts.title,
+      message: opts.message,
+      confirmLabel: "",
+      cancelLabel: "",
+      danger: false,
+      choices: opts.choices,
+      cancelValue: opts.cancelValue,
+      resolve,
+    });
+    pumpConfirm();
+  });
+}
+
 export function ConfirmDialogHost() {
   const [, setTick] = useState(0);
   const confirmRef = useRef<HTMLButtonElement>(null);
@@ -588,11 +619,15 @@ export function ConfirmDialogHost() {
 
   const req = confirmState.current;
 
-  function close(ok: boolean) {
+  function close(result: boolean | string) {
     const r = confirmState.current;
     if (!r) return;
     confirmState.current = null;
-    r.resolve(ok);
+    if (r.choices) {
+      r.resolve(typeof result === "string" ? result : r.cancelValue);
+    } else {
+      r.resolve(Boolean(result));
+    }
     pumpConfirm();
   }
 
@@ -637,22 +672,49 @@ export function ConfirmDialogHost() {
         </div>
         <p style={{ margin: "0 0 20px 0", fontSize: 14, lineHeight: 1.5 }}>{req.message}</p>
         <div style={{ display: "flex", gap: 10, justifyContent: "flex-end", flexWrap: "wrap" }}>
-          <button type="button" className="btn-secondary btn-small clickable" onClick={() => close(false)}>
-            {req.cancelLabel}
-          </button>
-          <button
-            ref={confirmRef}
-            type="button"
-            className={req.danger ? "btn-danger btn-small clickable" : "btn-primary btn-small clickable"}
-            onClick={() => close(true)}
-            style={
-              req.danger
-                ? { background: "#dc2626", color: "#fff", border: "none", padding: "4px 12px", borderRadius: 4 }
-                : undefined
-            }
-          >
-            {req.confirmLabel}
-          </button>
+          {req.choices ? (
+            req.choices.map((c, idx) => (
+              <button
+                key={c.value}
+                ref={c.primary || idx === req.choices!.length - 1 ? confirmRef : undefined}
+                type="button"
+                className={
+                  c.danger
+                    ? "btn-danger btn-small clickable"
+                    : c.primary
+                      ? "btn-primary btn-small clickable"
+                      : "btn-secondary btn-small clickable"
+                }
+                onClick={() => close(c.value)}
+                style={
+                  c.danger
+                    ? { background: "#dc2626", color: "#fff", border: "none", padding: "4px 12px", borderRadius: 4 }
+                    : undefined
+                }
+              >
+                {c.label}
+              </button>
+            ))
+          ) : (
+            <>
+              <button type="button" className="btn-secondary btn-small clickable" onClick={() => close(false)}>
+                {req.cancelLabel}
+              </button>
+              <button
+                ref={confirmRef}
+                type="button"
+                className={req.danger ? "btn-danger btn-small clickable" : "btn-primary btn-small clickable"}
+                onClick={() => close(true)}
+                style={
+                  req.danger
+                    ? { background: "#dc2626", color: "#fff", border: "none", padding: "4px 12px", borderRadius: 4 }
+                    : undefined
+                }
+              >
+                {req.confirmLabel}
+              </button>
+            </>
+          )}
         </div>
       </div>
     </div>

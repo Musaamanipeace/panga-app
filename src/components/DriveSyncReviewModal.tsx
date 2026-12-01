@@ -13,6 +13,8 @@ interface DriveSyncReviewModalProps {
   onPushLocal: () => void;
   onPullRemote: () => void;
   onClose: () => void;
+  leaveActionLabel?: string;
+  onLeaveAnyway?: () => void;
 }
 
 function formatWhen(isoOrMs: string | number | null | undefined): string {
@@ -72,6 +74,8 @@ export default function DriveSyncReviewModal({
   onPushLocal,
   onPullRemote,
   onClose,
+  leaveActionLabel,
+  onLeaveAnyway,
 }: DriveSyncReviewModalProps) {
   useEffect(() => {
     if (!open || busy) return;
@@ -183,6 +187,17 @@ export default function DriveSyncReviewModal({
               onClick={onPullRemote}
             >
               Restore Drive to device
+            </button>
+          )}
+          {leaveActionLabel && onLeaveAnyway && (
+            <button
+              type="button"
+              className="btn-danger btn-small clickable"
+              style={{ background: "#dc2626", color: "#fff", border: "none", padding: "4px 12px", borderRadius: 4 }}
+              disabled={busy}
+              onClick={onLeaveAnyway}
+            >
+              {leaveActionLabel}
             </button>
           )}
           <button

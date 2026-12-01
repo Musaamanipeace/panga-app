@@ -240,6 +240,8 @@ export default function AccountPanel() {
         report={drive.report}
         busy={drive.busy}
         accountEmail={drive.auth.user?.email}
+        leaveActionLabel={drive.leaveActionLabel}
+        onLeaveAnyway={drive.onLeaveAnyway}
         onMerge={() => {
           void drive.handleMerge().then((ok) => {
             if (ok) void getJsonAccountUsername().then(setUsername);

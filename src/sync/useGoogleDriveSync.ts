@@ -26,8 +26,10 @@ import {
 } from "./googleDriveSync";
 import { getDriveAutoSyncEnabled } from "../data/accountSettings";
 import { uploadPendingMediaToDrive } from "../data/media";
-import { confirmAction, showToast } from "../components/ui";
+import { confirmAction, confirmChoice, showToast } from "../components/ui";
+import { downloadSnapshot } from "./snapshot";
 import {
+  getSyncReadiness,
   notifySyncStatusListeners,
   resetDriveSyncRuntime,
   setDriveSyncRuntime,
@@ -170,14 +172,24 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
   const [baseline, setBaseline] = useState<DriveSyncBaseline | null>(() =>
     getDriveSyncBaseline(getGoogleAuthState().user?.uid)
   );
-  const [modalOpen, setModalOpen] = useState(false);
+  const [modalOpen, setModalOpenState] = useState(false);
+  const [pendingLeaveAction, setPendingLeaveAction] = useState<"signout" | null>(null);
   const [checking, setChecking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const modalOpenRef = useRef(modalOpen);
   const busyRef = useRef(busy);
+  const pendingLeaveRef = useRef(pendingLeaveAction);
   modalOpenRef.current = modalOpen;
   busyRef.current = busy;
+  pendingLeaveRef.current = pendingLeaveAction;
+
+  const setModalOpen = useCallback((open: boolean) => {
+    setModalOpenState(open);
+    if (!open) {
+      setPendingLeaveAction(null);
+    }
+  }, []);
 
   const notifySyncStateUpdated = () => {
     if (typeof window !== "undefined") {
@@ -586,10 +598,11 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     }
   }, [ensureTokenInteractive]);
 
-  const handleSignOut = useCallback(async () => {
+  const finishSignOut = useCallback(async () => {
     await googleSignOut();
     setReport(null);
-    setModalOpen(false);
+    setModalOpenState(false);
+    setPendingLeaveAction(null);
     setError(null);
     resetDriveSyncRuntime();
     notifySyncStateUpdated();
@@ -613,6 +626,87 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     []
   );
 
+  const handleSignOut = useCallback(async () => {
+    const readiness = getSyncReadiness();
+    if (readiness.status === "local_only" || readiness.status === "synced") {
+      await finishSignOut();
+      return;
+    }
+
+    let conflictDetected = readiness.reason === "conflict";
+    if (readiness.status === "dirty") {
+      showToast("Saving to Google Drive...", "info");
+      const outcome = await hookSyncBeforeLeave();
+      if (outcome === "done") {
+        await finishSignOut();
+        return;
+      }
+      if (outcome === "conflict") {
+        conflictDetected = true;
+      }
+    }
+
+    if (conflictDetected) {
+      if (report) {
+        setPendingLeaveAction("signout");
+        setModalOpenState(true);
+        return;
+      }
+      const checked = await refreshInspection({ interactive: false, openReview: false });
+      if (checked?.status === "conflict") {
+        setPendingLeaveAction("signout");
+        setModalOpenState(true);
+        return;
+      }
+    }
+
+    const latest = getSyncReadiness();
+    const count = Math.max(1, latest.waitingChanges || readiness.waitingChanges);
+    const choice = await confirmChoice<"download" | "leave" | "stay">({
+      title: "Changes not backed up to Drive",
+      message: `${count} change${count === 1 ? "" : "s"} aren't backed up to Drive yet. Signing out stops syncing until you sign in again, and local data stays on this device.`,
+      choices: [
+        { value: "download", label: "Download JSON backup" },
+        { value: "leave", label: "Sign out anyway", danger: true },
+        { value: "stay", label: "Stay", primary: true },
+      ],
+      cancelValue: "stay",
+    });
+
+    if (choice === "download") {
+      await downloadSnapshot();
+      showToast("JSON backup downloaded.", "success");
+      return;
+    }
+    if (choice === "leave") {
+      await finishSignOut();
+    }
+  }, [finishSignOut, hookSyncBeforeLeave, refreshInspection, report]);
+
+  const handleMergeGuarded = useCallback(async (): Promise<boolean> => {
+    const ok = await handleMerge();
+    if (ok && pendingLeaveRef.current === "signout") {
+      await finishSignOut();
+    }
+    return ok;
+  }, [handleMerge, finishSignOut]);
+
+  const handlePushLocalGuarded = useCallback(async (): Promise<boolean> => {
+    const ok = await handlePushLocal();
+    if (ok && pendingLeaveRef.current === "signout") {
+      await finishSignOut();
+    }
+    return ok;
+  }, [handlePushLocal, finishSignOut]);
+
+  const handlePullRemoteGuarded = useCallback(async (): Promise<boolean> => {
+    const ok = await handlePullRemote();
+    if (ok && pendingLeaveRef.current === "signout") {
+      await finishSignOut();
+    }
+    return ok;
+  }, [handlePullRemote, finishSignOut]);
+
   return {
     auth,
     report,
@@ -628,10 +722,12 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     syncNow,
     syncBeforeLeave: hookSyncBeforeLeave,
     openSyncReview,
-    handleMerge,
-    handlePushLocal,
-    handlePullRemote,
+    handleMerge: handleMergeGuarded,
+    handlePushLocal: handlePushLocalGuarded,
+    handlePullRemote: handlePullRemoteGuarded,
     handleDeleteRemoteBackup,
     handleSignOut,
+    leaveActionLabel: pendingLeaveAction === "signout" ? "Sign out anyway" : undefined,
+    onLeaveAnyway: pendingLeaveAction === "signout" ? () => void finishSignOut() : undefined,
   };
 }
