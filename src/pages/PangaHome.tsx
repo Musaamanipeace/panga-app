@@ -91,6 +91,45 @@ export default function PangaHome() {
 
       <ShortcutsBar />
 
+      {sync.finishingStartupBackup && (
+        <section
+          className="pg-card"
+          role="status"
+          aria-label="Finishing your last backup"
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBlock: 10 }}
+        >
+          <span style={{ fontSize: 13 }}>Finishing your last backup...</span>
+        </section>
+      )}
+
+      {sync.state === "conflict" && (
+        <section
+          className="pg-card"
+          role="region"
+          aria-label="Sync needs review"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+            borderColor: "var(--color-accent-milestone)",
+          }}
+        >
+          <div style={{ fontSize: 13 }}>
+            <strong>Sync needs review:</strong>{" "}
+            <span>Both this device and Google Drive have newer edits.</span>
+          </div>
+          <button
+            type="button"
+            className="btn-primary btn-small clickable"
+            onClick={() => window.dispatchEvent(new Event("panga-drive-sync-review"))}
+          >
+            Review &amp; resolve
+          </button>
+        </section>
+      )}
+
       {voiceNotice && (
         <section className="pg-card" role="status" aria-label="Read aloud status notice" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <span style={{ fontSize: 13 }}>

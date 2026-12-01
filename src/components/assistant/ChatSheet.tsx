@@ -1,0 +1,631 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useLocation, useNavigate } from "react-router-dom";
+import {
+  listConversations,
+  createConversation,
+  listMessages,
+  addMessage,
+  deleteConversation,
+  pruneExpiredConversations,
+  type Message,
+} from "../../data/conversations";
+import { type ChatMessage } from "../../ai/chat";
+import {
+  executeAgentAction,
+  isDestructiveAction,
+  notifyWorkspaceUpdated,
+  runAgentTurn,
+} from "../../ai/agent";
+import { getAssistantAutonomy } from "../../data/accountSettings";
+import { formatWorkspaceLabel, getActiveWorkspace } from "../../data/workspaces";
+import { newId } from "../../data/utils";
+import { showToast, useAsync } from "../ui";
+import Composer from "./Composer";
+import ConversationHistory from "./ConversationHistory";
+import MessageList from "./MessageList";
+import UndoSnackbar from "./UndoSnackbar";
+import {
+  isCreateAction,
+  pruneExpiredUndo,
+  UNDO_EXPIRY_MS,
+  UNDO_SNACKBAR_MS,
+  type PendingApproval,
+  type UndoEntry,
+} from "./types";
+
+interface Props {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  restoreFocusTo?: HTMLElement | null;
+}
+
+export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props) {
+  const [conversationId, setConversationId] = useState<string | null>(null);
+  const [historyTab, setHistoryTab] = useState<"conversations" | "activity">("conversations");
+  const [text, setText] = useState("");
+  const [composing, setComposing] = useState(false);
+  const [clarifying, setClarifying] = useState<{ question: string; options: string[] } | null>(null);
+  const [approvals, setApprovals] = useState<PendingApproval[]>([]);
+  const [undoEntries, setUndoEntries] = useState<UndoEntry[]>([]);
+  const [activeSnackbar, setActiveSnackbar] = useState<UndoEntry | null>(null);
+  const [failedMessages, setFailedMessages] = useState<Record<string, string>>({});
+  const [toolStepsByMessage, setToolStepsByMessage] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const [viewportStyle, setViewportStyle] = useState<{ height?: string; top?: string }>({});
+
+  const sheetRef = useRef<HTMLDivElement>(null);
+  const composerInputRef = useRef<HTMLInputElement>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
+  const dragStartYRef = useRef<number | null>(null);
+  const lastFocusedBeforeOpenRef = useRef<HTMLElement | null>(null);
+
+  const navigate = useNavigate();
+  const location = useLocation();
+  const workspaceLabel = formatWorkspaceLabel(getActiveWorkspace());
+
+  const conversations = useAsync(listConversations, []);
+  const messages = useAsync(
+    () => (conversationId ? listMessages(conversationId) : Promise.resolve([] as Message[])),
+    [conversationId]
+  );
+
+  useEffect(() => {
+    pruneExpiredConversations();
+  }, []);
+
+  useEffect(() => {
+    window.dispatchEvent(
+      new CustomEvent("panga-assistant-status", {
+        detail: {
+          thinking: composing,
+          pendingCount: approvals.length,
+          hasError: Boolean(error || Object.keys(failedMessages).length > 0),
+        },
+      })
+    );
+  }, [composing, approvals.length, error, failedMessages]);
+
+  useEffect(() => {
+    const onRetryEvent = () => {
+      const failedIds = Object.keys(failedMessages);
+      if (failedIds.length > 0) {
+        const list = messages.data ?? [];
+        const latestFailed = [...list].reverse().find((m) => failedMessages[m.id]);
+        if (latestFailed) {
+          void sendMessage(latestFailed.text, latestFailed.id);
+          return;
+        }
+      }
+      setError(null);
+    };
+    window.addEventListener("panga-assistant-retry", onRetryEvent);
+    return () => window.removeEventListener("panga-assistant-retry", onRetryEvent);
+  });
+
+  useEffect(() => {
+    if (!activeSnackbar) return;
+    const timer = window.setTimeout(() => {
+      setActiveSnackbar((cur) => (cur?.id === activeSnackbar.id ? null : cur));
+    }, UNDO_SNACKBAR_MS);
+    return () => window.clearTimeout(timer);
+  }, [activeSnackbar]);
+
+  // Keyboard-aware sizing via visualViewport.
+  useEffect(() => {
+    if (!open) {
+      setViewportStyle({});
+      return;
+    }
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const updateViewport = () => {
+      if (vv.height < window.innerHeight - 80) {
+        const targetH = Math.max(260, Math.floor(vv.height * 0.92));
+        setViewportStyle({
+          height: `${targetH}px`,
+          top: `${Math.max(0, Math.floor(vv.offsetTop + vv.height - targetH))}px`,
+        });
+      } else {
+        setViewportStyle({});
+      }
+    };
+    updateViewport();
+    vv.addEventListener("resize", updateViewport);
+    vv.addEventListener("scroll", updateViewport);
+    return () => {
+      vv.removeEventListener("resize", updateViewport);
+      vv.removeEventListener("scroll", updateViewport);
+    };
+  }, [open]);
+
+  const closeSheet = useCallback(() => {
+    setDragOffsetY(0);
+    onOpenChange(false);
+  }, [onOpenChange]);
+
+  // Focus trap + Escape + restore focus on close.
+  useEffect(() => {
+    if (!open) {
+      const target = restoreFocusTo ?? lastFocusedBeforeOpenRef.current;
+      if (target && typeof target.focus === "function" && target.isConnected) {
+        target.focus();
+      }
+      lastFocusedBeforeOpenRef.current = null;
+      return;
+    }
+
+    lastFocusedBeforeOpenRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setUndoEntries((prev) => pruneExpiredUndo(prev));
+
+    const focusTimer = window.setTimeout(() => {
+      if (composerInputRef.current) {
+        composerInputRef.current.focus();
+      } else {
+        sheetRef.current?.focus();
+      }
+    }, 0);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        closeSheet();
+        return;
+      }
+      if (e.key === "Tab" && sheetRef.current) {
+        const focusables = [...sheetRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])'
+        )].filter((el) => el.offsetParent !== null || document.activeElement === el);
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open, closeSheet, restoreFocusTo]);
+
+  function recordUndoEntry(entry: UndoEntry) {
+    setUndoEntries((prev) => [entry, ...pruneExpiredUndo(prev)]);
+    setActiveSnackbar(entry);
+  }
+
+  async function startNew() {
+    const c = await createConversation("New conversation");
+    setConversationId(c.id);
+    setHistoryTab("conversations");
+    setApprovals([]);
+    setClarifying(null);
+    setError(null);
+    onOpenChange(true);
+    conversations.reload();
+  }
+
+  async function runUndo(entry: UndoEntry) {
+    if (Date.now() - entry.createdAt >= UNDO_EXPIRY_MS) {
+      setUndoEntries((prev) => prev.filter((u) => u.id !== entry.id));
+      setActiveSnackbar((cur) => (cur?.id === entry.id ? null : cur));
+      showToast("That undo entry expired after 24 hours.", "info");
+      return;
+    }
+    try {
+      await entry.undo();
+      notifyWorkspaceUpdated();
+      setUndoEntries((prev) => prev.filter((u) => u.id !== entry.id));
+      setActiveSnackbar((cur) => (cur?.id === entry.id ? null : cur));
+      if (conversationId) {
+        await addMessage(conversationId, "assistant", `Undid: ${entry.summary}`);
+        messages.reload();
+      }
+      showToast(`Undid: ${entry.summary}`, "info");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not undo that action.");
+    }
+  }
+
+  async function executeBatchActions(
+    items: PendingApproval[],
+    targetConvId: string | null,
+    labelPrefix = "Approved"
+  ) {
+    const completed: Array<{ id: string; summary: string; undo?: () => Promise<void> }> = [];
+    for (const item of items) {
+      try {
+        const exec = await executeAgentAction(item.action, { navigate });
+        completed.push({
+          id: item.id,
+          summary: exec.summary,
+          undo: exec.undo,
+        });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Action failed.");
+        break;
+      }
+    }
+
+    if (completed.length > 0) {
+      const doneIds = new Set(completed.map((c) => c.id));
+      setApprovals((prev) => prev.filter((a) => !doneIds.has(a.id)));
+
+      if (targetConvId) {
+        const summaryLine =
+          completed.length === 1
+            ? `${labelPrefix}: ${completed[0].summary}`
+            : `${labelPrefix} ${completed.length} changes: ${completed.map((c) => c.summary).join("; ")}`;
+        await addMessage(targetConvId, "assistant", summaryLine);
+        messages.reload();
+      }
+
+      const undoables = completed.filter(
+        (c): c is { id: string; summary: string; undo: () => Promise<void> } => Boolean(c.undo)
+      );
+      if (undoables.length === 1) {
+        recordUndoEntry({
+          id: newId(),
+          summary: undoables[0].summary,
+          createdAt: Date.now(),
+          undo: undoables[0].undo,
+        });
+      } else if (undoables.length > 1) {
+        recordUndoEntry({
+          id: newId(),
+          summary: `Applied ${undoables.length} changes`,
+          createdAt: Date.now(),
+          undo: async () => {
+            for (let i = undoables.length - 1; i >= 0; i--) {
+              await undoables[i].undo();
+            }
+          },
+        });
+      } else {
+        showToast(completed[0].summary, "success");
+      }
+    }
+  }
+
+  async function sendMessage(rawText: string, retryMessageId?: string) {
+    const userText = rawText.trim();
+    if (!userText || composing) return;
+
+    setError(null);
+    setClarifying(null);
+    setComposing(true);
+
+    const ac = new AbortController();
+    abortControllerRef.current = ac;
+
+    let convId = conversationId;
+    let userMessageId = retryMessageId;
+
+    try {
+      if (!convId) {
+        const c = await createConversation(userText.slice(0, 30));
+        convId = c.id;
+        setConversationId(c.id);
+        conversations.reload();
+      }
+
+      if (!userMessageId) {
+        const saved = await addMessage(convId, "user", userText);
+        userMessageId = saved.id;
+        // Input is cleared only after the message is safely persisted in IndexedDB.
+        setText("");
+        messages.reload();
+      } else {
+        setFailedMessages((prev) => {
+          const next = { ...prev };
+          delete next[userMessageId!];
+          return next;
+        });
+      }
+
+      const allMsgs = await listMessages(convId);
+      const currentRoute = `${location.pathname}${location.search}`;
+      const workingMessages: ChatMessage[] = allMsgs.map((m) => ({
+        role: m.role === "user" ? "user" : "assistant",
+        content: m.text,
+      }));
+
+      const turn = await runAgentTurn(workingMessages, currentRoute, navigate, { signal: ac.signal });
+
+      if (turn.clarify) {
+        setClarifying(turn.clarify);
+        return;
+      }
+
+      const displayReply = [turn.cleanText, turn.uiSummaries.length ? `(${turn.uiSummaries.join(" · ")})` : ""]
+        .filter(Boolean)
+        .join("\n\n");
+
+      const stepParts: string[] = [];
+      if (turn.readSummaries?.length) stepParts.push(turn.readSummaries.join(" · "));
+      if (turn.uiSummaries?.length) stepParts.push(turn.uiSummaries.join(" · "));
+      if (turn.actions.length > 0) stepParts.push(`Drafted ${turn.actions.length} change${turn.actions.length === 1 ? "" : "s"}`);
+      const stepSummary = stepParts.join(" · ");
+
+      if (displayReply) {
+        const savedReply = await addMessage(convId, "assistant", displayReply);
+        if (stepSummary) {
+          setToolStepsByMessage((prev) => ({ ...prev, [savedReply.id]: stepSummary }));
+        }
+        messages.reload();
+      }
+
+      if (turn.actions.length > 0) {
+        const queued: PendingApproval[] = turn.actions.map((act) => ({
+          id: newId(),
+          action: act,
+          destructive: isDestructiveAction(act.type),
+        }));
+
+        const autonomy = getAssistantAutonomy();
+        const autoRun: PendingApproval[] = [];
+        const needAsk: PendingApproval[] = [];
+        for (const item of queued) {
+          if (autonomy === "auto_all_safe" && !item.destructive) {
+            autoRun.push(item);
+          } else if (autonomy === "auto_create" && !item.destructive && isCreateAction(item.action.type)) {
+            autoRun.push(item);
+          } else {
+            needAsk.push(item);
+          }
+        }
+
+        if (needAsk.length > 0) {
+          setApprovals((prev) => [...prev, ...needAsk]);
+        }
+        if (autoRun.length > 0) {
+          await executeBatchActions(autoRun, convId, "Auto-approved");
+        }
+      }
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError("Stopped.");
+      } else {
+        const msg = err instanceof Error ? err.message : "Assistant error occurred.";
+        if (userMessageId) {
+          setFailedMessages((prev) => ({ ...prev, [userMessageId!]: msg }));
+        } else {
+          setError(msg);
+        }
+      }
+    } finally {
+      if (abortControllerRef.current === ac) {
+        abortControllerRef.current = null;
+      }
+      setComposing(false);
+    }
+  }
+
+  function handleStop() {
+    abortControllerRef.current?.abort();
+  }
+
+  function editFailedMessage(m: Message) {
+    setText(m.text);
+    setFailedMessages((prev) => {
+      const next = { ...prev };
+      delete next[m.id];
+      return next;
+    });
+    setTimeout(() => composerInputRef.current?.focus(), 0);
+  }
+
+  function handleRegenerateFromMessage(assistantMsg: Message) {
+    const list = messages.data ?? [];
+    const idx = list.findIndex((m) => m.id === assistantMsg.id);
+    if (idx <= 0) return;
+    for (let i = idx - 1; i >= 0; i--) {
+      if (list[i].role === "user") {
+        void sendMessage(list[i].text, list[i].id);
+        return;
+      }
+    }
+  }
+
+  async function handleApproveIds(ids: string[]) {
+    const idSet = new Set(ids);
+    const chosen = approvals.filter((a) => idSet.has(a.id));
+    if (chosen.length === 0) return;
+    await executeBatchActions(chosen, conversationId, "Approved");
+  }
+
+  function handleDismissIds(ids: string[]) {
+    const idSet = new Set(ids);
+    setApprovals((prev) => prev.filter((a) => !idSet.has(a.id)));
+  }
+
+  if (!open) return null;
+
+  const activeUndoEntries = pruneExpiredUndo(undoEntries);
+  const routeKey = `${location.pathname}${location.search}`;
+
+  return (
+    <div
+      id="assistant-panel"
+      className="drawer-backdrop assistant-sheet-backdrop"
+      onClick={closeSheet}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Assistant"
+    >
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        className="drawer-panel assistant-panel assistant-sheet"
+        style={{
+          ...viewportStyle,
+          ...(dragOffsetY > 0 ? { transform: `translateY(${dragOffsetY}px)` } : {}),
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div
+          className="assistant-drag-handle"
+          aria-hidden="true"
+          onPointerDown={(e) => {
+            dragStartYRef.current = e.clientY;
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+          }}
+          onPointerMove={(e) => {
+            if (dragStartYRef.current === null) return;
+            const dy = Math.max(0, e.clientY - dragStartYRef.current);
+            setDragOffsetY(dy);
+          }}
+          onPointerUp={(e) => {
+            if (dragStartYRef.current !== null && e.clientY - dragStartYRef.current >= 64) {
+              dragStartYRef.current = null;
+              closeSheet();
+              return;
+            }
+            dragStartYRef.current = null;
+            setDragOffsetY(0);
+          }}
+          onPointerCancel={() => {
+            dragStartYRef.current = null;
+            setDragOffsetY(0);
+          }}
+        >
+          <span className="assistant-drag-pill" />
+        </div>
+
+        <header className="drawer-header assistant-header">
+          <div className="assistant-header-left">
+            <h2 className="assistant-header-title">Assistant</h2>
+            <span className="assistant-workspace-chip" title={`Active workspace: ${workspaceLabel}`}>
+              {workspaceLabel}
+            </span>
+          </div>
+          <div className="btn-row assistant-header-actions">
+            <button
+              type="button"
+              className={`btn-secondary btn-small clickable${conversationId === null ? " tab-btn-active" : ""}`}
+              aria-pressed={conversationId === null}
+              onClick={() => {
+                setConversationId(null);
+                setError(null);
+              }}
+              data-tip="View conversation history & undo activity"
+              data-tip-pos="bottom"
+            >
+              History
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => void startNew()}
+              data-tip="Start a new conversation"
+              data-tip-pos="bottom"
+              data-tip-align="right"
+            >
+              New
+            </button>
+            <button
+              type="button"
+              className="modal-close-x clickable"
+              aria-label="Close assistant"
+              onClick={closeSheet}
+            >
+              ×
+            </button>
+          </div>
+        </header>
+
+        <div className="drawer-body assistant-body">
+          {conversationId === null ? (
+            <ConversationHistory
+              historyTab={historyTab}
+              onChangeTab={(nextTab) => {
+                if (nextTab === "activity") {
+                  setUndoEntries((prev) => pruneExpiredUndo(prev));
+                }
+                setHistoryTab(nextTab);
+              }}
+              conversations={conversations.data ?? []}
+              onSelectConversation={(id) => {
+                setConversationId(id);
+                setError(null);
+              }}
+              onDeleteConversation={async (id) => {
+                await deleteConversation(id);
+                conversations.reload();
+              }}
+              activityEntries={activeUndoEntries}
+              onUndoEntry={(entry) => void runUndo(entry)}
+              onClearActivity={() => {
+                setUndoEntries([]);
+                setActiveSnackbar(null);
+              }}
+            />
+          ) : (
+            <>
+              {error && (
+                <div className="error-banner" style={{ margin: "8px 12px 0", padding: 8 }}>
+                  <p style={{ margin: 0, fontSize: 13 }}>{error}</p>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    style={{ marginTop: 6 }}
+                    onClick={() => setError(null)}
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
+
+              <MessageList
+                messages={messages.data ?? []}
+                routeKey={routeKey}
+                failedMessages={failedMessages}
+                toolStepsByMessage={toolStepsByMessage}
+                approvals={approvals}
+                composing={composing}
+                onRetryMessage={(m) => void sendMessage(m.text, m.id)}
+                onEditFailedMessage={editFailedMessage}
+                onRegenerateFromMessage={handleRegenerateFromMessage}
+                onPickSuggestion={(prompt) => void sendMessage(prompt)}
+                onApproveIds={handleApproveIds}
+                onDismissIds={handleDismissIds}
+              />
+
+              <UndoSnackbar
+                entry={activeSnackbar}
+                onUndo={(entry) => void runUndo(entry)}
+                onDismiss={() => setActiveSnackbar(null)}
+              />
+
+              <Composer
+                text={text}
+                onChangeText={setText}
+                composing={composing}
+                clarifying={clarifying}
+                onResolveClarify={(opt) => {
+                  setClarifying(null);
+                  void sendMessage(`[Selected: ${opt}]`);
+                }}
+                onDismissClarify={() => setClarifying(null)}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void sendMessage(text);
+                }}
+                onStop={handleStop}
+                inputRef={composerInputRef}
+              />
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

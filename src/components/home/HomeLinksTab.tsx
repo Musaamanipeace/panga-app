@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   createLink,
   deleteLink,
@@ -47,11 +47,32 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
     });
   }, []);
 
+  const openAddLinkRef = useRef<() => void>(() => {});
+  openAddLinkRef.current = () => {
+    setShowAddForm(true);
+    setEditingId(null);
+    setTargetFolderId(selType === "folder" ? selId : null);
+    setTitle("");
+    setUrl("");
+    setNotes("");
+    setTags("");
+    setError(null);
+  };
+
   useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "links" || detail.action !== "add_link") return;
+      openAddLinkRef.current();
+    };
     window.addEventListener("panga-data-updated", onUpdate);
-    return () => window.removeEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => {
+      window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-context-action", onContextAction);
+    };
   }, [reload]);
 
   useEffect(() => {

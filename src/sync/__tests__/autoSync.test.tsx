@@ -169,7 +169,7 @@ describe("Quiet Google Drive auto-sync coordinator", () => {
     expect(latestHook?.modalOpen).toBe(false);
   });
 
-  it("prompts the conflict modal instead of overwriting on genuine two-way conflict", async () => {
+  it("records genuine two-way conflict without overwriting or popping up a modal", async () => {
     vi.spyOn(driveSync, "inspectDriveSync").mockResolvedValue({
       status: "conflict",
       remoteFile: { id: "rf-3", name: "panga-backup.json", modifiedTime: "2026-11-26T10:20:00Z", size: 300 },
@@ -192,7 +192,8 @@ describe("Quiet Google Drive auto-sync coordinator", () => {
 
     expect(pushSpy).not.toHaveBeenCalled();
     expect(pullSpy).not.toHaveBeenCalled();
-    expect(latestHook?.modalOpen).toBe(true);
+    expect(latestHook?.modalOpen).toBe(false);
+    expect(latestHook?.report?.status).toBe("conflict");
   });
 
   it("syncNow reconnects when paused/expired and pushes pending local changes", async () => {

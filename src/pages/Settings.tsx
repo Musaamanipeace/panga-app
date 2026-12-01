@@ -6,6 +6,11 @@ import {
   setAIApiKey,
   type AIProviderId,
 } from "../data/settings";
+import {
+  getAssistantAutonomy,
+  setAssistantAutonomy,
+  type AssistantAutonomyMode,
+} from "../data/accountSettings";
 import VoiceSettings from "../voice/VoiceSettings";
 import InstallSettings from "../components/InstallSettings";
 import AccountPanel from "../components/AccountPanel";
@@ -14,6 +19,7 @@ import ReadAloudSettings from "../speech/ReadAloudSettings";
 import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { showToast } from "../components/ui";
 import NotificationSetup from "../components/settings/NotificationSetup";
+import OrbSettings from "../components/orb/OrbSettings";
 
 const AI_PROVIDER_OPTIONS: { id: AIProviderId; label: string; hint: string }[] = [
   { id: "openrouter", label: "OpenRouter", hint: "Best free + paid" },
@@ -35,6 +41,7 @@ const EMPTY_KEYS: Record<AIProviderId, string> = {
 
 export default function Settings() {
   const [activeProvider, setActiveProvider] = useState<AIProviderId>("openrouter");
+  const [autonomy, setAutonomy] = useState<AssistantAutonomyMode>(() => getAssistantAutonomy());
   const [savedKeys, setSavedKeys] = useState<Record<AIProviderId, string>>(EMPTY_KEYS);
   const [draftKeys, setDraftKeys] = useState<Record<AIProviderId, string>>(EMPTY_KEYS);
   const [savingMap, setSavingMap] = useState<Partial<Record<AIProviderId, boolean>>>({});
@@ -308,6 +315,38 @@ export default function Settings() {
             );
           })}
         </div>
+
+        <div
+          className="assistant-autonomy-setting"
+          style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--color-border)" }}
+        >
+          <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Assistant autonomy</h3>
+          <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-text-muted)" }}>
+            Choose when the assistant asks for approval before applying changes. Deletions always ask first.
+          </p>
+          <div style={{ display: "flex", flexDirection: "column", gap: 8 }} role="radiogroup" aria-label="Assistant autonomy">
+            {(
+              [
+                { id: "ask", label: "Ask every time (default)" },
+                { id: "auto_create", label: "Auto-approve creates, ask for deletes" },
+                { id: "auto_all_safe", label: "Auto-approve all except deletes" },
+              ] as const
+            ).map((opt) => (
+              <label key={opt.id} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer" }}>
+                <input
+                  type="radio"
+                  name="assistant-autonomy"
+                  checked={autonomy === opt.id}
+                  onChange={() => {
+                    setAutonomy(opt.id);
+                    setAssistantAutonomy(opt.id);
+                  }}
+                />
+                <span>{opt.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
       </section>
 
       <section className="settings-section" style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}>
@@ -333,6 +372,7 @@ export default function Settings() {
         </button>
       </section>
 
+      <OrbSettings />
       <AccountPanel />
       <NotificationSetup />
       <ReadAloudSettings />

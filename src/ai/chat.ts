@@ -24,8 +24,11 @@ export interface ChatResult {
 
 export async function chatCompletion(
   messages: ChatMessage[],
-  opts?: { system?: string; model?: string }
+  opts?: { system?: string; model?: string; signal?: AbortSignal }
 ): Promise<ChatResult> {
+  if (opts?.signal?.aborted) {
+    throw new DOMException("Stopped", "AbortError");
+  }
   let provider = await getAIProvider();
   let apiKey = (await getAIApiKey(provider))?.trim() ?? "";
   if (!apiKey) {
@@ -45,12 +48,14 @@ export async function chatCompletion(
 
   const cfg = AI_PROVIDERS[provider];
   const system = opts?.system;
+  const sigInit = opts?.signal ? { signal: opts.signal } : {};
 
   if (await isServerProxyAvailable()) {
     const proxyRes = await fetch("/api/ai/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ provider, apiKey, model, messages, system }),
+      ...sigInit,
     });
     if (proxyRes.ok) {
       return (await proxyRes.json()) as ChatResult;
@@ -81,6 +86,7 @@ export async function chatCompletion(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      ...sigInit,
     });
     if (!res.ok) throw new Error(`Gemini error ${res.status}: ${await res.text()}`);
     const data = await res.json();
@@ -106,6 +112,7 @@ export async function chatCompletion(
         system: systemMsg || undefined,
         messages: anthropicMessages,
       }),
+      ...sigInit,
     });
     if (!res.ok) throw new Error(`Anthropic error ${res.status}: ${await res.text()}`);
     const data = await res.json();
@@ -128,6 +135,7 @@ export async function chatCompletion(
         : {}),
     },
     body: JSON.stringify({ model, messages: oaiMessages }),
+    ...sigInit,
   });
   if (!res.ok) throw new Error(`${cfg.label} error ${res.status}: ${await res.text()}`);
   const data = await res.json();

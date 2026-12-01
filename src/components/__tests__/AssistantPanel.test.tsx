@@ -206,11 +206,23 @@ describe("AssistantPanel Phase 1 quick fixes", () => {
 
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
 
-    // Approve first action -> snackbar appears
-    const approveBtns = [...host.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Approve");
-    expect(approveBtns).toHaveLength(2);
+    // PlanCard groups both pending actions into one card with Approve all (2) and Review
+    const planCard = host.querySelector(".assistant-plan-card")!;
+    expect(planCard).not.toBeNull();
+    expect(planCard.textContent).toContain("Plan · 2 changes");
+    expect(buttonByText("Review")).toBeDefined();
+
+    // Expand Review and approve only the first action, leaving the second queued
     await act(async () => {
-      approveBtns[0].click();
+      buttonByText("Review")!.click();
+    });
+    const checkboxes = [...planCard.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(checkboxes).toHaveLength(2);
+    await act(async () => {
+      checkboxes[1].click(); // deselect second
+    });
+    await act(async () => {
+      buttonByText("Approve selected (1)")!.click();
       for (let i = 0; i < 6; i++) {
         await new Promise<void>((r) => setImmediate(r));
       }
@@ -228,10 +240,12 @@ describe("AssistantPanel Phase 1 quick fixes", () => {
     });
     expect(host.querySelector(".assistant-undo-snackbar")).toBeNull();
 
-    // Approve second action so we have 2 entries in Activity
-    const approveBtns2 = [...host.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Approve");
+    // Close review and approve remaining action so we have 2 entries in Activity
     await act(async () => {
-      approveBtns2[0].click();
+      buttonByText("Hide review")!.click();
+    });
+    await act(async () => {
+      buttonByText("Approve")!.click();
       for (let i = 0; i < 6; i++) {
         await new Promise<void>((r) => setImmediate(r));
       }

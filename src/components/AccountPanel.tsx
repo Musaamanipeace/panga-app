@@ -8,6 +8,7 @@ import {
   setJsonAccountUsername,
 } from "../sync/snapshot";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { useSyncIndicator } from "../sync/syncStatus";
 import { getDriveAutoSyncEnabled, setDriveAutoSyncEnabled } from "../data/accountSettings";
 import GoogleSignInButton from "./GoogleSignInButton";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
@@ -29,6 +30,7 @@ export default function AccountPanel() {
   const [autoSync, setAutoSync] = useState<boolean>(() => getDriveAutoSyncEnabled());
   const fileInputRef = useRef<HTMLInputElement>(null);
   const drive = useGoogleDriveSync();
+  const sync = useSyncIndicator();
 
   useEffect(() => {
     void getJsonAccountUsername().then(setUsername);
@@ -169,10 +171,13 @@ export default function AccountPanel() {
                 ? "Google Drive access needs re-confirmation after reload."
                 : drive.report
                   ? DRIVE_STATUS_TEXT[drive.report.status]
-                  : drive.baseline
-                    ? `Last synced ${new Date(drive.baseline.lastSyncedAt).toLocaleString()}`
-                    : "Ready to inspect Google Drive backup."}
+                  : sync.relativeSummary}
             </div>
+            {drive.report && (
+              <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                {sync.relativeSummary}
+              </div>
+            )}
             <label className="rem-checkbox-label" style={{ fontSize: 13 }}>
               <input
                 type="checkbox"

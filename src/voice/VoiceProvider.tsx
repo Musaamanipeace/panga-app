@@ -70,6 +70,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   const [status, setStatus] = useState<EngineStatus>({ kind: "idle" });
   const [interim, setInterim] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [orbHosted, setOrbHosted] = useState(false);
 
   const listeningRef = useRef(false);
   const engineRef = useRef<VoiceEngine | null>(null);
@@ -105,8 +106,17 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     setStatus({ kind: "idle" });
   }, []);
 
-  const startDictation = useCallback(async () => {
-    const el = targetRef.current;
+  const startDictation = useCallback(async (explicitTarget?: Element | null) => {
+    let el = targetRef.current;
+    if (explicitTarget && isDictatable(explicitTarget)) {
+      el = explicitTarget;
+      targetRef.current = explicitTarget;
+      setTarget(explicitTarget);
+    } else if (!el && isDictatable(document.activeElement)) {
+      el = document.activeElement;
+      targetRef.current = el;
+      setTarget(el);
+    }
     if (!el || !engineId || listeningRef.current) return;
     setError(null);
     setInterim("");
@@ -138,10 +148,38 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     }
   }, [engineId, testEngine, prefs.lang, stopDictation]);
 
-  const toggle = useCallback(() => {
+  const toggle = useCallback((explicitTarget?: Element | null) => {
     if (listeningRef.current) void stopDictation();
-    else void startDictation();
+    else void startDictation(explicitTarget);
   }, [startDictation, stopDictation]);
+
+  useEffect(() => {
+    const onToggle = (e: Event) => {
+      const explicit = (e as CustomEvent<{ target?: Element | null }>).detail?.target;
+      toggle(explicit);
+    };
+    const onStart = (e: Event) => {
+      const explicit = (e as CustomEvent<{ target?: Element | null }>).detail?.target;
+      void startDictation(explicit);
+    };
+    const onStop = () => {
+      void stopDictation();
+    };
+    const onOrbHost = (e: Event) => {
+      const hosted = Boolean((e as CustomEvent<boolean>).detail);
+      setOrbHosted(hosted);
+    };
+    window.addEventListener("panga-voice-toggle", onToggle);
+    window.addEventListener("panga-voice-start", onStart);
+    window.addEventListener("panga-voice-stop", onStop);
+    window.addEventListener("panga-orb-voice-host", onOrbHost);
+    return () => {
+      window.removeEventListener("panga-voice-toggle", onToggle);
+      window.removeEventListener("panga-voice-start", onStart);
+      window.removeEventListener("panga-voice-stop", onStop);
+      window.removeEventListener("panga-orb-voice-host", onOrbHost);
+    };
+  }, [startDictation, stopDictation, toggle]);
 
   // Follow focus: the mic attaches to the focused text field, and an active
   // dictation moves with the caret when you click into another field.
@@ -209,9 +247,25 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   else if (listening && status.kind === "listening") label = interim || "Listening…";
   else if (listening) label = "Starting…";
 
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.dispatchEvent(
+      new CustomEvent("panga-voice-state", {
+        detail: {
+          listening,
+          status,
+          error,
+          label,
+          available: Boolean(engineId),
+          hasTarget: Boolean(target),
+        },
+      }),
+    );
+  }, [listening, status, error, label, engineId, target]);
+
   let overlay: ReactNode = null;
-  if (engineId && target && rect && rect.bottom >= 0 && rect.top <= window.innerHeight) {
-    const inOverlay = !!target.closest(".modal, .drawer-panel, .thought-panel");
+  if (!orbHosted && engineId && target && rect && rect.bottom >= 0 && rect.top <= window.innerHeight) {
+    const inOverlay = !!target.closest(".modal, .drawer-panel, .thought-panel, .thought-editor-sheet, .assistant-sheet");
     const headerRect = !inOverlay ? document.querySelector(".app-header")?.getBoundingClientRect() : null;
     const minTop = headerRect && headerRect.bottom > 0 ? Math.max(8, headerRect.bottom + 6) : 8;
     const below = rect.top - 38 < minTop;
@@ -235,7 +289,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
           title={listening ? "Stop dictation (Esc)" : "Dictate into this field (Alt+Shift+M)"}
           onPointerDown={prevent}
           onMouseDown={prevent}
-          onClick={toggle}
+          onClick={() => toggle()}
         >
           <MicIcon />
         </button>

@@ -717,98 +717,6 @@ body {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
 }
 
-/* ---- AI assistant ---- */
-.ai-fab {
-  position: fixed;
-  bottom: 20px;
-  right: 20px;
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  border: 1px solid var(--color-border);
-  background: var(--color-accent-task);
-  color: white;
-  font-size: 22px;
-  cursor: pointer;
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
-  z-index: 50;
-}
-
-.ai-panel {
-  position: fixed;
-  bottom: 84px;
-  right: 20px;
-  width: 320px;
-  max-width: 90vw;
-  height: 420px;
-  max-height: 70vh;
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);
-  display: flex;
-  flex-direction: column;
-  z-index: 50;
-}
-
-.ai-panel-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 14px;
-  border-bottom: 1px solid var(--color-border);
-  font-weight: 600;
-}
-
-.ai-panel-header button {
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: var(--color-text-muted);
-}
-
-.ai-panel-messages {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ai-msg {
-  padding: 8px 10px;
-  border-radius: var(--radius);
-  font-size: 13px;
-  max-width: 90%;
-}
-
-.ai-msg-user {
-  align-self: flex-end;
-  background: var(--color-accent-task);
-  color: white;
-}
-
-.ai-msg-assistant {
-  align-self: flex-start;
-  background: var(--color-bg-subtle);
-}
-
-.ai-panel-input {
-  display: flex;
-  gap: 6px;
-  padding: 10px;
-  border-top: 1px solid var(--color-border);
-}
-
-.ai-panel-input input {
-  flex: 1;
-  padding: 8px 10px;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius);
-  font-size: 13px;
-}
-
 /* ---- Resources ---- */
 .resource-form {
   display: flex;
@@ -1246,7 +1154,7 @@ button:active,
     .chip,
     .header-menu-item,
     .global-search-trigger
-  ):not(.shortcuts-tile-remove):not(.thumb-remove):not(.subcategory-remove):not(.voice-fab-btn):not(.pg-copy-fab) {
+  ):not(.shortcuts-tile-remove):not(.thumb-remove):not(.subcategory-remove):not(.voice-fab-btn) {
     min-height: 44px;
     min-width: 44px;
   }
@@ -1924,11 +1832,6 @@ button:active,
   border-top: 1px solid var(--color-border);
   background: var(--color-surface);
 }
-.assistant-tabs {
-  display: flex;
-  border-bottom: 1px solid var(--color-border);
-  padding: 0 14px;
-}
 .clarify-box {
   background: #fef3c7;
   border: 1px solid #f59e0b;
@@ -1946,40 +1849,6 @@ button:active,
   display: flex;
   gap: 6px;
   flex-wrap: wrap;
-}
-.approval-box {
-  background: var(--color-tint);
-  border: 1px solid #86efac;
-  border-radius: var(--radius);
-  padding: 12px 14px;
-}
-.approval-box h3 {
-  margin: 0 0 8px 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: #166534;
-}
-.approval-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.approval-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px;
-  background: var(--color-surface);
-  border: 1px solid #bbf7d0;
-  border-radius: var(--radius-sm);
-  padding: 8px 10px;
-  font-size: 12px;
-}
-.approval-item > span {
-  flex: 1 1 160px;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .subcategory-manager {
   background: var(--color-bg-subtle);
@@ -2532,7 +2401,6 @@ body {
 .pg-cal-today { border-color: var(--color-accent-primary); }
 .pg-cal-sel { background: var(--color-accent-primary); color: #fff; }
 .pg-cal-dot { position: absolute; right: 4px; bottom: 3px; font-size: 10px; background: var(--color-accent-milestone); color: #111; border-radius: 999px; padding: 0 5px; }
-.pg-copy-fab { position: fixed; z-index: 9999; min-width: 44px; height: 34px; padding: 0 10px; border-radius: var(--radius-sm); border: 1px solid var(--color-border-strong); background: var(--color-bg); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25); cursor: pointer; font-size: 13px; font-weight: 600; line-height: 1; }
 @media (max-width: 640px) {
   .pg-row { padding: 8px; }
   .app-header { gap: 6px; padding: 8px 10px; }

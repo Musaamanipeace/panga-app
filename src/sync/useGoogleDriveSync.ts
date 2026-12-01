@@ -327,7 +327,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
             snapshot: rep.localSnapshot,
           });
           setBaseline(next);
-          setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
+          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "in_sync", error: null });
           notifySyncStateUpdated();
         } else if (rep.status === "remote_ahead" && rep.remoteFile && rep.remoteSnapshot) {
           const next = await pullSnapshotFromDrive({
@@ -336,21 +336,21 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
             remoteSnapshot: rep.remoteSnapshot,
           });
           setBaseline(next);
-          setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
+          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "in_sync", error: null });
           notifySyncStateUpdated();
         } else if (rep.status === "conflict") {
-          // Prompt only when a genuine two-way conflict occurs — never silently overwrite.
-          setDriveSyncRuntime({ syncing: false, reportStatus: "conflict", error: null });
-          setModalOpen(true);
+          // Record conflict without popping up a modal while typing; Home & Orb surface it cleanly.
+          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "conflict", error: null });
+          notifySyncStateUpdated();
         } else {
-          setDriveSyncRuntime({ syncing: false, reportStatus: rep.status, error: null });
+          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: rep.status, error: null });
         }
       } catch (err: unknown) {
         if (err instanceof DriveAuthExpiredError) {
           setError(err.message);
-          setDriveSyncRuntime({ syncing: false, error: err.message });
+          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, error: err.message });
         } else {
-          setDriveSyncRuntime({ syncing: false });
+          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false });
         }
         // Keep background errors non-intrusive; next edit or reconnect retries cleanly.
       }
@@ -371,9 +371,16 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     if (!enableAutoSync) return;
     let debounceTimer: number | undefined;
 
+    function clearPendingTimer() {
+      if (debounceTimer !== undefined) {
+        window.clearTimeout(debounceTimer);
+        debounceTimer = undefined;
+      }
+    }
+
     function scheduleSync(delayMs = AUTO_SYNC_DEBOUNCE_MS) {
       if (!getDriveAutoSyncEnabled()) return;
-      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+      clearPendingTimer();
       debounceTimer = window.setTimeout(() => {
         debounceTimer = undefined;
         void runQuietAutoSync();
@@ -390,19 +397,48 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       scheduleSync(400);
     }
 
+    function flushIfDirty() {
+      if (!getDriveAutoSyncEnabled()) return;
+      if (getSyncReadiness().status !== "dirty") return;
+      clearPendingTimer();
+      void runQuietAutoSync();
+    }
+
+    function onVisibilityChange() {
+      if (document.visibilityState === "hidden") {
+        flushIfDirty();
+      }
+    }
+
+    function onPageHide() {
+      flushIfDirty();
+    }
+
     window.addEventListener("panga-local-mutated", onLocalMutated);
     window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", onPageHide);
     return () => {
-      if (debounceTimer !== undefined) window.clearTimeout(debounceTimer);
+      clearPendingTimer();
       window.removeEventListener("panga-local-mutated", onLocalMutated);
       window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", onPageHide);
     };
   }, [enableAutoSync, runQuietAutoSync]);
 
-  // Trigger a gentle initial quiet sync whenever an active Drive access token becomes available.
+  // Trigger startup backup immediately if dirty, otherwise gentle initial check when token is ready.
   useEffect(() => {
     if (!enableAutoSync) return;
     if (!auth.user || !auth.hasAccessToken) return;
+    const readiness = getSyncReadiness();
+    if (readiness.status === "dirty" && getDriveAutoSyncEnabled()) {
+      setDriveSyncRuntime({ finishingStartupBackup: true });
+      void runQuietAutoSync().finally(() => {
+        setDriveSyncRuntime({ finishingStartupBackup: false });
+      });
+      return;
+    }
     const t = window.setTimeout(() => {
       void runQuietAutoSync();
     }, 350);

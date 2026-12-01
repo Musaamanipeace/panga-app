@@ -15,7 +15,7 @@ import {
 import { db } from "../../data/db";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { getSessionUserId } from "../../auth/sessionUserId";
-import { confirmAction, confirmDelete, copyToClipboard } from "../ui";
+import { confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
 import ReadAloudButton from "../ReadAloudButton";
 import { ProofreadTrigger } from "../Proofread";
 import {
@@ -337,6 +337,50 @@ export default function NotesPanel({
     setDraft(emptyDraft(view === ALL || view === UNFILED ? null : view));
     await reload();
   }
+
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "new_note") {
+      startNew();
+      window.setTimeout(() => bodyRef.current?.focus(), 20);
+      return;
+    }
+    if (action === "delete_note") {
+      void removeNote();
+      return;
+    }
+    if (action === "read_aloud") {
+      const btn = document.querySelector<HTMLButtonElement>(
+        '.notes-editor-actions button[title="Read aloud"], .notes-editor-actions button[title*="reading"]'
+      );
+      if (btn) {
+        btn.click();
+      } else {
+        showToast("Open a note first to read it aloud.", "info");
+      }
+      return;
+    }
+    if (action === "proofread") {
+      if (!draft?.body.trim()) {
+        showToast("Write something in the note first to proofread.", "info");
+        return;
+      }
+      const btn = document.querySelector<HTMLButtonElement>(
+        '.notes-toolbar button[data-tip*="grammar"]'
+      );
+      btn?.click();
+    }
+  };
+
+  useEffect(() => {
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "notes" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => window.removeEventListener("panga-context-action", onContextAction);
+  }, []);
 
   function applyEdit(fn: (value: string, start: number, end: number) => EditResult) {
     if (!draft) return;

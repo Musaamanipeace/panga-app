@@ -19,9 +19,23 @@ import { listTaskLists } from "../../data/taskLists";
 import { listTaskListFolders } from "../../data/taskListFolders";
 import { listReminders } from "../../data/reminders";
 import { listClips } from "../../data/clips";
+import { createWorkspace, deleteWorkspace, getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
+import { getTheme, setTheme } from "../../theme/theme";
+import { getOrbPrefs, setOrbSize } from "../../components/orb/orbPrefs";
+import {
+  clearAccountSettings,
+  getAccountSetting,
+  getOsNotificationsEnabled,
+  getReminderSoundEnabled,
+} from "../../data/accountSettings";
+import { createNoteFolder } from "../../data/noteFolders";
+import { addThought, listThoughts, updateThought } from "../../data/thoughts";
+import * as snapshotMod from "../../sync/snapshot";
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  await switchWorkspace(DEFAULT_WORKSPACE_ID);
   await Promise.all([
     db.taskListFolders.clear(),
     db.taskLists.clear(),
@@ -35,6 +49,9 @@ afterEach(async () => {
     db.resources.clear(),
     db.trainOfThought.clear(),
   ]);
+  clearAccountSettings();
+  setTheme("dark");
+  setOrbSize("M");
 });
 
 describe("AI agent engine", () => {
@@ -251,5 +268,146 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
     expect((await listAllLinks())[0].url).toBe("https://panga.app/guide");
     await pasteRes.undo!();
     expect(await listAllLinks()).toHaveLength(0);
+  });
+
+  it("supports update_settings (theme, notificationTone, orbSize) with Undo", async () => {
+    setTheme("dark");
+    setOrbSize("M");
+    const settingsEvent = vi.fn();
+    window.addEventListener("panga-settings-updated", settingsEvent);
+
+    const res = await executeAgentAction({
+      type: "update_settings",
+      description: "Switch to light theme, XL Orb, chime tone",
+      data: {
+        theme: "light",
+        orbSize: "XL",
+        notificationTone: "chime",
+        osNotificationsEnabled: false,
+      },
+    });
+
+    expect(getTheme()).toBe("light");
+    expect(getOrbPrefs().size).toBe("XL");
+    expect(getReminderSoundEnabled()).toBe(true);
+    expect(getOsNotificationsEnabled()).toBe(false);
+    expect(getAccountSetting<string>("defaultReminderTone")).toBe("chime");
+    expect(settingsEvent).toHaveBeenCalled();
+
+    await res.undo!();
+    expect(getTheme()).toBe("dark");
+    expect(getOrbPrefs().size).toBe("M");
+    expect(getOsNotificationsEnabled()).toBe(true);
+    expect(getAccountSetting<string>("defaultReminderTone")).toBe("default");
+    window.removeEventListener("panga-settings-updated", settingsEvent);
+  });
+
+  it("supports switch_workspace, open_item, export_backup, and move_item_to_workspace with Undo", async () => {
+    const ws = await createWorkspace("Agent Target");
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+
+    try {
+      const prompt = await buildAgentSystemInstruction("/home");
+      expect(prompt).toContain("Agent Target");
+      expect(prompt).toContain("update_settings");
+      expect(prompt).toContain("move_item_to_workspace");
+
+      // Create a note inside a folder and a task list + linked thought in default workspace
+      const noteFolder = await createNoteFolder({ title: "Work Docs" });
+      await executeAgentAction({
+        type: "create_note",
+        description: "Create note",
+        data: { title: "Roadmap", body: "Q4 goals", folderId: noteFolder.id },
+      });
+      const note = (await listAllNotes())[0];
+
+      await executeAgentAction({
+        type: "create_task_list",
+        description: "Create list",
+        data: { title: "Launch" },
+      });
+      const list = (await listTaskLists())[0];
+
+      const thought = await addThought("Follow up with design");
+      await updateThought(thought.id, { taskId: "linked-task-id" });
+
+      // open_item for note & task_list
+      const navSpy = vi.fn();
+      const openNote = await executeAgentAction(
+        { type: "open_item", description: "Open Roadmap", data: { kind: "note", id: note.id } },
+        { navigate: navSpy }
+      );
+      expect(navSpy).toHaveBeenCalledWith(expect.stringContaining(`tab=Notes`));
+      expect(navSpy).toHaveBeenCalledWith(expect.stringContaining(`note=${note.id}`));
+      expect(openNote.summary).toContain("Roadmap");
+
+      const navEventSpy = vi.fn();
+      window.addEventListener("panga-navigate", navEventSpy);
+      await executeAgentAction({
+        type: "open_item",
+        description: "Open Launch list",
+        data: { kind: "task_list", id: list.id },
+      });
+      expect(navEventSpy).toHaveBeenCalled();
+      window.removeEventListener("panga-navigate", navEventSpy);
+
+      await expect(
+        executeAgentAction({ type: "open_item", description: "Missing", data: { kind: "note", id: "nope" } })
+      ).rejects.toThrow(/not found/i);
+
+      // export_backup
+      const dlSpy = vi.spyOn(snapshotMod, "downloadSnapshot").mockResolvedValue(new Blob(["{}"]));
+      const exportRes = await executeAgentAction({
+        type: "export_backup",
+        description: "Export JSON backup",
+        data: {},
+      });
+      expect(dlSpy).toHaveBeenCalledTimes(1);
+      expect(exportRes.summary).toContain("Exported JSON backup");
+
+      // move_item_to_workspace for note (restores folderId on Undo) and thought (clears stale links and restores on Undo)
+      const moveNoteRes = await executeAgentAction({
+        type: "move_item_to_workspace",
+        description: "Move Roadmap note to Agent Target",
+        data: { kind: "note", id: note.id, targetWorkspaceName: "Agent Target" },
+      });
+      expect(await listAllNotes()).toHaveLength(0);
+
+      const moveThoughtRes = await executeAgentAction({
+        type: "move_item_to_workspace",
+        description: "Move thought to Agent Target",
+        data: { kind: "thought", id: thought.id, targetWorkspaceId: ws.id },
+      });
+      expect(await listThoughts()).toHaveLength(0);
+
+      // switch_workspace to Agent Target and verify items arrived
+      const switchRes = await executeAgentAction({
+        type: "switch_workspace",
+        description: "Switch to Agent Target",
+        data: { workspaceName: "Agent Target" },
+      });
+      expect(getActiveWorkspaceId()).toBe(ws.id);
+      expect((await listAllNotes()).map((n) => n.title)).toContain("Roadmap");
+      const movedThoughts = await listThoughts();
+      expect(movedThoughts).toHaveLength(1);
+      expect(movedThoughts[0].taskId).toBeNull();
+
+      // Undo switch_workspace -> returns to default workspace
+      await switchRes.undo!();
+      expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+
+      // Undo moves -> restores note with original folderId and thought with original taskId
+      await moveNoteRes.undo!();
+      await moveThoughtRes.undo!();
+      const restoredNotes = await listAllNotes();
+      expect(restoredNotes).toHaveLength(1);
+      expect(restoredNotes[0].folderId).toBe(noteFolder.id);
+      const restoredThoughts = await listThoughts();
+      expect(restoredThoughts).toHaveLength(1);
+      expect(restoredThoughts[0].taskId).toBe("linked-task-id");
+    } finally {
+      await switchWorkspace(DEFAULT_WORKSPACE_ID);
+      await deleteWorkspace(ws.id);
+    }
   });
 });

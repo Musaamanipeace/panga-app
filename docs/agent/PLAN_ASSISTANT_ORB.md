@@ -94,16 +94,16 @@ Approach (recommended; confirm with the user when they say go):
 - Make words tappable in a reading view. Tapping a word is how you **enter** editing with the caret already where you need it.
 - Add a caret toolbar and a full-height editor so you can see what you are editing.
 
-- [ ] 1B.1 Pure helpers (follow the repo's existing utility-file convention): `tokenizeWords(text)` using `Intl.Segmenter` (granularity "word") with a whitespace-split fallback, returning `{text, start, end, isWord}`; `caretOffsetAfterWord(token)`: the caret goes right after the tapped word (the user's rule; simple and predictable). To insert before a word, tap the previous word or use Word back in the toolbar. Unit tests: punctuation, emoji, newlines, Swahili and mixed-language text, empty string, very long text.
-- [ ] 1B.2 Reading view: render the thought as tokens inside `white-space: pre-wrap` using text nodes only (no HTML injection). Each word has an effective tap height of at least 44px. The tapped word is highlighted as immediate feedback, then the editor opens with the caret right after that word (the highlight lives in the reading view; do not select the word inside the textarea, because typing would then replace it). Words are not individual focusable buttons (that floods screen readers): use one tap handler on the container that finds the tapped word (`caretPositionFromPoint` / `caretRangeFromPoint`, snapped with the word segmentation), with a span-based fallback. Tapping the empty area or past the last word puts the caret at the end. Native long-press selection must keep working. Keep the Edit button (caret at end).
-- [ ] 1B.3 Editor: a full-height sheet (reuse the Phase 2 sheet shell if it exists, otherwise a simple modal), not an inline row. The textarea fills the space at 17-18px, line-height 1.6, max width about 70ch on desktop. It must be `visualViewport`-aware so the keyboard never covers the caret, scroll the caret into view with a margin, and subtly highlight the current line or sentence.
-- [ ] 1B.4 Caret toolbar docked above the keyboard, buttons 48px: Word back, Word forward, Char back, Char forward, Start, End, Select word, Undo, Redo, Dictate (existing voice code), A- and A+ (font size, remembered). Arrows repeat while held. Use `setSelectionRange` only.
-- [ ] 1B.5 Keys: in the editor Enter inserts a newline, Ctrl/Cmd+Enter saves, Escape cancels (with a confirmation if the text changed). Ask the user how Enter should behave in the new-thought composer (suggestion: send on desktop, newline on touch devices).
-- [ ] 1B.6 Safety: keep the draft if the sheet closes by accident (restore on reopen until saved or cancelled), confirm Cancel when changed, no data loss on failed save.
-- [ ] 1B.7 Size limit: above a thought-size limit (suggest 5,000 words; confirm with the user) skip word tokens and use the plain textarea.
-- [ ] 1B.8 Tests: tap places the caret at the expected offset; toolbar moves the caret as described; Enter and Ctrl/Cmd+Enter behaviour; Cancel confirmation; draft restore; layout regression at 390px with a simulated keyboard. Give the user a short manual checklist for Android Chrome (their device).
-- [ ] 1B.9 Report where else the same editor would fit (Notes body, task notes, reminders). Do not apply it elsewhere without approval.
-- [ ] 1B.10 Docs handoff (README: how to edit a thought) and completion report.
+- [x] 1B.1 Pure helpers (follow the repo's existing utility-file convention): `tokenizeWords(text)` using `Intl.Segmenter` (granularity "word") with a whitespace-split fallback, returning `{text, start, end, isWord}`; `caretOffsetAfterWord(token)`: the caret goes right after the tapped word (the user's rule; simple and predictable). To insert before a word, tap the previous word or use Word back in the toolbar. Unit tests: punctuation, emoji, newlines, Swahili and mixed-language text, empty string, very long text.
+- [x] 1B.2 Reading view: render the thought as tokens inside `white-space: pre-wrap` using text nodes only (no HTML injection). Each word has an effective tap height of at least 44px. The tapped word is highlighted as immediate feedback, then the editor opens with the caret right after that word (the highlight lives in the reading view; do not select the word inside the textarea, because typing would then replace it). Words are not individual focusable buttons (that floods screen readers): use one tap handler on the container that finds the tapped word (`caretPositionFromPoint` / `caretRangeFromPoint`, snapped with the word segmentation), with a span-based fallback. Tapping the empty area or past the last word puts the caret at the end. Native long-press selection must keep working. Keep the Edit button (caret at end).
+- [x] 1B.3 Editor: a full-height sheet (reuse the Phase 2 sheet shell if it exists, otherwise a simple modal), not an inline row. The textarea fills the space at 17-18px, line-height 1.6, max width about 70ch on desktop. It must be `visualViewport`-aware so the keyboard never covers the caret, scroll the caret into view with a margin, and subtly highlight the current line or sentence.
+- [x] 1B.4 Caret toolbar docked above the keyboard, buttons 48px: Word back, Word forward, Char back, Char forward, Start, End, Select word, Undo, Redo, Dictate (existing voice code), A- and A+ (font size, remembered). Arrows repeat while held. Use `setSelectionRange` only.
+- [x] 1B.5 Keys: in the editor Enter inserts a newline, Ctrl/Cmd+Enter saves, Escape cancels (with a confirmation if the text changed). Ask the user how Enter should behave in the new-thought composer (suggestion: send on desktop, newline on touch devices).
+- [x] 1B.6 Safety: keep the draft if the sheet closes by accident (restore on reopen until saved or cancelled), confirm Cancel when changed, no data loss on failed save.
+- [x] 1B.7 Size limit: above a thought-size limit (suggest 5,000 words; confirm with the user) skip word tokens and use the plain textarea.
+- [x] 1B.8 Tests: tap places the caret at the expected offset; toolbar moves the caret as described; Enter and Ctrl/Cmd+Enter behaviour; Cancel confirmation; draft restore; layout regression at 390px with a simulated keyboard. Give the user a short manual checklist for Android Chrome (their device).
+- [x] 1B.9 Report where else the same editor would fit (Notes body, task notes, reminders). Do not apply it elsewhere without approval.
+- [x] 1B.10 Docs handoff (README: how to edit a thought) and completion report.
 - [ ] 1B.11 **Second stage, only after the user has tried 1B.1-1B.4:** word-snap selection. A "Pick words" toggle in the reading view: tap the first word, tap the last, and the range is selected snapped to word boundaries, then Replace (type or dictate), Delete, or Copy. Ask before building.
 
 Acceptance: from the reading view, tapping a word on a phone opens the editor with the caret immediately after that word; any position in a 500-word thought is reachable in at most 3 taps (tap near it, then Word back or forward); the text being edited stays visible while the keyboard is open; a line break can be inserted on a phone.
@@ -130,9 +130,9 @@ Solution (layers): know when work is unsynced, sync before leaving, never leave 
 
 ### Stage B: Sync sooner, finish on next open
 
-- [ ] 1C.7 Flush immediately when the page is hidden (`visibilitychange` to hidden, `pagehide`) instead of waiting 2.2s. This is best effort: a browser may stop the page before the upload finishes. Do not rely on a `keepalive` fetch, because its body limit is smaller than a snapshot.
-- [ ] 1C.8 On the next start, if local is dirty (last change after last sync), run the quiet sync first and show a non-blocking "Finishing your last backup..." banner. If it ends in a conflict, show a persistent "Sync needs review" card on Home (and the Orb dot from Phase 3), never a surprise modal while the user is typing.
-- [ ] 1C.9 Honest status in Menu and Settings: "Last backed up 3 min ago, 2 changes waiting", and a count badge on Exit when changes are waiting.
+- [x] 1C.7 Flush immediately when the page is hidden (`visibilitychange` to hidden, `pagehide`) instead of waiting 2.2s. This is best effort: a browser may stop the page before the upload finishes. Do not rely on a `keepalive` fetch, because its body limit is smaller than a snapshot.
+- [x] 1C.8 On the next start, if local is dirty (last change after last sync), run the quiet sync first and show a non-blocking "Finishing your last backup..." banner. If it ends in a conflict, show a persistent "Sync needs review" card on Home (and the Orb dot from Phase 3), never a surprise modal while the user is typing.
+- [x] 1C.9 Honest status in Menu and Settings: "Last backed up 3 min ago, 2 changes waiting", and a count badge on Exit when changes are waiting.
 - [ ] 1C.10 Ask the user whether to add a desktop-only `beforeunload` warning when changes are waiting (mobile PWAs rarely fire it). Do not add it without approval.
 - [ ] 1C.11 Check whether persistent storage (`navigator.storage.persist()`) is already requested and report. Add it only if approved; it protects local data from browser eviction.
 
@@ -143,7 +143,7 @@ Solution (layers): know when work is unsynced, sync before leaving, never leave 
 
 ### Stage D: Better conflict resolution (recon first, then approval)
 
-- [ ] 1C.14 Recon, no code: read `DriveSyncReviewModal.tsx`, `mergeSnapshots` and `mergeTableRows`. Report which choices exist today, and whether **deletions** are tracked. The merge unions rows by id and keeps the newer edit, and tombstones were removed with Supabase, so an item deleted on one side may come back after a merge. Report this with a concrete example; do not change anything.
+- [x] 1C.14 Recon, no code: read `DriveSyncReviewModal.tsx`, `mergeSnapshots` and `mergeTableRows`. Report which choices exist today, and whether **deletions** are tracked. The merge unions rows by id and keeps the newer edit, and tombstones were removed with Supabase, so an item deleted on one side may come back after a merge. Report this with a concrete example; do not change anything.
 - [ ] 1C.15 Proposed UX (build only after approval): the recommended default is **Merge both**, with a plain summary ("From this device: 4 new, 2 edited. From Drive: 1 new, 3 edited"). Only items edited on both sides get a short list, each with Keep this device / Keep Drive / Keep both (the extra copy is labelled "conflict copy"). Text is never overwritten without a restore point.
 - [ ] 1C.16 If 1C.14 shows deleted items coming back, propose a fix (for example a list of deleted ids) and wait for approval, because it changes the data format.
 - [ ] 1C.17 Tests for merge outcomes and the new review modal.
@@ -173,14 +173,14 @@ Acceptance: from any workspace, a saved thought can be moved to any other worksp
 
 Branch: `feat/<issue#>-assistant-sheet`. Split into small commits per sub-step.
 
-- [ ] 2.1 Split `AssistantPanel.tsx` (about 518 lines) into focused components: `ChatSheet`, `MessageList`, `MessageActions`, `Composer`, `PlanCard`, `UndoSnackbar`, `ConversationHistory`. No behaviour change in this step; tests still pass.
-- [ ] 2.2 Bottom sheet shell: about 85% height, drag handle, swipe-down to close, Escape closes, focus is trapped and restored, safe-area insets respected, keyboard-aware composer via `visualViewport`.
-- [ ] 2.3 Messages: user bubbles right, assistant plain text with safe lightweight formatting (paragraphs, lists, bold, inline and block code). No new dependency without approval. Collapsible tool-step chips. Workspace chip in the header.
-- [ ] 2.4 Plan card: group pending actions by type and count; Approve all, Review (per-item toggle), Dismiss. Deletions in a separate red section with a confirmation. Keep the existing per-action execute path and Undo capture.
-- [ ] 2.5 Autonomy setting in Settings: "Ask every time" (default), "Auto-approve creates, ask for deletes", "Auto-approve all except deletes". Ask the user before changing the default.
-- [ ] 2.6 Clarifying questions as chips above the composer; contextual empty state with up to four suggestion chips; Stop button while a turn runs.
-- [ ] 2.7 Tests for each component and for the plan card grouping, per-item toggle, delete confirmation, and autonomy modes.
-- [ ] 2.8 Docs handoff and completion report.
+- [x] 2.1 Split `AssistantPanel.tsx` (about 518 lines) into focused components: `ChatSheet`, `MessageList`, `MessageActions`, `Composer`, `PlanCard`, `UndoSnackbar`, `ConversationHistory`. No behaviour change in this step; tests still pass.
+- [x] 2.2 Bottom sheet shell: about 85% height, drag handle, swipe-down to close, Escape closes, focus is trapped and restored, safe-area insets respected, keyboard-aware composer via `visualViewport`.
+- [x] 2.3 Messages: user bubbles right, assistant plain text with safe lightweight formatting (paragraphs, lists, bold, inline and block code). No new dependency without approval. Collapsible tool-step chips. Workspace chip in the header.
+- [x] 2.4 Plan card: group pending actions by type and count; Approve all, Review (per-item toggle), Dismiss. Deletions in a separate red section with a confirmation. Keep the existing per-action execute path and Undo capture.
+- [x] 2.5 Autonomy setting in Settings: "Ask every time" (default), "Auto-approve creates, ask for deletes", "Auto-approve all except deletes". Ask the user before changing the default.
+- [x] 2.6 Clarifying questions as chips above the composer; contextual empty state with up to four suggestion chips; Stop button while a turn runs.
+- [x] 2.7 Tests for each component and for the plan card grouping, per-item toggle, delete confirmation, and autonomy modes.
+- [x] 2.8 Docs handoff and completion report.
 
 Acceptance: the 12-action example appears as one card with one Approve all; the conversation is the largest thing on screen at 390px; no double Close; no duplicated information.
 
@@ -188,55 +188,55 @@ Acceptance: the 12-action example appears as one card with one Approve all; the 
 
 Branch: `feat/<issue#>-orb`.
 
-- [ ] 3.1 `Orb` component with Pointer Events and `setPointerCapture`; 8px drag threshold so taps never become drags.
-- [ ] 3.2 Snap to nearest side with a small haptic; store side and vertical fraction per device and orientation using the settings storage found in 0.4; exclude from JSON snapshots unless the user decides otherwise (ask).
-- [ ] 3.3 Idle tuck-away after 3s; tap wakes; hide or dock above the keyboard; never overlap the bottom tab bar or safe areas.
-- [ ] 3.4 Settings, Orb section: size (M/L/XL), left-hand mode, Reset position.
-- [ ] 3.5 Status states: listening, thinking, approvals badge, reminder pulse, error dot (tap to retry), sync pending or conflict dot.
-- [ ] 3.6 Merge the AI FAB, voice FAB, and copy-selection FAB into the Orb. Selection copy appears only while text is selected. Remove the old buttons and fix the z-index layers.
-- [ ] 3.7 Keyboard access: focusable, Enter/Space opens, arrow keys move it, Escape closes.
-- [ ] 3.8 Tests: drag vs tap, snapping, persistence, reset, keyboard move, no overlap with tab bar.
-- [ ] 3.9 Docs handoff (README: new Orb behaviour and settings) and completion report.
+- [x] 3.1 `Orb` component with Pointer Events and `setPointerCapture`; 8px drag threshold so taps never become drags.
+- [x] 3.2 Snap to nearest side with a small haptic; store side and vertical fraction per device and orientation using the settings storage found in 0.4; exclude from JSON snapshots unless the user decides otherwise (ask).
+- [x] 3.3 Idle tuck-away after 3s; tap wakes; hide or dock above the keyboard; never overlap the bottom tab bar or safe areas.
+- [x] 3.4 Settings, Orb section: size (M/L/XL), left-hand mode, Reset position.
+- [x] 3.5 Status states: listening, thinking, approvals badge, reminder pulse, error dot (tap to retry), sync pending or conflict dot.
+- [x] 3.6 Merge the AI FAB, voice FAB, and copy-selection FAB into the Orb. Selection copy appears only while text is selected. Remove the old buttons and fix the z-index layers.
+- [x] 3.7 Keyboard access: focusable, Enter/Space opens, arrow keys move it, Escape closes.
+- [x] 3.8 Tests: drag vs tap, snapping, persistence, reset, keyboard move, no overlap with tab bar.
+- [x] 3.9 Docs handoff (README: new Orb behaviour and settings) and completion report.
 
 ## Phase 4: The Remote (issue: "Orb remote: ring, quick links, Go to")
 
 Branch: `feat/<issue#>-orb-remote`.
 
-- [ ] 4.1 Ring layout: items on an arc facing screen centre, at least 56px with labels, 12px gaps; works at both edges and at top/bottom positions (recompute the arc so nothing leaves the viewport).
-- [ ] 4.2 Default items: Chat, Search, Quick links, Thought, Go to, This screen.
-- [ ] 4.3 **Quick links**: show the user's existing shortcuts (`src/data/shortcuts.ts`) in a large-row sheet anchored to the Orb's side; tapping opens the target. Reuse the data layer; no mock data.
-- [ ] 4.4 **Search**: toggle between Panga search (existing global search) and Web (wired in Phase 6; until then hide the Web option, do not fake it).
-- [ ] 4.5 **Go to**: large rows for Task lists, Links, Notes, Reminders, Clipboard, Media, Daily insights, Track record, Settings, plus the workspace switcher.
-- [ ] 4.6 **Thought**: opens the existing Thought capture with the keyboard up; long-press on the Orb starts push-to-talk using the existing voice code.
-- [ ] 4.7 Settings: choose and order ring items; second ring page via swipe.
-- [ ] 4.8 Tests and docs handoff; completion report.
+- [x] 4.1 Ring layout: items on an arc facing screen centre, at least 56px with labels, 12px gaps; works at both edges and at top/bottom positions (recompute the arc so nothing leaves the viewport).
+- [x] 4.2 Default items: Chat, Search, Quick links, Thought, Go to, This screen.
+- [x] 4.3 **Quick links**: show the user's existing shortcuts (`src/data/shortcuts.ts`) in a large-row sheet anchored to the Orb's side; tapping opens the target. Reuse the data layer; no mock data.
+- [x] 4.4 **Search**: toggle between Panga search (existing global search) and Web (wired in Phase 6; until then hide the Web option, do not fake it).
+- [x] 4.5 **Go to**: large rows for Task lists, Links, Notes, Reminders, Clipboard, Media, Daily insights, Track record, Settings, plus the workspace switcher.
+- [x] 4.6 **Thought**: opens the existing Thought capture with the keyboard up; long-press on the Orb starts push-to-talk using the existing voice code.
+- [x] 4.7 Settings: choose and order ring items; second ring page via swipe.
+- [x] 4.8 Tests and docs handoff; completion report.
 
 ## Phase 5: Context actions and big-hands support (issue: "Orb: This screen actions, Large controls")
 
 Branch: `feat/<issue#>-orb-context-large`.
 
-- [ ] 5.1 "This screen" actions by route/tab, using existing handlers only: Notes (new, move, delete, read aloud, proofread), Tasks (add, tick next), Reminders (add), Links (add), Clipboard (clear, save as note/task), and while editing a thought: Dictate and Word back/forward. List any action that needs new app logic and ask before building it.
-- [ ] 5.2 **Large controls** setting: scale tap targets (48 to 64px), spacing, and font across the app via design tokens, not one-off overrides. Verify the main screens at 390px.
-- [ ] 5.3 **Remote-only mode** (optional setting): hides the bottom tab bar; normal navigation is always one setting away; a clear first-use explanation.
-- [ ] 5.4 First-run hint for the Orb (dismissible, shown once).
-- [ ] 5.5 Tests (layout regression at Large controls), docs handoff, completion report.
+- [x] 5.1 "This screen" actions by route/tab, using existing handlers only: Notes (new, move, delete, read aloud, proofread), Tasks (add, tick next), Reminders (add), Links (add), Clipboard (clear, save as note/task), and while editing a thought: Dictate and Word back/forward. List any action that needs new app logic and ask before building it.
+- [x] 5.2 **Large controls** setting: scale tap targets (48 to 64px), spacing, and font across the app via design tokens, not one-off overrides. Verify the main screens at 390px.
+- [x] 5.3 **Remote-only mode** (optional setting): hides the bottom tab bar; normal navigation is always one setting away; a clear first-use explanation.
+- [x] 5.4 First-run hint for the Orb (dismissible, shown once).
+- [x] 5.5 Tests (layout regression at Large controls), docs handoff, completion report.
 
 ## Phase 6: Web search and "use the whole app" (issue: "Assistant: web search + missing app actions")
 
 Branch: `feat/<issue#>-assistant-web-and-actions`.
 
-- [ ] 6.1 **Verify before building.** For each supported provider (OpenRouter, Google Gemini, OpenAI, Anthropic, xAI, Groq), check the provider's current official docs for a built-in web search or grounding option usable with the user's own key from the browser. Report a table: provider, supported (yes/no), how, source link. Do not guess. Wait for the user's approval of the approach.
+- [x] 6.1 **Verify before building.** For each supported provider (OpenRouter, Google Gemini, OpenAI, Anthropic, xAI, Groq), check the provider's current official docs for a built-in web search or grounding option usable with the user's own key from the browser. Report a table: provider, supported (yes/no), how, source link. Do not guess. Wait for the user's approval of the approach.
 - [ ] 6.2 Implement the approved approach per provider with a **Web** toggle in the composer. Show source chips under answers. For providers without support, say so plainly in the UI; do not fall back silently. Do not route searches through the Express server unless the user approves (keys must stay on device).
-- [ ] 6.3 Missing agent actions (each one approval-gated like other writes): change settings (theme, notification tone, Orb size), switch workspace, export a backup, open a specific note or list by id, move a thought (or note or link) to another workspace using `moveItemToWorkspace`. Add them to the action list in `src/ai/agent.ts` with descriptions, destructive flags where relevant, undo where possible, and tests.
-- [ ] 6.4 Tests, docs handoff (README: web search and new assistant abilities), completion report.
+- [x] 6.3 Missing agent actions (each one approval-gated like other writes): change settings (theme, notification tone, Orb size), switch workspace, export a backup, open a specific note or list by id, move a thought (or note or link) to another workspace using `moveItemToWorkspace`. Add them to the action list in `src/ai/agent.ts` with descriptions, destructive flags where relevant, undo where possible, and tests.
+- [x] 6.4 Tests, docs handoff (README: web search and new assistant abilities), completion report.
 
 ## Phase 7: Polish, accessibility, verification (issue: "Assistant and Orb: polish and a11y")
 
-- [ ] 7.1 Visual pass against the design spec: spacing, type scale, icons, dark mode parity, reduced motion.
-- [ ] 7.2 Accessibility: screen-reader labels on every icon button, focus order, 4.5:1 text contrast, live region for new messages, Orb and ring operable by keyboard.
-- [ ] 7.3 Phone checks at 360, 390, and 430px widths, with the keyboard open, in both hands modes, and with Large controls.
-- [ ] 7.4 Remove dead code and unused CSS left by the old FABs and drawer; update `CHANGES.md`.
-- [ ] 7.5 Final docs handoff and completion report.
+- [x] 7.1 Visual pass against the design spec: spacing, type scale, icons, dark mode parity, reduced motion.
+- [x] 7.2 Accessibility: screen-reader labels on every icon button, focus order, 4.5:1 text contrast, live region for new messages, Orb and ring operable by keyboard.
+- [x] 7.3 Phone checks at 360, 390, and 430px widths, with the keyboard open, in both hands modes, and with Large controls.
+- [x] 7.4 Remove dead code and unused CSS left by the old FABs and drawer; update `CHANGES.md`.
+- [x] 7.5 Final docs handoff and completion report.
 
 ## Out of scope (do not build without approval)
 

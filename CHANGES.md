@@ -5,24 +5,22 @@ Panga is a local-first quick-capture organizer built around **task lists (nested
 ## Current features (`/home` & `/settings`)
 | Area | What it does | Files |
 |---|---|---|
-| Home tabs | Task lists (`Alt+T`, flat), Links (`Alt+L`), Notes (`Alt+N`, folder control + in-place editor), Reminders (`Alt+R`), Clipboard (`Alt+C`). Grammar & Spelling is available inside the tabs instead of a Proofread tab. Thought train available globally from the header. | `pages/PangaHome.tsx`, `shortcuts.ts` |
-| Header & Menu | Slim header with `Panga`, `Search`, `💭 Thoughts`, `📋 Paste`, `Shortcuts` popover (`?`), and `Menu` popover (`Settings`, `Online`/`Offline`, `Install app`, `Exit`). | `components/AppShell.tsx`, `components/GlobalSearch.tsx` |
-| Proofread | Standalone **Proofread** tab and modal launcher from Notes and Tasks. Supports grammar/spelling-only (`Proofread`) and `Formatting` modes, clarification prompts, and locked result view with `Copy`, `Edit`, and `Apply`. | `components/Proofread.tsx`, `proofread/prompt.ts` |
+| Home tabs | Task lists (`Alt+T`, flat), Links (`Alt+L`), Notes (`Alt+N`, folder control + in-place editor), Reminders (`Alt+R`), Clipboard (`Alt+C`), Media (`Alt+M`), Daily insights (`Alt+I`), Track record (`Alt+K`). Thought train available globally from the header and Orb remote. | `pages/PangaHome.tsx`, `shortcuts.ts` |
+| Header & Menu | Slim header with `Panga`, `Search`, `💭 Thoughts`, `📋 Paste`, `Tabs` popover, and `Menu` popover (`Settings`, `Shortcuts`, Theme Light/Dark, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, `Sync:` button, Install app, `Exit` with pending count). | `components/AppShell.tsx`, `components/GlobalSearch.tsx` |
+| Floating Orb & Remote | Movable edge-snapping Orb (sizes `M`/`L`/`XL`, left-hand mode, per-device position excluded from JSON backups, 3s idle tuck, keyboard-aware docking, status dots/badge, long-press push-to-talk, unified selection `Copy` & `Dictate` pills). Tap opens customizable 2-page Remote Ring (`Chat`, `Search`, `Quick links`, `Thought`, `Go to`, `This screen`, `Dictate`, `Paste`, `Settings`), plus **Large controls** (`52–64px` tokens) and **Remote-only mode** in Settings. | `components/orb/*`, `pages/Settings.tsx` |
+| Assistant bottom sheet | Bottom sheet (`85dvh`, swipe-down handle, `visualViewport`-aware composer), `Failed · Retry · Edit`, reply actions (`Copy`, `Regenerate`, `Read aloud`, `Save as note`, `Save as task`), grouped `PlanCard` with Review & explicit deletion confirmation, `UndoSnackbar` + 24h `History → Activity`, autonomy settings, and app-control actions (theme, Orb size, tone, workspace switch, backup export, open note/list, move item). | `components/assistant/*`, `ai/agent.ts` |
+| Thought editor & Move | Tappable-word Reading View + full-height `visualViewport`-aware Thought editor with Caret toolbar (`Word/Char` steps, `Start/End`, `Select word`, `Undo/Redo`, `Dictate`, `A-/A+`), draft recovery, and saved-thought **Move** picker across workspaces. | `components/ThoughtTrain.tsx`, `components/ThoughtReadingView.tsx`, `components/ThoughtEditorSheet.tsx` |
+| Proofread | Standalone modal launcher from Notes, Tasks, Links, Clipboard, and Reminders (`Proofread` and `Formatting` modes, clarification prompts, locked result with `Copy`, `Edit`, `Apply`). | `components/Proofread.tsx`, `proofread/prompt.ts` |
 | Read aloud | Sentence-level Pause/Resume & Stop, 4-state local/online voice detection, `/home` first-arrival offline voice notice, and Settings **Read aloud** setup card. | `speech/tts.ts`, `speech/ReadAloudSettings.tsx`, `components/ReadAloudButton.tsx` |
-| Landing & Backup | Three choices (`Continue local`, `Start afresh` after confirmation, `Upload JSON`); unencrypted JSON snapshot with JSON account username and backup reminder in Settings. | `pages/Landing.tsx`, `components/AccountPanel.tsx`, `sync/snapshot.ts` |
-| Module stability | Resolved circular import (`db.ts` ↔ `session.ts`) via `src/auth/sessionUserId.ts` so `npm run dev` boots cleanly without a `ReferenceError`. | `src/auth/sessionUserId.ts`, `src/auth/session.ts` |
+| Landing & Sync safety | Four choices (`Continue local`, `Google Drive`, `Start afresh`, `Upload JSON`), `syncBeforeLeave()` guards on Exit & Sign out, overwrite guards on Start afresh & Upload JSON, page-hide flush, and quiet start recovery. | `pages/Landing.tsx`, `components/AccountPanel.tsx`, `sync/googleDriveSync.ts`, `sync/snapshot.ts` |
+| Module stability | Resolved circular import (`db.ts` ↔ `session.ts`) via `src/auth/sessionUserId.ts` and serialized IndexedDB workspace switching (`workspaceSwitchChain`). | `src/auth/sessionUserId.ts`, `src/data/db.ts` |
 
-## UI refresh (Nov 2026)
-- Dark and light themes; per-component diagonal light sweep on hover/focus/press and on panel state changes.
-- Workspace selector at the top: one IndexedDB per workspace, BYOK keys and AI provider/model shared across workspaces, JSON snapshots carry all workspaces.
-- Phone layout: consistent gutters, wrapping, z-index layers (1/20/40/60), bottom tab bar.
+## Assistant, Orb, Sync & Polish (Dec 2026)
+- Phases 1–5, 6.1 (research), 6.3–6.4 (app actions), and 7 (visual/a11y polish, 360/390/430px phone verification, and dead `.ai-fab`/`.ai-panel`/`.pg-copy-fab`/`.assistant-tabs`/`.approval-*` CSS cleanup) of `docs/agent/PLAN_ASSISTANT_ORB.md`.
+- Dark and light themes; `prefers-reduced-motion` coverage across Orb, ring, sheets, and thought tokens; per-component diagonal light sweep and responsive bottom tab bar.
+- Workspaces (`Main (Global)` + custom nested workspaces): one IndexedDB per workspace, BYOK keys and AI provider shared across workspaces, JSON snapshots carry all workspaces and account reminders/insights (excluding device-only Orb layout prefs).
 
-## Remote DB removal
-- Removed all Supabase client, sync, tombstone, and credential encryption modules along with `@supabase/supabase-js` and `/supabase/*.sql`.
-- Local IndexedDB (`Dexie`) + manual JSON export/import are now the only persistence mechanism.
+## Pending / approval-gated
+- **Web search UI (`6.2`)**: Pending approval of per-provider web search table from `6.1`.
+- **Other approval-gated items**: Word-snap selection (`1B.11`), Notes/Tasks reuse of `ThoughtEditorSheet`, desktop `beforeunload` warning (`1C.10`), `navigator.storage.persist()` (`1C.11`), Restore points DB (`1C.12`), Conflict resolution redesign & deletion tombstones (`1C.15–16`), Notes `Move note` handler (`5.1`), and Routing Issue 2.
 
-## Pending / on hold
-- **Issue 2 (Routing catch-all & legacy dead routes)**: Held pending confirmation of the exact URL produced after a click that does nothing.
-
-## Checks run
-`npx tsc -b`, `npx vitest run` (17 files, 89 tests), `npx oxlint`, and `npm run build` all pass.

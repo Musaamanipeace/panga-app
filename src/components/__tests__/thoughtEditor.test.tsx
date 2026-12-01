@@ -1,0 +1,335 @@
+import "fake-indexeddb/auto";
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { resetGuestSession } from "../../auth/session";
+import { db, switchWorkspaceDb } from "../../data/db";
+import * as thoughtsData from "../../data/thoughts";
+import { addThought, listThoughts } from "../../data/thoughts";
+import ThoughtTrain from "../ThoughtTrain";
+import { ConfirmDialogHost, ToastContainer } from "../ui";
+import {
+  caretOffsetAfterWord,
+  countWords,
+  findWordOffsetAtIndex,
+  MAX_TOKENIZED_THOUGHT_WORDS,
+  nextWordOffset,
+  prevWordOffset,
+  tokenizeWords,
+  wordBoundsAt,
+} from "../thoughtTokens";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+
+async function settle(ms = 40) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+}
+
+async function mountThoughtTrain(onClose = vi.fn()) {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(
+      <MemoryRouter>
+        <ThoughtTrain open={true} onClose={onClose} />
+        <ToastContainer />
+        <ConfirmDialogHost />
+      </MemoryRouter>,
+    );
+  });
+  await settle();
+  return onClose;
+}
+
+function setNativeTextareaValue(el: HTMLTextAreaElement, val: string) {
+  const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+  setter.call(el, val);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+describe("Phase 1B.1: thoughtTokens pure helpers", () => {
+  it("handles empty string, punctuation, emoji, newlines, Swahili & mixed-language text", () => {
+    expect(tokenizeWords("")).toEqual([]);
+    expect(countWords("")).toBe(0);
+
+    const punct = tokenizeWords("Hello, world! Ready?");
+    const punctWords = punct.filter((t) => t.isWord).map((t) => t.text);
+    expect(punctWords).toEqual(["Hello", "world", "Ready"]);
+    expect(caretOffsetAfterWord(punct[0])).toBe(5);
+
+    const emojiText = "Ship 🚀 today\nNext line!";
+    const emojiTokens = tokenizeWords(emojiText);
+    const words = emojiTokens.filter((t) => t.isWord).map((t) => t.text);
+    expect(words).toEqual(["Ship", "today", "Next", "line"]);
+    expect(emojiTokens.map((t) => t.text).join("")).toBe(emojiText);
+
+    const swahili = "Habari za asubuhi, rafiki! Let's check ng'ombe 12.";
+    const swTokens = tokenizeWords(swahili);
+    const swWords = swTokens.filter((t) => t.isWord).map((t) => t.text);
+    expect(swWords).toContain("Habari");
+    expect(swWords).toContain("asubuhi");
+    expect(swWords).toContain("rafiki");
+    expect(swWords).toContain("12");
+    expect(swTokens.map((t) => t.text).join("")).toBe(swahili);
+  });
+
+  it("navigates words and word bounds accurately and handles very long text", () => {
+    const sample = "First second third.";
+    expect(prevWordOffset(sample, sample.length)).toBe(13); // before "third"
+    expect(prevWordOffset(sample, 13)).toBe(6); // before "second"
+    expect(nextWordOffset(sample, 0)).toBe(5); // after "First"
+    expect(nextWordOffset(sample, 5)).toBe(12); // after "second"
+    expect(wordBoundsAt(sample, 8)).toEqual({ start: 6, end: 12 });
+    expect(findWordOffsetAtIndex(sample, 7)).toBe(12); // inside "second" -> after "second"
+    expect(findWordOffsetAtIndex(sample, sample.length + 5)).toBe(sample.length);
+
+    const longText = Array.from({ length: 5500 }, (_, i) => `word${i}`).join(" ");
+    expect(countWords(longText)).toBe(5500);
+    const tokens = tokenizeWords(longText);
+    expect(tokens.filter((t) => t.isWord)).toHaveLength(5500);
+  });
+});
+
+describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    await resetGuestSession();
+    await switchWorkspaceDb();
+    await db.open();
+    await db.trainOfThought.clear();
+  });
+
+  afterEach(async () => {
+    if (root) {
+      await act(async () => root!.unmount());
+    }
+    host?.remove();
+    root = null;
+    host = null;
+    vi.restoreAllMocks();
+  });
+
+  it("opens full-height editor at tapped word end without word buttons, highlights tapped word, and supports toolbar navigation", async () => {
+    await addThought("Plan market trip tomorrow");
+    await mountThoughtTrain();
+
+    const reading = host!.querySelector(".thought-reading-text")!;
+    expect(reading.querySelectorAll("button")).toHaveLength(0);
+
+    const spans = [...reading.querySelectorAll<HTMLSpanElement>('[data-word-token="1"]')];
+    const marketSpan = spans.find((s) => s.textContent === "market")!;
+    expect(marketSpan).toBeDefined();
+
+    await act(async () => {
+      marketSpan.click();
+    });
+
+    // Tapped word gets active highlight on reading view
+    expect(marketSpan.classList.contains("thought-word-active")).toBe(true);
+
+    // Editor opens with collapsed caret right after "market" ("Plan market" = 11)
+    const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    expect(textarea).not.toBeNull();
+    expect(textarea.selectionStart).toBe(11);
+    expect(textarea.selectionEnd).toBe(11);
+
+    // Caret toolbar actions: Word forward -> after "trip" (16), Char back -> 15, Select word -> "trip", Start -> 0, End -> len
+    const btn = (label: string) =>
+      host!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+
+    await act(async () => {
+      btn("Word forward").click();
+    });
+    expect(textarea.selectionStart).toBe(16);
+
+    await act(async () => {
+      btn("Character back").click();
+    });
+    expect(textarea.selectionStart).toBe(15);
+
+    await act(async () => {
+      btn("Select word").click();
+    });
+    expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe("trip");
+
+    await act(async () => {
+      btn("Start of text").click();
+    });
+    expect(textarea.selectionStart).toBe(0);
+
+    await act(async () => {
+      btn("End of text").click();
+    });
+    expect(textarea.selectionStart).toBe(textarea.value.length);
+
+    // A+ and A- persist font size
+    const beforeSize = Number.parseFloat(textarea.style.fontSize);
+    await act(async () => {
+      btn("Increase font size").click();
+    });
+    expect(Number.parseFloat(textarea.style.fontSize)).toBe(beforeSize + 2);
+    expect(localStorage.getItem("panga_thought_editor_font_size")).toBe(String(beforeSize + 2));
+  });
+
+  it("places caret at end when tapping past last word or clicking Edit, and Dictate triggers voice toggle", async () => {
+    await addThought("Short thought");
+    await mountThoughtTrain();
+
+    const voiceSpy = vi.fn();
+    window.addEventListener("panga-voice-toggle", voiceSpy);
+
+    const reading = host!.querySelector<HTMLElement>(".thought-reading-text")!;
+    await act(async () => {
+      reading.click();
+    });
+
+    const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    expect(textarea.selectionStart).toBe("Short thought".length);
+
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Dictate"]')!.click();
+    });
+    expect(voiceSpy).toHaveBeenCalledTimes(1);
+    window.removeEventListener("panga-voice-toggle", voiceSpy);
+  });
+
+  it("supports Enter for newline, Ctrl/Cmd+Enter to save, Undo/Redo, Cancel confirm, and draft restore", async () => {
+    const th = await addThought("Original text");
+    const onClose = await mountThoughtTrain();
+
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]')!.click();
+    });
+
+    const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    // Enter alone does NOT save or close
+    await act(async () => {
+      textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    });
+    expect(host!.querySelector('textarea[aria-label="Edit thought text"]')).not.toBeNull();
+
+    // Edit text -> draft persisted in localStorage
+    await act(async () => {
+      setNativeTextareaValue(textarea, "Draft updated text");
+    });
+    expect(localStorage.getItem(`panga_thought_draft_${th.id}`)).toContain("Draft updated text");
+
+    // Undo / Redo inside toolbar
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Undo edit"]')!.click();
+    });
+    expect(textarea.value).toBe("Original text");
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Redo edit"]')!.click();
+    });
+    expect(textarea.value).toBe("Draft updated text");
+
+    // Unmount and remount to simulate accidental close -> draft restores on reopen
+    await act(async () => root!.unmount());
+    host!.remove();
+    await mountThoughtTrain(onClose);
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]')!.click();
+    });
+    const reopenedTextarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    expect(reopenedTextarea.value).toBe("Draft updated text");
+    expect(host!.textContent).toContain("Draft restored");
+
+    // Cancel confirms before discarding unsaved edits
+    const cancelBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!;
+    await act(async () => {
+      cancelBtn.click();
+    });
+    const confirmDlg = host!.querySelector('[role="dialog"][aria-label="Discard edits?"]');
+    expect(confirmDlg).not.toBeNull();
+
+    // Keep editing leaves draft open
+    const keepBtn = [...confirmDlg!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Keep editing")!;
+    await act(async () => {
+      keepBtn.click();
+    });
+    expect(host!.querySelector('textarea[aria-label="Edit thought text"]')).not.toBeNull();
+
+    // Ctrl+Enter saves and clears draft
+    await act(async () => {
+      reopenedTextarea.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true, cancelable: true }),
+      );
+    });
+    await settle();
+    expect(host!.querySelector('textarea[aria-label="Edit thought text"]')).toBeNull();
+    expect((await listThoughts())[0].text).toBe("Draft updated text");
+    expect(localStorage.getItem(`panga_thought_draft_${th.id}`)).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("preserves editor text when save fails and skips word tokens above 5000 words", async () => {
+    const huge = Array.from({ length: MAX_TOKENIZED_THOUGHT_WORDS + 20 }, (_, i) => `w${i}`).join(" ");
+    await addThought(huge);
+    await mountThoughtTrain();
+
+    // Word tokens skipped above 5000 words
+    const plain = host!.querySelector(".thought-reading-plain");
+    expect(plain).not.toBeNull();
+    expect(host!.querySelectorAll('[data-word-token="1"]')).toHaveLength(0);
+
+    vi.spyOn(thoughtsData, "updateThought").mockRejectedValueOnce(new Error("Disk full"));
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]')!.click();
+    });
+    const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    await act(async () => {
+      setNativeTextareaValue(textarea, `${huge} extra`);
+    });
+    const saveBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save")!;
+    await act(async () => {
+      saveBtn.click();
+    });
+    await settle();
+
+    // Editor stays open with text intact and error visible
+    expect(host!.querySelector('textarea[aria-label="Edit thought text"]')).not.toBeNull();
+    expect(host!.textContent).toContain("Disk full");
+  });
+
+  it("adapts to simulated 390px visualViewport keyboard resize and defines >=48px caret buttons in CSS", async () => {
+    await addThought("Mobile viewport test");
+    const listeners = new Map<string, () => void>();
+    const fakeVv = {
+      height: 410,
+      offsetTop: 0,
+      addEventListener: (ev: string, fn: () => void) => listeners.set(ev, fn),
+      removeEventListener: (ev: string) => listeners.delete(ev),
+    };
+    Object.defineProperty(window, "visualViewport", { value: fakeVv, configurable: true });
+    Object.defineProperty(window, "innerWidth", { value: 390, configurable: true });
+
+    await mountThoughtTrain();
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]')!.click();
+    });
+
+    const sheet = host!.querySelector<HTMLElement>(".thought-editor-sheet")!;
+    expect(sheet.style.height).toBe("410px");
+
+    await act(async () => {
+      fakeVv.height = 360;
+      listeners.get("resize")?.();
+    });
+    expect(sheet.style.height).toBe("360px");
+
+    const pangaCss = fs.readFileSync(path.resolve("src/styles/panga-ui.css"), "utf8");
+    expect(pangaCss).toContain("min-height: 48px;");
+    expect(pangaCss).toContain("padding-block: 11px;");
+  });
+});

@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { CopyButton, confirmAction, confirmDelete, showToast } from "./ui";
+import { CopyButton, confirmAction, showToast, confirmDelete } from "./ui";
 import ReadAloudButton from "./ReadAloudButton";
 import { ProofreadTrigger } from "./Proofread";
 import { listThoughts, addThought, deleteThought, updateThought, type ThoughtEntry } from "../data/thoughts";
@@ -10,6 +10,8 @@ import {
   type WorkspaceInfo,
 } from "../data/workspaceState";
 import { moveItemToWorkspace } from "../data/workspaceMove";
+import ThoughtReadingView from "./ThoughtReadingView";
+import ThoughtEditorSheet from "./ThoughtEditorSheet";
 
 interface Props {
   open: boolean;
@@ -20,8 +22,10 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   const [thoughts, setThoughts] = useState<ThoughtEntry[]>([]);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editDraft, setEditDraft] = useState("");
+  const [editingState, setEditingState] = useState<{
+    thought: ThoughtEntry;
+    initialCaretOffset: number;
+  } | null>(null);
   const [allWorkspaces, setAllWorkspaces] = useState<WorkspaceInfo[]>(() => listWorkspaces());
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() => getActiveWorkspaceId());
   const [movingThought, setMovingThought] = useState<ThoughtEntry | null>(null);
@@ -33,6 +37,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     targetLabel: string;
   } | null>(null);
   const undoTimerRef = useRef<number | null>(null);
+  const draftInputRef = useRef<HTMLTextAreaElement>(null);
 
   const refreshWorkspaces = useCallback(() => {
     setAllWorkspaces(listWorkspaces());
@@ -45,7 +50,14 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   }, [refreshWorkspaces]);
 
   useEffect(() => {
-    if (open) void reload();
+    if (open) {
+      void reload();
+      const focusTimer = window.setTimeout(() => {
+        if (!editingState) draftInputRef.current?.focus();
+      }, 0);
+      return () => window.clearTimeout(focusTimer);
+    }
+    setEditingState(null);
   }, [open, reload]);
 
   useEffect(() => {
@@ -58,13 +70,9 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        if (editingState) return;
         if (movingThought) {
           setMovingThought(null);
-          return;
-        }
-        if (editingId) {
-          setEditingId(null);
-          setEditDraft("");
           return;
         }
         onClose();
@@ -72,7 +80,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose, editingId, movingThought]);
+  }, [open, onClose, editingState, movingThought]);
 
   useEffect(() => {
     const h = () => void reload();
@@ -97,26 +105,19 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     }
   }
 
-  function startEdit(th: ThoughtEntry) {
-    setEditingId(th.id);
-    setEditDraft(th.text);
+  function openEditorAt(th: ThoughtEntry, caretOffset: number) {
+    setEditingState({ thought: th, initialCaretOffset: caretOffset });
   }
 
-  function cancelEdit() {
-    setEditingId(null);
-    setEditDraft("");
-  }
-
-  async function saveEdit(th: ThoughtEntry) {
-    const trimmed = editDraft.trim();
+  async function saveEdit(thoughtId: string, nextText: string) {
+    const target = thoughts.find((t) => t.id === thoughtId);
+    const trimmed = nextText.trim();
     if (!trimmed) return;
-    if (trimmed !== th.text) {
-      await updateThought(th.id, { text: trimmed });
+    if (!target || trimmed !== target.text) {
+      await updateThought(thoughtId, { text: trimmed });
       showToast("Thought updated", "success");
       await reload();
     }
-    setEditingId(null);
-    setEditDraft("");
   }
 
   function onKeyDown(e: React.KeyboardEvent) {
@@ -233,7 +234,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
           <div>
             <h2>Thought train</h2>
             <p className="thought-panel-sub">
-              Saved per workspace. Capture fleeting notes fast with typing or voice.
+              Saved per workspace. Tap any word to edit at that spot.
             </p>
           </div>
           <button type="button" className="modal-close-x clickable" onClick={onClose} aria-label="Close">
@@ -243,6 +244,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
 
         <div className="thought-input-row">
           <textarea
+            ref={draftInputRef}
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
@@ -270,94 +272,69 @@ export default function ThoughtTrain({ open, onClose }: Props) {
             </li>
           )}
           {thoughts.map((th) => {
-            const editingThis = editingId === th.id;
+            const editingThis = editingState?.thought.id === th.id;
             return (
-              <li key={th.id}>
-                {editingThis ? (
-                  <div className="pg-capture-row" style={{ width: "100%", marginBottom: 0 }}>
-                    <textarea
-                      aria-label="Edit thought text"
-                      value={editDraft}
-                      onChange={(e) => setEditDraft(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter" && !e.shiftKey) {
-                          e.preventDefault();
-                          void saveEdit(th);
-                        } else if (e.key === "Escape") {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          cancelEdit();
-                        }
-                      }}
-                      rows={2}
-                    />
-                    <button
-                      type="button"
-                      className="btn-primary btn-small clickable"
-                      disabled={!editDraft.trim()}
-                      onClick={() => void saveEdit(th)}
-                    >
-                      Save
-                    </button>
+              <li key={th.id} className="thought-list-row">
+                <ThoughtReadingView
+                  thoughtId={th.id}
+                  text={th.text}
+                  isEditing={editingThis}
+                  onOpenEditor={(offset) => openEditorAt(th, offset)}
+                />
+                <div className="thought-row-actions">
+                  <time dateTime={new Date(th.createdAt).toISOString()}>
+                    {new Date(th.createdAt).toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    aria-label="Edit thought"
+                    onClick={() => openEditorAt(th, th.text.length)}
+                  >
+                    Edit
+                  </button>
+                  {otherWorkspaces.length > 0 && (
                     <button
                       type="button"
                       className="btn-secondary btn-small clickable"
-                      onClick={cancelEdit}
+                      aria-label="Move thought"
+                      onClick={() => setMovingThought(th)}
                     >
-                      Cancel
+                      Move
                     </button>
-                  </div>
-                ) : (
-                  <>
-                    <span style={{ flex: "1 1 180px", minWidth: 0, overflowWrap: "anywhere" }}>{th.text}</span>
-                    <span style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                      <time dateTime={new Date(th.createdAt).toISOString()}>
-                        {new Date(th.createdAt).toLocaleString(undefined, {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
-                      </time>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        aria-label="Edit thought"
-                        onClick={() => startEdit(th)}
-                      >
-                        Edit
-                      </button>
-                      {otherWorkspaces.length > 0 && (
-                        <button
-                          type="button"
-                          className="btn-secondary btn-small clickable"
-                          aria-label="Move thought"
-                          onClick={() => setMovingThought(th)}
-                        >
-                          Move
-                        </button>
-                      )}
-                      <CopyButton text={th.text} />
-                      <ReadAloudButton text={th.text} />
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        title="Delete"
-                        onClick={async () => {
-                          if (!(await confirmDelete({ kind: "thought" }))) return;
-                          await deleteThought(th.id);
-                          reload();
-                        }}
-                      >
-                        Delete
-                      </button>
-                    </span>
-                  </>
-                )}
+                  )}
+                  <CopyButton text={th.text} />
+                  <ReadAloudButton text={th.text} />
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    title="Delete"
+                    onClick={async () => {
+                      if (!(await confirmDelete({ kind: "thought" }))) return;
+                      await deleteThought(th.id);
+                      reload();
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
               </li>
             );
           })}
         </ul>
+
+        <ThoughtEditorSheet
+          open={Boolean(editingState)}
+          thought={editingState?.thought ?? null}
+          initialCaretOffset={editingState?.initialCaretOffset ?? 0}
+          onSave={saveEdit}
+          onClose={() => setEditingState(null)}
+        />
 
         {movingThought && (
           <div

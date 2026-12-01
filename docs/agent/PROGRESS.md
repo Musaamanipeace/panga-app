@@ -1,5 +1,38 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-01 — Phase 7: Polish, mobile responsiveness, accessibility & dead CSS cleanup
+- **Summary**: Completed `PLAN_ASSISTANT_ORB.md` Phase 7 across the Orb, remote ring, modals/sheets, and stylesheets: upgraded `OrbRemoteRing.tsx` with corner-aware arc angles (`92°..180°`, `180°..268°`, etc.) and directional `maxRadius` bounds supporting `buttonSize` (`64px` with `Large controls`) so all 6 ring actions maintain ≥12px spacing inside `360x640`, `390x844`, and `430x932` viewports; ordered the Orb button before `<OrbRemoteRing />` in DOM focus order with arrow-key ring cycling and Escape focus restore; moved `.pg-orb-hint` below top-edge orbs; added focus capture, Tab trap, and trigger focus restore to `OrbQuickLinksSheet`, `OrbGoToSheet`, and `OrbContextSheet`; cleaned up dead legacy CSS selectors (`.ai-fab`, `.ai-panel*`, `.ai-msg*`, `.pg-copy-fab`, `.assistant-tabs`, `.approval-box*`, `.approval-list`, `.approval-item*`), normalized `z-index` layering, expanded `@media (prefers-reduced-motion: reduce)`, and synced `CHANGES.md`, `README.md`, and `docs/agent/*`.
+- **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).
+- **Files touched**:
+  - UI & styles: `src/components/orb/Orb.tsx`, `src/components/orb/OrbRemoteRing.tsx`, `src/components/orb/OrbQuickLinksSheet.tsx`, `src/components/orb/OrbGoToSheet.tsx`, `src/components/orb/OrbContextSheet.tsx`, `src/styles/panga-ui.css`, `src/index.css`
+  - Tests: `src/components/orb/__tests__/orbPolishAndMobile.test.tsx`
+  - Docs: `CHANGES.md`, `README.md`, `docs/agent/PLAN_ASSISTANT_ORB.md`, `docs/agent/DECISIONS.md`, `docs/agent/NEXT.md`, `docs/agent/PROGRESS.md`
+- **Checks run (real outcomes)**:
+  - `npx tsc -b && npx oxlint && npx vitest run --maxWorkers=2`: `tsc -b` and `oxlint` exited `0`; `vitest` passed `Test Files  51 passed (51)`, `Tests  260 passed (260)` (`Duration  79.96s`). (Note: an earlier 51-worker unfiltered parallel `vitest run` had 3 jsdom contention timeouts/DOM-init flakes in `layoutRegression.test.tsx`, `newFeaturesUi.test.tsx`, and `HomeRemindersTab.test.tsx`; re-running those 3 together passed `3 passed (3)` / `15 passed (15)` in `5.32s`, and the full `--maxWorkers=2` run passed all 51 files.)
+  - `npm run build` (`tsc -b && vite build`): `✓ built in 1.49s` (`PWA v1.3.0`, `precache  18 entries (1818.67 KiB)`).
+- **Partial / skipped / deviations**: Committing and opening/merging a PR were skipped because `/app/applet` has no `.git` metadata directory.
+
+## 2026-12-01 — Phase 6 (6.1, 6.3, 6.4): Provider web-search research & expanded Assistant actions
+- **Summary**: Completed `6.1` official provider documentation verification for all 6 BYOK providers (OpenRouter, Google Gemini, OpenAI, Anthropic, xAI, Groq) and recorded the comparison table in `docs/agent/DECISIONS.md` (`6.2` Web search UI/integration paused awaiting user approval). Added five approval-gated Assistant agent actions (`update_settings`, `switch_workspace`, `export_backup`, `open_item`, `move_item_to_workspace`) with `Undo` support for settings changes and workspace moves (`6.3`), plus unit tests (`6.4`).
+- **Files touched**:
+  - AI & Tests: `src/ai/agent.ts`, `src/ai/__tests__/agent.test.ts`, `src/components/assistant/ChatSheet.tsx`
+  - Docs: `docs/agent/DECISIONS.md`, `docs/agent/PLAN_ASSISTANT_ORB.md`, `docs/agent/NEXT.md`
+- **Partial / skipped / deviations**: `6.2` (Web search composer/Search toggle and provider request flags) is intentionally left unbuilt until the user reviews the `6.1` provider table and approves implementation.
+
+## 2026-12-01 — Phases 2–5: Assistant Bottom Sheet, Floating Orb, Remote Ring & Context Features
+- **Summary**: Refactored `AssistantPanel.tsx` into modular bottom-sheet components (`src/components/assistant/`: `ChatSheet`, `Composer`, `ConversationHistory`, `MessageActions`, `MessageList`, `PlanCard`, `UndoSnackbar`, `formatAssistantText`, `types`) with autonomy preferences (`Ask every time`, `Auto-run safe changes`, `Ask before deletes`). Implemented the movable Floating Orb (`src/components/orb/`: `Orb.tsx`, `OrbSettings.tsx`, `orbPrefs.ts`) with M/L/XL sizing, left-hand mode, 3s idle tuck, status dots/badge, hosted voice & selection copy pills, and dismissible hint; added the 2-page 6-action `OrbRemoteRing` (`Chat`, `Search`, `Quick links`, `Thought`, `Go to`, `This screen`) and sheets (`OrbQuickLinksSheet`, `OrbGoToSheet`, `OrbContextSheet`) plus `Remote-only mode` and global `Large controls`.
+- **Files touched**:
+  - Assistant & Orb: `src/components/AssistantPanel.tsx`, `src/components/assistant/*`, `src/components/orb/*`, `src/pages/Settings.tsx`, `src/components/AppShell.tsx`, `src/styles/panga-ui.css`
+  - Tests: `src/components/orb/__tests__/orb.test.tsx`, `src/components/orb/__tests__/orbRemote.test.tsx`, `src/components/orb/__tests__/orbContextAndLarge.test.tsx`, `src/components/__tests__/AssistantPanel.test.tsx`
+
+## 2026-12-01 — Phase 1B & Phase 1C (Stage B + Stage D Recon): Thought Editor Sheet & Sync Safety
+- **Summary**: Implemented `thoughtTokens.ts` (`segmentThoughtTokens`, 5,000-word split), `ThoughtReadingView.tsx` (tap-any-word caret placement), and `ThoughtEditorSheet.tsx` (full-height `visualViewport`-aware editor with `Word/Char`, `Start/End`, `Select word`, `Undo/Redo`, `Dictate`, `A-/A+`, and draft recovery) wired into `ThoughtTrain.tsx` (`1B.1–1B.10`). Completed Sync Safety Stage B (`1C.7–1C.9`: `visibilitychange`/`pagehide` backup flush, startup recovery notice, relative `Menu` and `Exit` badge timestamps) and Stage D Recon (`1C.14` conflict/tombstone report). Fixed `syncReadiness.test.ts` fixture field `finishingStartupBackup`.
+- **Files touched**:
+  - Thought Editor: `src/components/thoughtTokens.ts`, `src/components/ThoughtReadingView.tsx`, `src/components/ThoughtEditorSheet.tsx`, `src/components/ThoughtTrain.tsx`
+  - Sync Stage B: `src/sync/useGoogleDriveSync.ts`, `src/sync/syncStatus.ts`, `src/pages/PangaHome.tsx`, `src/components/AppShell.tsx`, `src/sync/__tests__/syncStageB.test.tsx`, `src/sync/__tests__/syncReadiness.test.ts`, `src/components/__tests__/thoughtEditAndMobile.test.tsx`
+- **Partial / skipped / deviations**: Approval-gated items left unbuilt (`1B.11` word-snap selection, `1B.9` reuse in Notes/Tasks, `1C.10` `beforeunload`, `1C.11` `navigator.storage.persist()`, `1C.12–13` Restore points DB, `1C.15–17` `Merge both` conflict UI & tombstones).
+
+
 ## 2026-12-01 — Phase 1D: Move saved thoughts between workspaces (issue #24, branch `feat/24-thought-move`)
 - **Summary**: Made `moveItemToWorkspace()` (`src/data/workspaceMove.ts`) write to and verify the target workspace before deleting from the source (also protecting the `Main` global prompt path), added a **Move** button and large-row workspace picker (including `Main (Global)`) to `ThoughtTrain.tsx` (hidden when only one workspace exists), added linked-thought confirmation clearing stale `taskId`/`noteId` on the moved copy, and added an 8s `Moved to <workspace> · Undo` snackbar. Added `src/components/__tests__/thoughtMove.test.tsx`.
 - **Issue / PR links**: `Closes #24`

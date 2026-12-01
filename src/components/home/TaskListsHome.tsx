@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   createTask,
   deleteTask,
@@ -18,7 +18,7 @@ import {
   type TaskList,
 } from "../../data/taskLists";
 import { ProofreadTrigger } from "../Proofread";
-import { CopyButton, confirmDelete, useAsync } from "../ui";
+import { CopyButton, confirmDelete, showToast, useAsync } from "../ui";
 
 function formatTaskTreeLines(nodes: TaskNode[], depth = 0): string[] {
   const lines: string[] = [];
@@ -128,6 +128,52 @@ export default function TaskListsHome({
     if (selId === id) setSelId(null);
     await reload();
   }
+
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "add_task") {
+      if (list) {
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="Add a task"]');
+        if (input) {
+          input.focus();
+          input.scrollIntoView?.({ block: "center" });
+          return;
+        }
+      }
+      setAdding(true);
+      window.setTimeout(() => {
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="New task list name"]');
+        input?.focus();
+      }, 20);
+      return;
+    }
+    if (action === "tick_next") {
+      const candidates = list
+        ? allTasks.filter((t) => t.listId === list.id && !t.completed)
+        : allTasks.filter((t) => !t.completed);
+      candidates.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+      const next = candidates[0];
+      if (!next) {
+        showToast("No active tasks to tick off.", "info");
+        return;
+      }
+      void toggleTaskCompleted(next.id).then(async () => {
+        await reload();
+        window.dispatchEvent(new CustomEvent("panga-data-updated"));
+        showToast(`Ticked off: ${next.title}`, "success");
+      });
+    }
+  };
+
+  useEffect(() => {
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "tasks" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => window.removeEventListener("panga-context-action", onContextAction);
+  }, []);
 
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
   if (loading && !data) return <div className="empty-state">Loading task lists…</div>;

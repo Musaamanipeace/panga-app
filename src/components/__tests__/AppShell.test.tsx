@@ -109,9 +109,10 @@ describe("AppShell header, menus and shortcuts", () => {
   it("opens Tabs dropdown to all tab routes, navigates on selection, and keeps Thoughts & AI assistant buttons", async () => {
     await mount("/settings");
 
-    // Thoughts header button & AI Assistant FAB remain intact.
+    // Thoughts header button & floating Orb are present (replaces standalone .assistant-fab).
     expect(buttonByText("💭 Thoughts")).toBeDefined();
-    expect(host.querySelector(".assistant-fab")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb"]')).not.toBeNull();
+    expect(host.querySelector(".assistant-fab")).toBeNull();
 
     await click(buttonByText("Tabs"));
     const tabsMenu = host.querySelector('[role="menu"][aria-label="Tab routes"]');

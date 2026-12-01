@@ -120,8 +120,8 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain("--z-workspace-open: 25;");
     expect(pangaCss).toContain("--z-header: 30;");
     expect(pangaCss).toContain(".app-header { z-index: var(--z-header);");
-    expect(pangaCss).toContain(".ai-fab, .assistant-fab { z-index: var(--z-chrome); }");
-    expect(pangaCss).toContain(".voice-fab, .pg-copy-fab { z-index: var(--z-floating); }");
+    expect(pangaCss).toContain(".pg-orb-layer, .voice-fab { z-index: var(--z-floating); }");
+    expect(pangaCss).toContain(".pg-orb-copy-pill { background: var(--color-surface); color: var(--color-text); }");
     expect(pangaCss).toContain("@media (max-width: 820px)");
     expect(pangaCss).toContain(".app-logo { color: #15803d; }");
     expect(pangaCss).toContain(':root[data-theme="dark"] .app-logo { color: #4ade80; }');

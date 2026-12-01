@@ -47,7 +47,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
       online: true,
       baseline: null,
       lastLocalMutationAt: 9999999999999,
-      runtime: { syncing: false, reportStatus: null, error: null },
+      runtime: { syncing: false, reportStatus: null, error: null, finishingStartupBackup: false },
       pendingChanges: 3,
     });
     expect(res).toEqual({ status: "local_only", waitingChanges: 0, reason: "local_only" });
@@ -59,7 +59,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
       online: true,
       baseline,
       lastLocalMutationAt: Date.parse(baseline.lastSyncedAt) - 1000,
-      runtime: { syncing: false, reportStatus: "in_sync", error: null },
+      runtime: { syncing: false, reportStatus: "in_sync", error: null, finishingStartupBackup: false },
       pendingChanges: 0,
     });
     expect(res).toEqual({ status: "synced", waitingChanges: 0, reason: "synced" });
@@ -71,7 +71,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
       online: true,
       baseline,
       lastLocalMutationAt: Date.parse(baseline.lastSyncedAt) + 5000,
-      runtime: { syncing: false, reportStatus: null, error: null },
+      runtime: { syncing: false, reportStatus: null, error: null, finishingStartupBackup: false },
       pendingChanges: 4,
     });
     expect(res).toEqual({ status: "dirty", waitingChanges: 4, reason: "dirty" });
@@ -83,7 +83,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
       online: true,
       baseline: null,
       lastLocalMutationAt: 0,
-      runtime: { syncing: false, reportStatus: null, error: null },
+      runtime: { syncing: false, reportStatus: null, error: null, finishingStartupBackup: false },
       pendingChanges: 0,
     });
     expect(res).toEqual({ status: "dirty", waitingChanges: 1, reason: "dirty" });
@@ -97,7 +97,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
         online: false,
         baseline,
         lastLocalMutationAt: dirtyTs,
-        runtime: { syncing: false, reportStatus: null, error: null },
+        runtime: { syncing: false, reportStatus: null, error: null, finishingStartupBackup: false },
         pendingChanges: 2,
       })
     ).toEqual({ status: "blocked", waitingChanges: 2, reason: "offline" });
@@ -108,7 +108,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
         online: true,
         baseline,
         lastLocalMutationAt: dirtyTs,
-        runtime: { syncing: false, reportStatus: null, error: null },
+        runtime: { syncing: false, reportStatus: null, error: null, finishingStartupBackup: false },
         pendingChanges: 2,
       })
     ).toEqual({ status: "blocked", waitingChanges: 2, reason: "needs_auth" });
@@ -119,7 +119,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
         online: true,
         baseline,
         lastLocalMutationAt: dirtyTs,
-        runtime: { syncing: false, reportStatus: null, error: "Network fail" },
+        runtime: { syncing: false, reportStatus: null, error: "Network fail", finishingStartupBackup: false },
         pendingChanges: 2,
       })
     ).toEqual({ status: "blocked", waitingChanges: 2, reason: "error" });
@@ -130,7 +130,7 @@ describe("getSyncReadiness / deriveSyncReadiness", () => {
         online: true,
         baseline,
         lastLocalMutationAt: dirtyTs,
-        runtime: { syncing: false, reportStatus: "conflict", error: null },
+        runtime: { syncing: false, reportStatus: "conflict", error: null, finishingStartupBackup: false },
         pendingChanges: 2,
       })
     ).toEqual({ status: "blocked", waitingChanges: 2, reason: "conflict" });

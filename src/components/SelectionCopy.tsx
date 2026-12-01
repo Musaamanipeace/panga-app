@@ -25,16 +25,34 @@ function readSelection(): { text: string; rect: DOMRect } | null {
 
 export default function SelectionCopy() {
   const [view, setView] = useState<{ x: number; y: number; text: string } | null>(null);
+  const [orbHosted, setOrbHosted] = useState(false);
+
+  useEffect(() => {
+    const onOrbHost = (e: Event) => {
+      setOrbHosted(Boolean((e as CustomEvent<boolean>).detail));
+    };
+    const onCleared = () => setView(null);
+    window.addEventListener("panga-orb-selection-host", onOrbHost);
+    window.addEventListener("panga-selection-cleared", onCleared);
+    return () => {
+      window.removeEventListener("panga-orb-selection-host", onOrbHost);
+      window.removeEventListener("panga-selection-cleared", onCleared);
+    };
+  }, []);
 
   useEffect(() => {
     let timer: number | undefined;
     const coarse = window.matchMedia?.("(pointer: coarse)").matches ?? false;
+    const publish = (next: { x: number; y: number; text: string } | null) => {
+      setView(next);
+      window.dispatchEvent(new CustomEvent("panga-selection-state", { detail: next }));
+    };
     const update = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(() => {
         const s = readSelection();
         if (!s || s.text.trim().length < 2) {
-          setView(null);
+          publish(null);
           return;
         }
         // On touch screens the system menu sits just above the selection, so go higher.
@@ -42,10 +60,10 @@ export default function SelectionCopy() {
         let y = s.rect.top - above;
         if (y < 8) y = Math.min(window.innerHeight - 44, s.rect.bottom + (coarse ? 48 : 10));
         const x = Math.min(Math.max(8, s.rect.right - 16), window.innerWidth - 44);
-        setView({ x, y, text: s.text });
+        publish({ x, y, text: s.text });
       }, 120);
     };
-    const hide = () => setView(null);
+    const hide = () => publish(null);
     // Ctrl+C / long-press Copy inside Panga also lands in the clipboard history.
     const onCopy = () => {
       const s = readSelection();
@@ -64,11 +82,11 @@ export default function SelectionCopy() {
     };
   }, []);
 
-  if (!view) return null;
+  if (orbHosted || !view) return null;
   return (
     <button
       type="button"
-      className="pg-copy-fab"
+      className="pg-orb-copy-pill clickable"
       style={{ left: view.x, top: view.y }}
       aria-label="Copy selected text"
       title="Copy"

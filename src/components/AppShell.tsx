@@ -2,6 +2,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import GlobalSearch from "./GlobalSearch";
 import AssistantPanel from "./AssistantPanel";
+import Orb from "./orb/Orb";
 import ThoughtTrain from "./ThoughtTrain";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
@@ -77,11 +78,18 @@ export default function AppShell() {
     const onSwitched = () => {
       if (!cancelled) setWorkspaceEpoch((n) => n + 1);
     };
+    const onThemeUpdated = () => {
+      if (!cancelled) setThemeState(getTheme());
+    };
     window.addEventListener("panga-workspace-switched", onSwitched);
+    window.addEventListener("panga-theme-updated", onThemeUpdated);
+    window.addEventListener("panga-settings-updated", onThemeUpdated);
     return () => {
       cancelled = true;
       stopDailyInsightsScheduler();
       window.removeEventListener("panga-workspace-switched", onSwitched);
+      window.removeEventListener("panga-theme-updated", onThemeUpdated);
+      window.removeEventListener("panga-settings-updated", onThemeUpdated);
     };
   }, []);
 
@@ -129,17 +137,26 @@ export default function AppShell() {
     window.addEventListener("keydown", onKeyDown);
     const onOpenThoughts = () => setThoughtsOpen(true);
     const onOpenSearch = () => setSearchOpen(true);
+    const onNavigate = (ev: Event) => {
+      const to = (ev as CustomEvent<{ to?: string }>).detail?.to;
+      if (to) navigate(to);
+    };
     const onDriveSyncRequest = () => handleContinueSync();
+    const onDriveSyncReview = () => void drive.openSyncReview();
     window.addEventListener("panga-open-thoughts", onOpenThoughts);
     window.addEventListener("panga-open-search", onOpenSearch);
+    window.addEventListener("panga-navigate", onNavigate);
     window.addEventListener("panga-drive-sync-request", onDriveSyncRequest);
+    window.addEventListener("panga-drive-sync-review", onDriveSyncReview);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("panga-open-thoughts", onOpenThoughts);
       window.removeEventListener("panga-open-search", onOpenSearch);
+      window.removeEventListener("panga-navigate", onNavigate);
       window.removeEventListener("panga-drive-sync-request", onDriveSyncRequest);
+      window.removeEventListener("panga-drive-sync-review", onDriveSyncReview);
     };
-  }, [navigate, handleContinueSync]);
+  }, [navigate, handleContinueSync, drive]);
 
   // Close popovers when clicking outside them.
   useEffect(() => {
@@ -509,7 +526,12 @@ export default function AppShell() {
                   handleContinueSync();
                 }}
               >
-                Sync: {sync.label}
+                <span>Sync: {sync.label}</span>
+                {drive.auth.user && (
+                  <span style={{ display: "block", fontSize: 11, color: "var(--color-text-muted)", fontWeight: 400 }}>
+                    {sync.relativeSummary}
+                  </span>
+                )}
               </button>
               <div className="header-menu-install">
                 <InstallButton />
@@ -519,8 +541,25 @@ export default function AppShell() {
                 className="header-menu-item header-menu-danger clickable"
                 role="menuitem"
                 onClick={() => void handleExit()}
+                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
               >
-                Exit
+                <span>Exit</span>
+                {sync.waitingChanges > 0 && (
+                  <span
+                    className="pg-exit-badge"
+                    aria-label={`${sync.waitingChanges} changes waiting`}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: "1px 6px",
+                      borderRadius: 999,
+                      background: "var(--color-accent-issue, #dc2626)",
+                      color: "#fff",
+                    }}
+                  >
+                    {sync.waitingChanges}
+                  </span>
+                )}
               </button>
               <div className="panel-foot-row">
                 <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMenuOpen(false)}>
@@ -575,7 +614,8 @@ export default function AppShell() {
       <main className="app-main">
         <Outlet key={workspaceEpoch} />
       </main>
-      <AssistantPanel />
+      <AssistantPanel suppressFab />
+      <Orb />
       <ThoughtTrain open={thoughtsOpen} onClose={() => setThoughtsOpen(false)} />
       <GlobalWorkspacePrompt />
       <ReminderAlertBanner />

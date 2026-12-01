@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { addClip, clearClips, clipTitle, listClips, removeClip } from "../../data/clips";
 import { type Resource } from "../../data/resources";
 import { createTask } from "../../data/tasks";
@@ -14,11 +14,55 @@ export default function ClipboardPanel() {
 
   const reload = useCallback(async () => setClips(await listClips()), []);
 
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "clear") {
+      if (clips.length === 0) {
+        showToast("Clipboard is already empty.", "info");
+        return;
+      }
+      void confirmAction({
+        title: "Clear clipboard history?",
+        message: "All saved clips will be removed.",
+        confirmLabel: "Clear all",
+        danger: true,
+      }).then((ok) => {
+        if (ok) void clearClips();
+      });
+      return;
+    }
+    const latest = clips[0];
+    if (!latest) {
+      showToast("No clips saved yet.", "info");
+      return;
+    }
+    if (action === "save_latest_note") {
+      void createNote({ folderId: null, title: latest.title, body: latest.body ?? "" }).then(() =>
+        showToast("Saved as a note", "success")
+      );
+      return;
+    }
+    if (action === "save_latest_task") {
+      void createTask({ listId: null, title: clipTitle(latest.body ?? "") }).then(() =>
+        showToast("Saved as a task", "success")
+      );
+    }
+  };
+
   useEffect(() => {
     void reload();
     const h = () => void reload();
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "clipboard" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
     window.addEventListener("panga-clips-updated", h);
-    return () => window.removeEventListener("panga-clips-updated", h);
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => {
+      window.removeEventListener("panga-clips-updated", h);
+      window.removeEventListener("panga-context-action", onContextAction);
+    };
   }, [reload]);
 
   // Ctrl/Cmd+V anywhere on this screen (outside text boxes) saves the clipboard. No permission prompt needed.

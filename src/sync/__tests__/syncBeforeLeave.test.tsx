@@ -315,7 +315,7 @@ describe("Phase 1C Stage A: syncBeforeLeave & leave/overwrite guards", () => {
       menuBtn.click();
     });
     const exitBtn = Array.from(host!.querySelectorAll('[role="menuitem"]')).find(
-      (b) => b.textContent?.trim() === "Exit"
+      (b) => b.textContent?.trim().startsWith("Exit")
     ) as HTMLButtonElement;
     await act(async () => {
       exitBtn.click();

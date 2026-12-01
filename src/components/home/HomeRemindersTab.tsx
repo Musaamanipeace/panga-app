@@ -232,8 +232,18 @@ export default function HomeRemindersTab({
   useEffect(() => {
     void startReminderScheduler();
     const onUpdate = () => void reload();
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "reminders" || detail.action !== "add_reminder") return;
+      inputRef.current?.focus();
+      inputRef.current?.scrollIntoView?.({ block: "center" });
+    };
     window.addEventListener("panga-data-updated", onUpdate);
-    return () => window.removeEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => {
+      window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-context-action", onContextAction);
+    };
   }, [reload]);
 
   const [view, setView] = useState<ReminderView>("today");

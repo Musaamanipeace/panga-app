@@ -19,20 +19,33 @@
 - [x] **Task List & Task Item Copy Buttons**: Added `CopyButton` to the task list header (`# Title` + `- [ ]`/`- [x]` hierarchy) and each task/subtask row in `TaskListsHome`.
 - [x] **Documentation Handoff & README Sync**: Updated `.agents/skills/documentation-handoff/SKILL.md` and `.agents/skills/completion-report/SKILL.md`, brought `README.md` into sync with current architecture/features/shortcuts/env vars/schemas, fixed `AppShell.test.tsx` JSON restore wait flake, and updated `docs/agent/*`.
 
-## Remaining work (PLAN_ASSISTANT_ORB.md)
-1. **Phase 1B (#19)**: Thought editor with tappable word tokens, full-height `visualViewport`-aware sheet, and caret toolbar.
-2. **Phase 1C Stages B–D (#21, #22, #23)**: Sync on page hide / next open, restore points (pending storage approval), and better conflict resolution.
-3. **Phase 2 (#25)** → **Phase 3 (#26)** → **Phase 4 (#27)** → **Phase 5 (#28)** → **Phase 6 (#29)** → **Phase 7 (#30)**: Assistant bottom sheet, Floating Orb, Orb remote, Context actions & Large controls, Web search & missing actions, Polish & a11y.
+## Completed from PLAN_ASSISTANT_ORB.md (2026-12-01)
+- [x] **Phase 0 & Phase 1**: Recon + Retry/Edit, Copy, Undo snackbar + 24h Activity, single-row header/bottom composer.
+- [x] **Phase 1B (1B.1–1B.10)**: `thoughtTokens.ts`, `ThoughtReadingView.tsx`, full-height `visualViewport`-aware `ThoughtEditorSheet.tsx` with Caret toolbar, draft recovery, 5,000-word limit, and README/PROGRESS docs.
+- [x] **Phase 1C Stage A & B + Stage D Recon (1C.1–1C.9, 1C.14)**: `syncBeforeLeave()` guards on Exit/Sign out, overwrite guards on Start afresh/Upload JSON, `visibilitychange`/`pagehide` flush, startup recovery banner, relative Menu/Exit badges, and conflict/tombstone recon report.
+- [x] **Phase 1D**: Safe target-first `moveItemToWorkspace()`, saved-thought **Move** picker (including `Main (Global)`), linked-thought confirmation, and Undo snackbar.
+- [x] **Phase 2–5**: Bottom-sheet `ChatSheet` split + grouped `PlanCard` + Autonomy settings; movable `Orb` (M/L/XL, left-hand mode, 3s idle tuck, status dots/badge, hosted voice/selection pills); 2-page `OrbRemoteRing` (`Chat`, `Search`, `Quick links`, `Thought`, `Go to`, `This screen`); Settings ring customization; `This screen` context sheet, global `Large controls`, `Remote-only mode`, and dismissible Orb hint.
+- [x] **Phase 6.1 & 6.3–6.4**: Verified provider web-search docs (`6.1`) and added approval-gated `update_settings`, `switch_workspace`, `export_backup`, `open_item`, and `move_item_to_workspace` agent actions with Undo & tests.
+- [x] **Phase 7**: Corner-aware 64px arc layout at `360px`/`390px`/`430px` viewports, Orb/ring Tab & arrow focus order, dialog focus capture/restore on Orb sheets, expanded `prefers-reduced-motion`, dead legacy CSS cleanup (`.ai-fab`/`.ai-panel`/`.pg-copy-fab`/`.assistant-tabs`/`.approval-*`), `CHANGES.md` & `README.md` updates.
 
-## Open questions
-- **Phase 1B (#19)**: Confirm Enter behavior in the new-thought composer (suggested: send on desktop, newline on touch devices) and the tappable-word size limit (suggested: 5,000 words).
-- **Phase 1C Stages B–D (#21–#23)**: Confirm whether to add a desktop-only `beforeunload` warning when changes are waiting, whether to request `navigator.storage.persist()`, and approve the separate IndexedDB restore-points store (3-snapshot cap).
-- Should `public/assets/aistudio/` uploaded attachment artifacts (such as `SKILL_ea7f9612.md`) be removed before committing in your local clone so they aren't checked into `public/`?
+## Approval-gated items (awaiting user decision before building)
+1. **Phase 6.2 Web search (`6.1` review)**: Approve routing browser-key web search per provider using each provider's native API parameter (OpenRouter `openrouter:web_search`, Gemini `googleSearch`, OpenAI Responses `web_search`, Anthropic `web_search` tool + browser CORS header or `/api/ai/chat`, xAI `search_parameters`/`web_search`, Groq `groq/compound` / `browser_search`) and adding the **Web** composer/Search toggle + source chips.
+2. **Phase 5.1 Notes `Move note`**: Approve adding a handler in `NotesPanel` + `notes.ts` to move the open note between `noteFolders`.
+3. **Phase 1B follow-ups**: Approve whether to add word-snap `"Pick words"` selection (`1B.11`), whether to reuse `ThoughtEditorSheet` for Notes body/task notes/reminders (`1B.9`), confirm new-thought composer Enter behavior (send on desktop vs newline on touch) and the 5,000-word token threshold, and run the Android Chrome manual checklist on a physical device.
+4. **Phase 1C Stages B–D follow-ups**:
+   - **1C.10**: Desktop-only `beforeunload` warning when local changes wait.
+   - **1C.11**: Requesting `navigator.storage.persist()` (not yet called anywhere in `src/`).
+   - **1C.12–1C.13**: Separate IndexedDB Restore Points store (`max 3`, without media blobs) before destructive overwrites.
+   - **1C.15–1C.17**: New `Merge both` default conflict modal + deletion tracking format (since `mergeSnapshots`/`mergeTableRows` currently union by ID without tombstones).
+5. **Phase 1/3 minor defaults**: Confirm 24h Undo expiry, keeping Orb prefs excluded from JSON snapshots, keeping `"Ask every time"` autonomy default, and keeping Routing Issue 2 decision.
+
+## Android Chrome Manual Checklist (Phase 1B Thought Editor)
+1. Open **💭 Thoughts**, save a multi-paragraph thought (with emoji or Swahili/mixed text), tap near a word in the middle -> editor opens with caret right after that word.
+2. Open the Android on-screen keyboard -> caret toolbar (`Word/Char`, `Start/End`, `Select word`, `Undo/Redo`, `Dictate`, `A-/A+`) stays docked above the keyboard and active line remains visible.
+3. Tap `Enter` inside the editor -> inserts a newline cleanly; hold `← Word` / `→ Word` to verify continuous step repeat.
+4. Edit without saving, tap `×`/Cancel -> confirms discarding changes; reopen after closing sheet externally to verify draft restore.
 
 ## Blockers
-- **Git commit & push blocked in sandbox**: `/app/applet` contains no `.git` metadata directory, so staging small commits (without `Co-authored-by`), pushing a branch, opening a PR, and triggering GitHub CI / Vercel deploy must be performed from your local git clone (`Musaamanipeace/panga-app`).
+- **Git commit & push blocked in sandbox**: `/app/applet` contains no `.git` metadata directory, so staging small commits (without `Co-authored-by`), creating issue branches, opening PRs, and merging must be performed from your local git clone (`Musaamanipeace/panga-app`).
 
-## Suggestions (not approved)
-- Remove transient attachment files from `public/assets/aistudio/` in your local clone before pushing if they are only meant for the chat session.
-- Check whether `SETUP.md`, `CHANGES.md`, or `doc.md` contain pre-Google-Drive or pre-Daily-Insights instructions and update or archive them in a separate `docs` PR if still needed.
 

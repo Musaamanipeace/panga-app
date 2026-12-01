@@ -129,3 +129,21 @@ export function setReminderSoundEnabled(enabled: boolean): void {
   }
 }
 
+export type AssistantAutonomyMode = "ask" | "auto_create" | "auto_all_safe";
+
+const ASSISTANT_AUTONOMY_KEY = "assistantAutonomy";
+
+export function getAssistantAutonomy(): AssistantAutonomyMode {
+  const v = getAccountSetting<string>(ASSISTANT_AUTONOMY_KEY);
+  if (v === "auto_create" || v === "auto_all_safe" || v === "ask") return v;
+  return "ask";
+}
+
+export function setAssistantAutonomy(mode: AssistantAutonomyMode): void {
+  setAccountSetting(ASSISTANT_AUTONOMY_KEY, mode);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("panga-settings-updated"));
+  }
+}
+
+

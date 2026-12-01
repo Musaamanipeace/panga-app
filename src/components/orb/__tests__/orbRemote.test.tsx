@@ -1,0 +1,286 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import Orb from "../Orb";
+import OrbSettings from "../OrbSettings";
+import { computeRingArcPositions } from "../OrbRemoteRing";
+import { getOrbPrefs } from "../orbPrefs";
+import { ConfirmDialogHost, ToastContainer } from "../../ui";
+import { addShortcut } from "../../../data/shortcuts";
+import { resetGuestSession } from "../../../auth/session";
+import { db, switchWorkspaceDb } from "../../../data/db";
+import { createWorkspace } from "../../../data/workspaces";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLElement;
+let currentRoute = "/home";
+
+function RouteSpy() {
+  const loc = useLocation();
+  currentRoute = `${loc.pathname}${loc.search}`;
+  return <div data-testid="route">{currentRoute}</div>;
+}
+
+function createPointerEvent(type: string, coords: { clientX: number; clientY: number; pointerId?: number }) {
+  const Ev = typeof PointerEvent !== "undefined" ? PointerEvent : MouseEvent;
+  return new Ev(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: coords.clientX,
+    clientY: coords.clientY,
+    ...(typeof PointerEvent !== "undefined" ? { pointerId: coords.pointerId ?? 1, pointerType: "touch" } : {}),
+  } as any);
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  await resetGuestSession();
+  await switchWorkspaceDb();
+  await db.open();
+  await db.settings.clear();
+  Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+  Object.defineProperty(window, "innerHeight", { value: 844, configurable: true, writable: true });
+  currentRoute = "/home";
+});
+
+afterEach(async () => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+});
+
+describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
+  it("keeps arc positions inside viewport bounds across left/right and top/middle/bottom Orb positions", () => {
+    const cases = [
+      { side: "right" as const, cx: 350, cy: 90 },
+      { side: "right" as const, cx: 350, cy: 420 },
+      { side: "right" as const, cx: 350, cy: 760 },
+      { side: "left" as const, cx: 40, cy: 90 },
+      { side: "left" as const, cx: 40, cy: 420 },
+      { side: "left" as const, cx: 40, cy: 760 },
+    ];
+    for (const c of cases) {
+      const pts = computeRingArcPositions({
+        count: 6,
+        side: c.side,
+        orbCenterX: c.cx,
+        orbCenterY: c.cy,
+        orbDiameter: 56,
+        viewportW: 390,
+        viewportH: 844,
+      });
+      expect(pts).toHaveLength(6);
+      for (const pt of pts) {
+        expect(pt.left).toBeGreaterThanOrEqual(8);
+        expect(pt.left + 58).toBeLessThanOrEqual(390 - 8);
+        expect(pt.top).toBeGreaterThanOrEqual(8);
+        expect(pt.top + 58).toBeLessThanOrEqual(844 - 8);
+      }
+    }
+  });
+
+  it("opens default 6 items, rotates to Page 2 on swipe/button, and fires Chat, Search (no Web option), and Thought", async () => {
+    const openChatSpy = vi.fn();
+    const openSearchSpy = vi.fn();
+    const openThoughtsSpy = vi.fn();
+    window.addEventListener("panga-open-assistant", openChatSpy);
+    window.addEventListener("panga-open-search", openSearchSpy);
+    window.addEventListener("panga-open-thoughts", openThoughtsSpy);
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home"]}>
+          <Routes>
+            <Route path="*" element={<RouteSpy />} />
+          </Routes>
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+
+    const labels = [...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent);
+    expect(labels).toEqual(["Chat", "Search", "Quick links", "Thought", "Go to", "This screen"]);
+
+    // Page 2 toggle via button -> Dictate, Paste, Settings
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>(".pg-orb-page-btn")!.click();
+    });
+    expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
+      "Dictate",
+      "Paste",
+      "Settings",
+    ]);
+
+    // Swipe back to Page 1
+    const ring = document.body.querySelector<HTMLElement>('[aria-label="Orb remote"]')!;
+    await act(async () => {
+      ring.dispatchEvent(createPointerEvent("pointerdown", { clientX: 250, clientY: 400 }));
+      ring.dispatchEvent(createPointerEvent("pointerup", { clientX: 160, clientY: 400 }));
+    });
+    expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
+      "Chat",
+      "Search",
+      "Quick links",
+      "Thought",
+      "Go to",
+      "This screen",
+    ]);
+
+    // Tap Chat
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Open Assistant chat"]')!.click();
+    });
+    expect(openChatSpy).toHaveBeenCalledTimes(1);
+
+    // Reopen and tap Search -> opens Panga Search without Web search UI (hidden until 6.2)
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Open Search"]')!.click();
+    });
+    expect(openSearchSpy).toHaveBeenCalledTimes(1);
+
+    // Reopen and tap Thought
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Capture a thought"]')!.click();
+    });
+    expect(openThoughtsSpy).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener("panga-open-assistant", openChatSpy);
+    window.removeEventListener("panga-open-search", openSearchSpy);
+    window.removeEventListener("panga-open-thoughts", openThoughtsSpy);
+  });
+
+  it("opens real Quick links shortcuts and Go to sheet (all 8 tabs + Settings + Workspaces)", async () => {
+    await createWorkspace("Work Beta");
+    await addShortcut({ kind: "tab", name: "My Notes Shortcut", route: "/home?tab=Notes" });
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home"]}>
+          <Routes>
+            <Route path="*" element={<RouteSpy />} />
+          </Routes>
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+
+    // Open Quick links
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Open Quick links"]')!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const qlDialog = document.body.querySelector('[role="dialog"][aria-label="Quick links"]')!;
+    expect(qlDialog.textContent).toContain("My Notes Shortcut");
+    const shortcutBtn = [...qlDialog.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("My Notes Shortcut")
+    )!;
+    await act(async () => {
+      shortcutBtn.click();
+    });
+    expect(currentRoute).toBe("/home?tab=Notes");
+
+    // Open Go to sheet
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Go to section or workspace"]')!.click();
+    });
+
+    const goDialog = document.body.querySelector('[role="dialog"][aria-label="Go to section or workspace"]')!;
+    expect(goDialog.textContent).toContain("Task lists");
+    expect(goDialog.textContent).toContain("Track record");
+    expect(goDialog.textContent).toContain("Settings");
+    expect(goDialog.textContent).toContain("Work Beta");
+
+    const remBtn = [...goDialog.querySelectorAll("button")].find((b) => b.textContent?.includes("Reminders"))!;
+    await act(async () => {
+      remBtn.click();
+    });
+    expect(currentRoute).toBe("/home?tab=Reminders");
+  });
+
+  it("supports long-press push-to-talk and Settings ring item ordering/page assignment", async () => {
+    const startVoice = vi.fn();
+    const stopVoice = vi.fn();
+    window.addEventListener("panga-voice-start", startVoice);
+    window.addEventListener("panga-voice-stop", stopVoice);
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter>
+          <OrbSettings />
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    // Customize ring order in OrbSettings
+    const moveLaterChat = host.querySelector<HTMLButtonElement>('button[aria-label="Move Chat later"]')!;
+    await act(async () => {
+      moveLaterChat.click();
+    });
+    expect(getOrbPrefs().remoteItems[1]).toBe("chat");
+
+    // Long-press on Orb (450ms) -> push-to-talk start, release -> stop
+    vi.useFakeTimers();
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      await vi.advanceTimersByTimeAsync(470);
+    });
+    expect(startVoice).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    expect(stopVoice).toHaveBeenCalledTimes(1);
+
+    window.removeEventListener("panga-voice-start", startVoice);
+    window.removeEventListener("panga-voice-stop", stopVoice);
+  });
+});
