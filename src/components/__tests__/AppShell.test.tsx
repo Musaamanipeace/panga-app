@@ -1,5 +1,5 @@
 import "fake-indexeddb/auto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -298,10 +298,13 @@ describe("AppShell header, menus and shortcuts", () => {
     await act(async () => {
       fileInput.dispatchEvent(new Event("change", { bubbles: true }));
     });
-    await settle(100);
-
-    expect(latestLocation).toBe("/home");
-    expect(getSessionUserId()).toBe("usr_menu_restore");
+    await vi.waitFor(
+      () => {
+        expect(latestLocation).toBe("/home");
+        expect(getSessionUserId()).toBe("usr_menu_restore");
+      },
+      { timeout: 3000 }
+    );
     expect((await db.notes.get("restored-from-menu"))?.title).toBe("Menu Restored Note");
   });
 

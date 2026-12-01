@@ -1,56 +1,67 @@
 # Panga - catch your train of thought, tick off tasks!
 
-Offline-first PWA for computers and phones. Capture thoughts in one click, turn them into nested tasks in task lists, keep link folders, categorised notes (with voice typing, pause/resume read-aloud and proofreading), and reminders with selectable tones. Local-first with IndexedDB and unencrypted JSON snapshot export/import (no remote database or cloud sync).
+Offline-first PWA for computers and phones. Capture thoughts in one click, organize nested workspaces, turn thoughts into nested tasks in task lists, keep link folders, categorised notes (with voice typing, pause/resume read-aloud, and inline Grammar & Spelling proofreading), media files, account-wide reminders with repeating checklists and selectable tones, 10:00 AM AI Daily insights, and a cross-workspace Track record. Local-first with IndexedDB, unencrypted JSON snapshot export/import, and optional client-side Google Drive backup.
 
 ## Architecture
 
 - **Frontend**: React 19 SPA with Vite, TypeScript, and offline-first IndexedDB (Dexie)
-- **Backend**: Express 5 on Node.js 22 serving static assets in production and optional Whisper transcription / health routes
-- **Storage**: Local IndexedDB as the sole source of truth, paired with unencrypted JSON backup snapshots carrying your JSON account username and workspace data
+- **Backend**: Express 5 on Node.js 22 serving static assets in production, `/health`, optional Whisper transcription (`/api/voice/config`, `/api/transcribe`), and multi-provider AI / insights proxy routes (`/api/ai/models`, `/api/ai/chat`, `/api/assistant/chat`, `/api/insights/daily`, `/api/insights/track-record`)
+- **Storage**: Per-workspace IndexedDB (`PangaDB` v16) and account-level IndexedDB (`AccountDB` v3) as the local source of truth, paired with unencrypted JSON backup snapshots and optional client-side Google Drive backup (`panga/panga-backup.json` and `panga/media/`)
 
 ---
 
 ## Features
 
-### Local-First Core
-- **Three landing choices**: **Continue local** (keep existing IndexedDB data), **Start afresh** (confirm, then wipe local data and start clean), or **Upload JSON** (restore a previously exported snapshot).
-- **Full Offline Support**: All tasks, links, notes, reminders, clipboard history, thoughts, and settings live on your device in IndexedDB.
-- **JSON Account & Backup**: Set a local username in Settings, download unencrypted JSON snapshots regularly, and drag-and-drop or upload to restore.
-- **Thought train**: Capture fleeting notes (with voice input) and promote a thought to a task (into a chosen list) or to a note.
-- **Clipboard**: Paste history with "Save as note" and "Save as task" affordances.
+### Local-First Core & Workspaces
+- **Four landing choices**: **Continue local** (keep existing IndexedDB data), **Google Drive** (sign in with Google to check, merge, or restore your remote JSON backup), **Start afresh** (confirm, then wipe local data and start clean), or **Upload JSON** (restore a previously exported snapshot).
+- **Workspaces & Quick links**: Organize items across `Main (Global)` and nested custom workspaces (`+ Add workspace`, `Manage` with rename, reparent, and multiselect delete) plus restorable starter templates (`Developer`, `Daily routine`, `Social events`). A pinned **Quick links** bar sits statically atop Home for one-click shortcuts to lists, folders, notes, reminders, links, URLs, or tabs.
+- **Full Offline Support**: Tasks, links, notes, reminders, clipboard history, thoughts, media metadata/cached previews, daily insights, and settings live on your device in IndexedDB.
+- **JSON Account & Backup / Google Drive sync**: Set a local username in Settings, download or upload unencrypted JSON snapshots, or sign in with Google (`drive.file` scope, in-memory token) with quiet auto-sync and a conflict-review modal (`Merge both & sync`, `Overwrite Drive with local`, `Restore Drive to device`).
+- **Thought train**: Open from the header **💭 Thoughts** button (or `?capture=1`) to capture fleeting notes (with voice input), edit thoughts inline, copy items, file them from `Main` into any workspace, or promote a thought to a task or note.
+- **Clipboard**: Paste history (`Alt+C` or header **📋 Paste**) with `Copy`, `Save as note`, and `Save as task` affordances.
+- **AI Assistant**: Floating AI Assistant button in the bottom-right corner across `/home` and `/settings`.
 
 ### Task lists (nested checklists)
-- **Task lists**: Named containers with folders and order (`Alt+T`). Create, rename, delete, and reorder lists.
-- **Nested tasks**: Checkable items belonging to a list or parent task (subtasks). Toggle complete/incomplete, park/activate, optional due date, notes, and tags.
+- **Task lists**: Flat named containers (`Alt+T`). Create, rename, delete lists, and copy a whole list as markdown (`# Title` and nested `- [ ]` / `- [x]` items).
+- **Nested tasks**: Checkable items belonging to a list or parent task (subtasks). Toggle complete/incomplete, park/activate, optional due date, notes, tags, Grammar & Spelling modal, and per-item **Copy** button.
 
 ### Link folders
 - **Link folders**: Named folders containing links (`Alt+L`) with URL, title, notes, and tags. Open, copy, edit, move between folders, and search.
 
 ### Notes & Proofreading
-- **Notes editor**: Dedicated notes (`Alt+N`) with plain-text body, native spellcheck, folders, tags, voice typing, pause/resume read-aloud, and inline Proofread trigger.
+- **Notes editor**: Dedicated notes (`Alt+N`) defaulting to an open composer with draft persistence across reloads, plain-text markdown formatting toolbar, native spellcheck, nested folders, tags, voice typing, pause/resume read-aloud, and inline `Grammar & Spelling` trigger.
 - **Voice typing**: Offline local Whisper transcription or browser speech recognition across any text field (`Alt+Shift+M`).
 - **Read aloud**: Sentence-level Pause/Resume, Stop, voice status detection (`Ready offline`, `Online voices only`, `No voices found`, `Not supported`), and a Settings **Read aloud** setup card with OS-specific voice installation instructions, **Test voice**, and **Recheck**.
-- **Proofread**: Standalone **Proofread** tab (`Alt+P`) and reusable modal from Notes and Tasks. Two actions (`Proofread` for grammar/spelling only, `Formatting` for grammar, spelling, and formatting), clarification follow-ups when needed, locked post-edit output with `Copy`, `Edit`, and optional `Apply` back to the source field. Uses your configured AI key from Settings.
+- **Proofread (Grammar & Spelling)**: Reusable modal accessible from Notes, Tasks, Links, Clipboard, and Reminders. Two actions (`Proofread` for grammar/spelling only, `Formatting` for grammar, spelling, and formatting), clarification follow-ups when needed, locked post-edit output with `Copy`, `Edit`, and `Apply` back to the source field. Uses your configured AI key from Settings.
 
 ### Reminders
-- **Reminders**: Message + trigger time (`Alt+R`), optional link to a task or note, and selectable tone (`default`/`chime`/`soft`/`urgent`).
-- **Notifications**: System notification + selected tone when due.
+- **Account-wide checklist & repeats (`Alt+R`)**: Stored at account level across all workspaces with `Today`, `Overdue`, `Upcoming`, and `All` views plus folder filtering.
+- **Plain, timed & imported reminders**: Create plain dated reminders or timed notifications with selectable tones (`default`/`chime`/`soft`/`urgent`), repeating schedules (daily, weekly, monthly, yearly, or custom intervals/weekdays/end rules), tick-to-complete/advance (with Undo), in-app alert banner (`Done`, `10m`, `1h`, `Tomorrow 9 AM`, `Open`, `Dismiss`), and `.ics` / `.zip` calendar import.
+
+### Media
+- **Media (`Alt+M`)**: Upload images, audio, and plain-text/code/config/HTML files (`.md`, `.sh`, `.txt`, `.html`, `.csv`, `.tsv`, `.json`, `.yaml`, `.toml`, `.ini`, `.conf`, `.env`, `.log`, `.sql`, `.xml`, code/diff files) to `panga/media` on Google Drive while storing lightweight route metadata in IndexedDB/JSON snapshots and caching recent previews locally (up to 40 items / 50 MB LRU; text files render safely as escaped `<pre>` text with `Copy text` and `Download`).
+
+### Daily insights & Track record
+- **Daily insights (`Alt+I`)**: Cross-workspace AI briefing scheduled for 10:00 AM local time (or manual Refresh) summarizing Key Takeaways and What to Do Right Now with direct workspace/tab launch, using your Settings AI key or `/api/insights/daily`.
+- **Track record (`Alt+K`)**: Cross-workspace completion metrics, daily streak, stalled-list and overdue checks, filterable completed task log with cross-workspace `Reopen` / `Tick off`, Daily Insights follow-through verification, and optional AI audit (`/api/insights/track-record`).
 
 ### Navigation & Shortcuts
-- **Header**: `Panga` home link, **Search**, **💭 Thoughts**, **📋 Paste**, **Shortcuts**, and **Menu** (Settings, Online/Offline status, Install app, Exit).
+- **Header**: `Panga` home link, **Search**, **💭 Thoughts**, **📋 Paste**, **Tabs ▾** dropdown (all 8 section routes), and **Menu** (Settings, Shortcuts, Theme Light/Dark, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, live `Sync:` status, Install app, Exit).
 - **Keyboard shortcuts**:
   - `Alt+T` — Task lists tab
   - `Alt+L` — Links tab
   - `Alt+N` — Notes tab
   - `Alt+R` — Reminders tab
   - `Alt+C` — Clipboard tab
-  - `Alt+P` — Proofread tab
+  - `Alt+M` — Media tab
+  - `Alt+I` — Daily insights tab
+  - `Alt+K` — Track record tab
   - `Ctrl/Cmd+K` or `Alt+S` — Search
   - `Alt+Shift+M` — Voice dictation
   - `?` — Show shortcuts popover
 
 ### AI Integration
-- **AI Assistant & Proofread**: Bring your own API key in Settings (OpenRouter, Google Gemini, OpenAI, Anthropic Claude, xAI Grok, Groq). Models are fetched live from the selected provider.
+- **AI Assistant, Proofread, Daily Insights & Track Record**: Bring your own API key in **Menu → Settings → AI assistant** (OpenRouter, Google Gemini, OpenAI, Anthropic Claude, xAI Grok, Groq). Requests proxy through `/api/ai/chat`, while `/api/insights/daily` and `/api/insights/track-record` can also fall back to a server-configured `GEMINI_API_KEY` when no BYOK key is saved.
 
 ---
 
@@ -58,7 +69,13 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, turn 
 
 ### Local Development
 
-No `.env` file or environment variables are required. Everything runs out of the box:
+No `.env` file is required for local use; everything runs out of the box. Optional `.env` variables (see `.env.example`):
+
+- `PORT` — Express server port (default `3000`)
+- `GEMINI_API_KEY` — Optional server-side Gemini fallback for `/api/assistant/chat`, `/api/insights/daily`, `/api/insights/track-record`, and Gemini requests
+- `WHISPER_SERVER_URL`, `WHISPER_SERVER_MODEL` — Optional OpenAI-compatible Whisper transcription endpoint (`whisper-1`)
+- `VITE_MODEL_HOST`, `VITE_PWA_DEV` — Optional local Whisper Hugging Face host override and dev service worker toggle
+- `VITE_GOOGLE_CLIENT_ID` — Optional OAuth 2.0 Web Client ID for Google sign-in and Google Drive backup sync
 
 ```bash
 # Install dependencies
@@ -74,44 +91,45 @@ npm run build
 npm start
 ```
 
-### Zero-Config Client-Side Keys
+### Client-Side Keys
 
-All AI provider keys are stored locally in IndexedDB and configured directly in **Menu → Settings → AI assistant**. Keys are never included in external telemetry; they stay on your device (and inside your exported JSON snapshots if you choose to back up your workspace).
+AI provider keys are stored per account on this device, exported inside your JSON backups, and configured directly in **Menu → Settings → AI assistant**. Keys are never included in external telemetry.
 
 ---
 
 ## Data Model
 
-All data lives in IndexedDB (Dexie):
+Data is split across per-workspace IndexedDB (`PangaDB` v16) and account-level IndexedDB (`AccountDB` v3):
 
-| Table | Description |
-|-------|-------------|
-| `taskLists` | Task list containers |
-| `taskFolders` | Hierarchical folders for task lists |
-| `tasks` | Hierarchical checkable tasks (`listId`, `parentId`, `completed`) |
-| `linkFolders` | Named link folders |
-| `links` | Bookmarks (`url`, `title`, `notes`, `tags`, `folderId`) |
-| `noteFolders` | Named note folders |
-| `notes` | Dedicated notes (`title`, `body`, `tags`, `folderId`) |
-| `reminderFolders` | Named reminder folders |
-| `reminders` | Time-based reminders (`toneId`, linked task/note) |
-| `trainOfThought` | Quick-capture stream |
-| `clips` | Clipboard history (local only) |
-| `settings` | User preferences (AI keys, voice settings, JSON account username) |
+| Store | Table | Description |
+|-------|-------|-------------|
+| Workspace | `taskLists` | Flat task list containers |
+| Workspace | `tasks` | Hierarchical checkable tasks (`listId`, `parentId`, `completed`, `completedAt`) |
+| Workspace | `linkFolders` | Named link folders |
+| Workspace | `links` | Bookmarks (`url`, `title`, `notes`, `tags`, `folderId`) |
+| Workspace | `noteFolders` | Named note folders |
+| Workspace | `notes` | Dedicated notes (`title`, `body`, `tags`, `folderId`) |
+| Workspace | `trainOfThought` | Workspace-scoped quick-capture thought stream |
+| Workspace | `resources` | Clipboard clips (`category: "clipboard"`) and legacy resources |
+| Workspace | `mediaItems`, `mediaBlobs` | Synced Drive media routes/metadata (`image`, `audio`, `text`) and device-only LRU preview cache |
+| Workspace | `drafts`, `settings` | Persisted note drafts and workspace preferences |
+| Account | `reminderFolders` | Cross-workspace reminder folders |
+| Account | `reminders` | Account-wide plain/timed/repeating reminders and imported `.ics` events |
+| Account | `dailyInsights` | Cached 10:00 AM Daily Insights reports |
 
 ---
 
 ## Snapshot Format
 
-Exported snapshots are plain, unencrypted JSON carrying workspace identity and IndexedDB tables:
+Exported snapshots are plain, unencrypted JSON carrying workspace identity, account-level reminders/insights, active workspace tables, and all workspaces when multiple workspaces exist:
 
 ```json
 {
   "metadata": {
     "version": "1.0",
-    "exportedAt": "2026-11-23T12:00:00.000Z",
+    "exportedAt": "2026-11-30T12:00:00.000Z",
     "appName": "Panga",
-    "dbVersion": 14
+    "dbVersion": 16
   },
   "identity": {
     "userId": "guest_...",
@@ -119,18 +137,27 @@ Exported snapshots are plain, unencrypted JSON carrying workspace identity and I
     "email": "guest@local",
     "loggedIn": false
   },
+  "accountData": {
+    "reminders": [],
+    "reminderFolders": [],
+    "dailyInsights": []
+  },
   "data": {
     "taskLists": [],
     "tasks": [],
     "notes": [],
     "links": [],
-    "reminders": [],
+    "mediaItems": [],
     "settings": []
+  },
+  "workspaces": {
+    "activeId": "default",
+    "items": []
   }
 }
 ```
 
-Save your JSON snapshot regularly from **Menu → Settings → JSON account & backup** — browser storage can be cleared at any time and there is no cloud copy.
+Save your JSON snapshot regularly from **Menu → Settings → JSON account & backup** (or connect Google Drive sync) — browser storage can be cleared at any time.
 
 ---
 
@@ -141,14 +168,17 @@ Save your JSON snapshot regularly from **Menu → Settings → JSON account & ba
 ```
 src/
 ├── auth/                # Local session ID, guest/landing transition
-├── components/          # UI shell, search, proofread, assistant, tabs
-├── data/                # Dexie database schema & entity modules
+├── components/          # UI shell, search, proofread, assistant, tabs, workspace switcher
+├── data/                # Dexie workspace & account stores, entity modules, recurrence, .ics import, insights
 ├── pages/               # Landing, PangaHome, Settings
 ├── proofread/           # System prompt rules & clarification parser
-├── search/              # FlexSearch index over folders, items, task lists
+├── pwa/                 # Service worker auto-update reload handler
+├── search/              # FlexSearch index over workspaces, folders, items, media, and reminders
 ├── speech/              # Sentence-level Pause/Resume TTS & voice setup UI
-├── sync/                # Unencrypted JSON snapshot export/import
-├── voice/               # Offline Whisper / browser dictation engine
+├── styles/              # Design tokens and component CSS
+├── sync/                # Unencrypted JSON snapshot export/import & Google Drive sync
+├── theme/               # Light/Dark theme persistence
+├── voice/               # Offline Whisper / browser / server dictation engine
 ├── shortcuts.ts         # Centralized tab & global keyboard shortcuts
 └── App.tsx              # Root router & auth guard
 ```

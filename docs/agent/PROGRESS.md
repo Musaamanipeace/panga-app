@@ -1,9 +1,24 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-11-30 — Adopt updated documentation-handoff skill, sync README.md & agent docs
+- **Summary**: Replaced `.agents/skills/documentation-handoff/SKILL.md` with the user-supplied specification, aligned `.agents/skills/completion-report/SKILL.md` with the `Docs updated` requirement, updated `README.md` sections that drifted from the codebase, fixed a parallel-load timing flake in `AppShell.test.tsx`, and updated `docs/agent/*`.
+- **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).
+- **Files touched**:
+  - Skills: `.agents/skills/documentation-handoff/SKILL.md`, `.agents/skills/completion-report/SKILL.md`
+  - Public & agent docs: `README.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/USER_RULES.md`, `docs/agent/DECISIONS.md`
+  - Tests: `src/components/__tests__/AppShell.test.tsx` (replaced fixed `settle(100)` with `vi.waitFor(..., { timeout: 3000 })` in the Menu JSON restore test after observing a transient `/settings` vs `/home` timeout under parallel Vitest load)
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (exit 0)
+  - `npx vitest run`: `Test Files  40 passed (40)`, `Tests  205 passed (205)` (`Duration  39.87s`)
+  - `npm run lint` (`oxlint`): `Found 47 warnings and 0 errors. Finished in 214ms on 147 files with 116 rules using 4 threads.`
+  - `npm run build` (`tsc -b && vite build`): `Build succeeded - the applet is compiled`
+- **Partial / skipped / deviations**: Committing and opening/merging a PR were skipped because `/app/applet` has no `.git` metadata directory. Also left the user's attached markdown file untouched in `public/assets/aistudio/` rather than adding/referencing it in `README.md`.
+
 ## 2026-11-30 — Task list/item Copy buttons, Static Quick links atop Home, header Tabs dropdown & removed inline homepage AI/Thoughts cards
 - **Task list & item Copy buttons (`TaskListsHome.tsx`, `PangaHome.test.tsx`)**: Added `CopyButton` to the selected task list header (`.tl-head-actions`, copying `# <List Title>` + hierarchical `- [ ]` / `- [x]` checklist lines) and to each task/subtask item (`.tl-task-actions`, copying the task title plus indented subtasks when present).
 - **Homepage declutter & static Quick links (`PangaHome.tsx`, `PangaHome.test.tsx`)**: Removed the inline `<ThoughtStream />` and `<CommandBox />` cards from `/home`, keeping `ThoughtTrain` (via header `💭 Thoughts` and `?capture=1`) and `AssistantPanel` (via floating AI Assistant FAB) plus all underlying features/stores intact. Moved `<ShortcutsBar />` ("Quick links") directly beneath `.pg-head` statically atop `/home` while preserving `<nav className="pg-chips">`.
 - **Header Tabs dropdown (`AppShell.tsx`, `panga-ui.css`, `AppShell.test.tsx`)**: Added a `Tabs` dropdown button to `.app-header` listing all 8 section routes (`HOME_TABS`) with active route highlighting, shortcut badges, outside-click/Escape/bottom-Close dismissal.
+
 
 ## 2026-11-29 — Media tab text files, Manage workspaces multiselect delete & Sync status indicator
 - **Media tab text files (`db.ts`, `media.ts`, `HomeMediaTab.tsx`, `search.ts`, `panga-ui.css`)**: Added `MediaKind = "text"` support for `.md`, `.sh`, `.txt`, `.html`, `.csv`, `.tsv`, `.json`, `.yaml`/`.yml`, `.toml`, `.ini`/`.conf`/`.env`, `.log`, `.sql`, `.xml`, code/diff files, and `text/*` MIME types with extension-based MIME fallback, a `Text (N)` filter tab, safe escaped `<pre>` snippet previews & modal viewer (`Copy text` + `Download`), and updated `media.test.ts` + `HomeMediaTab.test.tsx`.
