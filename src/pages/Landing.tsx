@@ -6,7 +6,8 @@ import { useNavigate } from "react-router-dom";
 import { canUseApp, resetGuestSession, resumeLocalSession } from "../auth/session";
 import { clearAllLocalData } from "../data/db";
 import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
-import { useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { getSyncReadiness } from "../sync/syncStatus";
 import { confirmAction, showToast } from "../components/ui";
 
 export default function Landing() {
@@ -49,6 +50,12 @@ export default function Landing() {
       setError(null);
       setSuccessNotice(null);
       try {
+        const ok = await guardUnsyncedOverwrite({
+          title: "Replace unsynced local data?",
+          detail: "Uploading a JSON backup will replace your current local data.",
+          proceedLabel: "Upload anyway",
+        });
+        if (!ok) return;
         const snapshot = await readSnapshotFile(file);
         await importSnapshot(snapshot);
         setSuccessNotice("Backup restored. Opening workspace...");
@@ -64,14 +71,24 @@ export default function Landing() {
 
   async function handleStartAfresh() {
     setError(null);
-    const confirmed = await confirmAction({
-      title: "Start afresh?",
-      message: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device.",
-      confirmLabel: "Start afresh",
-      cancelLabel: "Cancel",
-      danger: true,
-    });
-    if (!confirmed) return;
+    const readiness = getSyncReadiness();
+    if (readiness.status === "dirty" || readiness.status === "blocked") {
+      const ok = await guardUnsyncedOverwrite({
+        title: "Start afresh?",
+        detail: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device.",
+        proceedLabel: "Start afresh anyway",
+      });
+      if (!ok) return;
+    } else {
+      const confirmed = await confirmAction({
+        title: "Start afresh?",
+        message: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device.",
+        confirmLabel: "Start afresh",
+        cancelLabel: "Cancel",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
 
     setLoading(true);
     try {

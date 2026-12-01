@@ -18,7 +18,7 @@ import { confirmAction, confirmChoice, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
 import { HOME_TABS, SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
-import { useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
 import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { startReminderScheduler } from "../data/reminders";
@@ -239,6 +239,12 @@ export default function AppShell() {
 
   async function handleMenuUploadJson(file: File) {
     try {
+      const ok = await guardUnsyncedOverwrite({
+        title: "Replace unsynced local data?",
+        detail: "Uploading a JSON backup will replace your current local data.",
+        proceedLabel: "Upload anyway",
+      });
+      if (!ok) return;
       const snapshot = await readSnapshotFile(file);
       await importSnapshot(snapshot);
       notifyWorkspaceUpdated();
@@ -252,14 +258,24 @@ export default function AppShell() {
 
   async function handleMenuStartAfresh() {
     setMenuOpen(false);
-    const confirmed = await confirmAction({
-      title: "Start afresh?",
-      message: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device, in every workspace.",
-      confirmLabel: "Start afresh",
-      cancelLabel: "Cancel",
-      danger: true,
-    });
-    if (!confirmed) return;
+    const readiness = getSyncReadiness();
+    if (readiness.status === "dirty" || readiness.status === "blocked") {
+      const ok = await guardUnsyncedOverwrite({
+        title: "Start afresh?",
+        detail: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device, in every workspace.",
+        proceedLabel: "Start afresh anyway",
+      });
+      if (!ok) return;
+    } else {
+      const confirmed = await confirmAction({
+        title: "Start afresh?",
+        message: "This will wipe all existing local tasks, notes, links, reminders, and settings on this device, in every workspace.",
+        confirmLabel: "Start afresh",
+        cancelLabel: "Cancel",
+        danger: true,
+      });
+      if (!confirmed) return;
+    }
 
     try {
       await clearAllLocalData();

@@ -155,6 +155,36 @@ export async function syncBeforeLeave(opts?: {
   return res.outcome;
 }
 
+export async function guardUnsyncedOverwrite(opts: {
+  title: string;
+  detail: string;
+  proceedLabel: string;
+}): Promise<boolean> {
+  const readiness = getSyncReadiness();
+  if (readiness.status === "local_only" || readiness.status === "synced") {
+    return true;
+  }
+
+  const count = Math.max(1, readiness.waitingChanges);
+  const choice = await confirmChoice<"download" | "proceed" | "cancel">({
+    title: opts.title,
+    message: `${count} change${count === 1 ? "" : "s"} aren't backed up to Google Drive yet. ${opts.detail}`,
+    choices: [
+      { value: "download", label: "Download JSON backup" },
+      { value: "proceed", label: opts.proceedLabel, danger: true },
+      { value: "cancel", label: "Cancel", primary: true },
+    ],
+    cancelValue: "cancel",
+  });
+
+  if (choice === "download") {
+    await downloadSnapshot();
+    showToast("JSON backup downloaded.", "success");
+    return false;
+  }
+  return choice === "proceed";
+}
+
 export interface UseGoogleDriveSyncOptions {
   /** Only AppShell should pass true so background listeners run once app-wide. */
   enableAutoSync?: boolean;

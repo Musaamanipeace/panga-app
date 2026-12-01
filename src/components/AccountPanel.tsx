@@ -7,7 +7,7 @@ import {
   readSnapshotFile,
   setJsonAccountUsername,
 } from "../sync/snapshot";
-import { useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getDriveAutoSyncEnabled, setDriveAutoSyncEnabled } from "../data/accountSettings";
 import GoogleSignInButton from "./GoogleSignInButton";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
@@ -68,6 +68,15 @@ export default function AccountPanel() {
     setBackupStatus("saving");
     setBackupMessage(null);
     try {
+      const ok = await guardUnsyncedOverwrite({
+        title: "Replace unsynced local data?",
+        detail: "Uploading a JSON backup will replace your current local data.",
+        proceedLabel: "Upload anyway",
+      });
+      if (!ok) {
+        setBackupStatus("idle");
+        return;
+      }
       const snap = await readSnapshotFile(file);
       await importSnapshot(snap);
       const restoredName = await getJsonAccountUsername();
