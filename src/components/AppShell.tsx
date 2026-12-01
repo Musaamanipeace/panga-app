@@ -1,5 +1,5 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import GlobalSearch from "./GlobalSearch";
 import AssistantPanel from "./AssistantPanel";
 import ThoughtTrain from "./ThoughtTrain";
@@ -40,7 +40,16 @@ export default function AppShell() {
   const location = useLocation();
   const navigate = useNavigate();
   const drive = useGoogleDriveSync({ enableAutoSync: true });
+  const { syncNow } = drive;
   const sync = useSyncIndicator();
+  const handleContinueSync = useCallback(() => {
+    void syncNow().then((res) => {
+      if (res?.pulled) {
+        notifyWorkspaceUpdated();
+        setWorkspaceEpoch((n) => n + 1);
+      }
+    });
+  }, [syncNow]);
   const activeTabParam = new URLSearchParams(location.search).get("tab");
   const activeHomeTab =
     location.pathname === "/home"
@@ -119,14 +128,17 @@ export default function AppShell() {
     window.addEventListener("keydown", onKeyDown);
     const onOpenThoughts = () => setThoughtsOpen(true);
     const onOpenSearch = () => setSearchOpen(true);
+    const onDriveSyncRequest = () => handleContinueSync();
     window.addEventListener("panga-open-thoughts", onOpenThoughts);
     window.addEventListener("panga-open-search", onOpenSearch);
+    window.addEventListener("panga-drive-sync-request", onDriveSyncRequest);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("panga-open-thoughts", onOpenThoughts);
       window.removeEventListener("panga-open-search", onOpenSearch);
+      window.removeEventListener("panga-drive-sync-request", onDriveSyncRequest);
     };
-  }, [navigate]);
+  }, [navigate, handleContinueSync]);
 
   // Close popovers when clicking outside them.
   useEffect(() => {
@@ -395,9 +407,20 @@ export default function AppShell() {
               >
                 Privacy Policy
               </a>
-              <div className="header-menu-status" aria-live="polite" title={sync.detail}>
+              <button
+                type="button"
+                className="header-menu-item header-menu-status clickable"
+                role="menuitem"
+                aria-live="polite"
+                title={`${sync.detail} Click to continue syncing.`}
+                disabled={sync.state === "syncing"}
+                onClick={() => {
+                  setMenuOpen(false);
+                  handleContinueSync();
+                }}
+              >
                 Sync: {sync.label}
-              </div>
+              </button>
               <div className="header-menu-install">
                 <InstallButton />
               </div>

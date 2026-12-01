@@ -43,6 +43,11 @@ export interface UseGoogleDriveSyncOptions {
   enableAutoSync?: boolean;
 }
 
+export interface SyncNowResult {
+  report: DriveSyncReport;
+  pulled: boolean;
+}
+
 export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
   const enableAutoSync = Boolean(options?.enableAutoSync);
   const [auth, setAuth] = useState<GoogleAuthState>(() => getGoogleAuthState());
@@ -266,6 +271,79 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     return refreshInspection({ interactive: true, openReview: true });
   }, [refreshInspection]);
 
+  const syncNow = useCallback(async (): Promise<SyncNowResult | null> => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      showToast("Offline — changes stay on this device and will sync once reconnected.", "info");
+      return null;
+    }
+    if (modalOpenRef.current || busyRef.current) return null;
+
+    if (sharedAutoSyncInFlight) {
+      await sharedAutoSyncInFlight.catch(() => {});
+    }
+
+    setError(null);
+    setChecking(true);
+    setDriveSyncRuntime({ syncing: true, error: null });
+    try {
+      const session = await ensureTokenInteractive();
+      if (!session) return null;
+      const { token, uid } = session;
+
+      await uploadPendingMediaToDrive(token).catch(() => {});
+
+      const rep = await inspectDriveSync(token, uid);
+      setReport(rep);
+      setBaseline(getDriveSyncBaseline(uid));
+
+      if (rep.status === "no_remote" || rep.status === "local_ahead") {
+        const next = await pushSnapshotToDrive(token, {
+          uid,
+          fileId: rep.remoteFile?.id ?? null,
+          snapshot: rep.localSnapshot,
+        });
+        setBaseline(next);
+        setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
+        notifySyncStateUpdated();
+        showToast("Synced with Google Drive.", "success");
+        return { report: rep, pulled: false };
+      }
+
+      if (rep.status === "remote_ahead" && rep.remoteFile && rep.remoteSnapshot) {
+        const next = await pullSnapshotFromDrive({
+          uid,
+          remoteFile: rep.remoteFile,
+          remoteSnapshot: rep.remoteSnapshot,
+        });
+        setBaseline(next);
+        setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
+        notifySyncStateUpdated();
+        showToast("Updated from Google Drive.", "success");
+        return { report: rep, pulled: true };
+      }
+
+      if (rep.status === "conflict") {
+        setDriveSyncRuntime({ syncing: false, reportStatus: "conflict", error: null });
+        setModalOpen(true);
+        return { report: rep, pulled: false };
+      }
+
+      setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
+      notifySyncStateUpdated();
+      showToast("Synced — up to date with Google Drive.", "success");
+      return { report: rep, pulled: false };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Could not sync with Google Drive.";
+      setError(msg);
+      setDriveSyncRuntime({ syncing: false, error: msg });
+      showToast(msg, "error");
+      return null;
+    } finally {
+      setChecking(false);
+      setDriveSyncRuntime({ syncing: false });
+    }
+  }, [ensureTokenInteractive]);
+
   const handleMerge = useCallback(async (): Promise<boolean> => {
     if (!report) return false;
     setBusy(true);
@@ -415,6 +493,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     handleSignInOnly,
     refreshInspection,
     runQuietAutoSync,
+    syncNow,
     openSyncReview,
     handleMerge,
     handlePushLocal,

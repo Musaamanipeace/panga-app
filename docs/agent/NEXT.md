@@ -7,19 +7,20 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
-## Latest completed work (2026-11-30)
+## Latest completed work (2026-12-01)
 - [x] **AI-powered Daily Insights**: Scheduled daily at 10:00 AM local time (`AppShell` scheduler + manual Refresh), analyzing all workspaces and account reminders via BYOK Settings or `/api/insights/daily` (`gemini-4-hydrogen`), displaying Key Takeaways and What to Do Right Now with direct workspace/tab launch.
 - [x] **Track Record**: Cross-workspace progress tracker verifying completion rate, daily streak, list stalls, overdue tasks, completed task log (filterable by workspace, time period, and search with cross-workspace Reopen/Tick off), Daily Insights follow-through verification against completed tasks, and optional on-demand AI audit (`/api/insights/track-record`).
 - [x] **Inline Thought Editing & Workspace Option Kept**: Added inline editing in `ThoughtStream` and `ThoughtTrain` while preserving `GlobalWorkspacePrompt` / workspace filing for thoughts.
 - [x] **Mobile Chrome Stability, PWA Auto-Reload & CI Fix**: Prevented mobile boot OOM in Whisper warmup/worker, updated `vercel.json` / `vite.config.ts` / `main.tsx` (`autoReload.ts`), and serialized IndexedDB workspace switches to fix CI `DatabaseClosedError`.
 - [x] **Manage Workspaces Multiselect Delete & Sync Status**: Added checkboxes + `Select all` + `Delete selected (N)` in Manage workspaces (`deleteWorkspaces`), and replaced the `Online`/`Offline` indicator in Home and Menu with live Google Drive sync status (`useSyncIndicator`).
+- [x] **Actionable Sync Status Button**: Turned the Home `.pg-connection-status` indicator and Menu `Sync:` row into clickable buttons running `syncNow()` to reconnect or continue syncing (`no_remote`/`local_ahead` push, `remote_ahead` pull, conflict modal).
 - [x] **Media Tab Text Files**: Added `.md`, `.sh`, `.txt`, `.html`, `.csv`/`.tsv`, config, code, and `text/*` support (`MediaKind = "text"`), `Text (N)` filter tab, safe plain-text preview cards/modal (`Copy text` + `Download`), and Drive route upload (`panga/media`).
 - [x] **Static Quick Links, Header Tabs Dropdown & Removed Redundant Homepage Cards**: Removed inline `ThoughtStream` and `CommandBox` from `PangaHome` while preserving `💭 Thoughts` (`ThoughtTrain`) and the AI Assistant FAB (`AssistantPanel`), moved `Quick links` statically atop `/home` (keeping `pg-chips`), and added a `Tabs` dropdown in `AppShell` header linking to all tab routes.
 - [x] **Task List & Task Item Copy Buttons**: Added `CopyButton` to the task list header (`# Title` + `- [ ]`/`- [x]` hierarchy) and each task/subtask row in `TaskListsHome`.
 - [x] **Documentation Handoff & README Sync**: Updated `.agents/skills/documentation-handoff/SKILL.md` and `.agents/skills/completion-report/SKILL.md`, brought `README.md` into sync with current architecture/features/shortcuts/env vars/schemas, fixed `AppShell.test.tsx` JSON restore wait flake, and updated `docs/agent/*`.
 
 ## Remaining work
-No further work identified (as of 2026-11-30).
+No further work identified (as of 2026-12-01).
 
 ## Open questions
 - Should `public/assets/aistudio/` uploaded attachment artifacts (such as `SKILL_ea7f9612.md`) be removed before committing in your local clone so they aren't checked into `public/`?

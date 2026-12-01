@@ -93,8 +93,8 @@ describe("Quiet Google Drive auto-sync coordinator", () => {
     vi.restoreAllMocks();
   });
 
-  async function mountHarness() {
-    vi.useFakeTimers();
+  async function mountHarness(fakeTimers = true) {
+    if (fakeTimers) vi.useFakeTimers();
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -193,5 +193,42 @@ describe("Quiet Google Drive auto-sync coordinator", () => {
     expect(pushSpy).not.toHaveBeenCalled();
     expect(pullSpy).not.toHaveBeenCalled();
     expect(latestHook?.modalOpen).toBe(true);
+  });
+
+  it("syncNow reconnects when paused/expired and pushes pending local changes", async () => {
+    vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue(null);
+    const signInSpy = vi.spyOn(googleAuth, "googleSignIn").mockResolvedValue({
+      user: { uid: "u-auto", email: "user@example.com", displayName: "User" },
+      accessToken: "fresh-token",
+    });
+    vi.spyOn(driveSync, "inspectDriveSync").mockResolvedValue({
+      status: "local_ahead",
+      remoteFile: { id: "rf-4", name: "panga-backup.json", modifiedTime: "2026-11-26T10:25:00Z", size: 200 },
+      localSnapshot: makeSnapshot([{ id: "t4", title: "Local edit", updatedAt: 200 }]),
+      localSummary: makeSummary(1),
+      localDigest: "d-local",
+      remoteSnapshot: makeSnapshot(),
+      remoteSummary: makeSummary(0),
+      remoteDigest: "d-remote",
+      baseline: null,
+      checkedAt: "2026-11-26T10:25:00Z",
+    });
+    const pushSpy = vi.spyOn(driveSync, "pushSnapshotToDrive").mockResolvedValue({
+      uid: "u-auto",
+      fileId: "rf-4",
+      fileName: "panga-backup.json",
+      remoteModifiedTime: "2026-11-26T10:26:00Z",
+      lastSyncedAt: "2026-11-26T10:26:00Z",
+      lastSyncedDigest: "d-local",
+    });
+
+    await mountHarness(false);
+    await act(async () => {
+      await latestHook!.syncNow();
+    });
+
+    expect(signInSpy).toHaveBeenCalledTimes(1);
+    expect(pushSpy).toHaveBeenCalledWith("fresh-token", expect.objectContaining({ uid: "u-auto", fileId: "rf-4" }));
+    expect(latestHook?.modalOpen).toBe(false);
   });
 });

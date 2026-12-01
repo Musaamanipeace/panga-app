@@ -1,5 +1,19 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-01 — Actionable Sync status button on Home and in Menu
+- **Summary**: Converted the static `Sync` status indicator on Home (`.pg-connection-status`) and inside `AppShell` Menu (`Sync: <label>`) into actionable buttons backed by `useGoogleDriveSync().syncNow()` so pressing it signs in/reconnects if paused, pushes local changes, pulls remote updates, opens `DriveSyncReviewModal` on conflicts, or confirms Drive is up to date. Also fixed a tight 80ms wait in `insightsAndTrackRecordUi.test.tsx`.
+- **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).
+- **Files touched**:
+  - Sync & UI: `src/sync/useGoogleDriveSync.ts`, `src/pages/PangaHome.tsx`, `src/components/AppShell.tsx`, `src/styles/panga-ui.css`
+  - Tests: `src/pages/__tests__/PangaHome.test.tsx`, `src/components/__tests__/AppShell.test.tsx`, `src/sync/__tests__/autoSync.test.tsx`, `src/components/__tests__/insightsAndTrackRecordUi.test.tsx`
+  - Docs: `README.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/USER_RULES.md`, `docs/agent/DECISIONS.md`
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (exit 0)
+  - `npx vitest run`: `Test Files  40 passed (40)`, `Tests  207 passed (207)` (`Duration  37.89s`)
+  - `npm run lint` (`oxlint`): `Found 47 warnings and 0 errors. Finished in 283ms on 147 files with 116 rules using 4 threads.`
+  - `npm run build` (`tsc -b && vite build`): `Build succeeded - the applet is compiled`
+- **Partial / skipped / deviations**: Committing and opening/merging a PR were skipped because `/app/applet` has no `.git` metadata directory.
+
 ## 2026-11-30 — Adopt updated documentation-handoff skill, sync README.md & agent docs
 - **Summary**: Replaced `.agents/skills/documentation-handoff/SKILL.md` with the user-supplied specification, aligned `.agents/skills/completion-report/SKILL.md` with the `Docs updated` requirement, updated `README.md` sections that drifted from the codebase, fixed a parallel-load timing flake in `AppShell.test.tsx`, and updated `docs/agent/*`.
 - **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).

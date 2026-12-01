@@ -235,5 +235,17 @@ describe("Panga home (smoke)", () => {
       window.dispatchEvent(new Event("online"));
     });
     expect(signedInStatus!.textContent).toContain("Pending sync");
+    expect(signedInStatus!.tagName).toBe("BUTTON");
+
+    const syncRequestSpy = vi.fn();
+    window.addEventListener("panga-drive-sync-request", syncRequestSpy);
+    try {
+      await act(async () => {
+        (signedInStatus as HTMLButtonElement).click();
+      });
+      expect(syncRequestSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener("panga-drive-sync-request", syncRequestSpy);
+    }
   });
 });

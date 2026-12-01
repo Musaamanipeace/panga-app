@@ -16,7 +16,7 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 - **Four landing choices**: **Continue local** (keep existing IndexedDB data), **Google Drive** (sign in with Google to check, merge, or restore your remote JSON backup), **Start afresh** (confirm, then wipe local data and start clean), or **Upload JSON** (restore a previously exported snapshot).
 - **Workspaces & Quick links**: Organize items across `Main (Global)` and nested custom workspaces (`+ Add workspace`, `Manage` with rename, reparent, and multiselect delete) plus restorable starter templates (`Developer`, `Daily routine`, `Social events`). A pinned **Quick links** bar sits statically atop Home for one-click shortcuts to lists, folders, notes, reminders, links, URLs, or tabs.
 - **Full Offline Support**: Tasks, links, notes, reminders, clipboard history, thoughts, media metadata/cached previews, daily insights, and settings live on your device in IndexedDB.
-- **JSON Account & Backup / Google Drive sync**: Set a local username in Settings, download or upload unencrypted JSON snapshots, or sign in with Google (`drive.file` scope, in-memory token) with quiet auto-sync and a conflict-review modal (`Merge both & sync`, `Overwrite Drive with local`, `Restore Drive to device`).
+- **JSON Account & Backup / Google Drive sync**: Set a local username in Settings, download or upload unencrypted JSON snapshots, or sign in with Google (`drive.file` scope, in-memory token) with quiet auto-sync, an actionable sync status button on Home and in Menu (press to reconnect or run an immediate sync), and a conflict-review modal (`Merge both & sync`, `Overwrite Drive with local`, `Restore Drive to device`).
 - **Thought train**: Open from the header **💭 Thoughts** button (or `?capture=1`) to capture fleeting notes (with voice input), edit thoughts inline, copy items, file them from `Main` into any workspace, or promote a thought to a task or note.
 - **Clipboard**: Paste history (`Alt+C` or header **📋 Paste**) with `Copy`, `Save as note`, and `Save as task` affordances.
 - **AI Assistant**: Floating AI Assistant button in the bottom-right corner across `/home` and `/settings`.
@@ -46,7 +46,7 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 - **Track record (`Alt+K`)**: Cross-workspace completion metrics, daily streak, stalled-list and overdue checks, filterable completed task log with cross-workspace `Reopen` / `Tick off`, Daily Insights follow-through verification, and optional AI audit (`/api/insights/track-record`).
 
 ### Navigation & Shortcuts
-- **Header**: `Panga` home link, **Search**, **💭 Thoughts**, **📋 Paste**, **Tabs ▾** dropdown (all 8 section routes), and **Menu** (Settings, Shortcuts, Theme Light/Dark, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, live `Sync:` status, Install app, Exit).
+- **Header**: `Panga` home link, **Search**, **💭 Thoughts**, **📋 Paste**, **Tabs ▾** dropdown (all 8 section routes), and **Menu** (Settings, Shortcuts, Theme Light/Dark, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, actionable `Sync:` button, Install app, Exit).
 - **Keyboard shortcuts**:
   - `Alt+T` — Task lists tab
   - `Alt+L` — Links tab

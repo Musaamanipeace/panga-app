@@ -66,3 +66,6 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - Confirmed keeping on-page `<nav className="pg-chips">`: "Keep them."
 - "task list and task list items do not have a copy button. they need one."
 - "implement whats in the document." (adopted updated `.agents/skills/documentation-handoff/SKILL.md`: record real check results in `PROGRESS.md`, always update `NEXT.md` with remaining work or `"No further work identified"` + `"Suggestions (not approved)"`, keep `README.md` updated in the same PR with no secrets/local paths/marketing/agent-doc notes and re-read against code, keep docs in small commits without `Co-authored-by`, and include **Docs updated** in every `completion-report`).
+
+## 2026-12-01 — Actionable sync status
+- "there is a synced status. it need be actionable. press it, and you can continue syncing."

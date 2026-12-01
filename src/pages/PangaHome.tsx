@@ -64,16 +64,19 @@ export default function PangaHome() {
   return (
     <div className="page pg-home">
       <header className="pg-head">
-        <div
-          className="pg-connection-status"
-          role="status"
+        <button
+          type="button"
+          className="pg-connection-status clickable"
           aria-live="polite"
+          aria-label={`${sync.label} — sync with Google Drive`}
           data-sync={sync.state}
-          title={sync.detail}
+          title={`${sync.detail} Click to continue syncing.`}
+          disabled={sync.state === "syncing"}
+          onClick={() => window.dispatchEvent(new Event("panga-drive-sync-request"))}
         >
           <span className="pg-status-dot" aria-hidden="true" />
           <span>{sync.label}</span>
-        </div>
+        </button>
         <div className="pg-actions">
           <button
             type="button"

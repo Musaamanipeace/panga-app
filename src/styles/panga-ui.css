@@ -110,9 +110,22 @@ body { background: var(--color-page); color: var(--color-text); }
   display: inline-flex;
   align-items: center;
   gap: 8px;
+  padding: 6px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg);
   font-size: 14px;
   font-weight: 600;
   color: var(--color-text);
+  cursor: pointer;
+}
+.pg-connection-status:hover:not(:disabled) {
+  background: var(--color-bg-subtle);
+  border-color: var(--color-border-strong);
+}
+.pg-connection-status:disabled {
+  cursor: progress;
+  opacity: 0.85;
 }
 .pg-connection-status:is([data-sync="local"], [data-sync="offline"], [data-sync="paused"]) {
   color: var(--color-text-muted);

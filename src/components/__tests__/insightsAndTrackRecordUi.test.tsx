@@ -131,8 +131,12 @@ describe("Daily insights and Track record tabs UI", () => {
     await act(async () => {
       reopenBtn!.click();
     });
-    await settle();
 
-    expect(host.textContent).toContain("Still open");
+    await vi.waitFor(
+      () => {
+        expect(host.textContent).toContain("Still open");
+      },
+      { timeout: 3000 }
+    );
   });
 });

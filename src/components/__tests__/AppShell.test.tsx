@@ -7,6 +7,8 @@ import AppShell from "../AppShell";
 import Landing from "../../pages/Landing";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 import { db } from "../../data/db";
+import * as googleAuth from "../../sync/googleAuth";
+import * as driveSync from "../../sync/googleDriveSync";
 import {
   canUseApp,
   getSessionUserId,
@@ -81,6 +83,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
@@ -348,5 +351,45 @@ describe("AppShell header, menus and shortcuts", () => {
       input.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, code: "Slash", bubbles: true }));
     });
     expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
+  });
+
+  it("makes Menu Sync status actionable and handles panga-drive-sync-request to continue syncing", async () => {
+    const signInSpy = vi.spyOn(googleAuth, "googleSignIn").mockResolvedValue({
+      user: { uid: "u-shell", email: "shell@example.com", displayName: "Shell" },
+      accessToken: "shell-token",
+    });
+    vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue(null);
+    const inspectSpy = vi.spyOn(driveSync, "inspectDriveSync").mockResolvedValue({
+      status: "in_sync",
+      remoteFile: { id: "rf-shell", name: "panga-backup.json", modifiedTime: "2026-12-01T08:00:00Z", size: 100 },
+      localSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 16 }, data: {} },
+      localSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
+      localDigest: "d-shell",
+      remoteSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 16 }, data: {} },
+      remoteSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
+      remoteDigest: "d-shell",
+      baseline: null,
+      checkedAt: "2026-12-01T08:00:00Z",
+    });
+
+    await mount("/home");
+    await click(buttonByText("Menu"));
+    const menuSyncBtn = [...host.querySelectorAll('[role="menu"] button')].find((b) =>
+      b.textContent?.trim().startsWith("Sync:")
+    );
+    expect(menuSyncBtn).toBeDefined();
+
+    await click(menuSyncBtn);
+    await vi.waitFor(() => {
+      expect(signInSpy).toHaveBeenCalledTimes(1);
+      expect(inspectSpy).toHaveBeenCalledTimes(1);
+    });
+
+    await act(async () => {
+      window.dispatchEvent(new Event("panga-drive-sync-request"));
+    });
+    await vi.waitFor(() => {
+      expect(inspectSpy).toHaveBeenCalledTimes(2);
+    });
   });
 });
