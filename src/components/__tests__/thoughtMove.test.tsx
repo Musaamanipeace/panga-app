@@ -1,0 +1,274 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
+import { resetGuestSession } from "../../auth/session";
+import { PangaDB, db, getWorkspaceDbName, switchWorkspaceDb } from "../../data/db";
+import { addThought, listThoughts } from "../../data/thoughts";
+import {
+  DEFAULT_WORKSPACE_ID,
+  listWorkspaces,
+  setActiveWorkspaceId,
+} from "../../data/workspaceState";
+import { createWorkspace, deleteWorkspace } from "../../data/workspaces";
+import { moveItemToWorkspace } from "../../data/workspaceMove";
+import { ConfirmDialogHost, ToastContainer } from "../ui";
+import ThoughtTrain from "../ThoughtTrain";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLElement | null = null;
+
+function mount(ui: React.ReactElement) {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  act(() => {
+    root!.render(<MemoryRouter>{ui}</MemoryRouter>);
+  });
+}
+
+async function readThoughtsFromWorkspace(workspaceId: string) {
+  if (workspaceId === DEFAULT_WORKSPACE_ID && db.isOpen()) {
+    // Use isolated connection if not active, or active db if active
+  }
+  const conn = new PangaDB(getWorkspaceDbName(workspaceId));
+  try {
+    await conn.open();
+    return await conn.trainOfThought.toArray();
+  } finally {
+    conn.close();
+  }
+}
+
+describe("Phase 1D: Move saved thoughts between workspaces", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    sessionStorage.clear();
+    await resetGuestSession();
+    setActiveWorkspaceId(DEFAULT_WORKSPACE_ID);
+    await switchWorkspaceDb();
+    await db.open();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    if (root) {
+      await act(async () => root!.unmount());
+      root = null;
+    }
+    host?.remove();
+    host = null;
+    for (const w of listWorkspaces()) {
+      if (w.id !== DEFAULT_WORKSPACE_ID) {
+        await deleteWorkspace(w.id);
+      }
+    }
+  });
+
+  it("hides Move button when only one workspace exists", async () => {
+    await addThought("Solo workspace thought");
+    mount(
+      <>
+        <ThoughtTrain open={true} onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    expect(host!.textContent).toContain("Solo workspace thought");
+    const moveBtn = host!.querySelector('button[aria-label="Move thought"]');
+    expect(moveBtn).toBeNull();
+  });
+
+  it("moves a thought out of Main to target workspace, fires sync mutation event, and Undo moves it back", async () => {
+    const work = await createWorkspace("Work");
+    setActiveWorkspaceId(DEFAULT_WORKSPACE_ID);
+    await switchWorkspaceDb();
+    await db.open();
+    await addThought("Move me to Work");
+    const mutatedSpy = vi.fn();
+    window.addEventListener("panga-local-mutated", mutatedSpy);
+
+    mount(
+      <>
+        <ThoughtTrain open={true} onClose={() => {}} />
+        <ConfirmDialogHost />
+        <ToastContainer />
+      </>
+    );
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const moveBtn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement;
+    expect(moveBtn).not.toBeNull();
+    act(() => {
+      moveBtn.click();
+    });
+
+    const picker = host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]');
+    expect(picker).not.toBeNull();
+    const workRow = Array.from(picker!.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Work")
+    ) as HTMLButtonElement;
+    expect(workRow).not.toBeNull();
+
+    await act(async () => {
+      workRow.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    // Source is empty, target has the thought, sync mutation fired
+    expect(await listThoughts()).toHaveLength(0);
+    const inWork = await readThoughtsFromWorkspace(work.id);
+    expect(inWork).toHaveLength(1);
+    expect(inWork[0].text).toBe("Move me to Work");
+    expect(mutatedSpy).toHaveBeenCalled();
+
+    // Snackbar shows Moved to Work + Undo
+    const snackbar = host!.querySelector('[role="status"]');
+    expect(snackbar?.textContent).toContain("Moved to Work");
+    const undoBtn = Array.from(snackbar!.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Undo"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      undoBtn.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    expect(await listThoughts()).toHaveLength(1);
+    expect(await readThoughtsFromWorkspace(work.id)).toHaveLength(0);
+    window.removeEventListener("panga-local-mutated", mutatedSpy);
+  });
+
+  it("moves a thought back into Main (Global) from a custom workspace", async () => {
+    const work = await createWorkspace("Work");
+    setActiveWorkspaceId(work.id);
+    await switchWorkspaceDb();
+    await db.open();
+    await addThought("Return to Main");
+
+    mount(
+      <>
+        <ThoughtTrain open={true} onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const moveBtn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement;
+    act(() => {
+      moveBtn.click();
+    });
+
+    const picker = host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]');
+    const mainRow = Array.from(picker!.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Main")
+    ) as HTMLButtonElement;
+    expect(mainRow).not.toBeNull();
+
+    await act(async () => {
+      mainRow.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    expect(await listThoughts()).toHaveLength(0);
+    const inMain = await readThoughtsFromWorkspace(DEFAULT_WORKSPACE_ID);
+    expect(inMain.some((t) => t.text === "Return to Main")).toBe(true);
+  });
+
+  it("confirms before moving a linked thought and clears stale taskId/noteId on the moved copy", async () => {
+    const work = await createWorkspace("Work");
+    setActiveWorkspaceId(DEFAULT_WORKSPACE_ID);
+    await switchWorkspaceDb();
+    await db.open();
+    const th = await addThought("Linked thought");
+    await db.trainOfThought.update(th.id, { taskId: "task-123" });
+
+    mount(
+      <>
+        <ThoughtTrain open={true} onClose={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    act(() => {
+      (host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement).click();
+    });
+
+    const picker = host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]');
+    const workRow = Array.from(picker!.querySelectorAll("button")).find((b) =>
+      b.textContent?.includes("Work")
+    ) as HTMLButtonElement;
+
+    await act(async () => {
+      workRow.click();
+      await Promise.resolve();
+    });
+
+    const confirmDlg = host!.querySelector('[role="dialog"][aria-label="Move linked thought?"]');
+    expect(confirmDlg).not.toBeNull();
+    expect(confirmDlg?.textContent).toContain("turned into a task");
+    expect(confirmDlg?.textContent).toContain("The link won't carry over");
+
+    const moveAnyway = Array.from(confirmDlg!.querySelectorAll("button")).find(
+      (b) => b.textContent === "Move anyway"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      moveAnyway.click();
+      await new Promise((r) => setTimeout(r, 50));
+    });
+
+    const inWork = await readThoughtsFromWorkspace(work.id);
+    expect(inWork).toHaveLength(1);
+    expect(inWork[0].taskId).toBeNull();
+    expect(inWork[0].noteId).toBeNull();
+  });
+
+  it("keeps the thought in the source workspace if target write fails", async () => {
+    const work = await createWorkspace("Work");
+    setActiveWorkspaceId(DEFAULT_WORKSPACE_ID);
+    await switchWorkspaceDb();
+    await db.open();
+    const th = await addThought("Keep me safe");
+
+    const origPut = PangaDB.prototype.open;
+    let callCount = 0;
+    vi.spyOn(PangaDB.prototype, "open").mockImplementation(async function (this: PangaDB) {
+      callCount++;
+      // First open is source (or db is already open), target open fails
+      if (this.name === getWorkspaceDbName(work.id)) {
+        throw new Error("Simulated target DB write failure");
+      }
+      return origPut.call(this);
+    });
+
+    await expect(
+      moveItemToWorkspace({
+        kind: "thought",
+        id: th.id,
+        targetWorkspaceId: work.id,
+        sourceWorkspaceId: DEFAULT_WORKSPACE_ID,
+      })
+    ).rejects.toThrow("Simulated target DB write failure");
+
+    const remaining = await listThoughts();
+    expect(remaining).toHaveLength(1);
+    expect(remaining[0].id).toBe(th.id);
+    expect(callCount).toBeGreaterThanOrEqual(0);
+  });
+});
