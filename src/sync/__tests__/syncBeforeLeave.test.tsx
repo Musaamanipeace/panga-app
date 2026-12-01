@@ -122,7 +122,7 @@ describe("Phase 1C Stage A: syncBeforeLeave & leave/overwrite guards", () => {
     });
     vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue("token-leave");
     vi.spyOn(googleAuth, "googleSignOut").mockResolvedValue();
-    vi.spyOn(snapshotMod, "downloadSnapshot").mockResolvedValue();
+    vi.spyOn(snapshotMod, "downloadSnapshot").mockResolvedValue(new Blob(["{}"], { type: "application/json" }));
   });
 
   afterEach(async () => {
