@@ -357,6 +357,34 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("tasks", "back_to_lists"),
       },
     ];
+  } else if (currentTab === "Lists") {
+    screenLabel = "Lists actions";
+    actions = [
+      {
+        id: "add_item",
+        label: "Add item",
+        sublabel: "Focus the new item input",
+        run: () => dispatchDomainAction("lists", "add_item"),
+      },
+      {
+        id: "new_list",
+        label: "New list",
+        sublabel: "Create a new reusable list",
+        run: () => dispatchDomainAction("lists", "new_list"),
+      },
+      {
+        id: "copy_list",
+        label: "Copy list",
+        sublabel: "Copy the open list and its items",
+        run: () => dispatchDomainAction("lists", "copy_list"),
+      },
+      {
+        id: "back_to_lists",
+        label: "Back to lists",
+        sublabel: "Return to all saved lists",
+        run: () => dispatchDomainAction("lists", "back_to_lists"),
+      },
+    ];
   } else if (currentTab === "Reminders") {
     screenLabel = "Reminders actions";
     actions = [

@@ -10,7 +10,7 @@ import {
   listWorkspaces,
 } from "./workspaceState";
 
-export type MovableItemKind = "note" | "taskList" | "link" | "thought" | "clip" | "media";
+export type MovableItemKind = "note" | "taskList" | "list" | "link" | "thought" | "clip" | "media";
 
 export interface GlobalPromptPayload {
   kind: MovableItemKind;
@@ -85,6 +85,12 @@ export async function moveItemToWorkspace(params: {
           childRows = await conn.tasks.where("listId").equals(params.id).toArray();
         }
         break;
+      case "list":
+        record = await conn.lists.get(params.id);
+        if (record) {
+          childRows = await conn.listItems.where("listId").equals(params.id).toArray();
+        }
+        break;
     }
   });
 
@@ -130,6 +136,15 @@ export async function moveItemToWorkspace(params: {
         }
         if (!(await conn.taskLists.get(params.id))) throw new Error("Target task list verification failed.");
         break;
+      case "list":
+        await conn.lists.put({ ...record, updatedAt: t, syncStatus: "pending" });
+        if (childRows.length > 0) {
+          await conn.listItems.bulkPut(
+            childRows.map((c) => ({ ...c, updatedAt: t, syncStatus: "pending" }))
+          );
+        }
+        if (!(await conn.lists.get(params.id))) throw new Error("Target list verification failed.");
+        break;
     }
   });
 
@@ -155,6 +170,10 @@ export async function moveItemToWorkspace(params: {
       case "taskList":
         await conn.tasks.where("listId").equals(params.id).delete();
         await conn.taskLists.delete(params.id);
+        break;
+      case "list":
+        await conn.listItems.where("listId").equals(params.id).delete();
+        await conn.lists.delete(params.id);
         break;
     }
   });

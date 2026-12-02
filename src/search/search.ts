@@ -10,7 +10,7 @@ import {
   listWorkspaces,
 } from "../data/workspaceState";
 
-export type SearchResultType = "folder" | "file" | "taskList";
+export type SearchResultType = "folder" | "file" | "taskList" | "list";
 
 export interface SearchResult {
   type: SearchResultType;
@@ -109,6 +109,37 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           workspaceId: wsId,
           workspaceName: label,
           route: `/home?tab=Task lists&list=${tl.id}`,
+        });
+      }
+    }
+
+    const savedListsById = new Map<string, string>();
+    for (const lst of data.lists ?? []) {
+      savedListsById.set(lst.id, lst.title);
+      if (matches(q, lst.title)) {
+        results.push({
+          type: "list",
+          key: `ws-${wsId}-list-${lst.id}`,
+          title: lst.title,
+          subtitle: "List",
+          workspaceId: wsId,
+          workspaceName: label,
+          route: `/home?tab=Lists&list=${encodeURIComponent(lst.id)}`,
+        });
+      }
+    }
+
+    for (const li of data.listItems ?? []) {
+      if (matches(q, li.text)) {
+        const listTitle = savedListsById.get(li.listId);
+        results.push({
+          type: "file",
+          key: `ws-${wsId}-listItem-${li.id}`,
+          title: li.text,
+          subtitle: listTitle ? `List · ${listTitle}` : "List item",
+          workspaceId: wsId,
+          workspaceName: label,
+          route: `/home?tab=Lists&list=${encodeURIComponent(li.listId)}`,
         });
       }
     }

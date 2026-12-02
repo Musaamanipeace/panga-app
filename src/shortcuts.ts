@@ -10,6 +10,7 @@ export interface HomeTabDef {
 
 export const HOME_TABS: readonly HomeTabDef[] = [
   { id: "Task lists", code: "KeyT", shortcut: "Alt+T", description: "Task lists" },
+  { id: "Lists", code: "KeyU", shortcut: "Alt+U", description: "Lists" },
   { id: "Links", code: "KeyL", shortcut: "Alt+L", description: "Links" },
   { id: "Notes", code: "KeyN", shortcut: "Alt+N", description: "Notes" },
   { id: "Reminders", code: "KeyR", shortcut: "Alt+R", description: "Reminders" },

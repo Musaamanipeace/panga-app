@@ -29,6 +29,7 @@ function SummaryStats({ summary }: { summary: SnapshotSummary }) {
     <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "4px 10px", fontSize: 12 }}>
       <span>Workspaces: {summary.workspaces}</span>
       <span>Task lists: {summary.taskLists}</span>
+      <span>Lists: {summary.lists ?? 0}</span>
       <span>Tasks: {summary.tasks}</span>
       <span>Notes: {summary.notes}</span>
       <span>Links: {summary.links}</span>

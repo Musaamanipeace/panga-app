@@ -19,6 +19,8 @@ function shortcutKindLabel(kind: QuickShortcut["kind"]): string {
       return "Task list";
     case "taskListFolder":
       return "Task folder";
+    case "list":
+      return "List";
     case "note":
       return "Note";
     case "noteFolder":

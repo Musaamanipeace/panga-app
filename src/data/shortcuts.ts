@@ -7,6 +7,7 @@ import { getSetting, setSetting } from "./settings";
 import { newId, now } from "./utils";
 import { listTaskLists } from "./taskLists";
 import { listTaskListFolders } from "./taskListFolders";
+import { listSavedLists } from "./lists";
 import { listNoteFolders } from "./noteFolders";
 import { listAllNotes } from "./notes";
 import { listLinkFolders } from "./linkFolders";
@@ -21,6 +22,7 @@ export type ShortcutTargetKind =
   | "link"
   | "taskList"
   | "taskListFolder"
+  | "list"
   | "noteFolder"
   | "note"
   | "linkFolder"
@@ -109,6 +111,8 @@ function autoShortcutName(input: { kind: ShortcutTargetKind; name?: string; url?
   switch (input.kind) {
     case "taskList":
       return "Task list";
+    case "list":
+      return "List";
     case "taskListFolder":
     case "noteFolder":
     case "linkFolder":
@@ -202,6 +206,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
   const [
     taskLists,
     taskListFolders,
+    savedLists,
     noteFolders,
     notes,
     linkFolders,
@@ -211,6 +216,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
   ] = await Promise.all([
     listTaskLists(),
     listTaskListFolders(),
+    listSavedLists(),
     listNoteFolders(),
     listAllNotes(),
     listLinkFolders(),
@@ -229,6 +235,17 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
       categoryLabel: "Task list",
       subtitle: "Task lists",
       route: `/home?tab=${encodeURIComponent("Task lists")}&list=${encodeURIComponent(tl.id)}`,
+    });
+  }
+
+  for (const l of savedLists) {
+    options.push({
+      kind: "list",
+      targetId: l.id,
+      name: l.title.trim() || "Untitled list",
+      categoryLabel: "List",
+      subtitle: "Lists",
+      route: `/home?tab=Lists&list=${encodeURIComponent(l.id)}`,
     });
   }
 
@@ -315,6 +332,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
 
   const tabs: Array<{ id: string; label: string; route: string }> = [
     { id: "tab:Task lists", label: "Task lists", route: "/home" },
+    { id: "tab:Lists", label: "Lists", route: "/home?tab=Lists" },
     { id: "tab:Links", label: "Links", route: "/home?tab=Links" },
     { id: "tab:Notes", label: "Notes", route: "/home?tab=Notes" },
     { id: "tab:Reminders", label: "Reminders", route: "/home?tab=Reminders" },

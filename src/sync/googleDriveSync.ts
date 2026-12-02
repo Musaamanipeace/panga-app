@@ -37,6 +37,7 @@ export interface SnapshotSummary {
   workspaces: number;
   tasks: number;
   taskLists: number;
+  lists?: number;
   notes: number;
   links: number;
   reminders: number;
@@ -144,6 +145,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
   let latestRecordAt = 0;
   let tasks = 0;
   let taskLists = 0;
+  let lists = 0;
   let notes = 0;
   let links = 0;
   let reminders = 0;
@@ -165,6 +167,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
   for (const data of datasets) {
     tasks += Array.isArray(data.tasks) ? data.tasks.length : 0;
     taskLists += Array.isArray(data.taskLists) ? data.taskLists.length : 0;
+    lists += Array.isArray(data.lists) ? data.lists.length : 0;
     notes += Array.isArray(data.notes) ? data.notes.length : 0;
     links += Array.isArray(data.links) ? data.links.length : 0;
     if (!snap.accountData) {
@@ -198,6 +201,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
     workspaces: datasets.length,
     tasks,
     taskLists,
+    lists,
     notes,
     links,
     reminders,
@@ -210,6 +214,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
 function hasMeaningfulContent(summary: SnapshotSummary): boolean {
   return (
     summary.tasks > 0 ||
+    (summary.lists ?? 0) > 0 ||
     summary.notes > 0 ||
     summary.links > 0 ||
     summary.reminders > 0 ||

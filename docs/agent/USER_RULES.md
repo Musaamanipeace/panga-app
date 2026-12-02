@@ -72,3 +72,10 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 ## 2026-12-01 — Assistant Phase 1: uncluttered screen & 24h Undo Activity
 - "proced with phase 1 with your recomendation, as slong as the screen is not declutered. id radher press a small button to access all my undoables" (24h Undo expiry in History → Activity, keeping the main assistant screen uncluttered).
+
+## 2026-12-01 — Paid Pro Tier ($0 Build Cost), Note Export, Custom Color Schemes, Donate, Share App & Share Workspace Plan
+- "Add feature to export a note as your preferred file type into drive or into downloads, but it's a paid feature. You'll have to upgrade."
+- "Therefore plan for an Mpesa and paypal payment. I have to build completely for free."
+- "To the plan, add changing color schemes as another paid feature. Free tier will offer light and dark. In paid, you would be ae.to literally edit any color. To replace the existing light or dark ."
+- "Plan for a donate button aas well. And a share this app button. As well as share a workspace feature."
+- "The plan will sit in the docs. Save open questions in the plan if any. I can't answer them now."

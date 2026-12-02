@@ -10,6 +10,8 @@ export type ActivityEntityType =
   | "task"
   | "taskList"
   | "taskListFolder"
+  | "list"
+  | "listItem"
   | "link"
   | "linkFolder"
   | "note"

@@ -123,6 +123,28 @@ export interface TaskList {
   userId?: string; // when logged in
 }
 
+// Plain lists — reusable non-task lists with individually copyable items.
+export interface SavedList {
+  id: string;
+  title: string;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+  syncStatus: SyncStatus;
+  userId?: string;
+}
+
+export interface SavedListItem {
+  id: string;
+  listId: string;
+  text: string;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+  syncStatus: SyncStatus;
+  userId?: string;
+}
+
 // Task list folders — named folders that can contain task lists and subfolders.
 export interface TaskListFolder {
   id: string;
@@ -508,6 +530,8 @@ export class PangaDB extends Dexie {
   tasks!: Table<Task, string>;
   taskLists!: Table<TaskList, string>;
   taskListFolders!: Table<TaskListFolder, string>;
+  lists!: Table<SavedList, string>;
+  listItems!: Table<SavedListItem, string>;
   resources!: Table<Resource, string>;
   links!: Table<Link, string>;
   linkFolders!: Table<LinkFolder, string>;
@@ -1011,6 +1035,12 @@ export class PangaDB extends Dexie {
     this.version(16).stores({
       mediaItems: "id, kind, driveFileId, uploadStatus, createdAt, updatedAt, syncStatus, *tags",
     });
+
+    // v17: Plain lists and copyable list items (distinct from task lists).
+    this.version(17).stores({
+      lists: "id, order, updatedAt, syncStatus",
+      listItems: "id, listId, order, updatedAt, syncStatus",
+    });
   }
 }
 
@@ -1074,6 +1104,8 @@ export interface WorkspaceSearchTables {
   linkFolders: LinkFolder[];
   taskListFolders: TaskListFolder[];
   taskLists: TaskList[];
+  lists: SavedList[];
+  listItems: SavedListItem[];
   notes: Note[];
   links: Link[];
   tasks: Task[];
@@ -1089,6 +1121,8 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
     linkFolders: [],
     taskListFolders: [],
     taskLists: [],
+    lists: [],
+    listItems: [],
     notes: [],
     links: [],
     tasks: [],
@@ -1098,20 +1132,47 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
   };
 
   const readFrom = async (conn: PangaDB): Promise<WorkspaceSearchTables> => {
-    const [noteFolders, linkFolders, taskListFolders, taskLists, notes, links, tasks, clips, thoughts, mediaItems] =
-      await Promise.all([
-        conn.table("noteFolders").toArray().catch(() => []),
-        conn.table("linkFolders").toArray().catch(() => []),
-        conn.table("taskListFolders").toArray().catch(() => []),
-        conn.table("taskLists").toArray().catch(() => []),
-        conn.table("notes").toArray().catch(() => []),
-        conn.table("links").toArray().catch(() => []),
-        conn.table("tasks").toArray().catch(() => []),
-        conn.table("resources").where("category").equals("clipboard").toArray().catch(() => []),
-        conn.table("trainOfThought").toArray().catch(() => []),
-        conn.table("mediaItems").toArray().catch(() => []),
-      ]);
-    return { noteFolders, linkFolders, taskListFolders, taskLists, notes, links, tasks, clips, thoughts, mediaItems };
+    const [
+      noteFolders,
+      linkFolders,
+      taskListFolders,
+      taskLists,
+      lists,
+      listItems,
+      notes,
+      links,
+      tasks,
+      clips,
+      thoughts,
+      mediaItems,
+    ] = await Promise.all([
+      conn.table("noteFolders").toArray().catch(() => []),
+      conn.table("linkFolders").toArray().catch(() => []),
+      conn.table("taskListFolders").toArray().catch(() => []),
+      conn.table("taskLists").toArray().catch(() => []),
+      conn.table("lists").toArray().catch(() => []),
+      conn.table("listItems").toArray().catch(() => []),
+      conn.table("notes").toArray().catch(() => []),
+      conn.table("links").toArray().catch(() => []),
+      conn.table("tasks").toArray().catch(() => []),
+      conn.table("resources").where("category").equals("clipboard").toArray().catch(() => []),
+      conn.table("trainOfThought").toArray().catch(() => []),
+      conn.table("mediaItems").toArray().catch(() => []),
+    ]);
+    return {
+      noteFolders,
+      linkFolders,
+      taskListFolders,
+      taskLists,
+      lists,
+      listItems,
+      notes,
+      links,
+      tasks,
+      clips,
+      thoughts,
+      mediaItems,
+    };
   };
 
   if (workspaceId === getActiveWorkspaceId()) {
@@ -1292,6 +1353,8 @@ export async function exportDbState(options: { includeSecrets?: boolean } = {}):
     "taskLists",
     "taskListFolders",
     "tasks",
+    "lists",
+    "listItems",
     "linkFolders",
     "noteFolders",
     "links",
@@ -1346,6 +1409,8 @@ export async function importDbState(data: Record<string, any[]>, options: { incl
     "taskLists",
     "taskListFolders",
     "tasks",
+    "lists",
+    "listItems",
     "linkFolders",
     "noteFolders",
     "links",
@@ -1414,7 +1479,7 @@ export async function importDbState(data: Record<string, any[]>, options: { incl
 export async function mergeDbState(data: Record<string, any[]>): Promise<void> {
   if (!db.isOpen()) await db.open();
   const tables = [
-    "projects", "taskLists", "taskListFolders", "tasks", "linkFolders",
+    "projects", "taskLists", "taskListFolders", "tasks", "lists", "listItems", "linkFolders",
     "noteFolders", "links", "notes", "resources", "docEntries", "milestones",
     "issues", "contacts", "calendarEvents",
     "scheduleItems", "conversations", "messages", "insights", "drafts",
@@ -1449,6 +1514,8 @@ export async function hasLocalData(): Promise<boolean> {
     "taskLists",
     "taskListFolders",
     "tasks",
+    "lists",
+    "listItems",
     "linkFolders",
     "noteFolders",
     "links",
@@ -1486,6 +1553,8 @@ export async function clearAllLocalData(): Promise<void> {
     "taskLists",
     "taskListFolders",
     "tasks",
+    "lists",
+    "listItems",
     "linkFolders",
     "noteFolders",
     "links",

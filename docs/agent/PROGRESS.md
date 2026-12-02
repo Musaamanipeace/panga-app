@@ -1,5 +1,13 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-01 — Planning: Paid Pro Tier (M-Pesa & PayPal at $0 build cost), Note Export, Custom Color Schemes, Donate & Share
+- **Summary**: Authored the architectural and product plan in `docs/agent/PLAN_MONETIZATION_THEME_EXPORT_SHARE.md` covering paid note export (preferred file type to Google Drive or Downloads), paid custom color schemes (Light & Dark free; edit any CSS color token in Pro to replace Light/Dark), $0-cost M-Pesa (Safaricom Daraja vs IntaSend vs manual reference) & PayPal (Orders v2 REST / PayPal.Me / Donate) verification and entitlement handling, voluntary Donate flow, Share this app button, and sanitized Share workspace feature. Saved all unresolved open questions (`§10`) directly inside the plan as requested; modified no source code or dependencies.
+- **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).
+- **Files touched**:
+  - Docs: `docs/agent/PLAN_MONETIZATION_THEME_EXPORT_SHARE.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/USER_RULES.md`, `docs/agent/DECISIONS.md`
+- **Checks run (real outcomes)**: Documentation-only planning task; no build, lint, or test runs executed in this turn.
+- **Partial / skipped / deviations**: Implementation of all planned features is intentionally deferred until the user answers the saved Open Questions (`§10`) and approves each phase; committing/PR creation was skipped because `/app/applet` contains no `.git` metadata directory.
+
 ## 2026-12-01 — Overlay-Aware "This screen" Menus, Reliable Compose Focus & Remote Mic/Type Controls
 - **Summary**: Fixed the broken Orb remote workflow where opening **This screen** inside Thought train showed background Notes options and focused hidden fields behind overlays:
   - Added shared overlay & composer state coordinator (`src/components/orb/orbCompose.ts`) tracking `thoughtEditor`, `thoughtTrain`, `assistantChat`, and `globalSearch` alongside active editable fields and synchronous scroll-and-focus handoff (`focusComposerSync`).

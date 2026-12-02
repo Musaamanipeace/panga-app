@@ -18,6 +18,7 @@ describe("shortcuts registry", () => {
   it("matches every home tab by e.code even if Mac Option key alters e.key", () => {
     const macAltChars: Record<string, string> = {
       KeyT: "†",
+      KeyU: "¨",
       KeyL: "¬",
       KeyN: "˜",
       KeyR: "®",
@@ -29,6 +30,7 @@ describe("shortcuts registry", () => {
       expect(m).toEqual({ type: "tab", tabId: tab.id });
     }
     expect(homeTabRoute("Task lists")).toBe("/home");
+    expect(homeTabRoute("Lists")).toBe("/home?tab=Lists");
     expect(homeTabRoute("Notes")).toBe("/home?tab=Notes");
   });
 
@@ -49,6 +51,7 @@ describe("shortcuts registry", () => {
   it("includes Voice dictation and all tabs in SHORTCUT_ENTRIES", () => {
     const keys = SHORTCUT_ENTRIES.map((s) => s.keys);
     expect(keys).toContain("Alt+T");
+    expect(keys).toContain("Alt+U");
     expect(keys).not.toContain("Alt+P");
     expect(keys).toContain("Alt+S");
     expect(keys).toContain("Ctrl/Cmd+K");

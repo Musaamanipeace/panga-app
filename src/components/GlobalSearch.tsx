@@ -9,6 +9,7 @@ const TYPE_LABEL: Record<SearchResult["type"], string> = {
   folder: "Folder",
   file: "Item",
   taskList: "Task list",
+  list: "List",
 };
 
 interface Props {

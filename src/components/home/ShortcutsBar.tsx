@@ -17,6 +17,7 @@ const KIND_ICON: Record<ShortcutTargetKind, string> = {
   link: "🔗",
   taskList: "☑️",
   taskListFolder: "📁",
+  list: "🗒️",
   noteFolder: "📁",
   linkFolder: "📁",
   reminderFolder: "📁",
@@ -28,6 +29,7 @@ const KIND_ICON: Record<ShortcutTargetKind, string> = {
 const KIND_FILTERS: Array<{ id: string; label: string }> = [
   { id: "all", label: "All" },
   { id: "taskLists", label: "Task lists" },
+  { id: "lists", label: "Lists" },
   { id: "notes", label: "Notes" },
   { id: "links", label: "Links" },
   { id: "folders", label: "Folders" },
@@ -39,6 +41,8 @@ function matchesFilter(kind: ShortcutTargetKind, filter: string): boolean {
   switch (filter) {
     case "taskLists":
       return kind === "taskList" || kind === "taskListFolder";
+    case "lists":
+      return kind === "list";
     case "notes":
       return kind === "note" || kind === "noteFolder";
     case "links":

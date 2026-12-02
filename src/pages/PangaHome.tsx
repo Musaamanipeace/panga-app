@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ShortcutsBar from "../components/home/ShortcutsBar";
 import TaskListsHome from "../components/home/TaskListsHome";
+import ListsHome from "../components/home/ListsHome";
 import HomeLinksTab from "../components/home/HomeLinksTab";
 import NotesPanel from "../components/home/NotesPanel";
 import HomeRemindersTab from "../components/home/HomeRemindersTab";
@@ -176,6 +177,7 @@ export default function PangaHome() {
 
       <section className="pg-card sweep-on-mount" key={tab}>
         {tab === "Task lists" && <TaskListsHome initialFolderId={folderId} initialListId={listId} />}
+        {tab === "Lists" && <ListsHome initialListId={listId} />}
         {tab === "Links" && <HomeLinksTab initialFolderId={folderId} />}
         {tab === "Notes" && <NotesPanel initialFolderId={folderId} initialNoteId={noteId} />}
         {tab === "Reminders" && <HomeRemindersTab initialFolderId={folderId} initialReminderId={reminderId} />}

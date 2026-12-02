@@ -120,6 +120,7 @@ describe("AppShell header, menus and shortcuts", () => {
     const items = [...tabsMenu!.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
     expect(items.map((a) => a.querySelector("span")?.textContent)).toEqual([
       "Task lists",
+      "Lists",
       "Links",
       "Notes",
       "Reminders",
@@ -155,6 +156,7 @@ describe("AppShell header, menus and shortcuts", () => {
     const dialog = host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.textContent).toContain("Alt+T");
+    expect(dialog!.textContent).toContain("Alt+U");
     expect(dialog!.textContent).toContain("Alt+L");
     expect(dialog!.textContent).toContain("Alt+N");
     expect(dialog!.textContent).toContain("Alt+R");

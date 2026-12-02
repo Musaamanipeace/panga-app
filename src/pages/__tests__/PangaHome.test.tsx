@@ -145,6 +145,36 @@ describe("Panga home (smoke)", () => {
     expect(writeText).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
   });
 
+  it("renders a dedicated Lists tab with per-item copy controls and no checkboxes", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+
+    const { createSavedList, addSavedListItem } = await import("../../data/lists");
+    const list = await createSavedList({ title: "Addresses" });
+    await addSavedListItem({ listId: list.id, text: "221B Baker St" });
+
+    await mount("/home");
+    const listsChip = [...host.querySelectorAll("nav.pg-chips .chip")].find(
+      (b) => b.textContent?.trim() === "Lists"
+    );
+    expect(listsChip).toBeDefined();
+    await click(listsChip);
+    await settle(80);
+
+    expect(host.textContent).toContain("Addresses");
+    await click([...host.querySelectorAll(".tl-row")].find((b) => b.textContent?.includes("Addresses")));
+    expect(host.textContent).toContain("221B Baker St");
+    expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+
+    const itemCopyBtn = host.querySelector('.pl-item-actions button[title="Copy 221B Baker St"]');
+    expect(itemCopyBtn).not.toBeNull();
+    await click(itemCopyBtn);
+    expect(writeText).toHaveBeenCalledWith("221B Baker St");
+  });
+
   it("no longer has a Proofread tab; Grammar & Spelling is offered inside Notes", async () => {
     await mount("/home?tab=Notes");
     await settle(300);
