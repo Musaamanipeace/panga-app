@@ -263,7 +263,7 @@ export async function buildAgentSystemInstruction(currentRoute = "/home"): Promi
 
   const savedListItemsSummary = savedListItems
     .slice(0, 60)
-    .map((item) => `- ListItem id=${item.id} list="${savedListById.get(item.listId) ?? item.listId}" "${item.text}"`)
+    .map((item) => `- ListItem id=${item.id} list="${savedListById.get(item.listId) ?? item.listId}"${item.title ? ` title="${item.title}"` : ""} "${item.text}"`)
     .join("\n");
 
   const noteSummary = notes
@@ -356,8 +356,8 @@ Plain Lists & items:
 ACTION:{"type":"create_list","description":"Create list '...'","data":{"title":"..."}}
 ACTION:{"type":"update_list","description":"Rename list '...'","data":{"id":"...","title":"..."}}
 ACTION:{"type":"delete_list","description":"Delete list '...'","data":{"id":"..."}}
-ACTION:{"type":"add_list_item","description":"Add item '...'","data":{"listId":null,"listName":null,"text":"..."}}
-ACTION:{"type":"update_list_item","description":"Update item '...'","data":{"id":"...","text":"..."}}
+ACTION:{"type":"add_list_item","description":"Add item '...'","data":{"listId":null,"listName":null,"title":"","text":"..."}}
+ACTION:{"type":"update_list_item","description":"Update item '...'","data":{"id":"...","title":"...","text":"..."}}
 ACTION:{"type":"delete_list_item","description":"Delete item '...'","data":{"id":"..."}}
 Notes & folders:
 ACTION:{"type":"create_note_folder","description":"Create note folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null}}
@@ -714,7 +714,7 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
               ),
               listTaskLists().then((xs) => xs.filter((l) => l.title.toLowerCase().includes(q))),
               listSavedLists().then((xs) => xs.filter((l) => l.title.toLowerCase().includes(q))),
-              listAllSavedListItems().then((xs) => xs.filter((i) => i.text.toLowerCase().includes(q))),
+              listAllSavedListItems().then((xs) => xs.filter((i) => i.text.toLowerCase().includes(q) || (i.title ?? "").toLowerCase().includes(q))),
               listReminders().then((xs) => xs.filter((r) => r.message.toLowerCase().includes(q))),
               listClips().then((xs) =>
                 xs.filter((c) => c.title.toLowerCase().includes(q) || (c.body ?? "").toLowerCase().includes(q))
@@ -734,7 +734,7 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
                   tasks: tasks.slice(0, 20).map((t) => ({ id: t.id, title: t.title, listId: t.listId, completed: t.completed })),
                   taskLists: taskLists.map((l) => ({ id: l.id, title: l.title, folderId: l.folderId })),
                   lists: savedLists.map((l) => ({ id: l.id, title: l.title })),
-                  listItems: savedListItems.slice(0, 20).map((i) => ({ id: i.id, listId: i.listId, text: i.text })),
+                  listItems: savedListItems.slice(0, 20).map((i) => ({ id: i.id, listId: i.listId, ...(i.title ? { title: i.title } : {}), text: i.text })),
                   reminders: reminders.slice(0, 15).map((r) => ({ id: r.id, message: r.message, triggerAt: new Date(r.triggerAt).toLocaleString(), status: r.status })),
                   clips: clips.slice(0, 15).map((c) => ({ id: c.id, title: c.title, body: (c.body ?? "").slice(0, 240) })),
                   thoughts: thoughts.slice(0, 15).map((t) => ({ id: t.id, text: t.text })),
@@ -1242,12 +1242,15 @@ export async function executeAgentAction(
       break;
     }
     case "add_list_item": {
-      const text = String(d.text ?? d.title ?? "").trim();
+      const rawText = typeof d.text === "string" ? d.text.trim() : typeof d.body === "string" ? d.body.trim() : "";
+      const rawTitle = typeof d.title === "string" ? d.title.trim() : "";
+      const text = rawText || rawTitle;
+      const title = rawText && rawTitle ? rawTitle : undefined;
       if (!text) throw new Error("List item text is required.");
       const listId = resolveSavedListId(await listSavedLists(), d.listId, d.listName);
-      const item = await addSavedListItem({ listId, text });
+      const item = await addSavedListItem({ listId, text, title });
       res = {
-        summary: `Added list item "${item.text}"`,
+        summary: `Added list item "${item.title ?? item.text}"`,
         undo: async () => {
           await deleteSavedListItem(item.id);
         },
@@ -1257,13 +1260,20 @@ export async function executeAgentAction(
     case "update_list_item": {
       const prev = (await db.listItems.get(String(d.id ?? ""))) as SavedListItem | undefined;
       if (!prev) throw new Error("List item not found.");
-      const nextText = String(d.text ?? d.title ?? "").trim();
-      if (!nextText) throw new Error("List item text is required.");
-      await updateSavedListItem(prev.id, { text: nextText });
+      const changes: { text?: string; title?: string } = {};
+      const nextText = typeof d.text === "string" ? d.text.trim() : typeof d.body === "string" ? d.body.trim() : "";
+      if (nextText) changes.text = nextText;
+      if ("title" in d && typeof d.title === "string") {
+        changes.title = d.title.trim();
+      }
+      if (changes.text === undefined && changes.title === undefined) {
+        throw new Error("List item text or title is required.");
+      }
+      await updateSavedListItem(prev.id, changes);
       res = {
-        summary: `Updated list item to "${nextText}"`,
+        summary: `Updated list item "${changes.title || prev.title || changes.text || prev.text}"`,
         undo: async () => {
-          await updateSavedListItem(prev.id, { text: prev.text });
+          await updateSavedListItem(prev.id, { text: prev.text, title: prev.title ?? "" });
         },
       };
       break;

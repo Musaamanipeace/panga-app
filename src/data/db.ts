@@ -137,6 +137,7 @@ export interface SavedList {
 export interface SavedListItem {
   id: string;
   listId: string;
+  title?: string;
   text: string;
   order: number;
   createdAt: number;

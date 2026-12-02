@@ -130,12 +130,12 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     }
 
     for (const li of data.listItems ?? []) {
-      if (matches(q, li.text)) {
+      if (matches(q, li.title, li.text)) {
         const listTitle = savedListsById.get(li.listId);
         results.push({
           type: "file",
           key: `ws-${wsId}-listItem-${li.id}`,
-          title: li.text,
+          title: li.title || li.text,
           subtitle: listTitle ? `List · ${listTitle}` : "List item",
           workspaceId: wsId,
           workspaceName: label,

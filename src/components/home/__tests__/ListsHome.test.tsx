@@ -187,7 +187,32 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     await click(secondCopyBtn);
     expect(writeText).toHaveBeenCalledWith("Call you in 5 mins");
 
-    // Copy entire list
+    // Add an optional title to the first item after it has been added
+    const firstRow = [...host.querySelectorAll(".pl-item-row")][0];
+    const addTitleBtn = [...firstRow.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add title")!;
+    await click(addTitleBtn);
+    const titleInput = host.querySelector<HTMLInputElement>('input[aria-label="List item title"]')!;
+    expect(document.activeElement).toBe(titleInput);
+    await type(titleInput, "ETA reply");
+    await act(async () => {
+      titleInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    await settle();
+    expect(host.querySelector(".pl-item-title")?.textContent).toBe("ETA reply");
+    // Once titled, "Add title" button is replaced by "Edit"
+    const updatedFirstRow = [...host.querySelectorAll(".pl-item-row")][0];
+    expect([...updatedFirstRow.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add title")).toBe(false);
+
+    // Copying a titled item still copies ONLY its body/content, not the title
+    writeText.mockClear();
+    await click(updatedFirstRow.querySelector<HTMLButtonElement>('.pl-item-actions button[title="Copy On my way!"]'));
+    expect(writeText).toHaveBeenCalledWith("On my way!");
+
+    // Global search matches by item title as well as body
+    const titleHits = await globalSearch("ETA reply");
+    expect(titleHits.some((h) => h.title === "ETA reply" && h.subtitle === "List · Quick Replies")).toBe(true);
+
+    // Copy entire list (titles are not carried)
     const listCopyBtn = host.querySelector<HTMLButtonElement>('.tl-head-actions button[title="Copy Quick Replies"]');
     expect(listCopyBtn).not.toBeNull();
     await click(listCopyBtn);
@@ -204,6 +229,16 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     });
     await settle();
     expect(host.textContent).toContain("Call you shortly");
+
+    // Clear title on first item back to plain item
+    const firstEditBtn = [...[...host.querySelectorAll(".pl-item-row")][0].querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Edit"
+    )!;
+    await click(firstEditBtn);
+    const clearTitleInput = host.querySelector<HTMLInputElement>('input[aria-label="List item title"]')!;
+    await type(clearTitleInput, "");
+    await click([...host.querySelectorAll(".pl-item-edit-actions button")].find((b) => b.textContent?.trim() === "Save")!);
+    expect(host.querySelectorAll(".pl-item-title")).toHaveLength(0);
 
     // Delete first item via confirmation modal
     const deleteItemBtn = [...host.querySelectorAll(".pl-item-row")][0].querySelector<HTMLButtonElement>(".tl-danger")!;

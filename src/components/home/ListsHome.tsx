@@ -285,12 +285,12 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                   <PlainListItemRow
                     key={item.id}
                     item={item}
-                    onEdit={async (nextText) => {
-                      await updateSavedListItem(item.id, { text: nextText });
+                    onEdit={async (changes) => {
+                      await updateSavedListItem(item.id, changes);
                       await reload();
                     }}
                     onDelete={async () => {
-                      if (!(await confirmDelete({ kind: "list item", name: item.text }))) return;
+                      if (!(await confirmDelete({ kind: "list item", name: item.title ?? item.text }))) return;
                       await deleteSavedListItem(item.id);
                       await reload();
                     }}
@@ -311,22 +311,56 @@ function PlainListItemRow({
   onDelete,
 }: {
   item: SavedListItem;
-  onEdit: (nextText: string) => void | Promise<void>;
+  onEdit: (changes: { text: string; title?: string }) => void | Promise<void>;
   onDelete: () => void | Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
+  const [focusField, setFocusField] = useState<"title" | "text">("text");
+  const [titleDraft, setTitleDraft] = useState(item.title ?? "");
   const [draft, setDraft] = useState(item.text);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const textInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!editing) {
+      setTitleDraft(item.title ?? "");
+      setDraft(item.text);
+    }
+  }, [item.title, item.text, editing]);
+
+  useEffect(() => {
+    if (!editing) return;
+    const target = focusField === "title" ? titleInputRef.current : textInputRef.current;
+    target?.focus();
+  }, [editing, focusField]);
+
+  function startEdit(target: "title" | "text") {
+    setTitleDraft(item.title ?? "");
     setDraft(item.text);
-  }, [item.text]);
+    setFocusField(target);
+    setEditing(true);
+  }
+
+  function cancelEdit() {
+    setTitleDraft(item.title ?? "");
+    setDraft(item.text);
+    setEditing(false);
+  }
 
   function commitEdit() {
     setEditing(false);
-    const next = draft.trim();
-    if (next && next !== item.text) {
-      void onEdit(next);
+    const nextText = draft.trim();
+    const nextTitle = titleDraft.trim();
+    const prevTitle = (item.title ?? "").trim();
+    if (!nextText) {
+      setTitleDraft(item.title ?? "");
+      setDraft(item.text);
+      return;
+    }
+    if (nextText !== item.text || nextTitle !== prevTitle) {
+      void onEdit({ text: nextText, title: nextTitle });
     } else {
+      setTitleDraft(item.title ?? "");
       setDraft(item.text);
     }
   }
@@ -334,44 +368,115 @@ function PlainListItemRow({
   return (
     <li className="pl-item-row">
       {editing ? (
-        <input
-          autoFocus
-          className="pl-item-edit"
-          value={draft}
-          aria-label="List item text"
-          onFocus={(e) => publishComposeTarget(e.currentTarget, "List item")}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commitEdit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commitEdit();
-            if (e.key === "Escape") {
-              setDraft(item.text);
-              setEditing(false);
+        <div
+          className="pl-item-edit-group"
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              commitEdit();
             }
           }}
-        />
-      ) : (
-        <span
-          className="pl-item-text"
-          onDoubleClick={() => setEditing(true)}
-          title="Double-click to edit"
         >
-          {item.text}
-        </span>
+          <input
+            ref={titleInputRef}
+            autoFocus={focusField === "title"}
+            className="pl-item-title-edit"
+            value={titleDraft}
+            placeholder="Title (optional)"
+            aria-label="List item title"
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item title")}
+            onChange={(e) => setTitleDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitEdit();
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                cancelEdit();
+              }
+            }}
+          />
+          <input
+            ref={textInputRef}
+            autoFocus={focusField === "text"}
+            className="pl-item-edit"
+            value={draft}
+            placeholder="Item content"
+            aria-label="List item text"
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item")}
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitEdit();
+              }
+              if (e.key === "Escape") {
+                e.preventDefault();
+                cancelEdit();
+              }
+            }}
+          />
+          <div className="pl-item-edit-actions">
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={commitEdit}
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={cancelEdit}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <div
+            className="pl-item-content"
+            onDoubleClick={() => startEdit("text")}
+            title="Double-click to edit"
+          >
+            {item.title && <span className="pl-item-title">{item.title}</span>}
+            <span className="pl-item-text">{item.text}</span>
+          </div>
+          <span className="pl-item-actions">
+            <CopyButton
+              text={() => item.text}
+              tooltip="Copy item"
+              title={`Copy ${item.text}`}
+            />
+            {!item.title && (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => startEdit("title")}
+              >
+                Add title
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => startEdit("text")}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable tl-danger"
+              onClick={() => void onDelete()}
+            >
+              Delete
+            </button>
+          </span>
+        </>
       )}
-      <span className="pl-item-actions">
-        <CopyButton
-          text={() => item.text}
-          tooltip="Copy item"
-          title={`Copy ${item.text}`}
-        />
-        <button type="button" className="btn-secondary btn-small clickable" onClick={() => setEditing(true)}>
-          Edit
-        </button>
-        <button type="button" className="btn-secondary btn-small clickable tl-danger" onClick={() => void onDelete()}>
-          Delete
-        </button>
-      </span>
     </li>
   );
 }

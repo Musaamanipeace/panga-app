@@ -79,17 +79,20 @@ export async function listAllSavedListItems(): Promise<SavedListItem[]> {
 export async function addSavedListItem(input: {
   listId: string;
   text: string;
+  title?: string;
   order?: number;
 }): Promise<SavedListItem> {
   if (!db.isOpen()) await db.open();
   const clean = input.text.trim();
   if (!clean) throw new Error("List item cannot be empty.");
+  const cleanTitle = input.title?.trim();
   const t = now();
   const siblings = await db.listItems.where("listId").equals(input.listId).toArray();
   const order = input.order ?? (siblings.length ? Math.max(...siblings.map((i) => i.order)) + 1 : 0);
   const item: SavedListItem = {
     id: newId(),
     listId: input.listId,
+    ...(cleanTitle ? { title: cleanTitle } : {}),
     text: clean,
     order,
     createdAt: t,
@@ -98,21 +101,29 @@ export async function addSavedListItem(input: {
   };
   await db.listItems.add(item);
   notifyLocalDataMutated();
-  void logActivity({ entityType: "listItem", entityId: item.id, action: "created", description: `Added item "${item.text}"` });
+  void logActivity({ entityType: "listItem", entityId: item.id, action: "created", description: `Added item "${item.title ?? item.text}"` });
   return item;
 }
 
 export async function updateSavedListItem(
   id: string,
-  changes: Partial<Pick<SavedListItem, "text" | "order">>
+  changes: Partial<Pick<SavedListItem, "text" | "title" | "order">>
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const next: Partial<SavedListItem> = {
-    ...(changes.text !== undefined ? { text: changes.text.trim() } : {}),
     ...(changes.order !== undefined ? { order: changes.order } : {}),
     updatedAt: now(),
     syncStatus: "pending",
   };
+  if (changes.text !== undefined) {
+    const cleanText = changes.text.trim();
+    if (!cleanText) throw new Error("List item cannot be empty.");
+    next.text = cleanText;
+  }
+  if (changes.title !== undefined) {
+    const cleanTitle = changes.title.trim();
+    next.title = cleanTitle || undefined;
+  }
   await db.listItems.update(id, next);
   notifyLocalDataMutated();
 }
