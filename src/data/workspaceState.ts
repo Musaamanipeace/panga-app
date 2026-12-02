@@ -15,6 +15,7 @@ export interface WorkspaceInfo {
   name: string;
   parentWorkspaceId?: string | null;
   templateId?: WorkspaceTemplateId;
+  archived?: boolean;
 }
 
 const LIST_KEY = "panga_workspaces";
@@ -45,6 +46,9 @@ function normalizeEntry(raw: unknown): WorkspaceInfo | null {
   ) {
     out.templateId = candidate.templateId;
   }
+  if (candidate.archived === true && candidate.id !== DEFAULT_WORKSPACE_ID) {
+    out.archived = true;
+  }
   return out;
 }
 
@@ -70,8 +74,20 @@ function writeList(items: WorkspaceInfo[]): void {
   localStorage.setItem(scoped(LIST_KEY), JSON.stringify(items));
 }
 
+export function isWorkspaceArchived(w: Pick<WorkspaceInfo, "id" | "archived">): boolean {
+  return w.id !== DEFAULT_WORKSPACE_ID && w.archived === true;
+}
+
 export function listWorkspaces(): WorkspaceInfo[] {
   return readList();
+}
+
+export function listActiveWorkspaces(): WorkspaceInfo[] {
+  return readList().filter((w) => !isWorkspaceArchived(w));
+}
+
+export function listArchivedWorkspaces(): WorkspaceInfo[] {
+  return readList().filter((w) => isWorkspaceArchived(w));
 }
 
 export function getActiveWorkspaceId(): string {
@@ -131,13 +147,44 @@ export function setWorkspaceParentEntry(id: string, parentWorkspaceId: string | 
   writeList(
     items.map((w) => {
       if (w.id !== id) return w;
-      const next: WorkspaceInfo = { id: w.id, name: w.name, ...(w.templateId ? { templateId: w.templateId } : {}) };
+      const next: WorkspaceInfo = {
+        id: w.id,
+        name: w.name,
+        ...(w.templateId ? { templateId: w.templateId } : {}),
+        ...(w.archived ? { archived: true } : {}),
+      };
       if (parentWorkspaceId && parentWorkspaceId !== DEFAULT_WORKSPACE_ID) {
         next.parentWorkspaceId = parentWorkspaceId;
       }
       return next;
     })
   );
+}
+
+export function setWorkspacesArchivedEntries(ids: string[], archived: boolean): number {
+  const targetIds = new Set(ids.filter((id) => id !== DEFAULT_WORKSPACE_ID));
+  if (targetIds.size === 0) return 0;
+  let changed = 0;
+  const next = readList().map((w) => {
+    if (!targetIds.has(w.id)) return w;
+    const currentlyArchived = isWorkspaceArchived(w);
+    if (currentlyArchived === archived) return w;
+    changed++;
+    const updated: WorkspaceInfo = {
+      id: w.id,
+      name: w.name,
+      ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
+      ...(w.templateId ? { templateId: w.templateId } : {}),
+    };
+    if (archived) updated.archived = true;
+    return updated;
+  });
+  if (changed > 0) writeList(next);
+  return changed;
+}
+
+export function setWorkspaceArchivedEntry(id: string, archived: boolean): boolean {
+  return setWorkspacesArchivedEntries([id], archived) > 0;
 }
 
 export function removeWorkspaceEntry(id: string): void {
@@ -150,7 +197,12 @@ export function removeWorkspaceEntry(id: string): void {
       .filter((w) => w.id !== id)
       .map((w) => {
         if (w.parentWorkspaceId !== id) return w;
-        const updated: WorkspaceInfo = { id: w.id, name: w.name, ...(w.templateId ? { templateId: w.templateId } : {}) };
+        const updated: WorkspaceInfo = {
+          id: w.id,
+          name: w.name,
+          ...(w.templateId ? { templateId: w.templateId } : {}),
+          ...(w.archived ? { archived: true } : {}),
+        };
         if (nextParent) updated.parentWorkspaceId = nextParent;
         return updated;
       })

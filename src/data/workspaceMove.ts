@@ -6,6 +6,7 @@ import { PangaDB, db, getWorkspaceDbName, notifyLocalDataMutated } from "./db";
 import {
   DEFAULT_WORKSPACE_ID,
   getActiveWorkspaceId,
+  listActiveWorkspaces,
   listWorkspaces,
 } from "./workspaceState";
 
@@ -20,7 +21,7 @@ export interface GlobalPromptPayload {
 export function emitGlobalItemPrompt(payload: GlobalPromptPayload): void {
   if (typeof window === "undefined") return;
   if (getActiveWorkspaceId() !== DEFAULT_WORKSPACE_ID) return;
-  if (listWorkspaces().length <= 1) return;
+  if (listActiveWorkspaces().length <= 1) return;
   window.dispatchEvent(new CustomEvent<GlobalPromptPayload>("panga-global-prompt", { detail: payload }));
 }
 

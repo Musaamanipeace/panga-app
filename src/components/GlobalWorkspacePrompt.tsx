@@ -30,7 +30,7 @@ export default function GlobalWorkspacePrompt() {
       const detail = (e as CustomEvent<GlobalPromptPayload>).detail;
       if (!detail) return;
       if (getActiveWorkspaceId() !== DEFAULT_WORKSPACE_ID) return;
-      const targets = listWorkspaces().filter((w) => w.id !== DEFAULT_WORKSPACE_ID);
+      const targets = listWorkspaces().filter((w) => w.id !== DEFAULT_WORKSPACE_ID && !w.archived);
       if (targets.length === 0) return;
       setPrompt(detail);
       setTargetId((prev) => (targets.some((w) => w.id === prev) ? prev : targets[0].id));
@@ -56,7 +56,7 @@ export default function GlobalWorkspacePrompt() {
   if (!prompt) return null;
 
   const allWorkspaces = listWorkspaces();
-  const targets = allWorkspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID);
+  const targets = allWorkspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID && !w.archived);
   if (targets.length === 0) return null;
   const resolvedTarget = targets.some((w) => w.id === targetId) ? targetId : targets[0].id;
   const targetInfo = targets.find((w) => w.id === resolvedTarget);

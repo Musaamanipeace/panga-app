@@ -63,6 +63,7 @@ export interface SnapshotWorkspaces {
     name: string;
     parentWorkspaceId?: string | null;
     templateId?: WorkspaceTemplateId;
+    archived?: boolean;
     data: Record<string, any[]>;
   }>;
 }
@@ -185,6 +186,7 @@ export async function exportSnapshot(): Promise<Snapshot> {
         const wsMeta = {
           ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
           ...(w.templateId ? { templateId: w.templateId } : {}),
+          ...(w.archived ? { archived: true } : {}),
         };
         if (w.id === activeId) {
           items.push({ id: w.id, name: w.name, ...wsMeta, data });
@@ -246,6 +248,7 @@ export async function importSnapshot(snapshot: Snapshot): Promise<void> {
         name: w.name || "Workspace",
         ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
         ...(w.templateId ? { templateId: w.templateId } : {}),
+        ...(w.archived === true ? { archived: true } : {}),
       }))
     );
     for (const w of restoredWorkspaces) {

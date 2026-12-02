@@ -245,6 +245,7 @@ export function computeSnapshotDigest(snap: Snapshot): string {
               name: w.name,
               parentWorkspaceId: w.parentWorkspaceId ?? null,
               templateId: w.templateId ?? null,
+              ...(w.archived === true ? { archived: true } : {}),
               data: sortTablesForDigest(w.data || {}),
             })),
         }
@@ -427,6 +428,7 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
           name: item.name || DEFAULT_WORKSPACE_NAME,
           ...(item.parentWorkspaceId !== undefined ? { parentWorkspaceId: item.parentWorkspaceId } : {}),
           ...(item.templateId ? { templateId: item.templateId } : {}),
+          ...(item.archived === true ? { archived: true } : {}),
           data: item.data || {},
         });
       }
@@ -451,11 +453,18 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
     if (a && b) {
       const parentWorkspaceId = a.parentWorkspaceId ?? b.parentWorkspaceId;
       const templateId = a.templateId ?? b.templateId;
+      const archived =
+        id === DEFAULT_WORKSPACE_ID
+          ? false
+          : remoteNewer
+          ? (b.archived ?? a.archived ?? false)
+          : (a.archived ?? b.archived ?? false);
       mergedItems.push({
         id,
         name: a.name || b.name || DEFAULT_WORKSPACE_NAME,
         ...(parentWorkspaceId !== undefined ? { parentWorkspaceId } : {}),
         ...(templateId ? { templateId } : {}),
+        ...(archived ? { archived: true } : {}),
         data: mergeTableMaps(a.data, b.data, remoteNewer),
       });
     } else if (a) {

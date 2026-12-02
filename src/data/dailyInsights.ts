@@ -13,7 +13,7 @@ import {
 } from "./db";
 import { isReminderOpen, listReminders, startOfLocalDay, viewOf } from "./reminders";
 import { findConfiguredAIProvider, getAIApiKey, getAIProvider } from "./settings";
-import { formatWorkspaceLabel, listWorkspaces } from "./workspaceState";
+import { formatWorkspaceLabel, listActiveWorkspaces } from "./workspaceState";
 
 export const DAILY_INSIGHTS_HOUR = 10;
 
@@ -105,7 +105,7 @@ export interface CrossWorkspaceDigest {
 }
 
 export async function collectAllWorkspacesDigest(nowMs = Date.now()): Promise<CrossWorkspaceDigest> {
-  const allWorkspaces = listWorkspaces();
+  const allWorkspaces = listActiveWorkspaces();
   const win = getDailyInsightsWindow(nowMs);
   const todayStart = startOfLocalDay(nowMs);
 

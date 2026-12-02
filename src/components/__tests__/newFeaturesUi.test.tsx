@@ -293,4 +293,84 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(beta.id).toBeTruthy();
     expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
   });
+
+  it("places archive icon right above filter workspaces box and supports archive/unarchive in manage workspaces", async () => {
+    const a1 = await createWorkspace("Client Work");
+    const a2 = await createWorkspace("Side Quest");
+    expect(a1.id).toBeTruthy();
+    expect(a2.id).toBeTruthy();
+
+    await renderNode(
+      <>
+        <WorkspaceSwitcher onChanged={() => {}} />
+        <ToastContainer />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>("button.workspace-trigger")!.click();
+    });
+
+    // Archive icon button sits in the header row immediately above the filter input.
+    const menu = host!.querySelector(".workspace-menu")!;
+    const headRow = menu.querySelector(".panel-head-row")!;
+    const searchInput = menu.querySelector<HTMLInputElement>("input.workspace-search")!;
+    const archiveToggle = headRow.querySelector<HTMLButtonElement>("button.workspace-archive-toggle")!;
+    expect(archiveToggle).not.toBeNull();
+    expect(headRow.nextElementSibling).toBe(searchInput);
+
+    // Enter Manage workspaces and archive a single workspace + bulk archive another.
+    const manageBtn = [...menu.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Manage workspaces"
+    )!;
+    await act(async () => {
+      manageBtn.click();
+    });
+
+    const singleArchiveBtn = menu.querySelector<HTMLButtonElement>('button[aria-label="Archive Client Work"]')!;
+    expect(singleArchiveBtn).not.toBeNull();
+    await act(async () => {
+      singleArchiveBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    // Client Work disappears from active list and badge increments to 1.
+    expect(menu.querySelector('input[aria-label="Rename Client Work"]')).toBeNull();
+    expect(archiveToggle.textContent?.trim()).toBe("1");
+
+    // Multiselect Side Quest and Archive selected (1).
+    const checkSideQuest = menu.querySelector<HTMLInputElement>('input[aria-label="Select Side Quest"]')!;
+    await act(async () => {
+      checkSideQuest.click();
+    });
+    const bulkArchiveBtn = [...menu.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Archive selected (1)")
+    ) as HTMLButtonElement;
+    expect(bulkArchiveBtn).toBeDefined();
+    await act(async () => {
+      bulkArchiveBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(archiveToggle.textContent?.trim()).toBe("2");
+
+    // Click archive toggle above filter box to view archived workspaces and unarchive one.
+    await act(async () => {
+      archiveToggle.click();
+    });
+    expect(searchInput.placeholder).toBe("Filter archived workspaces…");
+    const unarchiveBtn = menu.querySelector<HTMLButtonElement>('button[aria-label="Unarchive Client Work"]')!;
+    expect(unarchiveBtn).not.toBeNull();
+    await act(async () => {
+      unarchiveBtn.click();
+    });
+
+    const { listActiveWorkspaces, listArchivedWorkspaces } = await import("../../data/workspaceState");
+    expect(listActiveWorkspaces().map((w) => w.name).sort()).toEqual(["Client Work", "Main"]);
+    expect(listArchivedWorkspaces().map((w) => w.name)).toEqual(["Side Quest"]);
+  });
 });

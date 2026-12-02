@@ -12,11 +12,13 @@ import {
   DEFAULT_WORKSPACE_ID,
   addWorkspaceEntry,
   getActiveWorkspaceId,
+  isWorkspaceArchived,
   listWorkspaces,
   removeWorkspaceEntry,
   renameWorkspaceEntry,
   setActiveWorkspaceId,
   setWorkspaceParentEntry,
+  setWorkspacesArchivedEntries,
   workspaceDbSuffix,
   type WorkspaceInfo,
   type WorkspaceTemplateId,
@@ -32,6 +34,9 @@ export {
   getActiveWorkspaceId,
   getWorkspaceDepth,
   getWorkspacePath,
+  isWorkspaceArchived,
+  listActiveWorkspaces,
+  listArchivedWorkspaces,
   listWorkspaces,
 } from "./workspaceState";
 
@@ -136,4 +141,54 @@ export async function deleteWorkspaces(ids: string[]): Promise<number> {
     }
   }
   return deleted;
+}
+
+/** Archives non-default workspaces while preserving their local IndexedDB data. */
+export async function archiveWorkspaces(ids: string[]): Promise<number> {
+  const uniqueIds = [...new Set(ids)].filter((id) => id !== DEFAULT_WORKSPACE_ID);
+  if (uniqueIds.length === 0) return 0;
+
+  const validTargets = listWorkspaces().filter(
+    (w) => uniqueIds.includes(w.id) && !isWorkspaceArchived(w)
+  );
+  if (validTargets.length === 0) return 0;
+
+  if (validTargets.some((w) => w.id === getActiveWorkspaceId())) {
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+  }
+
+  const archivedCount = setWorkspacesArchivedEntries(
+    validTargets.map((w) => w.id),
+    true
+  );
+  if (archivedCount > 0) {
+    notifyLocalDataMutated();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    }
+  }
+  return archivedCount;
+}
+
+export async function archiveWorkspace(id: string): Promise<boolean> {
+  return (await archiveWorkspaces([id])) > 0;
+}
+
+/** Restores archived workspaces back into the active workspace list. */
+export function unarchiveWorkspaces(ids: string[]): number {
+  const uniqueIds = [...new Set(ids)].filter((id) => id !== DEFAULT_WORKSPACE_ID);
+  if (uniqueIds.length === 0) return 0;
+
+  const restoredCount = setWorkspacesArchivedEntries(uniqueIds, false);
+  if (restoredCount > 0) {
+    notifyLocalDataMutated();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    }
+  }
+  return restoredCount;
+}
+
+export function unarchiveWorkspace(id: string): boolean {
+  return unarchiveWorkspaces([id]) > 0;
 }

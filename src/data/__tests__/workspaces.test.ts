@@ -5,13 +5,19 @@ import { resetGuestSession } from "../../auth/session";
 import { createNote, listAllNotes } from "../notes";
 import { getAIApiKey, getAIProvider, setAIApiKey, setAIProvider } from "../settings";
 import {
+  archiveWorkspace,
+  archiveWorkspaces,
   createWorkspace,
   deleteWorkspace,
   deleteWorkspaces,
   getActiveWorkspaceId,
+  listActiveWorkspaces,
+  listArchivedWorkspaces,
   listWorkspaces,
   renameWorkspace,
   switchWorkspace,
+  unarchiveWorkspace,
+  unarchiveWorkspaces,
 } from "../workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../workspaceState";
 import { exportSnapshot, importSnapshot } from "../../sync/snapshot";
@@ -88,6 +94,32 @@ describe("workspaces", () => {
     expect((await listAllNotes()).map((n) => n.title)).toEqual(["Idea note"]);
     await switchWorkspace(DEFAULT_WORKSPACE_ID);
     expect((await listAllNotes()).map((n) => n.title)).toEqual(["Main note"]);
+  });
+
+  it("archives and unarchives workspaces while protecting Main and preserving data", async () => {
+    const w1 = await createWorkspace("Client X");
+    await createNote({ folderId: null, title: "Client X spec", body: "keep me" });
+    const w2 = await createWorkspace("Archive Test 2");
+    expect(getActiveWorkspaceId()).toBe(w2.id);
+
+    expect(await archiveWorkspace(DEFAULT_WORKSPACE_ID)).toBe(false);
+    expect(await archiveWorkspaces([DEFAULT_WORKSPACE_ID, w1.id, w2.id])).toBe(2);
+    expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+    expect(listActiveWorkspaces().map((w) => w.name)).toEqual(["Main"]);
+    expect(listArchivedWorkspaces().map((w) => w.name).sort()).toEqual(["Archive Test 2", "Client X"]);
+
+    const snap = await exportSnapshot();
+    localStorage.clear();
+    await importSnapshot(JSON.parse(JSON.stringify(snap)));
+    expect(listArchivedWorkspaces().map((w) => w.name).sort()).toEqual(["Archive Test 2", "Client X"]);
+
+    expect(unarchiveWorkspace(w1.id)).toBe(true);
+    expect(listActiveWorkspaces().map((w) => w.name).sort()).toEqual(["Client X", "Main"]);
+    expect(unarchiveWorkspaces([w2.id])).toBe(1);
+    expect(listArchivedWorkspaces()).toEqual([]);
+
+    await switchWorkspace(w1.id);
+    expect((await listAllNotes()).map((n) => n.title)).toEqual(["Client X spec"]);
   });
 });
 
