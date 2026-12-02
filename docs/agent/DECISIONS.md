@@ -2,6 +2,10 @@
 
 Decisions made + why (short): what, why, alternatives rejected.
 
+## 2026-12-02 — New workspace creation defaults to top level
+- **Decision (`src/components/WorkspaceSwitcher.tsx`)**: Opening **+ Add workspace** always resets `newParentId` to `""` (**Top-level workspace**) rather than pre-selecting the currently active non-default workspace. Creating a subworkspace is strictly opt-in via the **Parent workspace (optional)** selector.
+- **Alternative rejected**: Inheriting the currently active workspace as parent by default, which caused users to accidentally nest new unrelated workspaces under whichever workspace happened to be open.
+
 ## 2026-12-02 — Implement Free Spellcheck Toggle, Custom Color Schemes, Share App/Workspace & Note Export (Phases A–D)
 - **App-wide Spellcheck Toggle (`src/data/useSpellCheck.ts`, `accountSettings.ts`)**: Defaulted `spellCheckEnabled` to `false` (off) across all text inputs (`spellCheck={false}` + `autoCorrect="off"`) and removed the forced `lang="en"` on `NotesPanel`, with instant reactive toolbar toggles (`Spellcheck: Off / On` in Notes and `Spell: Off / On` in Thought Editor) plus a synced switch under **Settings → Writing & Input**. Keeps multilingual typing (e.g., Swahili) free of false red underlines unless explicitly turned on.
 - **Free Custom Color Schemes (`src/theme/theme.ts`, `AppearanceSettings.tsx`)**: Replaced hardcoded dark body radial gradients and brand/accent/orb colors with CSS custom properties (`--color-logo`, `--color-on-accent`, `--color-orb-*`, `color-mix()` gradients) customizable per-slot (`light` / `dark`) in `accountSettings` (`customThemes`) with live preview, WCAG contrast readout, auto-ink computation, and per-slot reset.

@@ -1,5 +1,17 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-02 — Default New Workspace Creation to Top Level
+- **Summary**: Updated `WorkspaceSwitcher.tsx` (`+ Add workspace` button click handler) to reset `newParentId` to `""` (`Top-level workspace`) instead of pre-selecting the currently active workspace, so subworkspaces are only created when the user explicitly selects a parent from **Parent workspace (optional)**. Added regression test coverage in `src/components/__tests__/newFeaturesUi.test.tsx`.
+- **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).
+- **Files touched**:
+  - UI & Tests: `src/components/WorkspaceSwitcher.tsx`, `src/components/__tests__/newFeaturesUi.test.tsx`
+  - Docs: `docs/agent/USER_RULES.md`, `docs/agent/DECISIONS.md`, `docs/agent/NEXT.md`, `docs/agent/PROGRESS.md`
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (`exit 0`).
+  - `npx vitest run --maxWorkers=2 src/components/__tests__/newFeaturesUi.test.tsx src/data/__tests__/workspaces.test.ts src/data/__tests__/workspaceShare.test.tsx --reporter=dot`: `Test Files  3 passed (3)`, `Tests  19 passed (19)` (`Duration  5.23s`).
+  - `npx oxlint`: `Found 99 warnings and 0 errors. Finished in 383ms on 192 files with 116 rules using 4 threads.`
+- **Partial / skipped / deviations**: Committing and opening/merging a PR skipped because `/app/applet` contains no `.git` metadata directory.
+
 ## 2026-12-02 — Implement Free Spellcheck Toggle, Custom Color Schemes, Share App/Workspace & Note Export (Phases A–D)
 - **Summary**: Executed all four phases of the approved all-free plan (`docs/agent/PLAN_MONETIZATION_THEME_EXPORT_SHARE.md` / `implementation_plan.md`) with zero payment logic:
   - **Phase A (App-Wide Spellcheck Toggle)**: Added `spellCheckEnabled` (default `false` / Off) in `src/data/accountSettings.ts`, reactive `useSpellCheckEnabled` + `spellCheckInputProps` helper in `src/data/useSpellCheck.ts`, removed forced `lang="en"` and `spellCheck` in `NotesPanel.tsx`, added `Spellcheck: Off / On` (`aria-pressed`) in Notes and `Spell: Off / On` in `ThoughtEditorSheet.tsx`, added `Writing & Input` toggle in `Settings.tsx`, and wired `{...spellInput}` across input modules (`ThoughtTrain`, `ThoughtStream`, `Composer`, `ClipboardPanel`, `GlobalSearch`, `Proofread`, `Editable`, `TaskListsHome`, `ListsHome`, `HomeLinksTab`, `HomeRemindersTab`, `FolderTree`).

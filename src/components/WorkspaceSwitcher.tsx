@@ -445,7 +445,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
             setSwitcherOpen(false);
             setManaging(false);
             setShowArchived(false);
-            setNewParentId(active.id !== DEFAULT_WORKSPACE_ID && !isWorkspaceArchived(active) ? active.id : "");
+            setNewParentId("");
             setAddOpen((o) => !o);
           }}
         >

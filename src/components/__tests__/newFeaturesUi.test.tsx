@@ -204,6 +204,69 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(host!.querySelector('[role="dialog"][aria-label="Add workspace"]')).toBeNull();
   });
 
+  it("defaults new workspace to top-level even when inside another workspace, nesting only when explicitly selected", async () => {
+    const dev = await createWorkspace("Backend Lab");
+    await switchWorkspace(dev.id);
+
+    await renderNode(
+      <>
+        <WorkspaceSwitcher onChanged={() => {}} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const addBtn = host!.querySelector<HTMLButtonElement>("button.workspace-add-btn")!;
+    await act(async () => {
+      addBtn.click();
+    });
+
+    const parentSelect = host!.querySelector<HTMLSelectElement>('select[aria-label="Parent workspace"]')!;
+    const nameInput = host!.querySelector<HTMLInputElement>('input[aria-label="New workspace name"]')!;
+    expect(parentSelect.value).toBe("");
+
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      inputSetter.call(nameInput, "Standalone Space");
+      nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      nameInput.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+
+    const { listWorkspaces } = await import("../../data/workspaceState");
+    const standalone = listWorkspaces().find((w) => w.name === "Standalone Space");
+    expect(standalone).toBeDefined();
+    expect(standalone!.parentWorkspaceId).toBeUndefined();
+
+    // Now reopen and explicitly select Backend Lab as parent to verify opt-in subworkspace creation
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>("button.workspace-add-btn")!.click();
+    });
+    const parentSelect2 = host!.querySelector<HTMLSelectElement>('select[aria-label="Parent workspace"]')!;
+    const nameInput2 = host!.querySelector<HTMLInputElement>('input[aria-label="New workspace name"]')!;
+    expect(parentSelect2.value).toBe("");
+
+    await act(async () => {
+      parentSelect2.value = dev.id;
+      parentSelect2.dispatchEvent(new Event("change", { bubbles: true }));
+      inputSetter.call(nameInput2, "API Subworkspace");
+      nameInput2.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      nameInput2.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 60));
+    });
+
+    const nested = listWorkspaces().find((w) => w.name === "API Subworkspace");
+    expect(nested).toBeDefined();
+    expect(nested!.parentWorkspaceId).toBe(dev.id);
+  });
+
   it("opens the workspace switcher without auto-focusing the filter input", async () => {
     await renderNode(
       <>

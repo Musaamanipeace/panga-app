@@ -83,3 +83,7 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-02 — All-free features (no payment methods) & app-wide Spellcheck toggle
 - "Remove the business logic plan, I don't need it. Instead, implement those features without any payment methods. It's all free. So radher edit the plan."
 - "There one problem with the spelling check through out the apps input module. It is forced to spell check. Let that button act radher as a toggle, since people write in different languages. In my case especially stability. Show me the new plan and wait for my approval"
+
+## 2026-12-02 — New workspace defaults to top level
+- "Creating a new workspace must default to top level. So that on makes it a subworkspace only if they want"
+
