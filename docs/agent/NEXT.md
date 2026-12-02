@@ -19,6 +19,7 @@
 - [x] **Task List & Task Item Copy Buttons**: Added `CopyButton` to the task list header (`# Title` + `- [ ]`/`- [x]` hierarchy) and each task/subtask row in `TaskListsHome`.
 - [x] **Documentation Handoff & README Sync**: Updated `.agents/skills/documentation-handoff/SKILL.md` and `.agents/skills/completion-report/SKILL.md`, brought `README.md` into sync with current architecture/features/shortcuts/env vars/schemas, fixed `AppShell.test.tsx` JSON restore wait flake, and updated `docs/agent/*`.
 - [x] **Context-Aware Orb `This screen` Menus & Remote `Mic` / `Type` Compose Bar**: Made `OrbContextSheet` overlay-aware (`ThoughtEditorSheet` -> `ThoughtTrain` -> `ChatSheet` -> `GlobalSearch` -> `/settings` -> active Home tab), suppressed restore-focus clobbering on action selection, wired full tailored action menus across every Home tab/overlay/`Settings`, kept `VoiceProvider` targets intact across Orb interactions, and added the docked **Mic** + synchronous **Type** bar beside the Orb.
+- [x] **All-Free Spellcheck Toggle, Custom Color Schemes, Share App/Workspace & Note Export (Phases A–D, `docs/agent/PLAN_MONETIZATION_THEME_EXPORT_SHARE.md`)**: Implemented app-wide **Spellcheck** toggle (defaults Off, removes forced `lang="en"`, toolbar + Settings switches), free per-slot **Appearance & Color Schemes** live token editor with WCAG contrast checks and reset, **Share this app** (Landing + Menu), sanitized **Share workspace** (`.panga-workspace.json`) + additive **Import shared workspace**, and free **Note Export** (`.md`, `.txt`, `.html`, `.docx`, `.pdf`) to Downloads and Google Drive (`panga/exports`).
 
 ## Completed from PLAN_ASSISTANT_ORB.md (2026-12-01)
 - [x] **Phase 0 & Phase 1**: Recon + Retry/Edit, Copy, Undo snackbar + 24h Activity, single-row header/bottom composer.
@@ -39,7 +40,6 @@
    - **1C.12–1C.13**: Separate IndexedDB Restore Points store (`max 3`, without media blobs) before destructive overwrites.
    - **1C.15–1C.17**: New `Merge both` default conflict modal + deletion tracking format (since `mergeSnapshots`/`mergeTableRows` currently union by ID without tombstones).
 5. **Phase 1/3 minor defaults**: Confirm 24h Undo expiry, keeping Orb prefs excluded from JSON snapshots, keeping `"Ask every time"` autonomy default, and keeping Routing Issue 2 decision.
-6. **Monetization, Note Export, Custom Color Schemes, Donate & Share (`docs/agent/PLAN_MONETIZATION_THEME_EXPORT_SHARE.md`)**: Approve Phases A–D and answer Open Questions 1–9 saved in `§10` of the plan before any code changes begin (M-Pesa Daraja Paybill/Till vs IntaSend vs manual reference, PayPal Business & Donate/PayPal.Me links, pricing & one-time vs subscription model, Vercel free serverless `/api/payments/*` vs static-only restore, free-tier theme preview behavior, note export formats + `.pdf` dependency vs Print-to-PDF + Drive conversion, canonical Share App URL, Share Workspace Model A/B/C + reminder inclusion, and sandbox test mode).
 
 ## Android Chrome Manual Checklist (Phase 1B Thought Editor)
 1. Open **💭 Thoughts**, save a multi-paragraph thought (with emoji or Swahili/mixed text), tap near a word in the middle -> editor opens with caret right after that word.
@@ -49,6 +49,5 @@
 
 ## Blockers
 - **Git commit & push blocked in sandbox**: `/app/applet` contains no `.git` metadata directory, so staging small commits (without `Co-authored-by`), creating issue branches, opening PRs, and merging must be performed from your local git clone (`Musaamanipeace/panga-app`).
-- **Paid tier / Note Export / Custom Themes / Share Workspace**: Blocked awaiting user answers to Open Questions `1–9` in `docs/agent/PLAN_MONETIZATION_THEME_EXPORT_SHARE.md` (`§10`) and phase approval.
 
 

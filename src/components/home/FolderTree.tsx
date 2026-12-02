@@ -6,6 +6,7 @@
 // With `foldersAsGrid`, folders display as a scrollable grid of cards instead
 // of a list; items still render as list rows.
 import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 export interface FolderTreeProps<F, I> {
   folders: F[];
@@ -62,6 +63,8 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
     showItemsInGrid = false,
   } = props;
 
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [newTitle, setNewTitle] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
@@ -249,6 +252,7 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
                   if (e.key === "Escape") { setDraft(folderTitle(f)); setEditingId(null); }
                 }}
                 style={{ fontSize: "inherit" }}
+                {...spellInput}
               />
             ) : (
               renderFolderTitle ? renderFolderTitle(f, selected) : (
@@ -296,6 +300,7 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
               onChange={(e) => setSubTitle(e.target.value)}
               placeholder={newFolderPlaceholder}
               style={{ padding: "2px 6px", fontSize: "12px", borderRadius: "var(--radius-sm, 4px)", border: "1px solid var(--color-border)", flex: 1, minWidth: 0 }}
+              {...spellInput}
             />
             <button type="submit" className="btn-secondary btn-small clickable" disabled={!subTitle.trim()}>
               Add
@@ -345,6 +350,7 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
                 if (e.key === "Escape") { setDraft(folderTitle(f)); setEditingId(null); }
               }}
               style={{ fontSize: "inherit" }}
+              {...spellInput}
             />
           ) : (
             <>
@@ -399,6 +405,7 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
               onChange={(e) => setSubTitle(e.target.value)}
               placeholder={newFolderPlaceholder}
               style={{ padding: "2px 6px", fontSize: "12px", borderRadius: "var(--radius-sm, 4px)", border: "1px solid var(--color-border)", flex: 1, minWidth: 0 }}
+              {...spellInput}
             />
             <button type="submit" className="btn-secondary btn-small clickable" disabled={!subTitle.trim()}>
               Add
@@ -430,6 +437,7 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
             onChange={(e) => setNewTitle(e.target.value)}
             placeholder={newFolderPlaceholder}
             style={{ flex: "1 1 140px", minWidth: 0, padding: "6px 8px", fontSize: "13px", borderRadius: "var(--radius-sm, 4px)", border: "1px solid var(--color-border)" }}
+            {...spellInput}
           />
           <button type="submit" className="btn-secondary btn-small clickable" disabled={!newTitle.trim()}>
             Add
@@ -455,6 +463,7 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
           onChange={(e) => setNewTitle(e.target.value)}
           placeholder={newFolderPlaceholder}
           style={{ flex: "1 1 140px", minWidth: 0, padding: "6px 8px", fontSize: "13px", borderRadius: "var(--radius-sm, 4px)", border: "1px solid var(--color-border)" }}
+          {...spellInput}
         />
         <button type="submit" className="btn-secondary btn-small clickable" disabled={!newTitle.trim()}>
           Add

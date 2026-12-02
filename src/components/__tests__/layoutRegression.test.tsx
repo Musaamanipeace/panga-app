@@ -123,8 +123,10 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(".pg-orb-layer, .voice-fab { z-index: var(--z-floating); }");
     expect(pangaCss).toContain(".pg-orb-copy-pill { background: var(--color-surface); color: var(--color-text); }");
     expect(pangaCss).toContain("@media (max-width: 820px)");
-    expect(pangaCss).toContain(".app-logo { color: #15803d; }");
-    expect(pangaCss).toContain(':root[data-theme="dark"] .app-logo { color: #4ade80; }');
+    expect(pangaCss).toContain("--color-logo: #15803d;");
+    expect(pangaCss).toContain("--color-logo: #4ade80;");
+    expect(pangaCss).toContain(".app-logo { color: var(--color-logo); }");
+    expect(pangaCss).toContain(':root[data-theme="dark"] .app-logo { color: var(--color-logo); }');
     expect(pangaCss).toContain(".pg-connection-status");
     expect(indexCss).toContain('[data-tip-edge="left"]::after');
     expect(indexCss).toContain(":not(.shortcuts-tile-remove)");

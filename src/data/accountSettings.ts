@@ -10,6 +10,8 @@ export function isAccountSettingKey(key: string): boolean {
   return (
     key === "geminiApiKey" ||
     key === "aiProvider" ||
+    key === "spellCheckEnabled" ||
+    key === "customThemes" ||
     key.startsWith("aiApiKey_") ||
     key.startsWith("aiModel_")
   );
@@ -146,4 +148,26 @@ export function setAssistantAutonomy(mode: AssistantAutonomyMode): void {
   }
 }
 
+const SPELLCHECK_ENABLED_KEY = "spellCheckEnabled";
+
+/**
+ * Inline browser spellcheck & autocorrect toggle across prose/capture inputs.
+ * Defaults to false so multilingual notes (e.g. Swahili) and mobile IMEs stay stable.
+ */
+export function getSpellCheckEnabled(): boolean {
+  return getAccountSetting<boolean>(SPELLCHECK_ENABLED_KEY) === true;
+}
+
+export function setSpellCheckEnabled(enabled: boolean): void {
+  setAccountSetting(SPELLCHECK_ENABLED_KEY, enabled);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("panga-settings-updated"));
+  }
+}
+
+export function toggleSpellCheckEnabled(): boolean {
+  const next = !getSpellCheckEnabled();
+  setSpellCheckEnabled(next);
+  return next;
+}
 

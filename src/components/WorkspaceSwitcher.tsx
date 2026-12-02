@@ -19,6 +19,7 @@ import {
 } from "../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../data/workspaceState";
 import { DEFAULT_TEMPLATE_DEFS, ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
+import { importWorkspaceBundle, shareOrDownloadWorkspaceBundle } from "../data/workspaceShare";
 import { confirmAction, confirmDelete, showToast } from "./ui";
 
 interface TreeRow {
@@ -82,10 +83,15 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   const [restoring, setRestoring] = useState(false);
   const [bulkBusy, setBulkBusy] = useState<"delete" | "archive" | "unarchive" | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
+  const [shareIncludeReminders, setShareIncludeReminders] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [importingWorkspace, setImportingWorkspace] = useState(false);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [, bump] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
+  const importWsInputRef = useRef<HTMLInputElement>(null);
 
   const allWorkspaces = listWorkspaces();
   const activeWorkspaces = allWorkspaces.filter((w) => !isWorkspaceArchived(w));
@@ -352,6 +358,45 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     onChanged();
   }
 
+  async function handleShareWorkspace() {
+    if (!shareTarget || shareBusy) return;
+    setShareBusy(true);
+    try {
+      const res = await shareOrDownloadWorkspaceBundle(shareTarget.id, {
+        includeReminders: shareIncludeReminders,
+      });
+      if (res.method === "shared") {
+        showToast(`Shared workspace "${shareTarget.name}".`, "success");
+        setShareTarget(null);
+      } else if (res.method === "downloaded") {
+        showToast(`Downloaded ${res.fileName}`, "success");
+        setShareTarget(null);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not export workspace.", "error");
+    } finally {
+      setShareBusy(false);
+    }
+  }
+
+  async function handleImportWorkspaceFile(file: File) {
+    if (importingWorkspace) return;
+    setImportingWorkspace(true);
+    try {
+      const text = await file.text();
+      const created = await importWorkspaceBundle(text);
+      bump((n) => n + 1);
+      onChanged();
+      setAddOpen(false);
+      setSwitcherOpen(false);
+      showToast(`Imported workspace "${created.name}".`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not import workspace file.", "error");
+    } finally {
+      setImportingWorkspace(false);
+    }
+  }
+
   const nonMainActiveWorkspaces = activeWorkspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID);
   const deletableFiltered = filtered.filter(({ workspace }) => workspace.id !== DEFAULT_WORKSPACE_ID);
   const selectedDeletableIds = visibleWorkspaces
@@ -582,6 +627,17 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                         }}
                       />
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        aria-label={`Share ${w.name}`}
+                        onClick={() => {
+                          setShareIncludeReminders(false);
+                          setShareTarget({ id: w.id, name: w.name });
+                        }}
+                      >
+                        Share
+                      </button>
                       {w.id !== DEFAULT_WORKSPACE_ID && (
                         <>
                           <button
@@ -714,7 +770,26 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                 ))}
               </select>
             </label>
-            <div className="panel-foot-row">
+            <div className="panel-foot-row" style={{ flexWrap: "wrap", gap: 8 }}>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                disabled={importingWorkspace || creating}
+                onClick={() => importWsInputRef.current?.click()}
+              >
+                {importingWorkspace ? "Importing…" : "Import shared workspace"}
+              </button>
+              <input
+                ref={importWsInputRef}
+                type="file"
+                accept=".json,.panga-workspace.json,application/json"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) void handleImportWorkspaceFile(f);
+                  e.target.value = "";
+                }}
+              />
               <button type="button" className="btn-secondary btn-small clickable" onClick={closeAll}>
                 Cancel
               </button>
@@ -727,6 +802,62 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {shareTarget && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Share workspace ${shareTarget.name}`}
+          onClick={() => !shareBusy && setShareTarget(null)}
+        >
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <header className="modal-header">
+              <span>Share workspace &ldquo;{shareTarget.name}&rdquo;</span>
+              <button
+                type="button"
+                className="modal-close-x clickable"
+                aria-label="Close share workspace"
+                disabled={shareBusy}
+                onClick={() => setShareTarget(null)}
+              >
+                ×
+              </button>
+            </header>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
+                Exports a sanitized <code>.panga-workspace.json</code> bundle of this workspace. AI API keys, Google Drive tokens, chat history, and other workspaces are never included.
+              </p>
+              <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  checked={shareIncludeReminders}
+                  onChange={(e) => setShareIncludeReminders(e.target.checked)}
+                />
+                <span>Include reminders created in this workspace</span>
+              </label>
+              <div className="panel-foot-row">
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  disabled={shareBusy}
+                  onClick={() => setShareTarget(null)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary btn-small clickable"
+                  disabled={shareBusy}
+                  onClick={() => void handleShareWorkspace()}
+                >
+                  {shareBusy ? "Preparing…" : "Share / Download bundle"}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>

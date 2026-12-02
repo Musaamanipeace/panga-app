@@ -1,4 +1,5 @@
 import type { RefObject } from "react";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 interface Props {
   text: string;
@@ -23,6 +24,9 @@ export default function Composer({
   onStop,
   inputRef,
 }: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
+
   function handleMicClick() {
     const el = inputRef.current;
     if (el) el.focus();
@@ -82,6 +86,7 @@ export default function Composer({
             disabled={composing}
             aria-label="Your message"
             style={{ fontSize: 16 }}
+            {...spellInput}
           />
         </div>
         {composing ? (

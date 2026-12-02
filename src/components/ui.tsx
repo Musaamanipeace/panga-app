@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 
 /* -------------------------------------------------------------------------
    Slide — the single motion primitive.
@@ -173,6 +174,8 @@ export function Editable({
   label = "Rename",
   multiline = false,
 }: EditableProps) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
 
@@ -203,6 +206,7 @@ export function Editable({
   const shared = {
     autoFocus: true,
     value: draft,
+    ...spellInput,
     onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
       setDraft(e.target.value),
     onBlur: commit,

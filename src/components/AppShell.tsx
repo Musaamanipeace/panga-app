@@ -26,6 +26,7 @@ import { startReminderScheduler } from "../data/reminders";
 import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data/dailyInsights";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
+import { shareApp } from "../utils/shareApp";
 
 export default function AppShell() {
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
@@ -503,6 +504,18 @@ export default function AppShell() {
                   </button>
                 </>
               )}
+              <button
+                type="button"
+                className="header-menu-item clickable"
+                role="menuitem"
+                style={{ whiteSpace: "nowrap" }}
+                onClick={() => {
+                  setMenuOpen(false);
+                  void shareApp();
+                }}
+              >
+                Share this app
+              </button>
               <a
                 className="header-menu-item clickable"
                 role="menuitem"

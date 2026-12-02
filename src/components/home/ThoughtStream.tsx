@@ -7,12 +7,15 @@ import { listNoteFolders, type NoteFolder } from "../../data/noteFolders";
 import { CopyButton, confirmDelete, showToast } from "../ui";
 import ReadAloudButton from "../ReadAloudButton";
 import { ProofreadTrigger } from "../Proofread";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 export const CAPTURE_INPUT_ID = "panga-capture-input";
 
 export const THOUGHT_HISTORY_THRESHOLD = 5;
 
 export default function ThoughtStream() {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [thoughts, setThoughts] = useState<ThoughtEntry[]>([]);
   const [totalCount, setTotalCount] = useState(0);
   const [draft, setDraft] = useState("");
@@ -114,6 +117,7 @@ export default function ThoughtStream() {
           }}
           rows={2}
           placeholder="What just crossed your mind? (Enter to save, mic to speak)"
+          {...spellInput}
         />
         <button type="button" className="btn-primary" disabled={!draft.trim()} onClick={() => void submit()}>
           Add
@@ -143,6 +147,7 @@ export default function ThoughtStream() {
                         }
                       }}
                       rows={2}
+                      {...spellInput}
                     />
                     <button
                       type="button"

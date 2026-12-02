@@ -8,6 +8,7 @@ import {
   type ProofreadMode,
 } from "../proofread/prompt";
 import { copyToClipboard } from "./ui";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 
 interface Props {
   initialText?: string;
@@ -24,6 +25,8 @@ interface ClarifyState {
 }
 
 export default function Proofread({ initialText = "", onApply, onClose }: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [text, setText] = useState(initialText);
   const [locked, setLocked] = useState(false);
   const [hasResult, setHasResult] = useState(false);
@@ -149,6 +152,7 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         readOnly={locked}
         aria-label="Text to proofread"
         placeholder="Paste or type text to check grammar and spelling…"
+        {...spellInput}
         onChange={(e) => {
           setText(e.target.value);
           if (hasResult) setHasResult(false);
@@ -224,6 +228,7 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
               placeholder="Or type your own spelling or answer…"
               aria-label="Custom clarification"
               disabled={busyMode !== null}
+              {...spellInput}
               style={{
                 flex: "1 1 200px",
                 padding: "6px 10px",

@@ -316,6 +316,12 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("notes", "proofread"),
       },
       {
+        id: "export_note",
+        label: "Export note",
+        sublabel: "Download or save note to Google Drive",
+        run: () => dispatchDomainAction("notes", "export_note"),
+      },
+      {
         id: "delete_note",
         label: "Delete note",
         sublabel: "Remove or clear the open note",

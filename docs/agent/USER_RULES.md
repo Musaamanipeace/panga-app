@@ -79,3 +79,7 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "To the plan, add changing color schemes as another paid feature. Free tier will offer light and dark. In paid, you would be ae.to literally edit any color. To replace the existing light or dark ."
 - "Plan for a donate button aas well. And a share this app button. As well as share a workspace feature."
 - "The plan will sit in the docs. Save open questions in the plan if any. I can't answer them now."
+
+## 2026-12-02 — All-free features (no payment methods) & app-wide Spellcheck toggle
+- "Remove the business logic plan, I don't need it. Instead, implement those features without any payment methods. It's all free. So radher edit the plan."
+- "There one problem with the spelling check through out the apps input module. It is forced to spell check. Let that button act radher as a toggle, since people write in different languages. In my case especially stability. Show me the new plan and wait for my approval"

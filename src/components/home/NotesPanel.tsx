@@ -26,6 +26,24 @@ import {
   type EditResult,
   type LineFormat,
 } from "./noteFormat";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import {
+  downloadExportedNote,
+  exportNoteToBlob,
+  NOTE_EXPORT_FORMATS,
+  sanitizeExportFilename,
+  type NoteExportFormat,
+} from "../../data/noteExport";
+import {
+  getDriveAccessToken,
+  googleSignIn,
+  subscribeGoogleAuth,
+  type GoogleAuthState,
+} from "../../sync/googleAuth";
+import {
+  uploadExportedNoteToDrive,
+  type UploadedDriveExport,
+} from "../../sync/googleDriveExport";
 
 const ALL = "__all__";
 const UNFILED = "__unfiled__";
@@ -144,11 +162,25 @@ export default function NotesPanel({
   const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportFormat, setExportFormat] = useState<NoteExportFormat>("md");
+  const [exportDestination, setExportDestination] = useState<"download" | "drive">("download");
+  const [exportFilename, setExportFilename] = useState("");
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportDriveResult, setExportDriveResult] = useState<UploadedDriveExport | null>(null);
+  const [driveAuth, setDriveAuth] = useState<GoogleAuthState | null>(null);
+  const { enabled: spellCheckEnabled, toggle: toggleSpellCheck } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const foldersRef = useRef<HTMLElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
   const pendingSelection = useRef<{ start: number; end: number } | null>(null);
   const hydratedFromDb = useRef(false);
+
+  useEffect(() => {
+    return subscribeGoogleAuth(setDriveAuth);
+  }, []);
 
   const reload = useCallback(async () => {
     const [allFolders, allNotes] = await Promise.all([listNoteFolders(), listAllNotes()]);
@@ -241,6 +273,17 @@ export default function NotesPanel({
       window.removeEventListener("keydown", onKey);
     };
   }, [folderMenuOpen]);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !exportBusy) {
+        setExportOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [exportOpen, exportBusy]);
 
   // Restore the caret after a toolbar edit.
   useEffect(() => {
@@ -340,6 +383,60 @@ export default function NotesPanel({
     await reload();
   }
 
+  function openExportModal() {
+    if (!draft || (!draft.title.trim() && !draft.body.trim())) {
+      showToast("Write or open a note first to export it.", "info");
+      return;
+    }
+    setExportFilename(draft.title.trim() || clipTitle(draft.body));
+    setExportError(null);
+    setExportDriveResult(null);
+    setExportOpen(true);
+  }
+
+  async function handleConfirmExport(e?: React.FormEvent) {
+    e?.preventDefault();
+    if (!draft) return;
+    setExportBusy(true);
+    setExportError(null);
+    setExportDriveResult(null);
+    try {
+      const exported = await exportNoteToBlob({
+        title: draft.title,
+        body: draft.body,
+        format: exportFormat,
+        fileNameBase: exportFilename,
+      });
+
+      if (exportDestination === "download") {
+        downloadExportedNote(exported);
+        showToast(`Downloaded ${exported.fileName}.`, "success");
+        setExportOpen(false);
+        return;
+      }
+
+      let token = await getDriveAccessToken();
+      if (!token) {
+        const res = await googleSignIn();
+        token = res.accessToken;
+      }
+      const uploaded = await uploadExportedNoteToDrive(
+        token,
+        exported.blob,
+        exported.fileName,
+        exported.mimeType
+      );
+      setExportDriveResult(uploaded);
+      showToast(`Saved ${uploaded.fileName} to ${uploaded.driveRoute}.`, "success");
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Could not export this note.";
+      setExportError(msg);
+      showToast(msg, "error");
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
     if (action === "add_note" || action === "new_note") {
@@ -396,6 +493,10 @@ export default function NotesPanel({
         '.notes-toolbar button[data-tip*="grammar"]'
       );
       btn?.click();
+      return;
+    }
+    if (action === "export_note") {
+      openExportModal();
     }
   };
 
@@ -534,7 +635,7 @@ export default function NotesPanel({
           aria-label="Search notes"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
-          spellCheck
+          {...spellInput}
         />
         {shown.length === 0 ? (
           <div className="tl-empty">
@@ -583,7 +684,7 @@ export default function NotesPanel({
                 aria-label="Note title"
                 value={draft.title}
                 onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                spellCheck
+                {...spellInput}
               />
               <button type="button" className="btn-secondary btn-small clickable" onClick={startNew}>
                 New note
@@ -598,6 +699,15 @@ export default function NotesPanel({
               <button type="button" className={toolbarBtn} onClick={() => line("numbered")}>Numbered</button>
               <button type="button" className={toolbarBtn} onClick={() => line("checklist")}>Checklist</button>
               <button type="button" className={toolbarBtn} onClick={() => line("quote")}>Quote</button>
+              <button
+                type="button"
+                className={`btn-secondary btn-small clickable${spellCheckEnabled ? " chip-active" : ""}`}
+                aria-pressed={spellCheckEnabled}
+                onClick={() => toggleSpellCheck()}
+                data-tip="Toggle inline browser spellcheck across inputs"
+              >
+                Spellcheck: {spellCheckEnabled ? "On" : "Off"}
+              </button>
               <ProofreadTrigger value={draft.body} onApply={(next) => setDraft((d) => (d ? { ...d, body: next } : d))} />
             </div>
 
@@ -609,8 +719,7 @@ export default function NotesPanel({
               value={draft.body}
               onFocus={(e) => publishComposeTarget(e.currentTarget, "Note")}
               onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-              spellCheck
-              lang="en"
+              {...spellInput}
             />
 
             {error && <p className="form-error">{error}</p>}
@@ -618,6 +727,14 @@ export default function NotesPanel({
             <div className="notes-editor-actions">
               <button type="button" className="btn-secondary btn-small clickable" onClick={() => void copyToClipboard(draft.body || draft.title)}>Copy</button>
               <ReadAloudButton text={() => `${draft.title}. ${stripMarkdown(draft.body)}`} label="Read" />
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                disabled={!draft.title.trim() && !draft.body.trim()}
+                onClick={openExportModal}
+              >
+                Export
+              </button>
               <button type="button" className="btn-secondary btn-small clickable tl-danger" onClick={() => void removeNote()}>
                 {draft.id ? "Delete" : "Clear"}
               </button>
@@ -628,6 +745,176 @@ export default function NotesPanel({
           </form>
         )}
       </section>
+
+      {exportOpen && draft && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Export note"
+          onClick={() => !exportBusy && setExportOpen(false)}
+        >
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <header className="modal-header">
+              <span>Export note</span>
+              <button
+                type="button"
+                className="modal-close-x clickable"
+                aria-label="Close export note"
+                disabled={exportBusy}
+                onClick={() => setExportOpen(false)}
+              >
+                ×
+              </button>
+            </header>
+            <form className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 14 }} onSubmit={(e) => void handleConfirmExport(e)}>
+              <div>
+                <label htmlFor="note-export-filename" style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  File name
+                </label>
+                <input
+                  id="note-export-filename"
+                  type="text"
+                  aria-label="Export filename"
+                  value={exportFilename}
+                  onChange={(e) => setExportFilename(e.target.value)}
+                  placeholder="untitled-note"
+                  style={{ width: "100%" }}
+                  {...spellInput}
+                />
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--color-text-muted)" }}>
+                  Saves as <code>{sanitizeExportFilename(exportFilename || draft.title || clipTitle(draft.body), exportFormat)}</code>
+                </p>
+              </div>
+
+              <div>
+                <span style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  File type
+                </span>
+                <div role="radiogroup" aria-label="Export file format" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  {NOTE_EXPORT_FORMATS.map((fmt) => {
+                    const active = exportFormat === fmt.id;
+                    return (
+                      <button
+                        key={fmt.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        className={`chip clickable${active ? " chip-active" : ""}`}
+                        onClick={() => {
+                          setExportFormat(fmt.id);
+                          setExportDriveResult(null);
+                          setExportError(null);
+                        }}
+                      >
+                        {fmt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div>
+                <span style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+                  Destination
+                </span>
+                <div role="radiogroup" aria-label="Export destination" style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={exportDestination === "download"}
+                    className={`chip clickable${exportDestination === "download" ? " chip-active" : ""}`}
+                    onClick={() => {
+                      setExportDestination("download");
+                      setExportError(null);
+                    }}
+                  >
+                    Download to device
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={exportDestination === "drive"}
+                    className={`chip clickable${exportDestination === "drive" ? " chip-active" : ""}`}
+                    onClick={() => {
+                      setExportDestination("drive");
+                      setExportError(null);
+                    }}
+                  >
+                    Google Drive (panga/exports)
+                  </button>
+                </div>
+                {exportDestination === "drive" && (
+                  <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--color-text-muted)" }}>
+                    {driveAuth?.hasAccessToken
+                      ? `Connected${driveAuth.user?.email ? ` as ${driveAuth.user.email}` : ""}. File uploads straight to your Drive folder.`
+                      : "You will be prompted to connect Google Drive when saving."}
+                  </p>
+                )}
+              </div>
+
+              {exportError && <p className="form-error" style={{ margin: 0 }}>{exportError}</p>}
+
+              {exportDriveResult && (
+                <div
+                  style={{
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    border: "1px solid var(--color-border)",
+                    background: "var(--color-bg-subtle, rgba(127,127,127,0.08))",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 8,
+                    flexWrap: "wrap",
+                  }}
+                >
+                  <span style={{ fontSize: 13 }}>
+                    Uploaded to <code>{exportDriveResult.driveRoute}</code>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    onClick={() => {
+                      void copyToClipboard(exportDriveResult.driveUrl).then((ok) => {
+                        if (ok) showToast("Drive link copied.", "success");
+                      });
+                    }}
+                  >
+                    Copy Drive link
+                  </button>
+                </div>
+              )}
+
+              <div className="panel-foot-row">
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  disabled={exportBusy}
+                  onClick={() => setExportOpen(false)}
+                >
+                  Close
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary btn-small clickable"
+                  disabled={exportBusy}
+                >
+                  {exportBusy
+                    ? exportDestination === "drive"
+                      ? "Uploading…"
+                      : "Preparing…"
+                    : exportDestination === "drive"
+                      ? driveAuth?.hasAccessToken
+                        ? "Save to Google Drive"
+                        : "Connect Drive & save"
+                      : "Download file"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -7,8 +7,11 @@ import { confirmAction, copyToClipboard, showToast } from "../ui";
 import { ProofreadTrigger } from "../Proofread";
 import { pasteWithFeedback } from "../quickPaste";
 import { publishComposeTarget } from "../orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 export default function ClipboardPanel() {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [clips, setClips] = useState<Resource[]>([]);
   const [box, setBox] = useState("");
   const [open, setOpen] = useState<string | null>(null);
@@ -108,6 +111,7 @@ export default function ClipboardPanel() {
           }
         }}
         placeholder="Fallback: long-press here and choose Paste (or type something to keep)"
+        {...spellInput}
       />
       {box.trim() && (
         <div className="pg-actions">

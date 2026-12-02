@@ -20,6 +20,7 @@ import {
 import { ProofreadTrigger } from "../Proofread";
 import { CopyButton, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 function formatTaskTreeLines(nodes: TaskNode[], depth = 0): string[] {
   const lines: string[] = [];
@@ -65,6 +66,8 @@ export default function TaskListsHome({
   initialFolderId?: string | null;
   initialListId?: string | null;
 }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const { data, error, loading, reload } = useAsync(async () => {
     const [lists, tasks] = await Promise.all([listTaskLists(), listAllTasks()]);
     return { lists, tasks };
@@ -229,6 +232,7 @@ export default function TaskListsHome({
               onChange={(e) => setNewListTitle(e.target.value)}
               placeholder="New task list name"
               aria-label="New task list name"
+              {...spellInput}
             />
             <button type="submit" className="btn-primary btn-small clickable" disabled={!newListTitle.trim()}>
               Add
@@ -285,6 +289,7 @@ export default function TaskListsHome({
                     if (e.key === "Enter") void commitRename(list.id);
                     if (e.key === "Escape") setRenaming(null);
                   }}
+                  {...spellInput}
                 />
               ) : (
                 <h2 className="tl-title">{list.title}</h2>
@@ -328,6 +333,8 @@ export default function TaskListsHome({
 }
 
 function TaskTree({ listId, onChanged }: { listId: string; onChanged: () => void | Promise<unknown> }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const { data, error, loading, reload } = useAsync(async () => getTaskTree(listId), [listId]);
   const [subtask, setSubtask] = useState<{ parentId: string; title: string } | null>(null);
   const [rootTitle, setRootTitle] = useState("");
@@ -374,6 +381,7 @@ function TaskTree({ listId, onChanged }: { listId: string; onChanged: () => void
             onChange={(e) => setSubtask({ ...subtask, title: e.target.value })}
             placeholder="Subtask title"
             aria-label="Subtask title"
+            {...spellInput}
           />
           <button type="submit" className="btn-primary btn-small clickable" disabled={!subtask.title.trim()}>
             Add
@@ -390,6 +398,7 @@ function TaskTree({ listId, onChanged }: { listId: string; onChanged: () => void
             onChange={(e) => setRootTitle(e.target.value)}
             placeholder="Add a task"
             aria-label="Add a task"
+            {...spellInput}
           />
           {rootTitle.trim() && <ProofreadTrigger value={rootTitle} onApply={setRootTitle} />}
           <button type="submit" className="btn-primary btn-small clickable" disabled={!rootTitle.trim()}>
@@ -441,6 +450,8 @@ function TaskTreeNode({
   onDelete: (task: Task) => void | Promise<void>;
   onAddSubtask: (parentId: string) => void;
 }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const task = node.task;
   const [open, setOpen] = useState(node.children.length > 0);
   const [editing, setEditing] = useState(false);
@@ -478,6 +489,7 @@ function TaskTreeNode({
                 setEditing(false);
               }
             }}
+            {...spellInput}
           />
         ) : (
           <span

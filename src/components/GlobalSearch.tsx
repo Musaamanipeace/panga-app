@@ -4,6 +4,7 @@ import { globalSearch, type SearchResult } from "../search/search";
 import { getActiveWorkspaceId, switchWorkspace } from "../data/workspaces";
 import { notifyWorkspaceUpdated } from "../ai/agent";
 import { clearComposeTarget, focusComposerSync, publishComposeTarget, setOverlayOpen } from "./orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 
 const TYPE_LABEL: Record<SearchResult["type"], string> = {
   folder: "Folder",
@@ -18,6 +19,8 @@ interface Props {
 }
 
 export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Props = {}) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
   const open = controlledOpen !== undefined ? controlledOpen : uncontrolledOpen;
   const setOpen = (next: boolean) => {
@@ -159,6 +162,7 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Pro
                 value={query}
                 onFocus={(e) => publishComposeTarget(e.currentTarget, "Search")}
                 onChange={(e) => setQuery(e.target.value)}
+                {...spellInput}
               />
               <button
                 type="button"

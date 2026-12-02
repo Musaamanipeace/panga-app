@@ -15,9 +15,12 @@ import {
 import { ProofreadTrigger } from "../Proofread";
 import { CopyButton, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 /** Plain, reusable lists with per-item copy controls (no checkboxes or due dates). */
 export default function ListsHome({ initialListId }: { initialListId?: string | null }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const { data, error, loading, reload } = useAsync(async () => {
     const [lists, items] = await Promise.all([listSavedLists(), listAllSavedListItems()]);
     return { lists, items };
@@ -179,6 +182,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
               onChange={(e) => setNewListTitle(e.target.value)}
               placeholder="New list name"
               aria-label="New list name"
+              {...spellInput}
             />
             <button type="submit" className="btn-primary btn-small clickable" disabled={!newListTitle.trim()}>
               Add
@@ -233,6 +237,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                     if (e.key === "Enter") void commitRename(list.id);
                     if (e.key === "Escape") setRenaming(null);
                   }}
+                  {...spellInput}
                 />
               ) : (
                 <h2 className="tl-title">{list.title}</h2>
@@ -270,6 +275,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                 onChange={(e) => setNewItemText(e.target.value)}
                 placeholder="Add an item"
                 aria-label="Add a list item"
+                {...spellInput}
               />
               {newItemText.trim() && <ProofreadTrigger value={newItemText} onApply={setNewItemText} />}
               <button type="submit" className="btn-primary btn-small clickable" disabled={!newItemText.trim()}>
@@ -314,6 +320,8 @@ function PlainListItemRow({
   onEdit: (changes: { text: string; title?: string }) => void | Promise<void>;
   onDelete: () => void | Promise<void>;
 }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [editing, setEditing] = useState(false);
   const [focusField, setFocusField] = useState<"title" | "text">("text");
   const [titleDraft, setTitleDraft] = useState(item.title ?? "");
@@ -395,6 +403,7 @@ function PlainListItemRow({
                 cancelEdit();
               }
             }}
+            {...spellInput}
           />
           <input
             ref={textInputRef}
@@ -415,6 +424,7 @@ function PlainListItemRow({
                 cancelEdit();
               }
             }}
+            {...spellInput}
           />
           <div className="pl-item-edit-actions">
             <button

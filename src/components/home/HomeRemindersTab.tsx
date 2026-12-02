@@ -38,6 +38,7 @@ import {
 import { importCalendarFiles } from "../../data/icsImport";
 import FolderTree from "./FolderTree";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 const DAY_MS = 86_400_000;
 
@@ -225,6 +226,8 @@ export default function HomeRemindersTab({
   initialFolderId?: string | null;
   initialReminderId?: string | null;
 }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const { data, error, loading, reload } = useAsync(async () => {
     const [reminders, folders] = await Promise.all([listReminders(), listReminderFolders()]);
     return { reminders, folders };
@@ -968,6 +971,7 @@ export default function HomeRemindersTab({
                 aria-label="Add a reminder"
                 maxLength={300}
                 className="rem-message-input"
+                {...spellInput}
               />
               {message.trim() && <ProofreadTrigger value={message} onApply={setMessage} />}
               {!expanded && (
@@ -1195,6 +1199,7 @@ export default function HomeRemindersTab({
                       value={location}
                       onChange={(e) => setLocation(e.target.value)}
                       placeholder="Optional"
+                      {...spellInput}
                     />
                   </div>
                 </div>
@@ -1211,6 +1216,7 @@ export default function HomeRemindersTab({
                     maxLength={2000}
                     rows={3}
                     placeholder="Optional notes (up to 2000 characters)"
+                    {...spellInput}
                   />
                 </div>
 

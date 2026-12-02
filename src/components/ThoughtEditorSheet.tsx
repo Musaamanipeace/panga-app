@@ -3,6 +3,7 @@ import type { ThoughtEntry } from "../data/thoughts";
 import { confirmAction } from "./ui";
 import { nextWordOffset, prevWordOffset, wordBoundsAt } from "./thoughtTokens";
 import { publishComposeTarget, setOverlayOpen } from "./orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 
 const FONT_SIZE_KEY = "panga_thought_editor_font_size";
 const DEFAULT_FONT_SIZE = 18;
@@ -138,6 +139,8 @@ export default function ThoughtEditorSheet({
   onSave,
   onClose,
 }: Props) {
+  const { enabled: spellCheckEnabled, toggle: toggleSpellCheck } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [draft, setDraft] = useState("");
   const [restoredFromDraft, setRestoredFromDraft] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -547,6 +550,7 @@ export default function ThoughtEditorSheet({
               aria-label="Edit thought text"
               style={{ fontSize }}
               value={draft}
+              {...spellInput}
               onChange={(e) => {
                 const el = e.currentTarget;
                 const pos = el.selectionEnd ?? el.value.length;
@@ -693,6 +697,18 @@ export default function ThoughtEditorSheet({
             onClick={() => adjustFont(2)}
           >
             A+
+          </button>
+          <button
+            type="button"
+            className={`thought-caret-btn clickable${spellCheckEnabled ? " thought-caret-btn-active" : ""}`}
+            aria-label={`Spellcheck: ${spellCheckEnabled ? "On" : "Off"}`}
+            aria-pressed={spellCheckEnabled}
+            title="Toggle inline browser spellcheck"
+            onPointerDown={preventFocusLoss}
+            onMouseDown={preventFocusLoss}
+            onClick={() => toggleSpellCheck()}
+          >
+            {spellCheckEnabled ? "Spell: On" : "Spell: Off"}
           </button>
         </div>
       </section>

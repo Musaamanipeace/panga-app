@@ -9,6 +9,7 @@ import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness } from "../sync/syncStatus";
 import { confirmAction, showToast } from "../components/ui";
+import { shareApp } from "../utils/shareApp";
 
 export default function Landing() {
   const navigate = useNavigate();
@@ -134,8 +135,16 @@ export default function Landing() {
       <p className="landing-tagline">
         Capture thoughts, tick off tasks, keep links and notes — all offline-first.
       </p>
-      <div style={{ display: "flex", justifyContent: "center", marginBottom: 16 }}>
+      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
         <InstallButton variant="large" />
+        <button
+          type="button"
+          className="btn-secondary clickable"
+          style={{ whiteSpace: "nowrap" }}
+          onClick={() => void shareApp()}
+        >
+          Share this app
+        </button>
       </div>
 
       <div className="landing-actions" style={{ maxWidth: 460, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>

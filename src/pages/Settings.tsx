@@ -20,6 +20,8 @@ import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { showToast } from "../components/ui";
 import NotificationSetup from "../components/settings/NotificationSetup";
 import OrbSettings from "../components/orb/OrbSettings";
+import AppearanceSettings from "../components/settings/AppearanceSettings";
+import { useSpellCheckEnabled } from "../data/useSpellCheck";
 
 const AI_PROVIDER_OPTIONS: { id: AIProviderId; label: string; hint: string }[] = [
   { id: "openrouter", label: "OpenRouter", hint: "Best free + paid" },
@@ -417,11 +419,37 @@ export default function Settings() {
       </section>
 
       <OrbSettings />
+      <AppearanceSettings />
+      <WritingSettingsSection />
       <AccountPanel />
       <NotificationSetup />
       <ReadAloudSettings />
       <VoiceSettings />
       <InstallSettings />
     </div>
+  );
+}
+
+function WritingSettingsSection() {
+  const { enabled, setEnabled } = useSpellCheckEnabled();
+  return (
+    <section
+      data-settings-section="writing"
+      className="settings-section"
+      style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}
+    >
+      <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>Writing &amp; Input</h2>
+      <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-text-muted)" }}>
+        Keep inline browser spellcheck and autocorrect turned off when writing in multiple languages (such as Swahili) or for smoother mobile typing, or switch it on whenever you want native red underlines.
+      </p>
+      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, cursor: "pointer", minHeight: 44 }}>
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(e) => setEnabled(e.target.checked)}
+        />
+        <span>Inline browser spellcheck across Notes, Thoughts, Tasks, Lists, Reminders &amp; Chat</span>
+      </label>
+    </section>
   );
 }

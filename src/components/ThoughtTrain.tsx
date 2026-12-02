@@ -18,6 +18,7 @@ import {
   publishComposeTarget,
   setOverlayOpen,
 } from "./orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 
 interface Props {
   open: boolean;
@@ -25,6 +26,8 @@ interface Props {
 }
 
 export default function ThoughtTrain({ open, onClose }: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [thoughts, setThoughts] = useState<ThoughtEntry[]>([]);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
@@ -316,6 +319,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
             placeholder="What just crossed your mind?"
             rows={3}
             autoFocus
+            {...spellInput}
           />
           <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
             <button

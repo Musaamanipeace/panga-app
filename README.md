@@ -6,7 +6,7 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 
 - **Frontend**: React 19 SPA with Vite, TypeScript, and offline-first IndexedDB (Dexie)
 - **Backend**: Express 5 on Node.js 22 serving static assets in production, `/health`, optional Whisper transcription (`/api/voice/config`, `/api/transcribe`), and multi-provider AI / insights proxy routes (`/api/ai/models`, `/api/ai/chat`, `/api/assistant/chat`, `/api/insights/daily`, `/api/insights/track-record`)
-- **Storage**: Per-workspace IndexedDB (`PangaDB` v16) and account-level IndexedDB (`AccountDB` v3) as the local source of truth, paired with unencrypted JSON backup snapshots and optional client-side Google Drive backup (`panga/panga-backup.json` and `panga/media/`)
+- **Storage**: Per-workspace IndexedDB (`PangaDB` v17) and account-level IndexedDB (`AccountDB` v3) as the local source of truth, paired with unencrypted JSON backup snapshots, sanitized workspace share bundles (`.panga-workspace.json`), and optional client-side Google Drive storage (`panga/panga-backup.json`, `panga/media/`, and `panga/exports/`)
 
 ---
 
@@ -14,23 +14,27 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 
 ### Local-First Core & Workspaces
 - **Four landing choices**: **Continue local** (keep existing IndexedDB data), **Google Drive** (sign in with Google to check, merge, or restore your remote JSON backup), **Start afresh** (confirm, then wipe local data and start clean), or **Upload JSON** (restore a previously exported snapshot).
-- **Workspaces & Quick links**: Organize items across `Main (Global)` and nested custom workspaces (`+ Add workspace`, `Manage workspaces` with rename, reparent, single/multiselect archive or unarchive, and single/multiselect delete) plus an archive toggle icon right above **Filter workspaces…** to browse or restore archived workspaces without deleting their data, alongside restorable starter templates (`Developer`, `Daily routine`, `Social events`). A pinned **Quick links** bar sits statically atop Home for one-click shortcuts to lists, folders, notes, reminders, links, URLs, or tabs.
+- **Workspaces & Quick links**: Organize items across `Main (Global)` and nested custom workspaces (`+ Add workspace` including **Import shared workspace**, `Manage workspaces` with rename, reparent, **Share** sanitized `.panga-workspace.json` bundles, single/multiselect archive or unarchive, and single/multiselect delete) plus an archive toggle icon right above **Filter workspaces…** to browse or restore archived workspaces without deleting their data, alongside restorable starter templates (`Developer`, `Daily routine`, `Social events`). A pinned **Quick links** bar sits statically atop Home for one-click shortcuts to lists, folders, notes, reminders, links, URLs, or tabs.
 - **Full Offline Support**: Tasks, links, notes, reminders, clipboard history, thoughts, media metadata/cached previews, daily insights, and settings live on your device in IndexedDB.
 - **JSON Account & Backup / Google Drive sync**: Set a local username in Settings, download or upload unencrypted JSON snapshots, or sign in with Google (`drive.file` scope, in-memory token) with quiet auto-sync, page-hide/visibility sync flushing, next-open quiet recovery (`Finishing your last backup...` / persistent `Sync needs review` card on conflict), an actionable sync status button on Home and in Menu (plus pending count on Menu `Exit`), and a conflict-review modal (`Merge both & sync`, `Overwrite Drive with local`, `Restore Drive to device`). **Exit** and **Sign out** automatically sync pending changes first (with a 10s timeout) or offer **Download JSON backup** / **Leave anyway** / **Stay** if offline, in conflict, or timed out (Sign out clears the Google token only after sync finishes or is bypassed), and **Start afresh** / **Upload JSON** warn before wiping or replacing unsynced local changes.
 - **Thought train & Thought editor**: Open from the header **💭 Thoughts** button, the Orb remote (**Thought**), or `?capture=1`. Tap any word in a saved thought's Reading View to open the full-height `visualViewport`-aware **Thought editor** with the caret placed right after that word and a keyboard-docked Caret toolbar (`Word back`/`forward`, `Char back`/`forward`, `Start`/`End`, `Select word`, `Undo`/`Redo`, `Dictate`, `A-`/`A+`), Enter for newlines, Ctrl/Cmd+Enter to save, unsaved draft recovery, and a plain-textarea fallback above 5,000 words. Copy items, file them from `Main` into any workspace, move saved thoughts between any workspaces (including `Main (Global)`, with Undo and linked-thought confirmation), or promote a thought to a task or note.
 - **Clipboard**: Paste history (`Alt+C` or header **📋 Paste**) with `Copy`, `Save as note`, and `Save as task` affordances.
-- **Floating Orb & Remote**: Draggable edge-snapping circle (sizes `M` / `L` / `XL`, left-hand mode, `Reset position`, stored per device and orientation outside JSON snapshots) with 3s idle tuck, keyboard-aware docking, status badges/dots (listening, thinking, pending approvals badge, reminder alert pulse, tap-to-retry error dot, sync pending/conflict dot), long-press push-to-talk, selection **Copy** pill, and a docked **Mic** + **Type** compose bar whenever editing or drafting so voice dictation and synchronous mobile keyboard opening work reliably from the remote. Tap the Orb to open the 2-page **Remote** arc (`Chat`, `Search`, `Quick links`, `Thought`, `Go to`, `This screen`—overlay-prioritized across **Thought editor**, **Thought train**, **Assistant chat**, **Search**, all 8 **Home** tabs, and **Settings**—plus swipe/pager to `Dictate`, `Paste`, `Settings`), customizable in **Menu → Settings → Orb**. Settings also offers **Large controls** (`52–64px` touch targets) and **Remote-only mode** (hides the bottom tab bar).
+- **Floating Orb & Remote**: Draggable edge-snapping circle (sizes `M` / `L` / `XL`, left-hand mode, `Reset position`, stored per device and orientation outside JSON snapshots) with 3s idle tuck, keyboard-aware docking, status badges/dots (listening, thinking, pending approvals badge, reminder alert pulse, tap-to-retry error dot, sync pending/conflict dot), long-press push-to-talk, selection **Copy** pill, and a docked **Mic** + **Type** compose bar whenever editing or drafting so voice dictation and synchronous mobile keyboard opening work reliably from the remote. Tap the Orb to open the 2-page **Remote** arc (`Chat`, `Search`, `Quick links`, `Thought`, `Go to`, `This screen`—overlay-prioritized across **Thought editor**, **Thought train**, **Assistant chat**, **Search**, all 9 **Home** tabs, and **Settings**—plus swipe/pager to `Dictate`, `Paste`, `Settings`), customizable in **Menu → Settings → Orb**. Settings also offers **Large controls** (`52–64px` touch targets), **Remote-only mode** (hides the bottom tab bar), **Appearance & Color Schemes** (customize any of 17 Light/Dark color tokens with live preview, WCAG contrast readouts, and per-theme reset for free), and **Writing & Input** (app-wide **Spellcheck** toggle).
 - **AI Assistant sheet**: Opens as an `85dvh` swipe-down bottom sheet from the Orb remote (`Chat`) with a workspace chip, History & 24h **Activity** undo log, bottom keyboard-aware composer (`mic`, `Stop`), inline `Failed · Retry · Edit`, reply actions (`Copy`, `Regenerate`, `Read aloud`, `Save as note`, `Save as task`), grouped **PlanCard** with per-item Review & explicit deletion confirmation, configurable approval autonomy in Settings, and approval-gated app-control actions (theme, Orb size, notification tone, switch workspace, export JSON backup, open note or task list, and move thoughts/notes/links between workspaces).
 
 ### Task lists (nested checklists)
 - **Task lists**: Flat named containers (`Alt+T`). Create, rename, delete lists, and copy a whole list as markdown (`# Title` and nested `- [ ]` / `- [x]` items).
 - **Nested tasks**: Checkable items belonging to a list or parent task (subtasks). Toggle complete/incomplete, park/activate, optional due date, notes, tags, Grammar & Spelling modal, and per-item **Copy** button.
 
+### Lists (reusable non-task lists)
+- **Lists (`Alt+U`)**: Non-task collections where each item can include an optional title, body text, and a one-tap **Copy** button.
+
 ### Link folders
 - **Link folders**: Named folders containing links (`Alt+L`) with URL, title, notes, and tags. Open, copy, edit, move between folders, and search.
 
-### Notes & Proofreading
-- **Notes editor**: Dedicated notes (`Alt+N`) defaulting to an open composer with draft persistence across reloads, plain-text markdown formatting toolbar, native spellcheck, nested folders, tags, voice typing, pause/resume read-aloud, and inline `Grammar & Spelling` trigger.
+### Notes, Export & Proofreading
+- **Notes editor**: Dedicated notes (`Alt+N`) defaulting to an open composer with draft persistence across reloads, plain-text markdown formatting toolbar, an inline **Spellcheck: Off / On** toggle (synced across all text fields and defaulting to Off with no forced language lock for multilingual typing), nested folders, tags, voice typing, pause/resume read-aloud, and inline `Grammar & Spelling` trigger.
+- **Note Export**: Free export of any note via the **Export** button to device **Downloads** or directly to **Google Drive (`panga/exports`)** as Markdown (`.md`), Plain text (`.txt`), HTML (`.html`), Word (`.docx`), or PDF (`.pdf`).
 - **Voice typing**: Offline local Whisper transcription or browser speech recognition across any text field (`Alt+Shift+M`).
 - **Read aloud**: Sentence-level Pause/Resume, Stop, voice status detection (`Ready offline`, `Online voices only`, `No voices found`, `Not supported`), and a Settings **Read aloud** setup card with OS-specific voice installation instructions, **Test voice**, and **Recheck**.
 - **Proofread (Grammar & Spelling)**: Reusable modal accessible from Notes, Tasks, Links, Clipboard, and Reminders. Two actions (`Proofread` for grammar/spelling only, `Formatting` for grammar, spelling, and formatting), clarification follow-ups when needed, locked post-edit output with `Copy`, `Edit`, and `Apply` back to the source field. Uses your configured AI key from Settings.
@@ -47,9 +51,10 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 - **Track record (`Alt+K`)**: Cross-workspace completion metrics, daily streak, stalled-list and overdue checks, filterable completed task log with cross-workspace `Reopen` / `Tick off`, Daily Insights follow-through verification, and optional AI audit (`/api/insights/track-record`).
 
 ### Navigation & Shortcuts
-- **Header**: `Panga` home link, **Search**, **💭 Thoughts**, **📋 Paste**, **Tabs ▾** dropdown (all 8 section routes), and **Menu** (Settings, Shortcuts, Theme Light/Dark, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, actionable `Sync:` button, Install app, Exit).
+- **Header & Sharing**: `Panga` home link, **Search**, **💭 Thoughts**, **📋 Paste**, **Tabs ▾** dropdown (all 9 section routes), and **Menu** (Settings, Shortcuts, Theme Light/Dark, **Share this app** via Web Share / clipboard copy — also on the Landing page, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, actionable `Sync:` button, Install app, Exit).
 - **Keyboard shortcuts**:
   - `Alt+T` — Task lists tab
+  - `Alt+U` — Lists tab
   - `Alt+L` — Links tab
   - `Alt+N` — Notes tab
   - `Alt+R` — Reminders tab
@@ -100,12 +105,13 @@ AI provider keys are stored per account on this device, exported inside your JSO
 
 ## Data Model
 
-Data is split across per-workspace IndexedDB (`PangaDB` v16) and account-level IndexedDB (`AccountDB` v3):
+Data is split across per-workspace IndexedDB (`PangaDB` v17) and account-level IndexedDB (`AccountDB` v3):
 
 | Store | Table | Description |
 |-------|-------|-------------|
 | Workspace | `taskLists` | Flat task list containers |
 | Workspace | `tasks` | Hierarchical checkable tasks (`listId`, `parentId`, `completed`, `completedAt`) |
+| Workspace | `lists`, `listItems` | Plain reusable lists with optional item titles and copyable text entries |
 | Workspace | `linkFolders` | Named link folders |
 | Workspace | `links` | Bookmarks (`url`, `title`, `notes`, `tags`, `folderId`) |
 | Workspace | `noteFolders` | Named note folders |
@@ -113,7 +119,7 @@ Data is split across per-workspace IndexedDB (`PangaDB` v16) and account-level I
 | Workspace | `trainOfThought` | Workspace-scoped quick-capture thought stream |
 | Workspace | `resources` | Clipboard clips (`category: "clipboard"`) and legacy resources |
 | Workspace | `mediaItems`, `mediaBlobs` | Synced Drive media routes/metadata (`image`, `audio`, `text`) and device-only LRU preview cache |
-| Workspace | `drafts`, `settings` | Persisted note drafts and workspace preferences |
+| Workspace | `drafts`, `settings` | Persisted note drafts and workspace/account settings (`spellCheckEnabled`, `customThemes`) |
 | Account | `reminderFolders` | Cross-workspace reminder folders |
 | Account | `reminders` | Account-wide plain/timed/repeating reminders and imported `.ics` events |
 | Account | `dailyInsights` | Cached 10:00 AM Daily Insights reports |
@@ -177,8 +183,9 @@ src/
 ├── search/              # FlexSearch index over workspaces, folders, items, media, and reminders
 ├── speech/              # Sentence-level Pause/Resume TTS & voice setup UI
 ├── styles/              # Design tokens and component CSS
-├── sync/                # Unencrypted JSON snapshot export/import & Google Drive sync
-├── theme/               # Light/Dark theme persistence
+├── sync/                # Unencrypted JSON snapshot export/import & Google Drive sync/exports
+├── theme/               # Light/Dark themes and free per-slot custom color palettes
+├── utils/               # App share link & clipboard helpers
 ├── voice/               # Offline Whisper / browser / server dictation engine
 ├── shortcuts.ts         # Centralized tab & global keyboard shortcuts
 └── App.tsx              # Root router & auth guard

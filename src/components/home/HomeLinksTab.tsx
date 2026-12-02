@@ -17,8 +17,11 @@ import { copyToClipboard, confirmDelete } from "../../components/ui";
 import { ProofreadTrigger } from "../../components/Proofread";
 import FolderTree from "./FolderTree";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: string | null }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [folders, setFolders] = useState<LinkFolder[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
   const [selType, setSelType] = useState<"folder" | "link" | null>(null);
@@ -302,6 +305,7 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 style={sx.addFormInput}
+                {...spellInput}
               />
             </div>
             <div style={sx.addFormField}>
@@ -314,6 +318,7 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
                 onFocus={(e) => publishComposeTarget(e.currentTarget, "Link notes")}
                 onChange={(e) => setNotes(e.target.value)}
                 style={sx.addFormInput}
+                {...spellInput}
               />
             </div>
             <div style={sx.addFormField}>
@@ -324,6 +329,7 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
                 value={tags}
                 onChange={(e) => setTags(e.target.value)}
                 style={sx.addFormInput}
+                {...spellInput}
               />
             </div>
             {error && <p className="form-error">{error}</p>}
