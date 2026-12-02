@@ -16,6 +16,7 @@ import {
 import { copyToClipboard, confirmDelete } from "../../components/ui";
 import { ProofreadTrigger } from "../../components/Proofread";
 import FolderTree from "./FolderTree";
+import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 
 export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: string | null }) {
   const [folders, setFolders] = useState<LinkFolder[]>([]);
@@ -47,16 +48,27 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
     });
   }, []);
 
-  const openAddLinkRef = useRef<() => void>(() => {});
-  openAddLinkRef.current = () => {
-    setShowAddForm(true);
-    setEditingId(null);
-    setTargetFolderId(selType === "folder" ? selId : null);
-    setTitle("");
-    setUrl("");
-    setNotes("");
-    setTags("");
-    setError(null);
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "add_link") {
+      setShowAddForm(true);
+      setEditingId(null);
+      setTargetFolderId(selType === "folder" ? selId : null);
+      setTitle("");
+      setUrl("");
+      setNotes("");
+      setTags("");
+      setError(null);
+      window.setTimeout(() => {
+        const input = document.getElementById("link-url") as HTMLInputElement | null;
+        focusComposerSync(input, { label: "Link URL" });
+      }, 0);
+      return;
+    }
+    if (action === "add_folder") {
+      const input = document.getElementById("new-folder-input") as HTMLInputElement | null;
+      focusComposerSync(input, { label: "Link folder" });
+    }
   };
 
   useEffect(() => {
@@ -64,8 +76,8 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
     const onUpdate = () => void reload();
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
-      if (detail?.domain !== "links" || detail.action !== "add_link") return;
-      openAddLinkRef.current();
+      if (detail?.domain !== "links" || !detail.action) return;
+      contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdate);
     window.addEventListener("panga-context-action", onContextAction);
@@ -276,6 +288,7 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
                 autoFocus
                 placeholder="https://example.com"
                 value={url}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Link URL")}
                 onChange={(e) => setUrl(e.target.value)}
                 required
                 style={sx.addFormInput}
@@ -298,6 +311,7 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
                 rows={3}
                 placeholder="Notes about this link"
                 value={notes}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Link notes")}
                 onChange={(e) => setNotes(e.target.value)}
                 style={sx.addFormInput}
               />

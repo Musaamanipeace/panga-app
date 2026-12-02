@@ -67,12 +67,56 @@ export default function Settings() {
     setDraftKeys(allKeys);
   }, []);
 
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    const scrollTo = (selector: string, label: string) => {
+      const el = document.querySelector<HTMLElement>(selector);
+      if (el) {
+        el.scrollIntoView?.({ behavior: "smooth", block: "start" });
+        showToast(`Jumped to ${label}`, "info");
+      }
+    };
+    if (action === "jump_ai") {
+      scrollTo('[data-settings-section="ai"]', "AI assistant");
+      return;
+    }
+    if (action === "jump_orb") {
+      scrollTo('[data-settings-section="orb"], [aria-label="Orb settings"]', "Orb remote");
+      return;
+    }
+    if (action === "jump_drive") {
+      scrollTo('.drive-sync-section, #account', "Drive sync");
+      return;
+    }
+    if (action === "jump_voice") {
+      scrollTo('[data-settings-section="voice"]', "Voice & Speech");
+      return;
+    }
+    if (action === "restore_templates") {
+      void ensureDefaultWorkspaceTemplates({ forceRestore: true }).then(({ restored }) => {
+        showToast(
+          restored.length > 0
+            ? `Restored templates: ${restored.join(", ")}`
+            : "All starter templates are already present.",
+          "info"
+        );
+      });
+    }
+  };
+
   useEffect(() => {
     void loadSettings();
     const onUpdated = () => void loadSettings();
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "settings" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
     window.addEventListener("panga-data-updated", onUpdated);
+    window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdated);
+      window.removeEventListener("panga-context-action", onContextAction);
       for (const id of Object.keys(timersRef.current) as AIProviderId[]) {
         const t = timersRef.current[id];
         if (t !== undefined) window.clearTimeout(t);
@@ -163,7 +207,7 @@ export default function Settings() {
     <div className="settings-page" style={{ maxWidth: 720, margin: "0 auto", padding: "24px 16px 96px", display: "flex", flexDirection: "column", gap: 28 }}>
       <h1 style={{ margin: 0, fontSize: 24 }}>Settings</h1>
 
-      <section className="settings-section" style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}>
+      <section data-settings-section="ai" className="settings-section" style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}>
         <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>AI assistant</h2>
         <p style={{ margin: "0 0 16px", fontSize: 13, color: "var(--color-text-muted)" }}>
           Enter an API key for any provider below. Entered keys save automatically on this device and are included in your JSON backup.
@@ -349,7 +393,7 @@ export default function Settings() {
         </div>
       </section>
 
-      <section className="settings-section" style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}>
+      <section data-settings-section="templates" className="settings-section" style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}>
         <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>Workspace templates</h2>
         <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-text-muted)" }}>
           Restore deleted default starter workspaces (Developer, Daily routine, Social events) without overwriting any existing workspaces.

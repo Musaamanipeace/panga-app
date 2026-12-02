@@ -18,6 +18,7 @@
 - [x] **Static Quick Links, Header Tabs Dropdown & Removed Redundant Homepage Cards**: Removed inline `ThoughtStream` and `CommandBox` from `PangaHome` while preserving `💭 Thoughts` (`ThoughtTrain`) and the AI Assistant FAB (`AssistantPanel`), moved `Quick links` statically atop `/home` (keeping `pg-chips`), and added a `Tabs` dropdown in `AppShell` header linking to all tab routes.
 - [x] **Task List & Task Item Copy Buttons**: Added `CopyButton` to the task list header (`# Title` + `- [ ]`/`- [x]` hierarchy) and each task/subtask row in `TaskListsHome`.
 - [x] **Documentation Handoff & README Sync**: Updated `.agents/skills/documentation-handoff/SKILL.md` and `.agents/skills/completion-report/SKILL.md`, brought `README.md` into sync with current architecture/features/shortcuts/env vars/schemas, fixed `AppShell.test.tsx` JSON restore wait flake, and updated `docs/agent/*`.
+- [x] **Context-Aware Orb `This screen` Menus & Remote `Mic` / `Type` Compose Bar**: Made `OrbContextSheet` overlay-aware (`ThoughtEditorSheet` -> `ThoughtTrain` -> `ChatSheet` -> `GlobalSearch` -> `/settings` -> active Home tab), suppressed restore-focus clobbering on action selection, wired full tailored action menus across every Home tab/overlay/`Settings`, kept `VoiceProvider` targets intact across Orb interactions, and added the docked **Mic** + synchronous **Type** bar beside the Orb.
 
 ## Completed from PLAN_ASSISTANT_ORB.md (2026-12-01)
 - [x] **Phase 0 & Phase 1**: Recon + Retry/Edit, Copy, Undo snackbar + 24h Activity, single-row header/bottom composer.

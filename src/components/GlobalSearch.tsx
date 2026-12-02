@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import { globalSearch, type SearchResult } from "../search/search";
 import { getActiveWorkspaceId, switchWorkspace } from "../data/workspaces";
 import { notifyWorkspaceUpdated } from "../ai/agent";
+import { clearComposeTarget, focusComposerSync, publishComposeTarget, setOverlayOpen } from "./orb/orbCompose";
 
 const TYPE_LABEL: Record<SearchResult["type"], string> = {
   folder: "Folder",
@@ -53,7 +54,56 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Pro
   }, [controlledOpen, onOpenChange, open]);
 
   useEffect(() => {
-    if (open) setTimeout(() => inputRef.current?.focus(), 0);
+    setOverlayOpen("globalSearch", open);
+    if (open) {
+      const t = window.setTimeout(() => {
+        focusComposerSync(inputRef.current, { caretToEnd: true, label: "Search" });
+      }, 0);
+      return () => {
+        window.clearTimeout(t);
+        setOverlayOpen("globalSearch", false);
+      };
+    }
+    clearComposeTarget(inputRef.current);
+    return () => setOverlayOpen("globalSearch", false);
+  }, [open]);
+
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (!open) return;
+    if (action === "focus_search") {
+      window.setTimeout(() => {
+        focusComposerSync(inputRef.current, { caretToEnd: true, label: "Search" });
+      }, 0);
+      return;
+    }
+    if (action === "clear_query") {
+      setQuery("");
+      window.setTimeout(() => {
+        focusComposerSync(inputRef.current, { label: "Search" });
+      }, 0);
+      return;
+    }
+    if (action === "close") {
+      setOpen(false);
+    }
+  };
+
+  useEffect(() => {
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "search" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
+    const onCloseOverlays = () => {
+      if (open) setOpen(false);
+    };
+    window.addEventListener("panga-context-action", onContextAction);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
+    return () => {
+      window.removeEventListener("panga-context-action", onContextAction);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
+    };
   }, [open]);
 
   useEffect(() => {
@@ -106,6 +156,7 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Pro
                 placeholder="Search across all workspaces…"
                 aria-label="Search across all workspaces"
                 value={query}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Search")}
                 onChange={(e) => setQuery(e.target.value)}
               />
               <button

@@ -32,6 +32,12 @@ import {
   type PendingApproval,
   type UndoEntry,
 } from "./types";
+import {
+  clearComposeTarget,
+  focusComposerSync,
+  publishComposeTarget,
+  setOverlayOpen,
+} from "../orb/orbCompose";
 
 interface Props {
   open: boolean;
@@ -146,13 +152,15 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
 
   // Focus trap + Escape + restore focus on close.
   useEffect(() => {
+    setOverlayOpen("assistantChat", open);
     if (!open) {
+      clearComposeTarget(composerInputRef.current);
       const target = restoreFocusTo ?? lastFocusedBeforeOpenRef.current;
       if (target && typeof target.focus === "function" && target.isConnected) {
         target.focus();
       }
       lastFocusedBeforeOpenRef.current = null;
-      return;
+      return () => setOverlayOpen("assistantChat", false);
     }
 
     lastFocusedBeforeOpenRef.current =
@@ -161,7 +169,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
 
     const focusTimer = window.setTimeout(() => {
       if (composerInputRef.current) {
-        composerInputRef.current.focus();
+        focusComposerSync(composerInputRef.current, { label: "Assistant" });
       } else {
         sheetRef.current?.focus();
       }
@@ -194,6 +202,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     return () => {
       window.clearTimeout(focusTimer);
       window.removeEventListener("keydown", onKeyDown);
+      setOverlayOpen("assistantChat", false);
     };
   }, [open, closeSheet, restoreFocusTo]);
 
@@ -202,7 +211,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     setActiveSnackbar(entry);
   }
 
-  async function startNew() {
+  const startNew = useCallback(async () => {
     const c = await createConversation("New conversation");
     setConversationId(c.id);
     setHistoryTab("conversations");
@@ -211,7 +220,60 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     setError(null);
     onOpenChange(true);
     conversations.reload();
-  }
+  }, [onOpenChange, conversations]);
+
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (!open) return;
+    if (action === "close") {
+      closeSheet();
+      return;
+    }
+    if (action === "new_conversation") {
+      void startNew().then(() => {
+        window.setTimeout(() => {
+          focusComposerSync(composerInputRef.current, { label: "Assistant" });
+        }, 0);
+      });
+      return;
+    }
+    if (action === "write_message" || action === "dictate_message") {
+      const ensureComposer = conversationId === null ? startNew() : Promise.resolve();
+      void ensureComposer.then(() => {
+        window.setTimeout(() => {
+          const el = composerInputRef.current;
+          if (!el) return;
+          focusComposerSync(el, { caretToEnd: true, label: "Assistant" });
+          if (action === "dictate_message") {
+            window.dispatchEvent(new CustomEvent("panga-voice-toggle", { detail: { target: el } }));
+          }
+        }, 0);
+      });
+    }
+  };
+
+  useEffect(() => {
+    if (open && conversationId !== null && composerInputRef.current) {
+      publishComposeTarget(composerInputRef.current, "Assistant");
+    }
+  }, [open, conversationId]);
+
+  useEffect(() => {
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "assistant" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
+    const onCloseOverlays = () => {
+      if (open) closeSheet();
+    };
+    window.addEventListener("panga-context-action", onContextAction);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
+    return () => {
+      window.removeEventListener("panga-context-action", onContextAction);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
+    };
+  }, [open, closeSheet]);
 
   async function runUndo(entry: UndoEntry) {
     if (Date.now() - entry.createdAt >= UNDO_EXPIRY_MS) {

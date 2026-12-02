@@ -12,6 +12,12 @@ import {
 import { moveItemToWorkspace } from "../data/workspaceMove";
 import ThoughtReadingView from "./ThoughtReadingView";
 import ThoughtEditorSheet from "./ThoughtEditorSheet";
+import {
+  clearComposeTarget,
+  focusComposerSync,
+  publishComposeTarget,
+  setOverlayOpen,
+} from "./orb/orbCompose";
 
 interface Props {
   open: boolean;
@@ -50,14 +56,22 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   }, [refreshWorkspaces]);
 
   useEffect(() => {
+    setOverlayOpen("thoughtTrain", open);
     if (open) {
       void reload();
       const focusTimer = window.setTimeout(() => {
-        if (!editingState) draftInputRef.current?.focus();
+        if (!editingState && draftInputRef.current) {
+          focusComposerSync(draftInputRef.current, { label: "Thought" });
+        }
       }, 0);
-      return () => window.clearTimeout(focusTimer);
+      return () => {
+        window.clearTimeout(focusTimer);
+        setOverlayOpen("thoughtTrain", false);
+      };
     }
+    clearComposeTarget(draftInputRef.current);
     setEditingState(null);
+    return () => setOverlayOpen("thoughtTrain", false);
   }, [open, reload]);
 
   useEffect(() => {
@@ -84,13 +98,63 @@ export default function ThoughtTrain({ open, onClose }: Props) {
 
   useEffect(() => {
     const h = () => void reload();
+    const onCloseOverlays = () => {
+      if (open) onClose();
+    };
     window.addEventListener("panga-data-updated", h);
     window.addEventListener("panga-workspaces-updated", h);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
     return () => {
       window.removeEventListener("panga-data-updated", h);
       window.removeEventListener("panga-workspaces-updated", h);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
     };
-  }, [reload]);
+  }, [reload, open, onClose]);
+
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (!open) return;
+    if (action === "close") {
+      onClose();
+      return;
+    }
+    if (action === "write_thought") {
+      setEditingState(null);
+      window.setTimeout(() => {
+        focusComposerSync(draftInputRef.current, { caretToEnd: true, label: "Thought" });
+      }, 0);
+      return;
+    }
+    if (action === "dictate_thought") {
+      setEditingState(null);
+      window.setTimeout(() => {
+        const el = draftInputRef.current;
+        if (el) {
+          focusComposerSync(el, { caretToEnd: true, label: "Thought" });
+          window.dispatchEvent(new CustomEvent("panga-voice-toggle", { detail: { target: el } }));
+        }
+      }, 0);
+      return;
+    }
+    if (action === "proofread") {
+      if (!draft.trim()) {
+        showToast("Write a thought draft first to proofread.", "info");
+        return;
+      }
+      const btn = document.querySelector<HTMLButtonElement>('.thought-panel .thought-input-row button[data-tip*="grammar"]');
+      btn?.click();
+    }
+  };
+
+  useEffect(() => {
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "thought_train" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => window.removeEventListener("panga-context-action", onContextAction);
+  }, []);
 
   async function submit() {
     const t = draft.trim();
@@ -246,6 +310,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
           <textarea
             ref={draftInputRef}
             value={draft}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Thought")}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="What just crossed your mind?"

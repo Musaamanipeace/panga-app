@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   deleteDailyInsight,
@@ -45,20 +45,42 @@ export default function HomeDailyInsightsTab() {
     }
   }, []);
 
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "refresh") {
+      if (!refreshing) void handleRefresh();
+      return;
+    }
+    if (action === "toggle_history") {
+      if (reports.length <= 1) {
+        showToast("No past daily briefings yet.", "info");
+        return;
+      }
+      setHistoryOpen((o) => !o);
+    }
+  };
+
   useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "insights" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
     window.addEventListener("panga-insights-updated", onUpdate);
     window.addEventListener("panga-data-updated", onUpdate);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
+    window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-insights-updated", onUpdate);
       window.removeEventListener("panga-data-updated", onUpdate);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
+      window.removeEventListener("panga-context-action", onContextAction);
     };
   }, [reload]);
 

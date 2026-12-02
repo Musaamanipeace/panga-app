@@ -48,11 +48,48 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
     setItems(all);
   }, []);
 
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "add_file") {
+      fileInputRef.current?.click();
+      return;
+    }
+    if (action === "upload_pending") {
+      if (items.filter((m) => m.uploadStatus !== "uploaded").length === 0) {
+        showToast("All media files are already on Google Drive.", "info");
+        return;
+      }
+      void handleUploadPending();
+      return;
+    }
+    if (action === "cycle_filter") {
+      const order: Array<"all" | MediaKind> = ["all", "image", "audio", "text"];
+      const labels: Record<"all" | MediaKind, string> = {
+        all: "All",
+        image: "Images",
+        audio: "Audio",
+        text: "Text",
+      };
+      const next = order[(order.indexOf(filter) + 1) % order.length];
+      setFilter(next);
+      showToast(`Media filter: ${labels[next]}`, "info");
+    }
+  };
+
   useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "media" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
     window.addEventListener("panga-data-updated", onUpdate);
-    return () => window.removeEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => {
+      window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-context-action", onContextAction);
+    };
   }, [reload]);
 
   // Resolve cached / Drive preview object URLs (image/audio) and plain-text snippets (text).

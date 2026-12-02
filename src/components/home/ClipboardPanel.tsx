@@ -6,6 +6,7 @@ import { createNote } from "../../data/notes";
 import { confirmAction, copyToClipboard, showToast } from "../ui";
 import { ProofreadTrigger } from "../Proofread";
 import { pasteWithFeedback } from "../quickPaste";
+import { publishComposeTarget } from "../orb/orbCompose";
 
 export default function ClipboardPanel() {
   const [clips, setClips] = useState<Resource[]>([]);
@@ -16,6 +17,10 @@ export default function ClipboardPanel() {
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
+    if (action === "paste_clipboard") {
+      void pasteWithFeedback();
+      return;
+    }
     if (action === "clear") {
       if (clips.length === 0) {
         showToast("Clipboard is already empty.", "info");
@@ -92,6 +97,7 @@ export default function ClipboardPanel() {
         className="pg-wide"
         value={box}
         rows={2}
+        onFocus={(e) => publishComposeTarget(e.currentTarget, "Clipboard")}
         onChange={(e) => setBox(e.target.value)}
         onPaste={(e) => {
           const text = e.clipboardData.getData("text");

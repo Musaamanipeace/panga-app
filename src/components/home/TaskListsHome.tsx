@@ -18,7 +18,8 @@ import {
   type TaskList,
 } from "../../data/taskLists";
 import { ProofreadTrigger } from "../Proofread";
-import { CopyButton, confirmDelete, showToast, useAsync } from "../ui";
+import { CopyButton, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
+import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 
 function formatTaskTreeLines(nodes: TaskNode[], depth = 0): string[] {
   const lines: string[] = [];
@@ -135,16 +136,43 @@ export default function TaskListsHome({
       if (list) {
         const input = document.querySelector<HTMLInputElement>('input[aria-label="Add a task"]');
         if (input) {
-          input.focus();
-          input.scrollIntoView?.({ block: "center" });
+          focusComposerSync(input, { caretToEnd: true, label: "Task" });
           return;
         }
       }
       setAdding(true);
       window.setTimeout(() => {
         const input = document.querySelector<HTMLInputElement>('input[aria-label="New task list name"]');
-        input?.focus();
+        focusComposerSync(input, { label: "Task list" });
       }, 20);
+      return;
+    }
+    if (action === "new_list") {
+      setAdding(true);
+      window.setTimeout(() => {
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="New task list name"]');
+        focusComposerSync(input, { label: "Task list" });
+      }, 20);
+      return;
+    }
+    if (action === "copy_list") {
+      if (!list) {
+        showToast("Select a task list first to copy it.", "info");
+        return;
+      }
+      const md = formatTaskListForCopy(
+        list.title,
+        allTasks.filter((t) => t.listId === list.id)
+      );
+      void copyToClipboard(md);
+      return;
+    }
+    if (action === "back_to_lists") {
+      if (list) {
+        setSelId(null);
+      } else {
+        showToast("Already viewing all task lists.", "info");
+      }
       return;
     }
     if (action === "tick_next") {
@@ -358,6 +386,7 @@ function TaskTree({ listId, onChanged }: { listId: string; onChanged: () => void
         <form className="tl-add-form" onSubmit={addRoot}>
           <input
             value={rootTitle}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Task")}
             onChange={(e) => setRootTitle(e.target.value)}
             placeholder="Add a task"
             aria-label="Add a task"

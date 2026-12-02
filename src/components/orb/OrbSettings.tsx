@@ -43,6 +43,7 @@ export default function OrbSettings() {
 
   return (
     <section
+      data-settings-section="orb"
       className="settings-section"
       aria-label="Orb settings"
       style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}

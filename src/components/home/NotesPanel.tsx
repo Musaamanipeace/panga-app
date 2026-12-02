@@ -18,6 +18,7 @@ import { getSessionUserId } from "../../auth/sessionUserId";
 import { confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
 import ReadAloudButton from "../ReadAloudButton";
 import { ProofreadTrigger } from "../Proofread";
+import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import {
   stripMarkdown,
   toggleLinePrefix,
@@ -145,6 +146,7 @@ export default function NotesPanel({
   const [saving, setSaving] = useState(false);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const foldersRef = useRef<HTMLElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
   const pendingSelection = useRef<{ start: number; end: number } | null>(null);
   const hydratedFromDb = useRef(false);
 
@@ -340,9 +342,34 @@ export default function NotesPanel({
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
-    if (action === "new_note") {
+    if (action === "add_note" || action === "new_note") {
+      setFolderMenuOpen(false);
       startNew();
-      window.setTimeout(() => bodyRef.current?.focus(), 20);
+      window.setTimeout(() => {
+        focusComposerSync(bodyRef.current, { caretToEnd: true, label: "Note" });
+      }, 0);
+      return;
+    }
+    if (action === "add_folder") {
+      setFolderMenuOpen(true);
+      setAddingFolder(true);
+      window.setTimeout(() => {
+        folderInputRef.current?.scrollIntoView?.({ block: "center" });
+        folderInputRef.current?.focus();
+      }, 20);
+      return;
+    }
+    if (action === "save_note") {
+      if (!draft) {
+        showToast("Open or write a note first.", "info");
+        return;
+      }
+      if (!draft.body.trim() && !draft.title.trim()) {
+        showToast("Write a title or note body first.", "info");
+        focusComposerSync(bodyRef.current, { label: "Note" });
+        return;
+      }
+      void saveNote().then(() => showToast("Note saved.", "success"));
       return;
     }
     if (action === "delete_note") {
@@ -472,6 +499,7 @@ export default function NotesPanel({
           {addingFolder ? (
             <form className="notes-folder-add" onSubmit={handleAddFolder}>
               <input
+                ref={folderInputRef}
                 autoFocus
                 value={folderName}
                 onChange={(e) => setFolderName(e.target.value)}
@@ -579,6 +607,7 @@ export default function NotesPanel({
               placeholder="Write your note"
               aria-label="Note text"
               value={draft.body}
+              onFocus={(e) => publishComposeTarget(e.currentTarget, "Note")}
               onChange={(e) => setDraft({ ...draft, body: e.target.value })}
               spellCheck
               lang="en"

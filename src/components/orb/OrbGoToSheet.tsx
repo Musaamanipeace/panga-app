@@ -43,6 +43,7 @@ function GoToRouterBridge({
       workspaces={workspaces}
       activeWorkspaceId={activeWorkspaceId}
       onNavigate={(route) => {
+        window.dispatchEvent(new CustomEvent("panga-close-overlays"));
         navigate(route);
         onSelectRoute(route);
       }}
@@ -215,6 +216,7 @@ export default function OrbGoToSheet({ open, side, onClose }: Props) {
             workspaces={listWorkspaces()}
             activeWorkspaceId={getActiveWorkspaceId()}
             onNavigate={(route) => {
+              window.dispatchEvent(new CustomEvent("panga-close-overlays"));
               window.location.assign(route);
               onClose();
             }}

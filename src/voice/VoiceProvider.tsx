@@ -6,6 +6,7 @@ import { createEngine, probeServerEngine, resolveEngineId } from "./engines";
 import { useVoicePrefs } from "./prefs";
 import { WHISPER_MODELS } from "./models";
 import type { EngineEvents, EngineStatus, VoiceEngine } from "./types";
+import { getComposeTarget } from "../components/orb/orbCompose";
 
 interface Props {
   children: ReactNode;
@@ -107,7 +108,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   }, []);
 
   const startDictation = useCallback(async (explicitTarget?: Element | null) => {
-    let el = targetRef.current;
+    let el = targetRef.current && targetRef.current.isConnected ? targetRef.current : null;
     if (explicitTarget && isDictatable(explicitTarget)) {
       el = explicitTarget;
       targetRef.current = explicitTarget;
@@ -116,6 +117,13 @@ export default function VoiceProvider({ children, testEngine }: Props) {
       el = document.activeElement;
       targetRef.current = el;
       setTarget(el);
+    } else if (!el) {
+      const armed = getComposeTarget()?.el;
+      if (armed && armed.isConnected && isDictatable(armed)) {
+        el = armed;
+        targetRef.current = armed;
+        setTarget(armed);
+      }
     }
     if (!el || !engineId || listeningRef.current) return;
     setError(null);
@@ -184,7 +192,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   // Follow focus: the mic attaches to the focused text field, and an active
   // dictation moves with the caret when you click into another field.
   useEffect(() => {
-    const inVoiceUi = (el: Element | null) => !!el?.closest?.("[data-voice-ui]");
+    const inVoiceUi = (el: Element | null) => !!el?.closest?.("[data-voice-ui], [data-orb-ui]");
 
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as Element | null;

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DailyInsightAction } from "../../data/db";
 import {
@@ -53,16 +53,41 @@ export default function HomeTrackRecordTab() {
     }
   }, [workspaceFilter, period, search]);
 
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "ai_check") {
+      if (!report) {
+        showToast("Calculating track record… try again in a moment.", "info");
+        return;
+      }
+      if (!aiLoading) void handleRunAiCheck();
+      return;
+    }
+    if (action === "cycle_period") {
+      const idx = PERIODS.findIndex((p) => p.id === period);
+      const next = PERIODS[(idx + 1) % PERIODS.length];
+      setPeriod(next.id);
+      showToast(`Track record window: ${next.label}`, "info");
+    }
+  };
+
   useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
+    const onContextAction = (e: Event) => {
+      const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
+      if (detail?.domain !== "track_record" || !detail.action) return;
+      contextActionRef.current(detail.action);
+    };
     window.addEventListener("panga-data-updated", onUpdate);
     window.addEventListener("panga-insights-updated", onUpdate);
     window.addEventListener("panga-workspace-switched", onUpdate);
+    window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
       window.removeEventListener("panga-insights-updated", onUpdate);
       window.removeEventListener("panga-workspace-switched", onUpdate);
+      window.removeEventListener("panga-context-action", onContextAction);
     };
   }, [reload]);
 

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { ThoughtEntry } from "../data/thoughts";
 import { confirmAction } from "./ui";
 import { nextWordOffset, prevWordOffset, wordBoundsAt } from "./thoughtTokens";
+import { publishComposeTarget, setOverlayOpen } from "./orb/orbCompose";
 
 const FONT_SIZE_KEY = "panga_thought_editor_font_size";
 const DEFAULT_FONT_SIZE = 18;
@@ -316,28 +317,6 @@ export default function ThoughtEditorSheet({
     setCaretWithRange(pos, pos);
   }, [caret, setCaretWithRange]);
 
-  // Listen to remote context commands ("This screen": Dictate, Word back/forward).
-  useEffect(() => {
-    const isActive = open && Boolean(thought);
-    window.dispatchEvent(new CustomEvent("panga-thought-editor-state", { detail: { open: isActive } }));
-    if (!isActive) return;
-    const onCmd = (e: Event) => {
-      const cmd = (e as CustomEvent<{ action?: string }>).detail?.action;
-      if (cmd === "word_back") stepWordBack();
-      else if (cmd === "word_forward") stepWordForward();
-      else if (cmd === "dictate") {
-        const el = textareaRef.current;
-        if (el) el.focus();
-        window.dispatchEvent(new CustomEvent("panga-voice-toggle", { detail: { target: el } }));
-      }
-    };
-    window.addEventListener("panga-thought-editor-command", onCmd);
-    return () => {
-      window.removeEventListener("panga-thought-editor-command", onCmd);
-      window.dispatchEvent(new CustomEvent("panga-thought-editor-state", { detail: { open: false } }));
-    };
-  }, [open, thought, stepWordBack, stepWordForward]);
-
   const handleSave = useCallback(async () => {
     if (!thought || saving) return;
     const trimmed = draft.trim();
@@ -374,6 +353,38 @@ export default function ThoughtEditorSheet({
     }
     onClose();
   }, [thought, saving, draft, voiceListening, onClose]);
+
+  // Listen to remote context commands ("This screen": Dictate, Word back/forward, Save, Close).
+  useEffect(() => {
+    const isActive = open && Boolean(thought);
+    window.dispatchEvent(new CustomEvent("panga-thought-editor-state", { detail: { open: isActive } }));
+    setOverlayOpen("thoughtEditor", isActive);
+    if (isActive && textareaRef.current) {
+      publishComposeTarget(textareaRef.current, "Edit thought");
+    }
+    if (!isActive) return;
+    const onCmd = (e: Event) => {
+      const cmd = (e as CustomEvent<{ action?: string }>).detail?.action;
+      if (cmd === "word_back") stepWordBack();
+      else if (cmd === "word_forward") stepWordForward();
+      else if (cmd === "save") void handleSave();
+      else if (cmd === "close") void handleCancel();
+      else if (cmd === "dictate") {
+        const el = textareaRef.current;
+        if (el) {
+          el.focus();
+          publishComposeTarget(el, "Edit thought");
+        }
+        window.dispatchEvent(new CustomEvent("panga-voice-toggle", { detail: { target: el } }));
+      }
+    };
+    window.addEventListener("panga-thought-editor-command", onCmd);
+    return () => {
+      window.removeEventListener("panga-thought-editor-command", onCmd);
+      window.dispatchEvent(new CustomEvent("panga-thought-editor-state", { detail: { open: false } }));
+      setOverlayOpen("thoughtEditor", false);
+    };
+  }, [open, thought, stepWordBack, stepWordForward, handleSave, handleCancel]);
 
   // Escape cancels edit without closing the parent drawer.
   useEffect(() => {

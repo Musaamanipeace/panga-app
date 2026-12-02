@@ -4,7 +4,15 @@ import { useInRouterContext, useNavigate } from "react-router-dom";
 import { useSyncIndicator } from "../../sync/syncStatus";
 import { addClip } from "../../data/clips";
 import { pasteWithFeedback } from "../quickPaste";
-import { copyToClipboard } from "../ui";
+import { copyToClipboard, showToast } from "../ui";
+import { isDictatable } from "../../voice/eligibility";
+import {
+  COMPOSE_TARGET_EVENT,
+  focusComposerSync,
+  getComposeTarget,
+  publishComposeTarget,
+  type ComposeTargetInfo,
+} from "./orbCompose";
 import {
   clampOrbY,
   getOrbOrientation,
@@ -133,6 +141,7 @@ export default function Orb() {
   });
   const [reminderAlertIds, setReminderAlertIds] = useState<string[]>([]);
   const [selectionCopy, setSelectionCopy] = useState<SelectionDetail | null>(null);
+  const [composeTarget, setComposeTarget] = useState<ComposeTargetInfo | null>(() => getComposeTarget());
 
   const dragRef = useRef<{
     pointerId: number;
@@ -204,6 +213,20 @@ export default function Orb() {
       setRingOpen(false);
       setActiveSheet("this_screen");
     };
+    const onComposeTarget = (e: Event) => {
+      const detail = (e as CustomEvent<ComposeTargetInfo | null>).detail ?? getComposeTarget();
+      setComposeTarget(detail && detail.el.isConnected ? detail : null);
+    };
+    const onFocusIn = (e: FocusEvent) => {
+      const el = e.target as Element | null;
+      if (el?.closest?.("[data-orb-ui]")) return;
+      if (isDictatable(el)) {
+        const existing = getComposeTarget();
+        if (existing?.el === el) return;
+        const label = el.getAttribute("aria-label") || el.getAttribute("placeholder") || "Text";
+        publishComposeTarget(el, label);
+      }
+    };
 
     window.addEventListener("panga-voice-state", onVoice);
     window.addEventListener("panga-assistant-status", onAssistant);
@@ -211,6 +234,12 @@ export default function Orb() {
     window.addEventListener("panga-reminder-alert-resolved", onReminderResolved);
     window.addEventListener("panga-selection-state", onSelectionState);
     window.addEventListener("panga-orb-context-open", onContextOpen);
+    window.addEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
+    document.addEventListener("focusin", onFocusIn);
+    const currentCompose = getComposeTarget();
+    if (currentCompose && currentCompose.el.isConnected) {
+      setComposeTarget(currentCompose);
+    }
     return () => {
       window.removeEventListener("panga-voice-state", onVoice);
       window.removeEventListener("panga-assistant-status", onAssistant);
@@ -218,6 +247,8 @@ export default function Orb() {
       window.removeEventListener("panga-reminder-alert-resolved", onReminderResolved);
       window.removeEventListener("panga-selection-state", onSelectionState);
       window.removeEventListener("panga-orb-context-open", onContextOpen);
+      window.removeEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
+      document.removeEventListener("focusin", onFocusIn);
     };
   }, []);
 
@@ -354,9 +385,17 @@ export default function Orb() {
         setActiveSheet("this_screen");
         window.dispatchEvent(new CustomEvent("panga-orb-context-open", { detail: { side: savedPos.side } }));
         break;
-      case "voice":
-        window.dispatchEvent(new CustomEvent("panga-voice-toggle"));
+      case "voice": {
+        const targetEl = composeTarget?.el?.isConnected ? composeTarget.el : null;
+        if (!voiceState.listening && !voiceState.hasTarget && !targetEl) {
+          showToast("Open a text box (Thought, Note, or Task) to start dictating.", "info");
+        } else {
+          window.dispatchEvent(
+            new CustomEvent("panga-voice-toggle", { detail: { target: targetEl ?? undefined } })
+          );
+        }
         break;
+      }
       case "paste":
         void pasteWithFeedback();
         break;
@@ -510,8 +549,18 @@ export default function Orb() {
 
   const ariaLabel = statusParts.length > 0 ? `Panga Orb (${statusParts.join(", ")})` : "Panga Orb";
 
+  const activeCompose = composeTarget && composeTarget.el.isConnected ? composeTarget : null;
+  const showComposeBar =
+    !ringOpen &&
+    activeSheet === null &&
+    (voiceState.listening || Boolean(activeCompose) || (voiceState.hasTarget && voiceState.available));
+  const composeBarTop =
+    curY - bounds.minTop >= 48
+      ? Math.max(8, curY - 44)
+      : Math.min(bounds.maxBottom - 40, curY + diameter + 8);
+
   const orbNode = (
-    <div className="pg-orb-layer" data-testid="panga-orb-layer" data-side={savedPos.side}>
+    <div className="pg-orb-layer" data-testid="panga-orb-layer" data-side={savedPos.side} data-orb-ui>
       {inRouter && (
         <OrbRouterNavListener
           onRegister={(fn) => {
@@ -539,30 +588,63 @@ export default function Orb() {
         </button>
       )}
 
-      {(voiceState.listening || (voiceState.hasTarget && voiceState.available)) && !ringOpen && (
-        <button
-          type="button"
+      {showComposeBar && (
+        <div
+          className="pg-orb-compose-bar"
+          data-orb-ui
           data-voice-ui
-          className={`pg-orb-voice-pill clickable${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`}
+          role="group"
+          aria-label="Remote compose tools"
           style={{
-            top: Math.max(8, curY - 40),
+            top: composeBarTop,
             ...(savedPos.side === "left"
               ? { left: EDGE_MARGIN_PX }
               : { right: EDGE_MARGIN_PX }),
           }}
-          aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
-          aria-pressed={voiceState.listening}
-          onMouseDown={(e) => e.preventDefault()}
-          onPointerDown={(e) => e.preventDefault()}
-          onClick={() => window.dispatchEvent(new CustomEvent("panga-voice-toggle"))}
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <rect x="9" y="2" width="6" height="12" rx="3" />
-            <path d="M5 11a7 7 0 0 0 14 0" />
-            <line x1="12" y1="18" x2="12" y2="22" />
-          </svg>
-          <span>{voiceState.listening ? voiceState.label || "Listening…" : "Dictate"}</span>
-        </button>
+          {(voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose)))) && (
+            <button
+              type="button"
+              data-voice-ui
+              data-orb-ui
+              className={`pg-orb-voice-pill clickable${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`}
+              aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
+              aria-pressed={voiceState.listening}
+              onMouseDown={(e) => e.preventDefault()}
+              onPointerDown={(e) => e.preventDefault()}
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent("panga-voice-toggle", {
+                    detail: { target: activeCompose?.el ?? undefined },
+                  })
+                )
+              }
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0" />
+                <line x1="12" y1="18" x2="12" y2="22" />
+              </svg>
+              <span>{voiceState.listening ? voiceState.label || "Listening…" : "Mic"}</span>
+            </button>
+          )}
+          {activeCompose && (
+            <button
+              type="button"
+              data-orb-ui
+              data-voice-ui
+              className="pg-orb-type-pill clickable"
+              aria-label={`Open keyboard for ${activeCompose.label}`}
+              onClick={() => focusComposerSync(activeCompose.el, { caretToEnd: true })}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="2" y="5" width="20" height="14" rx="2" />
+                <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10" />
+              </svg>
+              <span>Type</span>
+            </button>
+          )}
+        </div>
       )}
 
       <button
@@ -634,7 +716,7 @@ export default function Orb() {
         )}
       </button>
 
-      {!prefs.firstRunHintDismissed && !ringOpen && activeSheet === null && !dragging && (
+      {!prefs.firstRunHintDismissed && !ringOpen && activeSheet === null && !dragging && !showComposeBar && (
         <div
           className="pg-orb-hint"
           role="region"

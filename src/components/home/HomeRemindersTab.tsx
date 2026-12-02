@@ -37,6 +37,7 @@ import {
 } from "../../components/ui";
 import { importCalendarFiles } from "../../data/icsImport";
 import FolderTree from "./FolderTree";
+import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 
 const DAY_MS = 86_400_000;
 
@@ -229,14 +230,45 @@ export default function HomeRemindersTab({
     return { reminders, folders };
   }, []);
 
+  const contextActionRef = useRef<(action: string) => void>(() => {});
+  contextActionRef.current = (action: string) => {
+    if (action === "add_reminder") {
+      focusComposerSync(inputRef.current, { caretToEnd: true, label: "Reminder" });
+      return;
+    }
+    if (action === "toggle_more") {
+      if (editingId) {
+        showToast("Reminder details are already expanded while editing.", "info");
+        return;
+      }
+      setShowMore((v) => !v);
+      setFormError(null);
+      return;
+    }
+    if (action === "add_folder") {
+      const folderInput = document.getElementById("new-reminder-folder-input") as HTMLInputElement | null;
+      focusComposerSync(folderInput, { label: "Reminder folder" });
+      return;
+    }
+    if (action === "cycle_view") {
+      const idx = VIEW_TABS.findIndex((t) => t.id === view);
+      const nextTab = VIEW_TABS[(idx + 1) % VIEW_TABS.length];
+      setView(nextTab.id);
+      showToast(`Reminders view: ${nextTab.label}`, "info");
+      return;
+    }
+    if (action === "import_ics") {
+      icsInputRef.current?.click();
+    }
+  };
+
   useEffect(() => {
     void startReminderScheduler();
     const onUpdate = () => void reload();
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
-      if (detail?.domain !== "reminders" || detail.action !== "add_reminder") return;
-      inputRef.current?.focus();
-      inputRef.current?.scrollIntoView?.({ block: "center" });
+      if (detail?.domain !== "reminders" || !detail.action) return;
+      contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdate);
     window.addEventListener("panga-context-action", onContextAction);
@@ -927,6 +959,7 @@ export default function HomeRemindersTab({
                 ref={inputRef}
                 type="text"
                 value={message}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Reminder")}
                 onChange={(e) => {
                   setMessage(e.target.value);
                   if (formError) setFormError(null);
