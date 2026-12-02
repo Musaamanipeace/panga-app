@@ -215,7 +215,9 @@ app.post("/api/ai/models", rateLimit, async (req, res) => {
     const models = list.map((m) => {
       const isFree =
         provider === "openrouter"
-          ? m.id.endsWith(":free") || (m.pricing?.prompt === "0" && m.pricing?.completion === "0")
+          ? m.id === "openrouter/free" ||
+            m.id.endsWith(":free") ||
+            (m.pricing?.prompt === "0" && m.pricing?.completion === "0")
           : provider === "groq";
       return {
         id: m.id,

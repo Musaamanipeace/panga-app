@@ -94,4 +94,108 @@ describe("chatCompletion with API key only", () => {
     });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
+
+  it("skips toolcall-only models (e.g. ScaleDown) and prefers openrouter/free when available", async () => {
+    await setAIProvider("openrouter");
+    await setAIApiKey("openrouter", "sk-or-test");
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            data: [
+              { id: "scaledown/toolcall-model:free", name: "ScaleDown Toolcall (free)" },
+              { id: "openrouter/free", name: "Free Models Router" },
+              { id: "meta-llama/llama-3.3-70b-instruct:free", name: "Llama 3.3 70B (free)" },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "Routed cleanly" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const res = await chatCompletion([{ role: "user", content: "Hi" }]);
+    expect(res).toEqual({
+      text: "Routed cleanly",
+      provider: "openrouter",
+      model: "openrouter/free",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("retries with the next free model if an auto-selected model returns 400 toolcall-only error", async () => {
+    await setAIProvider("openrouter");
+    await setAIApiKey("openrouter", "sk-or-test");
+
+    const modelsResponse = () =>
+      new Response(
+        JSON.stringify({
+          data: [
+            { id: "vendor/quirky-model:free", name: "Quirky Free Model" },
+            { id: "vendor/good-model:free", name: "Good Free Model" },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(modelsResponse())
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: {
+              message: "The toolcall model requires a non-empty 'tools' array; it can only respond with a tool choice",
+              code: 400,
+              metadata: { provider_name: "ScaleDown" },
+            },
+          }),
+          { status: 400, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(modelsResponse())
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "Recovered" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    const res = await chatCompletion([{ role: "user", content: "Hi" }]);
+    expect(res).toEqual({
+      text: "Recovered",
+      provider: "openrouter",
+      model: "vendor/good-model:free",
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it("does not retry on 401 unauthorized errors", async () => {
+    await setAIProvider("openrouter");
+    await setAIApiKey("openrouter", "sk-or-bad");
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ data: [{ id: "openrouter/free", name: "Free Router" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ error: { message: "User not found.", code: 401 } }),
+          { status: 401, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    await expect(chatCompletion([{ role: "user", content: "Hi" }])).rejects.toThrow(/401/);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

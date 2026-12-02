@@ -9,7 +9,7 @@ import {
   getAIModel,
   type AIProviderId,
 } from "../data/settings";
-import { AI_PROVIDERS, isServerProxyAvailable, resolveDefaultModel } from "./providers";
+import { AI_PROVIDERS, isServerProxyAvailable, markAutoModelFailed, resolveDefaultModel } from "./providers";
 
 export interface ChatMessage {
   role: "user" | "assistant" | "system";
@@ -22,30 +22,27 @@ export interface ChatResult {
   model: string;
 }
 
-export async function chatCompletion(
-  messages: ChatMessage[],
-  opts?: { system?: string; model?: string; signal?: AbortSignal }
-): Promise<ChatResult> {
-  if (opts?.signal?.aborted) {
-    throw new DOMException("Stopped", "AbortError");
+class ChatHttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
   }
-  let provider = await getAIProvider();
-  let apiKey = (await getAIApiKey(provider))?.trim() ?? "";
-  if (!apiKey) {
-    const fallback = await findConfiguredAIProvider();
-    if (fallback) {
-      provider = fallback;
-      apiKey = (await getAIApiKey(fallback))?.trim() ?? "";
-    }
-  }
-  if (!apiKey) {
-    throw new Error(`No API key for ${AI_PROVIDERS[provider].label}. Add an API key in Settings → AI assistant.`);
-  }
-  const model =
-    opts?.model ||
-    (await getAIModel(provider)) ||
-    (await resolveDefaultModel(provider, apiKey));
+}
 
+function isRetryableAutoModelError(err: unknown): boolean {
+  if (!(err instanceof ChatHttpError)) return false;
+  if (err.status === 401 || err.status === 403) return false;
+  return err.status === 400 || err.status === 404 || err.status === 429 || err.status === 502 || err.status === 503;
+}
+
+async function sendChatRequest(
+  provider: AIProviderId,
+  apiKey: string,
+  model: string,
+  messages: ChatMessage[],
+  opts?: { system?: string; signal?: AbortSignal }
+): Promise<ChatResult> {
   const cfg = AI_PROVIDERS[provider];
   const system = opts?.system;
   const sigInit = opts?.signal ? { signal: opts.signal } : {};
@@ -68,7 +65,7 @@ export async function chatCompletion(
       } catch {
         detail = await proxyRes.text().catch(() => "");
       }
-      throw new Error(detail || `${cfg.label} error ${proxyRes.status}`);
+      throw new ChatHttpError(proxyRes.status, detail || `${cfg.label} error ${proxyRes.status}`);
     }
   }
 
@@ -88,7 +85,7 @@ export async function chatCompletion(
       body: JSON.stringify(body),
       ...sigInit,
     });
-    if (!res.ok) throw new Error(`Gemini error ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw new ChatHttpError(res.status, `Gemini error ${res.status}: ${await res.text()}`);
     const data = await res.json();
     const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
     return { text, provider, model };
@@ -114,7 +111,7 @@ export async function chatCompletion(
       }),
       ...sigInit,
     });
-    if (!res.ok) throw new Error(`Anthropic error ${res.status}: ${await res.text()}`);
+    if (!res.ok) throw new ChatHttpError(res.status, `Anthropic error ${res.status}: ${await res.text()}`);
     const data = await res.json();
     const text = data.content?.[0]?.text ?? "";
     return { text, provider, model };
@@ -137,8 +134,59 @@ export async function chatCompletion(
     body: JSON.stringify({ model, messages: oaiMessages }),
     ...sigInit,
   });
-  if (!res.ok) throw new Error(`${cfg.label} error ${res.status}: ${await res.text()}`);
+  if (!res.ok) throw new ChatHttpError(res.status, `${cfg.label} error ${res.status}: ${await res.text()}`);
   const data = await res.json();
   const text = data.choices?.[0]?.message?.content ?? "";
   return { text, provider, model };
+}
+
+export async function chatCompletion(
+  messages: ChatMessage[],
+  opts?: { system?: string; model?: string; signal?: AbortSignal }
+): Promise<ChatResult> {
+  if (opts?.signal?.aborted) {
+    throw new DOMException("Stopped", "AbortError");
+  }
+  let provider = await getAIProvider();
+  let apiKey = (await getAIApiKey(provider))?.trim() ?? "";
+  if (!apiKey) {
+    const fallback = await findConfiguredAIProvider();
+    if (fallback) {
+      provider = fallback;
+      apiKey = (await getAIApiKey(fallback))?.trim() ?? "";
+    }
+  }
+  if (!apiKey) {
+    throw new Error(`No API key for ${AI_PROVIDERS[provider].label}. Add an API key in Settings → AI assistant.`);
+  }
+
+  const explicitModel = opts?.model || (await getAIModel(provider));
+  if (explicitModel) {
+    return sendChatRequest(provider, apiKey, explicitModel, messages, opts);
+  }
+
+  const tried = new Set<string>();
+  const maxAttempts = 3;
+  let lastError: unknown;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    if (opts?.signal?.aborted) {
+      throw new DOMException("Stopped", "AbortError");
+    }
+    const model = await resolveDefaultModel(provider, apiKey);
+    if (tried.has(model)) break;
+    tried.add(model);
+
+    try {
+      return await sendChatRequest(provider, apiKey, model, messages, opts);
+    } catch (err) {
+      lastError = err;
+      if (!isRetryableAutoModelError(err)) {
+        throw err;
+      }
+      markAutoModelFailed(provider, apiKey, model);
+    }
+  }
+
+  throw lastError;
 }

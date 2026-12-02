@@ -197,7 +197,9 @@ export async function fetchAvailableModels(
     return list.map((m) => {
       const isFree =
         providerId === "openrouter"
-          ? m.id.endsWith(":free") || (m.pricing?.prompt === "0" && m.pricing?.completion === "0")
+          ? m.id === "openrouter/free" ||
+            m.id.endsWith(":free") ||
+            (m.pricing?.prompt === "0" && m.pricing?.completion === "0")
           : providerId === "groq";
       return {
         id: m.id,
@@ -215,7 +217,7 @@ export async function fetchAvailableModels(
 
 /** Filter to free models only (for OpenRouter / Groq / Gemini free tier). */
 export function filterFreeModels(models: AIModelInfo[]): AIModelInfo[] {
-  return models.filter((m) => m.isFree === true || m.id.includes(":free"));
+  return models.filter((m) => m.isFree === true || m.id.includes(":free") || m.id === "openrouter/free");
 }
 
 const DEFAULT_CHAT_MODELS: Record<AIProviderId, string> = {
@@ -228,6 +230,46 @@ const DEFAULT_CHAT_MODELS: Record<AIProviderId, string> = {
 };
 
 const resolvedModelCache = new Map<string, string>();
+const failedAutoModels = new Map<string, Set<string>>();
+
+const NON_CHAT_MODEL_RE =
+  /embed|whisper|audio|tts|image|vision|toolcall|tool-call|function-call|guard|safeguard|moderation|rerank|scaledown/i;
+const PREFERRED_OPENROUTER_CHAT_RE =
+  /^(openrouter\/free|meta-llama\/|google\/gemini|qwen\/|mistralai\/|deepseek\/|google\/gemma|openai\/gpt-oss)/i;
+
+function pickOpenRouterChatModel(
+  models: AIModelInfo[],
+  failed: Set<string>
+): string | null {
+  const candidates = filterFreeModels(models).filter(
+    (m) =>
+      !failed.has(m.id) &&
+      !NON_CHAT_MODEL_RE.test(m.id) &&
+      !NON_CHAT_MODEL_RE.test(m.name)
+  );
+  if (candidates.length === 0) return null;
+  const autoRouter = candidates.find((m) => m.id === "openrouter/free");
+  if (autoRouter) return autoRouter.id;
+  const preferred = candidates.find((m) => PREFERRED_OPENROUTER_CHAT_RE.test(m.id));
+  return (preferred ?? candidates[0]).id;
+}
+
+export function markAutoModelFailed(
+  providerId: AIProviderId,
+  apiKey: string,
+  modelId: string
+): void {
+  const cacheKey = `${providerId}:${apiKey}`;
+  if (resolvedModelCache.get(cacheKey) === modelId) {
+    resolvedModelCache.delete(cacheKey);
+  }
+  let set = failedAutoModels.get(cacheKey);
+  if (!set) {
+    set = new Set<string>();
+    failedAutoModels.set(cacheKey, set);
+  }
+  set.add(modelId);
+}
 
 /**
  * Pick a sensible chat model automatically when the user only provides an API key.
@@ -239,25 +281,26 @@ export async function resolveDefaultModel(
 ): Promise<string> {
   const cacheKey = `${providerId}:${apiKey}`;
   const cached = resolvedModelCache.get(cacheKey);
-  if (cached) return cached;
+  const failed = failedAutoModels.get(cacheKey) ?? new Set<string>();
+  if (cached && !failed.has(cached)) return cached;
 
   let chosen = DEFAULT_CHAT_MODELS[providerId];
 
   if (providerId === "openrouter") {
-    const models = filterFreeModels(await fetchAvailableModels(providerId, apiKey));
-    const chatCandidate =
-      models.find((m) => !/embed|whisper|audio|tts|image|vision/i.test(m.id)) ?? models[0];
-    if (chatCandidate) chosen = chatCandidate.id;
+    const models = await fetchAvailableModels(providerId, apiKey);
+    const picked = pickOpenRouterChatModel(models, failed);
+    if (picked) chosen = picked;
   } else if (providerId === "gemini") {
     const models = await fetchAvailableModels(providerId, apiKey);
+    const available = models.filter((m) => !failed.has(m.id));
     const flashCandidate =
-      models.find((m) => /^gemini-.*flash/i.test(m.id) && !/tts|image/i.test(m.id)) ??
-      models.find((m) => /^gemini-/i.test(m.id) && !/embed|tts|image/i.test(m.id)) ??
-      models[0];
+      available.find((m) => /^gemini-.*flash/i.test(m.id) && !/tts|image/i.test(m.id)) ??
+      available.find((m) => /^gemini-/i.test(m.id) && !/embed|tts|image/i.test(m.id)) ??
+      available[0];
     if (flashCandidate) chosen = flashCandidate.id;
   } else if (providerId === "groq") {
     const models = await fetchAvailableModels(providerId, apiKey);
-    const chatModels = models.filter((m) => !/whisper|tts|guard/i.test(m.id));
+    const chatModels = models.filter((m) => !failed.has(m.id) && !/whisper|tts|guard/i.test(m.id));
     const preferred =
       chatModels.find((m) => /llama/i.test(m.id)) ?? chatModels[0];
     if (preferred) chosen = preferred.id;
@@ -269,4 +312,5 @@ export async function resolveDefaultModel(
 
 export function clearResolvedModelCache(): void {
   resolvedModelCache.clear();
+  failedAutoModels.clear();
 }
