@@ -2,6 +2,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DailyInsightAction } from "../../data/db";
 import {
+  loadReferenceIndex,
+  navigateToReference,
+  resolveReferenceTargetFromIndex,
+  type ReferenceIndex,
+  type ReferenceRouteTarget,
+} from "../../data/referenceRoutes";
+import {
   buildTrackRecord,
   runTrackRecordAiCheck,
   toggleTaskInWorkspace,
@@ -13,10 +20,9 @@ import {
   formatWorkspaceLabel,
   getActiveWorkspaceId,
   listWorkspaces,
-  switchWorkspace,
   type WorkspaceInfo,
 } from "../../data/workspaces";
-import { homeTabRoute } from "../../shortcuts";
+import ReferenceText from "../ReferenceText";
 import { showToast } from "../ui";
 
 const PERIODS: Array<{ id: TrackRecordPeriod; label: string }> = [
@@ -33,21 +39,32 @@ export default function HomeTrackRecordTab() {
   const [period, setPeriod] = useState<TrackRecordPeriod>("all");
   const [search, setSearch] = useState("");
   const [report, setReport] = useState<TrackRecordReport | null>(null);
+  const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
   const [aiAudit, setAiAudit] = useState<TrackRecordAiAudit | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
+  const overdueSectionRef = useRef<HTMLElement>(null);
+  const completedSectionRef = useRef<HTMLElement>(null);
+  const listChecksSectionRef = useRef<HTMLElement>(null);
+  const workspaceSectionRef = useRef<HTMLElement>(null);
+  const activeWorkspaceId = getActiveWorkspaceId();
+
   const reload = useCallback(async () => {
     setWorkspaces(listWorkspaces());
     try {
-      const next = await buildTrackRecord({
-        workspaceId: workspaceFilter,
-        period,
-        query: search,
-      });
+      const [next, index] = await Promise.all([
+        buildTrackRecord({
+          workspaceId: workspaceFilter,
+          period,
+          query: search,
+        }),
+        loadReferenceIndex(),
+      ]);
       setReport(next);
+      setRefIndex(index);
     } finally {
       setLoading(false);
     }
@@ -91,6 +108,19 @@ export default function HomeTrackRecordTab() {
     };
   }, [reload]);
 
+  function scrollSectionIntoView(el: HTMLElement | null | undefined) {
+    if (el && typeof el.scrollIntoView === "function") {
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
+  async function openReference(target: ReferenceRouteTarget) {
+    if (target.missingItemLabel) {
+      showToast("Opening parent section — the referenced item was moved or removed.", "info");
+    }
+    await navigateToReference(target, navigate);
+  }
+
   async function handleToggleTask(workspaceId: string, taskId: string, reopen: boolean) {
     setBusyTaskId(taskId);
     try {
@@ -104,18 +134,29 @@ export default function HomeTrackRecordTab() {
     }
   }
 
-  async function handleOpenWorkspaceList(workspaceId: string, listId?: string) {
-    if (workspaceId && workspaceId !== getActiveWorkspaceId()) {
-      await switchWorkspace(workspaceId);
-    }
-    navigate(listId ? `/home?list=${encodeURIComponent(listId)}` : "/home");
+  async function handleOpenWorkspaceList(workspaceId: string, listId?: string, taskId?: string) {
+    await openReference({
+      workspaceId,
+      targetTab: "Task lists",
+      listId: listId || null,
+      taskId: taskId || null,
+    });
   }
 
-  async function handleOpenInsightAction(action: DailyInsightAction) {
-    if (action.workspaceId && action.workspaceId !== getActiveWorkspaceId()) {
-      await switchWorkspace(action.workspaceId);
-    }
-    navigate(homeTabRoute(action.targetTab));
+  async function handleOpenInsightAction(action: DailyInsightAction, matchedTaskTitle?: string | null) {
+    const resolved = resolveReferenceTargetFromIndex(refIndex, {
+      workspaceId: action.workspaceId,
+      workspaceName: action.workspaceName,
+      targetTab: action.targetTab,
+      folderId: action.folderId,
+      listId: action.listId,
+      itemId: action.itemId,
+      itemType: action.itemType,
+      view: action.view,
+      text: matchedTaskTitle || action.action,
+      detail: action.reason,
+    });
+    await openReference(resolved);
   }
 
   async function handleRunAiCheck() {
@@ -134,6 +175,8 @@ export default function HomeTrackRecordTab() {
       setAiLoading(false);
     }
   }
+
+  const scopedAuditWsId = workspaceFilter !== "__all__" ? workspaceFilter : activeWorkspaceId;
 
   return (
     <div className="track-record-tab">
@@ -209,14 +252,28 @@ export default function HomeTrackRecordTab() {
               {aiAudit.provider} / {aiAudit.model}
             </span>
           </div>
-          <p className="insights-headline-text">{aiAudit.verdict}</p>
+          <p className="insights-headline-text">
+            <ReferenceText
+              text={aiAudit.verdict}
+              index={refIndex}
+              activeWorkspaceId={scopedAuditWsId}
+              onOpenReference={openReference}
+            />
+          </p>
           <div className="tr-audit-columns">
             {aiAudit.wins.length > 0 && (
               <div>
                 <strong className="tr-audit-heading">Verified wins</strong>
                 <ul className="tr-compact-list">
                   {aiAudit.wins.map((w, i) => (
-                    <li key={i}>{w}</li>
+                    <li key={i}>
+                      <ReferenceText
+                        text={w}
+                        index={refIndex}
+                        activeWorkspaceId={scopedAuditWsId}
+                        onOpenReference={openReference}
+                      />
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -226,7 +283,14 @@ export default function HomeTrackRecordTab() {
                 <strong className="tr-audit-heading">Unfinished gaps</strong>
                 <ul className="tr-compact-list">
                   {aiAudit.gaps.map((g, i) => (
-                    <li key={i}>{g}</li>
+                    <li key={i}>
+                      <ReferenceText
+                        text={g}
+                        index={refIndex}
+                        activeWorkspaceId={scopedAuditWsId}
+                        onOpenReference={openReference}
+                      />
+                    </li>
                   ))}
                 </ul>
               </div>
@@ -234,7 +298,13 @@ export default function HomeTrackRecordTab() {
           </div>
           {aiAudit.nextMove && (
             <p className="insights-row-detail">
-              <strong>Next move:</strong> {aiAudit.nextMove}
+              <strong>Next move:</strong>{" "}
+              <ReferenceText
+                text={aiAudit.nextMove}
+                index={refIndex}
+                activeWorkspaceId={scopedAuditWsId}
+                onOpenReference={openReference}
+              />
             </p>
           )}
         </section>
@@ -245,24 +315,69 @@ export default function HomeTrackRecordTab() {
       ) : (
         <>
           <div className="insights-stats-grid" aria-label="Completion metrics">
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Completed</span>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Completed ${report.summary.completedTasks} of ${report.summary.totalTasks} tasks. Jump to Completed tasks`}
+              onClick={() => scrollSectionIntoView(completedSectionRef.current)}
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Completed</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">
                 {report.summary.completedTasks} / {report.summary.totalTasks}
               </strong>
-            </div>
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Completion rate</span>
+            </button>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Completion rate ${report.summary.completionRate}%. Jump to Task lists or Workspaces breakdown`}
+              onClick={() =>
+                scrollSectionIntoView(
+                  listChecksSectionRef.current ?? workspaceSectionRef.current ?? completedSectionRef.current
+                )
+              }
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Completion rate</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">{report.summary.completionRate}%</strong>
-            </div>
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Streak</span>
+            </button>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Streak ${report.summary.currentStreakDays} days. Show today's completions`}
+              onClick={() => {
+                setPeriod("today");
+                scrollSectionIntoView(completedSectionRef.current);
+              }}
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Streak</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">{report.summary.currentStreakDays}d</strong>
-            </div>
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Overdue</span>
+            </button>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Overdue tasks: ${report.summary.overdueActive}. Jump to overdue items`}
+              onClick={() => {
+                if (report.openOverdueTasks.length > 0) {
+                  scrollSectionIntoView(overdueSectionRef.current);
+                } else {
+                  void openReference({ targetTab: "Reminders", view: "overdue" });
+                }
+              }}
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Overdue</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">{report.summary.overdueActive}</strong>
-            </div>
+            </button>
           </div>
 
           {report.insightChecks.length > 0 && (
@@ -296,7 +411,7 @@ export default function HomeTrackRecordTab() {
                       <button
                         type="button"
                         className="btn-secondary btn-small clickable"
-                        onClick={() => void handleOpenInsightAction(check.action)}
+                        onClick={() => void handleOpenInsightAction(check.action, check.matchedTaskTitle)}
                       >
                         Open
                       </button>
@@ -308,7 +423,11 @@ export default function HomeTrackRecordTab() {
           )}
 
           {workspaceFilter === "__all__" && report.workspaceBreakdown.length > 0 && (
-            <section className="insights-section" aria-label="Workspace completion breakdown">
+            <section
+              ref={workspaceSectionRef}
+              className="insights-section"
+              aria-label="Workspace completion breakdown"
+            >
               <h3 className="insights-section-title">Workspaces</h3>
               <ul className="insights-list">
                 {report.workspaceBreakdown.map((ws) => (
@@ -333,6 +452,14 @@ export default function HomeTrackRecordTab() {
                       >
                         Filter
                       </button>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        aria-label={`Open ${ws.workspaceName}`}
+                        onClick={() => void handleOpenWorkspaceList(ws.workspaceId)}
+                      >
+                        Open
+                      </button>
                     </div>
                   </li>
                 ))}
@@ -341,7 +468,11 @@ export default function HomeTrackRecordTab() {
           )}
 
           {report.listChecks.length > 0 && (
-            <section className="insights-section" aria-label="Task list completion checks">
+            <section
+              ref={listChecksSectionRef}
+              className="insights-section"
+              aria-label="Task list completion checks"
+            >
               <h3 className="insights-section-title">Task lists</h3>
               <ul className="insights-list">
                 {report.listChecks.map((lc) => (
@@ -374,7 +505,11 @@ export default function HomeTrackRecordTab() {
           )}
 
           {report.openOverdueTasks.length > 0 && (
-            <section className="insights-section" aria-label="Overdue tasks still open">
+            <section
+              ref={overdueSectionRef}
+              className="insights-section"
+              aria-label="Overdue tasks still open"
+            >
               <h3 className="insights-section-title">Overdue tasks still open</h3>
               <ul className="insights-list">
                 {report.openOverdueTasks.slice(0, 10).map((item) => (
@@ -390,6 +525,19 @@ export default function HomeTrackRecordTab() {
                       <button
                         type="button"
                         className="btn-secondary btn-small clickable"
+                        onClick={() =>
+                          void handleOpenWorkspaceList(
+                            item.workspaceId,
+                            item.task.listId ?? undefined,
+                            item.task.id
+                          )
+                        }
+                      >
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
                         disabled={busyTaskId === item.task.id}
                         onClick={() => void handleToggleTask(item.workspaceId, item.task.id, false)}
                       >
@@ -402,7 +550,11 @@ export default function HomeTrackRecordTab() {
             </section>
           )}
 
-          <section className="insights-section" aria-label="Completed tasks log">
+          <section
+            ref={completedSectionRef}
+            className="insights-section"
+            aria-label="Completed tasks log"
+          >
             <div className="tr-log-head">
               <h3 className="insights-section-title">Completed tasks ({report.completedLog.length})</h3>
               <input
@@ -443,7 +595,11 @@ export default function HomeTrackRecordTab() {
                         type="button"
                         className="btn-secondary btn-small clickable"
                         onClick={() =>
-                          void handleOpenWorkspaceList(entry.workspaceId, entry.task.listId ?? undefined)
+                          void handleOpenWorkspaceList(
+                            entry.workspaceId,
+                            entry.task.listId ?? undefined,
+                            entry.task.id
+                          )
                         }
                       >
                         Open

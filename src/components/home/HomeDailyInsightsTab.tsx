@@ -6,9 +6,16 @@ import {
   getDailyInsightsWindow,
   listDailyInsights,
 } from "../../data/dailyInsights";
-import type { DailyInsightAction, DailyInsightReport } from "../../data/db";
-import { getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
-import { homeTabRoute } from "../../shortcuts";
+import type { DailyInsightAction, DailyInsightReport, DailyInsightTakeaway } from "../../data/db";
+import {
+  loadReferenceIndex,
+  navigateToReference,
+  resolveReferenceTargetFromIndex,
+  type ReferenceIndex,
+  type ReferenceRouteTarget,
+} from "../../data/referenceRoutes";
+import { getActiveWorkspaceId } from "../../data/workspaces";
+import ReferenceText from "../ReferenceText";
 import { confirmDelete, showToast } from "../ui";
 
 function formatNext10Am(nextUpdateAt: number): string {
@@ -30,16 +37,19 @@ function urgencyLabel(urgency: DailyInsightAction["urgency"]): string {
 export default function HomeDailyInsightsTab() {
   const navigate = useNavigate();
   const [reports, setReports] = useState<DailyInsightReport[]>([]);
+  const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
+  const activeWorkspaceId = getActiveWorkspaceId();
 
   const reload = useCallback(async () => {
     try {
-      const list = await listDailyInsights();
+      const [list, index] = await Promise.all([listDailyInsights(), loadReferenceIndex()]);
       setReports(list);
+      setRefIndex(index);
     } finally {
       setLoading(false);
     }
@@ -72,12 +82,14 @@ export default function HomeDailyInsightsTab() {
     };
     window.addEventListener("panga-insights-updated", onUpdate);
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-workspace-switched", onUpdate);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-insights-updated", onUpdate);
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-workspace-switched", onUpdate);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.removeEventListener("panga-context-action", onContextAction);
@@ -100,11 +112,67 @@ export default function HomeDailyInsightsTab() {
     }
   }
 
-  async function handleOpenAction(action: DailyInsightAction) {
-    if (action.workspaceId && action.workspaceId !== getActiveWorkspaceId()) {
-      await switchWorkspace(action.workspaceId);
+  async function openReference(target: ReferenceRouteTarget) {
+    if (target.missingItemLabel) {
+      showToast("Opening parent section — the referenced item was moved or removed.", "info");
     }
-    navigate(homeTabRoute(action.targetTab));
+    await navigateToReference(target, navigate);
+  }
+
+  async function handleOpenTasksMetric() {
+    const curId = getActiveWorkspaceId();
+    const currentWs = refIndex?.workspaces.find((w) => w.id === curId) ?? null;
+    if (currentWs && currentWs.openTasksCount > 0) {
+      await openReference({
+        workspaceId: currentWs.id,
+        targetTab: "Task lists",
+        listId: currentWs.firstOpenListId,
+      });
+      return;
+    }
+    const topOpenWs = refIndex?.workspaces
+      .slice()
+      .sort((a, b) => b.openTasksCount - a.openTasksCount)
+      .find((w) => w.openTasksCount > 0);
+    if (topOpenWs) {
+      await openReference({
+        workspaceId: topOpenWs.id,
+        targetTab: "Task lists",
+        listId: topOpenWs.firstOpenListId,
+      });
+      return;
+    }
+    await openReference({ targetTab: "Task lists" });
+  }
+
+  function resolveTakeawayTarget(item: DailyInsightTakeaway): ReferenceRouteTarget {
+    return resolveReferenceTargetFromIndex(refIndex, {
+      workspaceId: item.workspaceId,
+      workspaceName: item.workspaceName,
+      targetTab: item.targetTab,
+      folderId: item.folderId,
+      listId: item.listId,
+      itemId: item.itemId,
+      itemType: item.itemType,
+      view: item.view,
+      text: item.title,
+      detail: item.detail,
+    });
+  }
+
+  function resolveActionTarget(action: DailyInsightAction): ReferenceRouteTarget {
+    return resolveReferenceTargetFromIndex(refIndex, {
+      workspaceId: action.workspaceId,
+      workspaceName: action.workspaceName,
+      targetTab: action.targetTab,
+      folderId: action.folderId,
+      listId: action.listId,
+      itemId: action.itemId,
+      itemType: action.itemType,
+      view: action.view,
+      text: action.action,
+      detail: action.reason,
+    });
   }
 
   async function handleDeleteReport(id: string, cycleKey: string) {
@@ -118,6 +186,12 @@ export default function HomeDailyInsightsTab() {
   const latest = reports[0] ?? null;
   const past = reports.slice(1);
   const nextWindow = getDailyInsightsWindow();
+  const headlineTarget = latest
+    ? resolveReferenceTargetFromIndex(refIndex, {
+        ...(latest.headlineRef ?? {}),
+        text: latest.headline,
+      })
+    : null;
 
   return (
     <div className="insights-tab">
@@ -180,27 +254,77 @@ export default function HomeDailyInsightsTab() {
       ) : (
         <>
           <div className="insights-stats-grid" aria-label="Cross-workspace snapshot metrics">
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Workspaces</span>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Workspaces: ${latest.stats.workspacesAnalyzed}. Open workspace switcher`}
+              onClick={() => void openReference({ action: "open_workspaces" })}
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Workspaces</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">{latest.stats.workspacesAnalyzed}</strong>
-            </div>
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Open tasks</span>
+            </button>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Open tasks: ${latest.stats.openTasks}. Go to Task lists`}
+              onClick={() => void handleOpenTasksMetric()}
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Open tasks</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">{latest.stats.openTasks}</strong>
-            </div>
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Reminders today</span>
+            </button>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Reminders today: ${latest.stats.dueTodayReminders}. Go to Today reminders`}
+              onClick={() => void openReference({ targetTab: "Reminders", view: "today" })}
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Reminders today</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">{latest.stats.dueTodayReminders}</strong>
-            </div>
-            <div className="insights-stat-card">
-              <span className="insights-stat-label">Overdue reminders</span>
+            </button>
+            <button
+              type="button"
+              className="insights-stat-card insights-stat-button clickable"
+              aria-label={`Overdue reminders: ${latest.stats.overdueReminders}. Go to Overdue reminders`}
+              onClick={() => void openReference({ targetTab: "Reminders", view: "overdue" })}
+            >
+              <span className="insights-stat-head">
+                <span className="insights-stat-label">Overdue reminders</span>
+                <span className="insights-stat-arrow" aria-hidden="true">→</span>
+              </span>
               <strong className="insights-stat-value">{latest.stats.overdueReminders}</strong>
-            </div>
+            </button>
           </div>
 
           <section className="insights-headline" aria-label="Daily focus">
-            <span className="insights-kicker">Today's focus</span>
-            <p className="insights-headline-text">{latest.headline}</p>
+            <div className="insights-row-head">
+              <span className="insights-kicker">Today's focus</span>
+              {headlineTarget && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => void openReference(headlineTarget)}
+                >
+                  Open
+                </button>
+              )}
+            </div>
+            <p className="insights-headline-text">
+              <ReferenceText
+                text={latest.headline}
+                index={refIndex}
+                activeWorkspaceId={activeWorkspaceId}
+                onOpenReference={openReference}
+              />
+            </p>
           </section>
 
           <section className="insights-section" aria-label="Key takeaways">
@@ -209,17 +333,46 @@ export default function HomeDailyInsightsTab() {
               <p className="tl-empty">No takeaways returned for this briefing.</p>
             ) : (
               <ul className="insights-list">
-                {latest.keyTakeaways.map((item, idx) => (
-                  <li key={`${item.title}-${idx}`} className="insights-row">
-                    <div className="insights-row-main">
-                      <div className="insights-row-head">
-                        <strong className="insights-row-title">{item.title}</strong>
-                        <span className="insights-meta-label">{item.workspaceName}</span>
+                {latest.keyTakeaways.map((item, idx) => {
+                  const target = resolveTakeawayTarget(item);
+                  return (
+                    <li key={`${item.title}-${idx}`} className="insights-row insights-action-row">
+                      <div className="insights-row-main">
+                        <div className="insights-row-head">
+                          <strong className="insights-row-title">
+                            <ReferenceText
+                              text={item.title}
+                              index={refIndex}
+                              activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
+                              onOpenReference={openReference}
+                            />
+                          </strong>
+                          <span className="insights-meta-label">{item.workspaceName}</span>
+                        </div>
+                        {item.detail && (
+                          <p className="insights-row-detail">
+                            <ReferenceText
+                              text={item.detail}
+                              index={refIndex}
+                              activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
+                              onOpenReference={openReference}
+                            />
+                          </p>
+                        )}
                       </div>
-                      {item.detail && <p className="insights-row-detail">{item.detail}</p>}
-                    </div>
-                  </li>
-                ))}
+                      <div className="insights-row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          aria-label={`Open ${item.title}`}
+                          onClick={() => void openReference(target)}
+                        >
+                          Open
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>
@@ -230,31 +383,51 @@ export default function HomeDailyInsightsTab() {
               <p className="tl-empty">No immediate action items suggested.</p>
             ) : (
               <ul className="insights-list">
-                {latest.doRightNow.map((act, idx) => (
-                  <li key={`${act.action}-${idx}`} className="insights-row insights-action-row">
-                    <div className="insights-row-main">
-                      <div className="insights-row-head">
-                        <span className={`insights-urgency insights-urgency-${act.urgency}`}>
-                          {urgencyLabel(act.urgency)}
-                        </span>
-                        <span className="insights-meta-label">
-                          {act.workspaceName} · {act.targetTab}
-                        </span>
+                {latest.doRightNow.map((act, idx) => {
+                  const target = resolveActionTarget(act);
+                  return (
+                    <li key={`${act.action}-${idx}`} className="insights-row insights-action-row">
+                      <div className="insights-row-main">
+                        <div className="insights-row-head">
+                          <span className={`insights-urgency insights-urgency-${act.urgency}`}>
+                            {urgencyLabel(act.urgency)}
+                          </span>
+                          <span className="insights-meta-label">
+                            {act.workspaceName} · {target.targetTab ?? act.targetTab}
+                          </span>
+                        </div>
+                        <strong className="insights-row-title">
+                          <ReferenceText
+                            text={act.action}
+                            index={refIndex}
+                            activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
+                            onOpenReference={openReference}
+                          />
+                        </strong>
+                        {act.reason && (
+                          <p className="insights-row-detail">
+                            <ReferenceText
+                              text={act.reason}
+                              index={refIndex}
+                              activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
+                              onOpenReference={openReference}
+                            />
+                          </p>
+                        )}
                       </div>
-                      <strong className="insights-row-title">{act.action}</strong>
-                      {act.reason && <p className="insights-row-detail">{act.reason}</p>}
-                    </div>
-                    <div className="insights-row-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => void handleOpenAction(act)}
-                      >
-                        Open
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                      <div className="insights-row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          aria-label={`Open ${act.action}`}
+                          onClick={() => void openReference(target)}
+                        >
+                          Open
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

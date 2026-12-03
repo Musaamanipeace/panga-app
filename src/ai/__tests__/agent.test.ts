@@ -7,6 +7,7 @@ import {
   buildAgentSystemInstruction,
   executeAgentAction,
   executeReadCalls,
+  executeUiCalls,
   parseAgentReply,
   runAgentTurn,
   sortActionsParentFirst,
@@ -409,5 +410,97 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
       await switchWorkspace(DEFAULT_WORKSPACE_ID);
       await deleteWorkspace(ws.id);
     }
+  });
+
+  it("supports deep-link UI navigate parameters and open_item for task, reminder, link, and media items", async () => {
+    const navSpy = vi.fn();
+    const summaries = executeUiCalls(
+      [
+        {
+          tool: "navigate",
+          tab: "Reminders",
+          view: "overdue",
+          reminderId: "rem-1",
+        },
+        {
+          tool: "navigate",
+          tab: "Task lists",
+          listId: "list-9",
+          taskId: "task-9",
+        },
+      ],
+      navSpy
+    );
+    expect(navSpy).toHaveBeenNthCalledWith(1, "/home?tab=Reminders&view=overdue&reminder=rem-1");
+    expect(navSpy).toHaveBeenNthCalledWith(2, "/home?tab=Task+lists&list=list-9&task=task-9");
+    expect(summaries).toEqual(["Opened Reminders", "Opened Task lists"]);
+
+    await executeAgentAction({
+      type: "create_task_list",
+      description: "Create Ops list",
+      data: { title: "Ops" },
+    });
+    const list = (await listTaskLists())[0];
+    await executeAgentAction({
+      type: "create_task",
+      description: "Create deploy task",
+      data: { listId: list.id, title: "Deploy certs" },
+    });
+    const task = (await listAllTasks())[0];
+    await executeAgentAction({
+      type: "create_reminder",
+      description: "Create overdue reminder",
+      data: { message: "Check server", triggerAt: new Date(Date.now() - 86_400_000).toISOString() },
+    });
+    const reminder = (await listReminders())[0];
+    await executeAgentAction({
+      type: "create_link",
+      description: "Create docs link",
+      data: { url: "https://example.com/ops", title: "Ops Guide" },
+    });
+    const link = (await listAllLinks())[0];
+    await db.mediaItems.put({
+      id: "media-demo",
+      title: "Architecture diagram",
+      fileName: "arch.png",
+      mimeType: "image/png",
+      size: 1024,
+      kind: "image",
+      notes: "",
+      tags: [],
+      driveFileId: null,
+      driveUrl: null,
+      driveRoute: "panga/media/arch.png",
+      uploadStatus: "pending",
+      uploadError: null,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      syncStatus: "pending",
+    });
+
+    const openNav = vi.fn();
+    await executeAgentAction(
+      { type: "open_item", description: "Open task", data: { kind: "task", id: task.id } },
+      { navigate: openNav }
+    );
+    expect(openNav).toHaveBeenLastCalledWith(`/home?tab=Task+lists&list=${list.id}&task=${task.id}`);
+
+    await executeAgentAction(
+      { type: "open_item", description: "Open reminder", data: { kind: "reminder", id: reminder.id } },
+      { navigate: openNav }
+    );
+    expect(openNav).toHaveBeenLastCalledWith(expect.stringContaining(`reminder=${reminder.id}`));
+
+    await executeAgentAction(
+      { type: "open_item", description: "Open link", data: { kind: "link", id: link.id } },
+      { navigate: openNav }
+    );
+    expect(openNav).toHaveBeenLastCalledWith(`/home?tab=Links&link=${link.id}`);
+
+    await executeAgentAction(
+      { type: "open_item", description: "Open media", data: { kind: "media", id: "media-demo" } },
+      { navigate: openNav }
+    );
+    expect(openNav).toHaveBeenLastCalledWith("/home?tab=Media&media=media-demo");
   });
 });

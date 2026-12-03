@@ -423,7 +423,7 @@ app.post("/api/insights/daily", rateLimit, async (req, res) => {
       contents: `Analyze this cross-workspace user data digest and generate today's 10:00 AM Daily Insights.\n\n${JSON.stringify(digest)}`,
       config: {
         systemInstruction:
-          "You are Panga's cross-workspace daily briefing analyst. Produce strictly factual, concise key takeaways across all the user's workspaces and concrete suggestions for what to do right now. Only reference real workspaces, tasks, reminders, notes, or thoughts provided in the digest. Never invent items or metrics. Use exact workspaceId and workspaceName from the digest when targeting a workspace, and targetTab must be one of: 'Task lists', 'Reminders', 'Notes', 'Links', 'Clipboard', 'Media'. Urgency must be 'now', 'today', or 'soon'. Keep headline to 1 sentence, 3-5 keyTakeaways, and 3-5 doRightNow suggestions.",
+          "You are Panga's cross-workspace daily briefing analyst. Produce strictly factual, concise key takeaways across all the user's workspaces and concrete suggestions for what to do right now. Only reference real workspaces, tasks, lists, reminders, notes, or thoughts provided in the digest. Never invent items or metrics. Use exact workspaceId, workspaceName, listId, folderId, and itemId from the digest when targeting a workspace or item, and targetTab must be one of: 'Task lists', 'Lists', 'Reminders', 'Notes', 'Links', 'Clipboard', 'Media'. Urgency must be 'now', 'today', or 'soon'. Keep headline to 1 sentence, 3-5 keyTakeaways, and 3-5 doRightNow suggestions.",
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -436,7 +436,14 @@ app.post("/api/insights/daily", rateLimit, async (req, res) => {
                 properties: {
                   title: { type: Type.STRING },
                   detail: { type: Type.STRING },
+                  workspaceId: { type: Type.STRING },
                   workspaceName: { type: Type.STRING },
+                  targetTab: { type: Type.STRING },
+                  folderId: { type: Type.STRING },
+                  listId: { type: Type.STRING },
+                  itemId: { type: Type.STRING },
+                  itemType: { type: Type.STRING },
+                  view: { type: Type.STRING },
                 },
               },
             },
@@ -450,6 +457,11 @@ app.post("/api/insights/daily", rateLimit, async (req, res) => {
                   workspaceId: { type: Type.STRING },
                   workspaceName: { type: Type.STRING },
                   targetTab: { type: Type.STRING },
+                  folderId: { type: Type.STRING },
+                  listId: { type: Type.STRING },
+                  itemId: { type: Type.STRING },
+                  itemType: { type: Type.STRING },
+                  view: { type: Type.STRING },
                   urgency: { type: Type.STRING },
                 },
               },

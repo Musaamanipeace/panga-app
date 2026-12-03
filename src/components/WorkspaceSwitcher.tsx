@@ -92,6 +92,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   const [, bump] = useState(0);
   const wrapRef = useRef<HTMLDivElement>(null);
   const importWsInputRef = useRef<HTMLInputElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   const allWorkspaces = listWorkspaces();
   const activeWorkspaces = allWorkspaces.filter((w) => !isWorkspaceArchived(w));
@@ -131,11 +132,23 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
 
   useEffect(() => {
     const refresh = () => bump((n) => n + 1);
+    const onOpenWorkspaces = (e: Event) => {
+      const manage = Boolean((e as CustomEvent<{ manage?: boolean }>).detail?.manage);
+      setAddOpen(false);
+      setShowArchived(false);
+      setManaging(manage);
+      setSwitcherOpen(true);
+      window.setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 20);
+    };
     window.addEventListener("panga-data-updated", refresh);
     window.addEventListener("panga-workspace-switched", refresh);
+    window.addEventListener("panga-open-workspaces", onOpenWorkspaces);
     return () => {
       window.removeEventListener("panga-data-updated", refresh);
       window.removeEventListener("panga-workspace-switched", refresh);
+      window.removeEventListener("panga-open-workspaces", onOpenWorkspaces);
     };
   }, []);
 
@@ -508,6 +521,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
             </div>
           </div>
           <input
+            ref={searchInputRef}
             type="text"
             className="workspace-search"
             value={query}

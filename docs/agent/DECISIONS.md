@@ -2,6 +2,12 @@
 
 Decisions made + why (short): what, why, alternatives rejected.
 
+## 2026-12-03 — Clickable Reference Routes Across Daily Insights, Track Record & AI Mentions
+- **Decision (`src/data/referenceRoutes.ts`, `src/components/ReferenceText.tsx`)**: Built a shared canonical route resolver, cross-workspace entity indexer (`loadReferenceIndex`), deterministic whole-word matcher (`extractReferenceSegments`, plus explicit `[[ref:<type>:<id>|<Label>]]` token parsing), and workspace-switching navigator (`navigateToReference`) shared by Daily insights, Track record, and AI Assistant chat replies (`formatAssistantText` / `ChatSheet`).
+- **Granularity & Pre-Filters**: Deep links carry exact target params (`tab`, `view=today|overdue`, `folder`, `list`, `task`, `note`, `link`, `reminder`, `media`), switch to the target workspace before navigating, auto-select parent lists/folders, expand ancestor tasks when linking directly to a subtask, highlight the referenced row, and surface a friendly toast with tab fallback when an item has been deleted.
+- **Workspaces Stat Card & Anti-Slop Text**: Tapping Daily insights' `Workspaces` metric tile dispatches `panga-open-workspaces` to open the top-bar `WorkspaceSwitcher` menu cleanly instead of navigating away; common stop words and inline/fenced code spans are excluded from auto-linking to avoid noisy false-positive links.
+- **Alternative rejected**: Linking only to top-level tabs without item/filter params or parsing entity names solely via unverified AI IDs.
+
 ## 2026-12-02 — New workspace creation defaults to top level
 - **Decision (`src/components/WorkspaceSwitcher.tsx`)**: Opening **+ Add workspace** always resets `newParentId` to `""` (**Top-level workspace**) rather than pre-selecting the currently active non-default workspace. Creating a subworkspace is strictly opt-in via the **Parent workspace (optional)** selector.
 - **Alternative rejected**: Inheriting the currently active workspace as parent by default, which caused users to accidentally nest new unrelated workspaces under whichever workspace happened to be open.

@@ -282,4 +282,89 @@ describe("Phase 2 ChatSheet redesign", () => {
     expect(deletions).not.toBeNull();
     expect(deletions!.textContent).toContain("Delete note Beta");
   });
+
+  it("links recognized item mentions and [[ref:...]] tokens inside assistant replies while skipping code blocks", async () => {
+    const { createWorkspace, getActiveWorkspaceId, switchWorkspace } = await import(
+      "../../data/workspaces"
+    );
+    const { DEFAULT_WORKSPACE_ID } = await import("../../data/workspaceState");
+    const { createTaskList } = await import("../../data/taskLists");
+    const { createTask } = await import("../../data/tasks");
+    const { loadReferenceIndex } = await import("../../data/referenceRoutes");
+
+    const opsWs = await createWorkspace("WorkAlpha");
+    const list = await createTaskList({ title: "Ops Checklist" });
+    const task = await createTask({ listId: list.id, title: "Rotate production keys" });
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+
+    const index = await loadReferenceIndex();
+    const onOpenRef = vi.fn();
+
+    // Pure formatter check: prose & bold get clickable refs, inline code & fenced code do not.
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    act(() => {
+      root!.render(
+        <div>
+          {formatAssistantText(
+            "Please finish **Rotate production keys** and [[ref:task:" +
+              task.id +
+              "|Key rotation]] or check `Rotate production keys`.\n\n```ts\nconst x = 'Rotate production keys';\n```",
+            { referenceIndex: index, activeWorkspaceId: DEFAULT_WORKSPACE_ID, onOpenReference: onOpenRef }
+          )}
+        </div>
+      );
+    });
+
+    const links = [...host.querySelectorAll<HTMLButtonElement>(".ref-inline-link")];
+    expect(links.map((b) => b.textContent)).toEqual(["Rotate production keys", "Key rotation"]);
+    expect(host.querySelector("code.assistant-inline-code .ref-inline-link")).toBeNull();
+    expect(host.querySelector("pre.assistant-code-block .ref-inline-link")).toBeNull();
+
+    await act(async () => {
+      links[0].click();
+    });
+    expect(onOpenRef).toHaveBeenCalledWith(
+      expect.objectContaining({
+        workspaceId: opsWs.id,
+        listId: list.id,
+        taskId: task.id,
+      })
+    );
+
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
+
+    // End-to-end inside ChatSheet: clicking mention switches workspace and closes sheet.
+    vi.spyOn(agent, "runAgentTurn").mockResolvedValue({
+      cleanText: "Your next task is Rotate production keys.",
+      uiSummaries: [],
+      actions: [],
+      clarify: null,
+    });
+
+    await mountAssistant("/home?tab=Notes");
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    await act(async () => {
+      setInputValue(input, "What is next?");
+    });
+    await act(async () => {
+      buttonByText("Send")!.click();
+    });
+    await settle(60);
+
+    const chatRefBtn = [...host.querySelectorAll<HTMLButtonElement>(".ref-inline-link")].find(
+      (b) => b.textContent === "Rotate production keys"
+    );
+    expect(chatRefBtn).toBeDefined();
+    await act(async () => {
+      chatRefBtn!.click();
+    });
+    await settle(60);
+
+    expect(getActiveWorkspaceId()).toBe(opsWs.id);
+    expect(host.querySelector("#assistant-panel")).toBeNull();
+  });
 });

@@ -19,6 +19,7 @@ export const DAILY_INSIGHTS_HOUR = 10;
 
 const VALID_TABS = new Set([
   "Task lists",
+  "Lists",
   "Links",
   "Notes",
   "Reminders",
@@ -27,6 +28,19 @@ const VALID_TABS = new Set([
   "Daily insights",
   "Track record",
 ]);
+
+const VALID_ITEM_TYPES = new Set([
+  "task",
+  "task_list",
+  "list",
+  "note",
+  "link",
+  "reminder",
+  "media",
+  "thought",
+]);
+
+const VALID_REMINDER_VIEWS = new Set(["today", "overdue", "upcoming", "all"]);
 
 export interface DailyInsightsWindow {
   cycleKey: string;
@@ -90,16 +104,17 @@ export interface CrossWorkspaceDigest {
     name: string;
     openTasksCount: number;
     completedTasksCount: number;
-    openTasks: Array<{ title: string; listName: string; dueDate: string | null; overdue: boolean }>;
-    recentlyCompleted: Array<{ title: string; listName: string }>;
-    recentNotes: Array<{ title: string; preview: string }>;
+    openTasks: Array<{ id: string; listId: string | null; title: string; listName: string; dueDate: string | null; overdue: boolean }>;
+    recentlyCompleted: Array<{ id: string; listId: string | null; title: string; listName: string }>;
+    recentNotes: Array<{ id: string; folderId: string | null; title: string; preview: string }>;
+    lists: Array<{ id: string; title: string }>;
     recentThoughts: string[];
     linksCount: number;
     mediaCount: number;
   }>;
   reminders: {
-    overdue: Array<{ message: string; when: string; workspaceId?: string }>;
-    today: Array<{ message: string; when: string; workspaceId?: string }>;
+    overdue: Array<{ id: string; folderId: string | null; message: string; when: string; workspaceId?: string }>;
+    today: Array<{ id: string; folderId: string | null; message: string; when: string; workspaceId?: string }>;
     upcomingCount: number;
   };
 }
@@ -152,18 +167,28 @@ export async function collectAllWorkspacesDigest(nowMs = Date.now()): Promise<Cr
       openTasksCount: active.length,
       completedTasksCount: done.length,
       openTasks: sortedActive.slice(0, 12).map((t) => ({
+        id: t.id,
+        listId: t.listId ?? null,
         title: t.title,
         listName: t.listId ? listNameById.get(t.listId) ?? "Task list" : "Inbox",
         dueDate: t.dueDate ? toLocalDateKey(t.dueDate) : null,
         overdue: Boolean(t.dueDate && t.dueDate < todayStart),
       })),
       recentlyCompleted: done.slice(0, 6).map((t) => ({
+        id: t.id,
+        listId: t.listId ?? null,
         title: t.title,
         listName: t.listId ? listNameById.get(t.listId) ?? "Task list" : "Inbox",
       })),
       recentNotes: sortedNotes.slice(0, 5).map((n) => ({
+        id: n.id,
+        folderId: n.folderId ?? null,
         title: n.title,
         preview: n.body.replace(/\s+/g, " ").trim().slice(0, 140),
+      })),
+      lists: tables.lists.slice(0, 6).map((l) => ({
+        id: l.id,
+        title: l.title,
       })),
       recentThoughts: sortedThoughts.slice(0, 5).map((th) => th.text.replace(/\s+/g, " ").trim().slice(0, 160)),
       linksCount: tables.links.length,
@@ -189,11 +214,15 @@ export async function collectAllWorkspacesDigest(nowMs = Date.now()): Promise<Cr
     workspaces,
     reminders: {
       overdue: overdueReminders.slice(0, 10).map((r) => ({
+        id: r.id,
+        folderId: r.folderId ?? null,
         message: r.message,
         when: new Date(r.triggerAt).toLocaleString(),
         workspaceId: r.workspaceId,
       })),
       today: todayReminders.slice(0, 10).map((r) => ({
+        id: r.id,
+        folderId: r.folderId ?? null,
         message: r.message,
         when: new Date(r.triggerAt).toLocaleString(),
         workspaceId: r.workspaceId,
@@ -216,7 +245,46 @@ function parseJsonPayload(raw: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-function normalizeTakeaways(raw: unknown): DailyInsightTakeaway[] {
+function extractOptionalRefFields(
+  obj: Record<string, unknown>,
+  workspaces: CrossWorkspaceDigest["workspaces"]
+): Partial<DailyInsightTakeaway> {
+  const rawWsId = typeof obj.workspaceId === "string" ? obj.workspaceId.trim() : "";
+  const rawWsName = typeof obj.workspaceName === "string" ? obj.workspaceName.trim() : "";
+  const matchedWs =
+    workspaces.find((w) => w.id === rawWsId) ??
+    workspaces.find((w) => w.name.toLowerCase() === rawWsName.toLowerCase()) ??
+    null;
+
+  const rawTab = typeof obj.targetTab === "string" ? obj.targetTab.trim() : "";
+  const targetTab = rawTab && VALID_TABS.has(rawTab) ? rawTab : null;
+  const folderId = typeof obj.folderId === "string" && obj.folderId.trim() ? obj.folderId.trim() : null;
+  const listId = typeof obj.listId === "string" && obj.listId.trim() ? obj.listId.trim() : null;
+  const itemId = typeof obj.itemId === "string" && obj.itemId.trim() ? obj.itemId.trim() : null;
+  const rawItemType = typeof obj.itemType === "string" ? obj.itemType.trim().toLowerCase() : "";
+  const itemType = VALID_ITEM_TYPES.has(rawItemType)
+    ? (rawItemType as DailyInsightTakeaway["itemType"])
+    : null;
+  const rawView = typeof obj.view === "string" ? obj.view.trim().toLowerCase() : "";
+  const view = VALID_REMINDER_VIEWS.has(rawView)
+    ? (rawView as DailyInsightTakeaway["view"])
+    : null;
+
+  return {
+    workspaceId: matchedWs?.id ?? (rawWsId || null),
+    ...(targetTab ? { targetTab } : {}),
+    ...(folderId ? { folderId } : {}),
+    ...(listId ? { listId } : {}),
+    ...(itemId ? { itemId } : {}),
+    ...(itemType ? { itemType } : {}),
+    ...(view ? { view } : {}),
+  };
+}
+
+function normalizeTakeaways(
+  raw: unknown,
+  workspaces: CrossWorkspaceDigest["workspaces"]
+): DailyInsightTakeaway[] {
   if (!Array.isArray(raw)) return [];
   return raw
     .map((item) => {
@@ -226,10 +294,12 @@ function normalizeTakeaways(raw: unknown): DailyInsightTakeaway[] {
       const detail = String(obj.detail ?? "").trim();
       const workspaceName = String(obj.workspaceName ?? "All workspaces").trim();
       if (!title && !detail) return null;
+      const refs = extractOptionalRefFields(obj, workspaces);
       return {
         title: title || "Workspace highlight",
         detail,
         workspaceName: workspaceName || "All workspaces",
+        ...refs,
       };
     })
     .filter((x): x is DailyInsightTakeaway => x !== null)
@@ -261,8 +331,10 @@ function normalizeActions(
       const rawUrgency = typeof obj.urgency === "string" ? obj.urgency.trim().toLowerCase() : "today";
       const urgency: DailyInsightAction["urgency"] =
         rawUrgency === "now" || rawUrgency === "soon" ? rawUrgency : "today";
+      const refs = extractOptionalRefFields(obj, workspaces);
 
       return {
+        ...refs,
         action,
         reason,
         workspaceId: matchedWs?.id ?? (rawWsId || null),
@@ -328,9 +400,9 @@ export async function generateDailyInsights(options?: {
         "Generate today's 10:00 AM Daily Insights JSON from this cross-workspace digest.",
         "Return strict JSON ONLY with keys:",
         `- "headline": string (1 concise sentence summarizing focus across workspaces)`,
-        `- "keyTakeaways": array of 3-5 { "title": string, "detail": string, "workspaceName": string }`,
-        `- "doRightNow": array of 3-5 { "action": string, "reason": string, "workspaceId": string|null, "workspaceName": string, "targetTab": "Task lists"|"Reminders"|"Notes"|"Links"|"Clipboard"|"Media", "urgency": "now"|"today"|"soon" }`,
-        "Only reference real tasks, reminders, notes, thoughts, and workspaces from the digest.",
+        `- "keyTakeaways": array of 3-5 { "title": string, "detail": string, "workspaceId": string|null, "workspaceName": string, "targetTab": "Task lists"|"Lists"|"Reminders"|"Notes"|"Links"|"Clipboard"|"Media", "listId": string|null, "folderId": string|null, "itemId": string|null, "itemType": "task"|"task_list"|"list"|"note"|"link"|"reminder"|"media"|null, "view": "today"|"overdue"|null }`,
+        `- "doRightNow": array of 3-5 { "action": string, "reason": string, "workspaceId": string|null, "workspaceName": string, "targetTab": "Task lists"|"Lists"|"Reminders"|"Notes"|"Links"|"Clipboard"|"Media", "listId": string|null, "folderId": string|null, "itemId": string|null, "itemType": "task"|"task_list"|"list"|"note"|"link"|"reminder"|"media"|null, "view": "today"|"overdue"|null, "urgency": "now"|"today"|"soon" }`,
+        "Only reference real tasks, lists, reminders, notes, thoughts, and workspaces from the digest and copy their exact ids (id, listId, folderId) when targeting an item.",
         "",
         JSON.stringify(digest),
       ].join("\n");
@@ -381,11 +453,17 @@ export async function generateDailyInsights(options?: {
       modelLabel = data.model || "gemini-4-hydrogen";
     }
 
+    const headlineRefObj =
+      rawReport.headlineRef && typeof rawReport.headlineRef === "object"
+        ? extractOptionalRefFields(rawReport.headlineRef as Record<string, unknown>, digest.workspaces)
+        : null;
+
     const report: DailyInsightReport = {
       id: `insight_${win.cycleKey}`,
       cycleKey: win.cycleKey,
       headline: String(rawReport.headline ?? "Daily overview across your workspaces.").trim(),
-      keyTakeaways: normalizeTakeaways(rawReport.keyTakeaways),
+      ...(headlineRefObj ? { headlineRef: headlineRefObj } : {}),
+      keyTakeaways: normalizeTakeaways(rawReport.keyTakeaways, digest.workspaces),
       doRightNow: normalizeActions(rawReport.doRightNow, digest.workspaces),
       stats: digest.stats,
       provider: providerLabel,

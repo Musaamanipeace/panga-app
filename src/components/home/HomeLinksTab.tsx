@@ -19,13 +19,20 @@ import FolderTree from "./FolderTree";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
-export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: string | null }) {
+export default function HomeLinksTab({
+  initialFolderId,
+  initialLinkId,
+}: {
+  initialFolderId?: string | null;
+  initialLinkId?: string | null;
+}) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [folders, setFolders] = useState<LinkFolder[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
   const [selType, setSelType] = useState<"folder" | "link" | null>(null);
   const [selId, setSelId] = useState<string | null>(null);
+  const [highlightedLinkId, setHighlightedLinkId] = useState<string | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -102,15 +109,30 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
     return () => window.removeEventListener("keydown", onKey);
   }, [showAddForm]);
 
-  // A search result for a folder selects it directly.
+  // A search result or reference link for a folder/link selects it directly.
   useEffect(() => {
+    if (initialLinkId) {
+      const targetLink = links.find((l) => l.id === initialLinkId);
+      if (targetLink) {
+        if (targetLink.folderId) {
+          setSelType("folder");
+          setSelId(targetLink.folderId);
+        } else {
+          setSelType(null);
+          setSelId(null);
+        }
+        setHighlightedLinkId(targetLink.id);
+        return;
+      }
+    }
     if (!initialFolderId) return;
     const target = folders.find((f) => f.id === initialFolderId);
     if (target) {
       setSelType("folder");
       setSelId(target.id);
+      setHighlightedLinkId(null);
     }
-  }, [initialFolderId, folders]);
+  }, [initialFolderId, initialLinkId, folders, links]);
 
   const currentFolder = useMemo(() => folders.find((f) => f.id === selId) ?? null, [folders, selId]);
   const currentLink = useMemo(() => links.find((l) => l.id === selId) ?? null, [links, selId]);
@@ -355,7 +377,11 @@ export default function HomeLinksTab({ initialFolderId }: { initialFolderId?: st
         ) : (
           <ul className="item-list" style={sx.linkList}>
             {filtered.map((link) => (
-              <li key={link.id} className="item" style={sx.linkItem}>
+              <li
+                key={link.id}
+                className={`item${highlightedLinkId === link.id ? " link-row-highlight" : ""}`}
+                style={sx.linkItem}
+              >
                 <div style={sx.linkHeader}>
                   <div style={sx.linkTitleWrap}>
                     <a

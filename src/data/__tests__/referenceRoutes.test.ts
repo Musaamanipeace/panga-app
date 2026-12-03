@@ -1,0 +1,223 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetGuestSession } from "../../auth/session";
+import { createLink } from "../links";
+import { createNote } from "../notes";
+import { createReminder } from "../reminders";
+import {
+  buildHomeReferenceRoute,
+  extractReferenceSegments,
+  loadReferenceIndex,
+  navigateToReference,
+  resolveReferenceTargetFromIndex,
+} from "../referenceRoutes";
+import { createTaskList } from "../taskLists";
+import { createTask } from "../tasks";
+import { createWorkspace, getActiveWorkspaceId, switchWorkspace } from "../workspaces";
+import { DEFAULT_WORKSPACE_ID } from "../workspaceState";
+
+describe("referenceRoutes canonical deep-link resolver & mention matcher", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    await resetGuestSession();
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+  });
+
+  it("builds canonical routes for Reminders view presets, tasks, notes, links, lists, and media", () => {
+    expect(buildHomeReferenceRoute({ targetTab: "Reminders", view: "today" })).toBe(
+      "/home?tab=Reminders&view=today"
+    );
+    expect(buildHomeReferenceRoute({ targetTab: "Reminders", view: "overdue" })).toBe(
+      "/home?tab=Reminders&view=overdue"
+    );
+    expect(
+      buildHomeReferenceRoute({
+        targetTab: "Task lists",
+        listId: "l1",
+        taskId: "t1",
+      })
+    ).toBe("/home?tab=Task+lists&list=l1&task=t1");
+    expect(
+      buildHomeReferenceRoute({
+        itemType: "note",
+        itemId: "n1",
+        folderId: "nf1",
+      })
+    ).toBe("/home?tab=Notes&folder=nf1&note=n1");
+    expect(
+      buildHomeReferenceRoute({
+        itemType: "link",
+        itemId: "lk1",
+        folderId: "lf1",
+      })
+    ).toBe("/home?tab=Links&folder=lf1&link=lk1");
+    expect(
+      buildHomeReferenceRoute({
+        itemType: "list",
+        itemId: "sl1",
+      })
+    ).toBe("/home?tab=Lists&list=sl1");
+    expect(
+      buildHomeReferenceRoute({
+        itemType: "media",
+        itemId: "m1",
+      })
+    ).toBe("/home?tab=Media&media=m1");
+  });
+
+  it("indexes cross-workspace items, resolves exact IDs or phrase hints, and handles deleted items gracefully", async () => {
+    const devWs = await createWorkspace("DevWork");
+    const devList = await createTaskList({ title: "Sprint Board" });
+    const devTask = await createTask({ listId: devList.id, title: "Deploy billing webhook" });
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+
+    const mainNote = await createNote({ folderId: null, title: "Quarterly roadmap", body: "Key milestones" });
+    const overdueRem = await createReminder({
+      message: "Submit tax receipts",
+      triggerAt: Date.now() - 2 * 86_400_000,
+      timed: false,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+
+    const index = await loadReferenceIndex();
+
+    // 1. Explicit ID resolution selects exact workspace, parent list, and task ID.
+    const explicitTask = resolveReferenceTargetFromIndex(index, {
+      itemType: "task",
+      itemId: devTask.id,
+      text: "Deploy billing webhook",
+    });
+    expect(explicitTask.workspaceId).toBe(devWs.id);
+    expect(explicitTask.listId).toBe(devList.id);
+    expect(explicitTask.taskId).toBe(devTask.id);
+
+    // 2. Fallback prose resolution matches task across workspace without itemId.
+    const matchedFromProse = resolveReferenceTargetFromIndex(index, {
+      workspaceName: "DevWork",
+      text: "Finish Deploy billing webhook today",
+    });
+    expect(matchedFromProse.workspaceId).toBe(devWs.id);
+    expect(matchedFromProse.taskId).toBe(devTask.id);
+    expect(matchedFromProse.listId).toBe(devList.id);
+
+    // 3. Stale/deleted item ID reports missingItemLabel while preserving fallback route.
+    const deleted = resolveReferenceTargetFromIndex(index, {
+      workspaceId: devWs.id,
+      targetTab: "Notes",
+      itemType: "note",
+      itemId: "deleted-note-id",
+      text: "Old vanished note",
+    });
+    expect(deleted.missingItemLabel).toBe("Old vanished note");
+    expect(deleted.targetTab).toBe("Notes");
+    expect(deleted.workspaceId).toBe(devWs.id);
+
+    // 4. Contextual reminder phrase selects Today / Overdue filter.
+    const overdueHint = resolveReferenceTargetFromIndex(index, {
+      text: "Handle your Overdue reminders right away",
+    });
+    expect(overdueHint.targetTab).toBe("Reminders");
+    expect(overdueHint.view).toBe("overdue");
+
+    // 5. Explicit reminder entity keeps reminderId + overdue view.
+    const explicitRem = resolveReferenceTargetFromIndex(index, {
+      itemType: "reminder",
+      itemId: overdueRem.id,
+    });
+    expect(explicitRem.targetTab).toBe("Reminders");
+    expect(explicitRem.view).toBe("overdue");
+    expect(explicitRem.reminderId).toBe(overdueRem.id);
+
+    // 6. Explicit note resolves to Notes + noteId.
+    const explicitNote = resolveReferenceTargetFromIndex(index, {
+      itemType: "note",
+      itemId: mainNote.id,
+    });
+    expect(explicitNote.targetTab).toBe("Notes");
+    expect(explicitNote.noteId).toBe(mainNote.id);
+  });
+
+  it("extracts [[ref:...]] tokens, tab phrases, and whole-word entity mentions while preferring the active workspace", async () => {
+    const wsA = await createWorkspace("Alpha");
+    const listA = await createTaskList({ title: "Ops" });
+    const sharedTaskA = await createTask({ listId: listA.id, title: "Audit API keys" });
+
+    const wsB = await createWorkspace("Beta");
+    const listB = await createTaskList({ title: "Security" });
+    const sharedTaskB = await createTask({ listId: listB.id, title: "Audit API keys" });
+    const uniqueLink = await createLink({ folderId: null, title: "Design Tokens Guide", url: "https://example.com/tokens" });
+    // Short stopword task should NOT become an accidental inline match.
+    await createTask({ listId: listB.id, title: "note" });
+
+    await switchWorkspace(wsA.id);
+    const index = await loadReferenceIndex();
+
+    const segments = extractReferenceSegments(
+      `Check [[ref:task:${sharedTaskB.id}|Beta Audit]] or Audit API keys, review Design Tokens Guide and Overdue reminders, then keep a note.`,
+      index,
+      wsA.id
+    );
+
+    const refs = segments.filter((s): s is Extract<typeof s, { kind: "ref" }> => s.kind === "ref");
+    expect(refs.map((r) => r.label)).toEqual([
+      "Beta Audit",
+      "Audit API keys",
+      "Design Tokens Guide",
+      "Overdue reminders",
+    ]);
+
+    // Explicit [[ref:...]] pointed to Beta's task, while unannotated mention preferred active Alpha workspace.
+    expect(refs[0].target.taskId).toBe(sharedTaskB.id);
+    expect(refs[0].target.workspaceId).toBe(wsB.id);
+    expect(refs[1].target.taskId).toBe(sharedTaskA.id);
+    expect(refs[1].target.workspaceId).toBe(wsA.id);
+    expect(refs[2].target.linkId).toBe(uniqueLink.id);
+    expect(refs[3].target).toEqual({ targetTab: "Reminders", view: "overdue" });
+  });
+
+  it("navigateToReference switches workspace before navigating and handles open_workspaces & open_thoughts events", async () => {
+    const ws = await createWorkspace("ClientX");
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+    expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+
+    const navigate = vi.fn();
+    const before = vi.fn();
+
+    await navigateToReference(
+      {
+        workspaceId: ws.id,
+        targetTab: "Task lists",
+        listId: "l1",
+        taskId: "t1",
+      },
+      navigate,
+      { onBeforeNavigate: before }
+    );
+    expect(getActiveWorkspaceId()).toBe(ws.id);
+    expect(before).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith("/home?tab=Task+lists&list=l1&task=t1");
+
+    const openWsSpy = vi.fn();
+    window.addEventListener("panga-open-workspaces", openWsSpy);
+    const wsRes = await navigateToReference({ action: "open_workspaces" }, navigate);
+    expect(wsRes).toBe("opened_workspaces");
+    expect(openWsSpy).toHaveBeenCalledTimes(1);
+    window.removeEventListener("panga-open-workspaces", openWsSpy);
+
+    const openThoughtsSpy = vi.fn();
+    window.addEventListener("panga-open-thoughts", openThoughtsSpy);
+    const thRes = await navigateToReference(
+      { action: "open_thoughts", workspaceId: DEFAULT_WORKSPACE_ID },
+      navigate
+    );
+    expect(thRes).toBe("opened_thoughts");
+    expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+    expect(openThoughtsSpy).toHaveBeenCalledTimes(1);
+    window.removeEventListener("panga-open-thoughts", openThoughtsSpy);
+  });
+});

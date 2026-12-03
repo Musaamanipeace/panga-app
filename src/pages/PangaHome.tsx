@@ -24,11 +24,14 @@ export default function PangaHome() {
   const navigate = useNavigate();
   const raw = params.get("tab");
   const tab: HomeTabId = HOME_TABS.some((t) => t.id === raw) ? (raw as HomeTabId) : "Task lists";
-  // Optional folder/list/item selection from header search or quick shortcuts.
+  // Optional folder/list/item/view selection from header search, shortcuts, or reference routes.
   const folderId = params.get("folder") ?? null;
   const listId = params.get("list") ?? null;
+  const taskId = params.get("task") ?? null;
   const noteId = params.get("note") ?? null;
+  const linkId = params.get("link") ?? null;
   const reminderId = params.get("reminder") ?? null;
+  const viewParam = params.get("view") ?? null;
   const mediaId = params.get("media") ?? null;
   const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
   const sync = useSyncIndicator();
@@ -176,11 +179,17 @@ export default function PangaHome() {
       </nav>
 
       <section className="pg-card sweep-on-mount" key={tab}>
-        {tab === "Task lists" && <TaskListsHome initialFolderId={folderId} initialListId={listId} />}
+        {tab === "Task lists" && <TaskListsHome initialFolderId={folderId} initialListId={listId} initialTaskId={taskId} />}
         {tab === "Lists" && <ListsHome initialListId={listId} />}
-        {tab === "Links" && <HomeLinksTab initialFolderId={folderId} />}
+        {tab === "Links" && <HomeLinksTab initialFolderId={folderId} initialLinkId={linkId} />}
         {tab === "Notes" && <NotesPanel initialFolderId={folderId} initialNoteId={noteId} />}
-        {tab === "Reminders" && <HomeRemindersTab initialFolderId={folderId} initialReminderId={reminderId} />}
+        {tab === "Reminders" && (
+          <HomeRemindersTab
+            initialFolderId={folderId}
+            initialReminderId={reminderId}
+            initialView={viewParam}
+          />
+        )}
         {tab === "Clipboard" && <ClipboardPanel />}
         {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} />}
         {tab === "Daily insights" && <HomeDailyInsightsTab />}

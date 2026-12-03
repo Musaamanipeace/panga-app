@@ -1839,16 +1839,86 @@ body { background: var(--color-page); color: var(--color-text); }
   border-radius: 12px;
   background: var(--color-bg-subtle);
   min-width: 0;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+}
+.insights-stat-button {
+  min-height: 44px;
+  cursor: pointer;
+  transition:
+    border-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    background-color 150ms cubic-bezier(0.16, 1, 0.3, 1),
+    transform 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.insights-stat-button:hover {
+  border-color: var(--color-accent-primary);
+  background: var(--color-tint);
+}
+.insights-stat-button:active {
+  transform: translateY(1px);
+}
+.insights-stat-button:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: 2px;
+}
+.insights-stat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
 }
 .insights-stat-label {
   font-size: 12px;
   color: var(--color-text-muted);
+}
+.insights-stat-arrow {
+  font-size: 13px;
+  color: var(--color-text-muted);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), color 150ms;
+}
+.insights-stat-button:hover .insights-stat-arrow {
+  transform: translateX(2px);
+  color: var(--color-text);
 }
 .insights-stat-value {
   font-size: 20px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--color-text);
+}
+.ref-inline-link {
+  display: inline;
+  padding: 0 2px;
+  margin: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: color-mix(in srgb, var(--color-accent-primary) 75%, var(--color-text));
+  text-decoration: underline;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+:root[data-theme="dark"] .ref-inline-link {
+  color: color-mix(in srgb, var(--color-accent-primary) 45%, #ffffff);
+}
+.ref-inline-link:hover {
+  background: var(--color-tint);
+}
+.ref-inline-link:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: 1px;
+}
+.tl-task-row-highlight,
+.link-row-highlight {
+  border-color: var(--color-accent-primary) !important;
+  background: var(--color-tint);
+  border-radius: 10px;
 }
 .insights-headline {
   padding: 14px 16px;

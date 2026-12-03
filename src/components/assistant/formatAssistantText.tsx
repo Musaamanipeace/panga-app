@@ -1,6 +1,36 @@
 import type { ReactNode } from "react";
+import type { ReferenceIndex, ReferenceRouteTarget } from "../../data/referenceRoutes";
+import ReferenceText from "../ReferenceText";
 
-function renderInline(text: string, keyPrefix: string): ReactNode[] {
+export interface FormatAssistantOptions {
+  referenceIndex?: ReferenceIndex | null;
+  activeWorkspaceId?: string;
+  onOpenReference?: (target: ReferenceRouteTarget) => void | Promise<void>;
+}
+
+function renderRefAwareSlice(
+  slice: string,
+  key: string,
+  options?: FormatAssistantOptions
+): ReactNode {
+  if (!slice) return slice;
+  if (!options?.onOpenReference) return slice;
+  return (
+    <ReferenceText
+      key={key}
+      text={slice}
+      index={options.referenceIndex}
+      activeWorkspaceId={options.activeWorkspaceId}
+      onOpenReference={options.onOpenReference}
+    />
+  );
+}
+
+function renderInline(
+  text: string,
+  keyPrefix: string,
+  options?: FormatAssistantOptions
+): ReactNode[] {
   const nodes: ReactNode[] = [];
   const pattern = /(`[^`]+`|\*\*[^*]+\*\*)/g;
   let lastIndex = 0;
@@ -9,7 +39,7 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
 
   while ((match = pattern.exec(text)) !== null) {
     if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
+      nodes.push(renderRefAwareSlice(text.slice(lastIndex, match.index), `${keyPrefix}-t-${idx++}`, options));
     }
     const token = match[0];
     if (token.startsWith("`") && token.endsWith("`") && token.length >= 2) {
@@ -19,9 +49,10 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
         </code>
       );
     } else if (token.startsWith("**") && token.endsWith("**") && token.length >= 4) {
+      const inner = token.slice(2, -2);
       nodes.push(
         <strong key={`${keyPrefix}-b-${idx++}`}>
-          {token.slice(2, -2)}
+          {renderRefAwareSlice(inner, `${keyPrefix}-bt-${idx++}`, options)}
         </strong>
       );
     } else {
@@ -31,12 +62,16 @@ function renderInline(text: string, keyPrefix: string): ReactNode[] {
   }
 
   if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+    nodes.push(renderRefAwareSlice(text.slice(lastIndex), `${keyPrefix}-e-${idx++}`, options));
   }
   return nodes;
 }
 
-function renderLinesBlock(block: string, blockIdx: number): ReactNode {
+function renderLinesBlock(
+  block: string,
+  blockIdx: number,
+  options?: FormatAssistantOptions
+): ReactNode {
   const lines = block.split("\n");
   const isUnordered = lines.every((l) => /^\s*[-*]\s+/.test(l));
   if (isUnordered) {
@@ -44,7 +79,7 @@ function renderLinesBlock(block: string, blockIdx: number): ReactNode {
       <ul key={`ul-${blockIdx}`} className="assistant-rich-list">
         {lines.map((line, i) => (
           <li key={`li-${blockIdx}-${i}`}>
-            {renderInline(line.replace(/^\s*[-*]\s+/, ""), `ul-${blockIdx}-${i}`)}
+            {renderInline(line.replace(/^\s*[-*]\s+/, ""), `ul-${blockIdx}-${i}`, options)}
           </li>
         ))}
       </ul>
@@ -57,7 +92,7 @@ function renderLinesBlock(block: string, blockIdx: number): ReactNode {
       <ol key={`ol-${blockIdx}`} className="assistant-rich-list">
         {lines.map((line, i) => (
           <li key={`oli-${blockIdx}-${i}`}>
-            {renderInline(line.replace(/^\s*\d+[.)]\s+/, ""), `ol-${blockIdx}-${i}`)}
+            {renderInline(line.replace(/^\s*\d+[.)]\s+/, ""), `ol-${blockIdx}-${i}`, options)}
           </li>
         ))}
       </ol>
@@ -69,7 +104,7 @@ function renderLinesBlock(block: string, blockIdx: number): ReactNode {
       {lines.map((line, i) => (
         <span key={`ln-${blockIdx}-${i}`}>
           {i > 0 && <br />}
-          {renderInline(line, `p-${blockIdx}-${i}`)}
+          {renderInline(line, `p-${blockIdx}-${i}`, options)}
         </span>
       ))}
     </p>
@@ -77,10 +112,13 @@ function renderLinesBlock(block: string, blockIdx: number): ReactNode {
 }
 
 /**
- * Safe lightweight formatter producing React elements (paragraphs, lists, bold, inline & fenced code).
- * Zero HTML injection / zero extra dependencies.
+ * Safe lightweight formatter producing React elements (paragraphs, lists, bold, inline & fenced code)
+ * with optional clickable item/tab reference links. Zero HTML injection / zero extra dependencies.
  */
-export function formatAssistantText(raw: string): ReactNode {
+export function formatAssistantText(
+  raw: string,
+  options?: FormatAssistantOptions
+): ReactNode {
   const text = raw.replace(/\r\n?/g, "\n").trim();
   if (!text) return null;
 
@@ -115,7 +153,7 @@ export function formatAssistantText(raw: string): ReactNode {
           .split(/\n{2,}/)
           .map((b) => b.trim())
           .filter(Boolean);
-        return blocks.map((block) => renderLinesBlock(block, keyCounter++));
+        return blocks.map((block) => renderLinesBlock(block, keyCounter++, options));
       })}
     </div>
   );

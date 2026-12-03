@@ -1,4 +1,5 @@
 import type { Message } from "../../data/conversations";
+import type { ReferenceIndex, ReferenceRouteTarget } from "../../data/referenceRoutes";
 import { formatAssistantText } from "./formatAssistantText";
 import MessageActions from "./MessageActions";
 import PlanCard from "./PlanCard";
@@ -11,6 +12,9 @@ interface Props {
   toolStepsByMessage: Record<string, string>;
   approvals: PendingApproval[];
   composing: boolean;
+  referenceIndex?: ReferenceIndex | null;
+  activeWorkspaceId?: string;
+  onOpenReference?: (target: ReferenceRouteTarget) => void | Promise<void>;
   onRetryMessage: (message: Message) => void;
   onEditFailedMessage: (message: Message) => void;
   onRegenerateFromMessage: (message: Message) => void;
@@ -75,6 +79,9 @@ export default function MessageList({
   toolStepsByMessage,
   approvals,
   composing,
+  referenceIndex,
+  activeWorkspaceId,
+  onOpenReference,
   onRetryMessage,
   onEditFailedMessage,
   onRegenerateFromMessage,
@@ -130,7 +137,14 @@ export default function MessageList({
               )}
 
               <div className="assistant-message-body">
-                {m.role === "assistant" ? formatAssistantText(m.text) : m.text}
+                {m.role === "assistant"
+                  ? formatAssistantText(
+                      m.text,
+                      onOpenReference
+                        ? { referenceIndex, activeWorkspaceId, onOpenReference }
+                        : undefined
+                    )
+                  : m.text}
               </div>
 
               {m.role === "assistant" && (

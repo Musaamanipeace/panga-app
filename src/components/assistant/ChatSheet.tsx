@@ -17,7 +17,17 @@ import {
   runAgentTurn,
 } from "../../ai/agent";
 import { getAssistantAutonomy } from "../../data/accountSettings";
-import { formatWorkspaceLabel, getActiveWorkspace } from "../../data/workspaces";
+import {
+  formatWorkspaceLabel,
+  getActiveWorkspace,
+  getActiveWorkspaceId,
+} from "../../data/workspaces";
+import {
+  loadReferenceIndex,
+  navigateToReference,
+  type ReferenceIndex,
+  type ReferenceRouteTarget,
+} from "../../data/referenceRoutes";
 import { newId } from "../../data/utils";
 import { showToast, useAsync } from "../ui";
 import Composer from "./Composer";
@@ -59,6 +69,8 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
   const [error, setError] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [viewportStyle, setViewportStyle] = useState<{ height?: string; top?: string }>({});
+  const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
+  const [activeWsId, setActiveWsId] = useState<string>(() => getActiveWorkspaceId());
 
   const sheetRef = useRef<HTMLDivElement>(null);
   const composerInputRef = useRef<HTMLInputElement>(null);
@@ -79,6 +91,25 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
   useEffect(() => {
     pruneExpiredConversations();
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    const refreshIndex = () => {
+      setActiveWsId(getActiveWorkspaceId());
+      void loadReferenceIndex().then((idx) => {
+        if (!cancelled) setRefIndex(idx);
+      });
+    };
+    refreshIndex();
+    window.addEventListener("panga-data-updated", refreshIndex);
+    window.addEventListener("panga-workspace-switched", refreshIndex);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("panga-data-updated", refreshIndex);
+      window.removeEventListener("panga-workspace-switched", refreshIndex);
+    };
+  }, [open, messages.data]);
 
   useEffect(() => {
     window.dispatchEvent(
@@ -149,6 +180,21 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     setDragOffsetY(0);
     onOpenChange(false);
   }, [onOpenChange]);
+
+  const handleOpenReference = useCallback(
+    async (target: ReferenceRouteTarget) => {
+      if (target.missingItemLabel) {
+        showToast(
+          `"${target.missingItemLabel}" is no longer available — opening ${target.targetTab ?? "home"}.`,
+          "info"
+        );
+      }
+      await navigateToReference(target, navigate, {
+        onBeforeNavigate: closeSheet,
+      });
+    },
+    [navigate, closeSheet]
+  );
 
   // Focus trap + Escape + restore focus on close.
   useEffect(() => {
@@ -653,6 +699,9 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
                 toolStepsByMessage={toolStepsByMessage}
                 approvals={approvals}
                 composing={composing}
+                referenceIndex={refIndex}
+                activeWorkspaceId={activeWsId}
+                onOpenReference={handleOpenReference}
                 onRetryMessage={(m) => void sendMessage(m.text, m.id)}
                 onEditFailedMessage={editFailedMessage}
                 onRegenerateFromMessage={handleRegenerateFromMessage}

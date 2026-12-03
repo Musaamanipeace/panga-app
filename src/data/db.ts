@@ -488,13 +488,33 @@ export interface ThoughtEntry {
   updatedAt: number;
 }
 
-export interface DailyInsightTakeaway {
+export type DailyInsightItemType =
+  | "task"
+  | "task_list"
+  | "list"
+  | "note"
+  | "link"
+  | "reminder"
+  | "media"
+  | "thought";
+
+export interface DailyInsightReferenceFields {
+  workspaceId?: string | null;
+  targetTab?: string | null;
+  folderId?: string | null;
+  listId?: string | null;
+  itemId?: string | null;
+  itemType?: DailyInsightItemType | null;
+  view?: "today" | "overdue" | "upcoming" | "all" | null;
+}
+
+export interface DailyInsightTakeaway extends DailyInsightReferenceFields {
   title: string;
   detail: string;
   workspaceName: string;
 }
 
-export interface DailyInsightAction {
+export interface DailyInsightAction extends DailyInsightReferenceFields {
   action: string;
   reason: string;
   workspaceId: string | null;
@@ -517,6 +537,7 @@ export interface DailyInsightReport {
   id: string;
   cycleKey: string;
   headline: string;
+  headlineRef?: DailyInsightReferenceFields | null;
   keyTakeaways: DailyInsightTakeaway[];
   doRightNow: DailyInsightAction[];
   stats: DailyInsightStats;

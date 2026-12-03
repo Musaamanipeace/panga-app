@@ -61,10 +61,12 @@ function formatTaskNodeForCopy(node: TaskNode): string {
 /** Flat task lists: lists and their checklist items, no folder tree. */
 export default function TaskListsHome({
   initialListId,
+  initialTaskId,
 }: {
   /** Legacy search deep links may still pass a folder id; folders no longer exist here. */
   initialFolderId?: string | null;
   initialListId?: string | null;
+  initialTaskId?: string | null;
 }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -80,16 +82,34 @@ export default function TaskListsHome({
   }, [reload]);
 
   const [selId, setSelId] = useState<string | null>(null);
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
 
-  // Search results select a list directly.
+  // Search results or reference links select a list / highlight a specific task directly.
   useEffect(() => {
-    if (!data || !initialListId) return;
-    if (data.lists.some((l) => l.id === initialListId)) setSelId(initialListId);
-  }, [data, initialListId]);
+    if (!data) return;
+    if (initialTaskId) {
+      const targetTask = data.tasks.find((t) => t.id === initialTaskId);
+      if (targetTask) {
+        if (targetTask.listId && data.lists.some((l) => l.id === targetTask.listId)) {
+          setSelId(targetTask.listId);
+        } else if (initialListId && data.lists.some((l) => l.id === initialListId)) {
+          setSelId(initialListId);
+        } else if (data.lists[0]) {
+          setSelId(data.lists[0].id);
+        }
+        setHighlightedTaskId(targetTask.id);
+        return;
+      }
+    }
+    if (initialListId && data.lists.some((l) => l.id === initialListId)) {
+      setSelId(initialListId);
+      setHighlightedTaskId(null);
+    }
+  }, [data, initialListId, initialTaskId]);
 
   const lists: TaskList[] = data?.lists ?? [];
   const allTasks: Task[] = data?.tasks ?? [];
@@ -324,7 +344,7 @@ export default function TaskListsHome({
                 </button>
               </div>
             </header>
-            <TaskTree listId={list.id} onChanged={reload} />
+            <TaskTree listId={list.id} highlightedTaskId={highlightedTaskId} onChanged={reload} />
           </>
         )}
       </section>
@@ -332,7 +352,15 @@ export default function TaskListsHome({
   );
 }
 
-function TaskTree({ listId, onChanged }: { listId: string; onChanged: () => void | Promise<unknown> }) {
+function TaskTree({
+  listId,
+  highlightedTaskId,
+  onChanged,
+}: {
+  listId: string;
+  highlightedTaskId?: string | null;
+  onChanged: () => void | Promise<unknown>;
+}) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const { data, error, loading, reload } = useAsync(async () => getTaskTree(listId), [listId]);
@@ -415,6 +443,7 @@ function TaskTree({ listId, onChanged }: { listId: string; onChanged: () => void
             <TaskTreeNode
               key={node.task.id}
               node={node}
+              highlightedTaskId={highlightedTaskId}
               onToggle={async (t) => {
                 await toggleTaskCompleted(t.id);
                 await refresh();
@@ -437,14 +466,22 @@ function TaskTree({ listId, onChanged }: { listId: string; onChanged: () => void
   );
 }
 
+function nodeContainsTask(node: TaskNode, targetId: string | null | undefined): boolean {
+  if (!targetId) return false;
+  if (node.task.id === targetId) return true;
+  return node.children.some((c) => nodeContainsTask(c, targetId));
+}
+
 function TaskTreeNode({
   node,
+  highlightedTaskId,
   onToggle,
   onEdit,
   onDelete,
   onAddSubtask,
 }: {
   node: TaskNode;
+  highlightedTaskId?: string | null;
   onToggle: (task: Task) => void | Promise<void>;
   onEdit: (task: Task, next: string) => void | Promise<void>;
   onDelete: (task: Task) => void | Promise<void>;
@@ -453,9 +490,23 @@ function TaskTreeNode({
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const task = node.task;
-  const [open, setOpen] = useState(node.children.length > 0);
+  const isHighlighted = highlightedTaskId === task.id;
+  const [open, setOpen] = useState(() => node.children.length > 0);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(task.title);
+  const rowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (highlightedTaskId && nodeContainsTask(node, highlightedTaskId) && node.children.length > 0) {
+      setOpen(true);
+    }
+  }, [highlightedTaskId, node]);
+
+  useEffect(() => {
+    if (isHighlighted && rowRef.current && typeof rowRef.current.scrollIntoView === "function") {
+      rowRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [isHighlighted]);
 
   function commitEdit() {
     setEditing(false);
@@ -466,7 +517,7 @@ function TaskTreeNode({
 
   return (
     <li className="tl-task">
-      <div className="tl-task-row">
+      <div ref={rowRef} className={`tl-task-row${isHighlighted ? " tl-task-row-highlight" : ""}`}>
         <input
           type="checkbox"
           className="tl-check"
@@ -529,6 +580,7 @@ function TaskTreeNode({
             <TaskTreeNode
               key={child.task.id}
               node={child}
+              highlightedTaskId={highlightedTaskId}
               onToggle={onToggle}
               onEdit={onEdit}
               onDelete={onDelete}

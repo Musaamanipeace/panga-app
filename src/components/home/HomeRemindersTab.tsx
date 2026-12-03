@@ -219,12 +219,21 @@ function emptyStateText(view: ReminderView): string {
   }
 }
 
+function parseReminderView(raw?: string | null): ReminderView | null {
+  if (raw === "today" || raw === "overdue" || raw === "upcoming" || raw === "all") {
+    return raw;
+  }
+  return null;
+}
+
 export default function HomeRemindersTab({
   initialFolderId,
   initialReminderId,
+  initialView,
 }: {
   initialFolderId?: string | null;
   initialReminderId?: string | null;
+  initialView?: string | null;
 }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -281,7 +290,8 @@ export default function HomeRemindersTab({
     };
   }, [reload]);
 
-  const [view, setView] = useState<ReminderView>("today");
+  const validInitialView = parseReminderView(initialView);
+  const [view, setView] = useState<ReminderView>(() => validInitialView ?? "today");
   const [folderFilter, setFolderFilter] = useState<string>("__all__");
   const [selFolderId, setSelFolderId] = useState<string | null>(null);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
@@ -318,7 +328,7 @@ export default function HomeRemindersTab({
     map: new Map(workspaces.map((w) => [w.id, w.name])),
   };
 
-  // Deep link from header Search or Quick links
+  // Deep link from header Search, Quick links, or Daily insights
   useEffect(() => {
     if (initialReminderId) {
       const target = openReminders.find((r) => r.id === initialReminderId);
@@ -330,15 +340,23 @@ export default function HomeRemindersTab({
         return;
       }
     }
+    if (validInitialView) {
+      setView(validInitialView);
+      setHighlightedId(null);
+      if (!initialFolderId) {
+        setFolderFilter("__all__");
+        setSelFolderId(null);
+      }
+    }
     if (initialFolderId) {
       const targetFolder = folders.find((f) => f.id === initialFolderId);
       if (targetFolder) {
         setFolderFilter(targetFolder.id);
         setSelFolderId(targetFolder.id);
-        setView("all");
+        if (!validInitialView) setView("all");
       }
     }
-  }, [initialFolderId, initialReminderId, folders, openReminders]);
+  }, [initialFolderId, initialReminderId, validInitialView, folders, openReminders]);
 
   const resolvedFolderArg =
     folderFilter === "__all__"
