@@ -86,7 +86,7 @@ export async function migrateWorkspaceRemindersToAccount(): Promise<void> {
   try {
     if (!accountDb.isOpen()) await accountDb.open();
 
-    const workspaces = listWorkspaces({ includeArchived: true });
+    const workspaces = listWorkspaces();
     const userId = getSessionUserId();
     const base = userId ? `panga-db-${userId}` : "panga-db-guest";
 

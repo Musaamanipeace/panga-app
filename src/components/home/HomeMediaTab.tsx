@@ -1,20 +1,34 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  collectGlobalWorkspaceSnapshot,
+  deleteMediaItemInWorkspace,
+  isGodWorkspaceMode,
+  loadMediaPreviewBlobInWorkspace,
+  updateMediaItemInWorkspace,
+  uploadMediaItemToDriveInWorkspace,
+  uploadPendingMediaToDriveAcrossWorkspaces,
+} from "../../data/globalWorkspace";
+import {
   createMediaFromFile,
-  deleteMediaItem,
   formatBytes,
   listMediaItems,
-  loadMediaPreviewBlob,
   MEDIA_FILE_ACCEPT,
   readTextBlobPreview,
-  updateMediaItem,
-  uploadMediaItemToDrive,
   uploadPendingMediaToDrive,
   type MediaItem,
   type MediaKind,
 } from "../../data/media";
+import { switchWorkspace } from "../../data/workspaces";
+import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { getDriveAccessToken, googleSignIn, subscribeGoogleAuth, type GoogleAuthState } from "../../sync/googleAuth";
 import { CopyButton, confirmDelete, showToast } from "../ui";
+
+interface ScopedMediaEntry {
+  workspaceId: string;
+  workspaceName: string;
+  isMain: boolean;
+  item: MediaItem;
+}
 
 function formatDuration(sec?: number | null): string {
   if (!sec || !Number.isFinite(sec)) return "";
@@ -23,14 +37,21 @@ function formatDuration(sec?: number | null): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: string | null }) {
-  const [items, setItems] = useState<MediaItem[]>([]);
+export default function HomeMediaTab({
+  initialMediaId,
+  initialView: _initialView,
+}: {
+  initialMediaId?: string | null;
+  initialView?: string | null;
+}) {
+  const [godMode, setGodMode] = useState(false);
+  const [entries, setEntries] = useState<ScopedMediaEntry[]>([]);
   const [filter, setFilter] = useState<"all" | MediaKind>("all");
   const [uploading, setUploading] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [previewUrls, setPreviewUrls] = useState<Record<string, string>>({});
   const [textPreviews, setTextPreviews] = useState<Record<string, { text: string; truncated: boolean }>>({});
-  const [lightboxItem, setLightboxItem] = useState<MediaItem | null>(null);
+  const [lightboxEntry, setLightboxEntry] = useState<ScopedMediaEntry | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
   const [editNotes, setEditNotes] = useState("");
@@ -44,9 +65,39 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
   }, []);
 
   const reload = useCallback(async () => {
+    if (isGodWorkspaceMode()) {
+      const snap = await collectGlobalWorkspaceSnapshot();
+      const next: ScopedMediaEntry[] = [];
+      for (const g of snap.groups) {
+        const sorted = g.tables.mediaItems.slice().sort((a, b) => b.createdAt - a.createdAt);
+        for (const item of sorted) {
+          next.push({
+            workspaceId: g.workspace.id,
+            workspaceName: g.label,
+            isMain: g.isMain,
+            item,
+          });
+        }
+      }
+      setGodMode(true);
+      setEntries(next);
+      return;
+    }
+
     const all = await listMediaItems();
-    setItems(all);
+    const wsId = getActiveWorkspaceId();
+    setGodMode(false);
+    setEntries(
+      all.map((item) => ({
+        workspaceId: wsId,
+        workspaceName: "Main",
+        isMain: true,
+        item,
+      }))
+    );
   }, []);
+
+  const items = useMemo(() => entries.map((e) => e.item), [entries]);
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
@@ -85,9 +136,13 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-workspace-switched", onUpdate);
+    window.addEventListener("panga-workspaces-updated", onUpdate);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-workspace-switched", onUpdate);
+      window.removeEventListener("panga-workspaces-updated", onUpdate);
       window.removeEventListener("panga-context-action", onContextAction);
     };
   }, [reload]);
@@ -97,12 +152,13 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
     let cancelled = false;
     void (async () => {
       const token = await getDriveAccessToken();
-      for (const item of items) {
+      for (const entry of entries) {
+        const { item, workspaceId } = entry;
         if (cancelled) return;
         if (item.kind === "text") {
           if (loadedTextIdsRef.current.has(item.id)) continue;
           try {
-            const loaded = await loadMediaPreviewBlob(item, token);
+            const loaded = await loadMediaPreviewBlobInWorkspace(workspaceId, item, token);
             if (cancelled || !loaded) continue;
             const preview = await readTextBlobPreview(loaded.blob, 60_000);
             if (cancelled) continue;
@@ -115,7 +171,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
         }
         if (urlsRef.current[item.id]) continue;
         try {
-          const loaded = await loadMediaPreviewBlob(item, token);
+          const loaded = await loadMediaPreviewBlobInWorkspace(workspaceId, item, token);
           if (cancelled || !loaded) continue;
           const url = URL.createObjectURL(loaded.blob);
           urlsRef.current[item.id] = url;
@@ -128,7 +184,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
     return () => {
       cancelled = true;
     };
-  }, [items, auth?.hasAccessToken]);
+  }, [entries, auth?.hasAccessToken]);
 
   useEffect(() => {
     return () => {
@@ -140,13 +196,13 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
   }, []);
 
   useEffect(() => {
-    if (!lightboxItem) return;
+    if (!lightboxEntry) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setLightboxItem(null);
+      if (e.key === "Escape") setLightboxEntry(null);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [lightboxItem]);
+  }, [lightboxEntry]);
 
   async function handleFiles(fileList: FileList | null) {
     if (!fileList || fileList.length === 0) return;
@@ -190,7 +246,9 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
         const res = await googleSignIn();
         token = res.accessToken;
       }
-      const { uploaded, failed } = await uploadPendingMediaToDrive(token);
+      const { uploaded, failed } = godMode
+        ? await uploadPendingMediaToDriveAcrossWorkspaces(token)
+        : await uploadPendingMediaToDrive(token);
       await reload();
       if (uploaded > 0) showToast(`Uploaded ${uploaded} media file${uploaded > 1 ? "s" : ""} to Drive.`, "success");
       else if (failed > 0) showToast(`${failed} upload(s) failed — please try again.`, "error");
@@ -202,7 +260,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
     }
   }
 
-  async function handleRetryOne(item: MediaItem) {
+  async function handleRetryOne(entry: ScopedMediaEntry) {
     setUploading(true);
     try {
       let token = await getDriveAccessToken();
@@ -210,9 +268,9 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
         const res = await googleSignIn();
         token = res.accessToken;
       }
-      await uploadMediaItemToDrive(item.id, token);
+      await uploadMediaItemToDriveInWorkspace(entry.workspaceId, entry.item.id, token);
       await reload();
-      showToast(`Uploaded "${item.title}" to Google Drive.`, "success");
+      showToast(`Uploaded "${entry.item.title}" to Google Drive.`, "success");
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Drive upload failed.", "error");
     } finally {
@@ -220,15 +278,19 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
     }
   }
 
-  async function handleSaveEdit(e: React.FormEvent, id: string) {
+  async function handleSaveEdit(e: React.FormEvent, entry: ScopedMediaEntry) {
     e.preventDefault();
     if (!editTitle.trim()) return;
-    await updateMediaItem(id, { title: editTitle.trim(), notes: editNotes.trim() || undefined });
+    await updateMediaItemInWorkspace(entry.workspaceId, entry.item.id, {
+      title: editTitle.trim(),
+      notes: editNotes.trim() || undefined,
+    });
     setEditingId(null);
     await reload();
   }
 
-  async function handleDelete(item: MediaItem) {
+  async function handleDelete(entry: ScopedMediaEntry) {
+    const { item, workspaceId } = entry;
     if (
       !(await confirmDelete({
         kind: "media item",
@@ -255,15 +317,15 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
         return next;
       });
     }
-    await deleteMediaItem(item.id);
-    if (lightboxItem?.id === item.id) setLightboxItem(null);
+    await deleteMediaItemInWorkspace(workspaceId, item.id);
+    if (lightboxEntry?.item.id === item.id) setLightboxEntry(null);
     await reload();
   }
 
-  async function handleDownloadItem(item: MediaItem) {
+  async function handleDownloadItem(entry: ScopedMediaEntry) {
     try {
       const token = await getDriveAccessToken();
-      const loaded = await loadMediaPreviewBlob(item, token);
+      const loaded = await loadMediaPreviewBlobInWorkspace(entry.workspaceId, entry.item, token);
       if (!loaded) {
         showToast("Connect Google Drive to download this file.", "info");
         return;
@@ -271,7 +333,7 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
       const url = URL.createObjectURL(loaded.blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = item.fileName || item.title;
+      a.download = entry.item.fileName || entry.item.title;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -281,14 +343,196 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
     }
   }
 
-  const filtered = useMemo(
-    () => (filter === "all" ? items : items.filter((m) => m.kind === filter)),
-    [items, filter]
+  const filteredEntries = useMemo(
+    () => (filter === "all" ? entries : entries.filter((e) => e.item.kind === filter)),
+    [entries, filter]
   );
+  const groupedEntries = useMemo(() => {
+    if (!godMode) return [];
+    const byWs = new Map<string, { workspaceId: string; workspaceName: string; isMain: boolean; entries: ScopedMediaEntry[] }>();
+    for (const entry of filteredEntries) {
+      let grp = byWs.get(entry.workspaceId);
+      if (!grp) {
+        grp = {
+          workspaceId: entry.workspaceId,
+          workspaceName: entry.workspaceName,
+          isMain: entry.isMain,
+          entries: [],
+        };
+        byWs.set(entry.workspaceId, grp);
+      }
+      grp.entries.push(entry);
+    }
+    return [...byWs.values()];
+  }, [godMode, filteredEntries]);
   const pendingCount = useMemo(
     () => items.filter((m) => m.uploadStatus !== "uploaded").length,
     [items]
   );
+
+  function renderMediaCard(entry: ScopedMediaEntry) {
+    const item = entry.item;
+    const url = previewUrls[item.id];
+    const textPreview = textPreviews[item.id];
+    const isHighlighted = initialMediaId === item.id;
+    const isEditing = editingId === item.id;
+    return (
+      <li
+        key={`${entry.workspaceId}:${item.id}`}
+        className={`media-card${isHighlighted ? " media-card-highlight" : ""}`}
+      >
+        {item.kind === "image" ? (
+          <div className="media-thumb-wrap">
+            {url ? (
+              <button
+                type="button"
+                className="media-thumb-btn clickable"
+                onClick={() => setLightboxEntry(entry)}
+                aria-label={`Preview ${item.title}`}
+              >
+                <img src={url} alt={item.title} className="media-thumb" />
+              </button>
+            ) : (
+              <div className="media-placeholder">
+                {item.driveFileId
+                  ? auth?.hasAccessToken
+                    ? "Loading preview…"
+                    : "Connect Drive to load image"
+                  : "Preview unavailable offline"}
+              </div>
+            )}
+          </div>
+        ) : item.kind === "text" ? (
+          <div className="media-text-wrap">
+            {textPreview ? (
+              <button
+                type="button"
+                className="media-text-btn clickable"
+                onClick={() => setLightboxEntry(entry)}
+                aria-label={`Preview ${item.title}`}
+              >
+                <pre className="media-text-preview">{textPreview.text.slice(0, 600)}</pre>
+              </button>
+            ) : (
+              <div className="media-placeholder">
+                {item.driveFileId
+                  ? auth?.hasAccessToken
+                    ? "Loading text…"
+                    : "Connect Drive to load text file"
+                  : "Text cached pending"}
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="media-audio-wrap">
+            {url ? (
+              <audio controls preload="metadata" src={url} className="media-audio-player" />
+            ) : (
+              <div className="media-placeholder">
+                {item.driveFileId
+                  ? auth?.hasAccessToken
+                    ? "Loading audio…"
+                    : "Connect Drive to play audio"
+                  : "Audio cached pending"}
+              </div>
+            )}
+          </div>
+        )}
+
+        {isEditing ? (
+          <form className="stack" onSubmit={(e) => void handleSaveEdit(e, entry)}>
+            <input
+              autoFocus
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+              aria-label="Media title"
+            />
+            <input
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+              placeholder="Notes (optional)"
+              aria-label="Media notes"
+            />
+            <div className="btn-row">
+              <button type="submit" className="btn-primary btn-small clickable">Save</button>
+              <button type="button" className="btn-secondary btn-small clickable" onClick={() => setEditingId(null)}>Cancel</button>
+            </div>
+          </form>
+        ) : (
+          <div className="media-card-body">
+            <div className="media-card-title">{item.title}</div>
+            <div className="media-card-meta">
+              <span>{item.kind === "audio" ? "Audio" : item.kind === "text" ? "Text" : "Image"}</span>
+              <span>· {formatBytes(item.size)}</span>
+              {item.durationSeconds ? <span>· {formatDuration(item.durationSeconds)}</span> : null}
+              <span>
+                ·{" "}
+                {item.uploadStatus === "uploaded"
+                  ? "On Google Drive"
+                  : item.uploadStatus === "error"
+                    ? "Upload failed"
+                    : "Cached locally"}
+              </span>
+            </div>
+            <div className="media-card-route" title={item.driveRoute}>
+              {item.driveUrl ? (
+                <a href={item.driveUrl} target="_blank" rel="noopener noreferrer" className="pg-link">
+                  {item.driveRoute}
+                </a>
+              ) : (
+                <span>{item.driveRoute}</span>
+              )}
+            </div>
+            {item.uploadError && item.uploadStatus === "error" && (
+              <p className="rem-form-error">{item.uploadError}</p>
+            )}
+            {item.notes && <p className="media-card-notes">{item.notes}</p>}
+          </div>
+        )}
+
+        <div className="media-card-actions">
+          <CopyButton text={item.driveUrl || item.driveRoute} label="Copy route" />
+          {item.kind === "text" && textPreview && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => setLightboxEntry(entry)}
+            >
+              View
+            </button>
+          )}
+          {item.uploadStatus !== "uploaded" && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              disabled={uploading}
+              onClick={() => void handleRetryOne(entry)}
+            >
+              Upload
+            </button>
+          )}
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            onClick={() => {
+              setEditingId(item.id);
+              setEditTitle(item.title);
+              setEditNotes(item.notes ?? "");
+            }}
+          >
+            Edit
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable tl-danger"
+            onClick={() => void handleDelete(entry)}
+          >
+            Delete
+          </button>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <div className="media-tab">
@@ -400,227 +644,89 @@ export default function HomeMediaTab({ initialMediaId }: { initialMediaId?: stri
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {filteredEntries.length === 0 ? (
         <p className="tl-empty tl-empty-pane">
           {items.length === 0
             ? "No files yet. Add an image, sound recording, or text file to save its route here and upload to Drive."
             : `No ${filter} files in this workspace.`}
         </p>
-      ) : (
-        <ul className="media-grid">
-          {filtered.map((item) => {
-            const url = previewUrls[item.id];
-            const textPreview = textPreviews[item.id];
-            const isHighlighted = initialMediaId === item.id;
-            const isEditing = editingId === item.id;
-            return (
-              <li
-                key={item.id}
-                className={`media-card${isHighlighted ? " media-card-highlight" : ""}`}
-              >
-                {item.kind === "image" ? (
-                  <div className="media-thumb-wrap">
-                    {url ? (
-                      <button
-                        type="button"
-                        className="media-thumb-btn clickable"
-                        onClick={() => setLightboxItem(item)}
-                        aria-label={`Preview ${item.title}`}
-                      >
-                        <img src={url} alt={item.title} className="media-thumb" />
-                      </button>
-                    ) : (
-                      <div className="media-placeholder">
-                        {item.driveFileId
-                          ? auth?.hasAccessToken
-                            ? "Loading preview…"
-                            : "Connect Drive to load image"
-                          : "Preview unavailable offline"}
-                      </div>
-                    )}
-                  </div>
-                ) : item.kind === "text" ? (
-                  <div className="media-text-wrap">
-                    {textPreview ? (
-                      <button
-                        type="button"
-                        className="media-text-btn clickable"
-                        onClick={() => setLightboxItem(item)}
-                        aria-label={`Preview ${item.title}`}
-                      >
-                        <pre className="media-text-preview">{textPreview.text.slice(0, 600)}</pre>
-                      </button>
-                    ) : (
-                      <div className="media-placeholder">
-                        {item.driveFileId
-                          ? auth?.hasAccessToken
-                            ? "Loading text…"
-                            : "Connect Drive to load text file"
-                          : "Text cached pending"}
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="media-audio-wrap">
-                    {url ? (
-                      <audio controls preload="metadata" src={url} className="media-audio-player" />
-                    ) : (
-                      <div className="media-placeholder">
-                        {item.driveFileId
-                          ? auth?.hasAccessToken
-                            ? "Loading audio…"
-                            : "Connect Drive to play audio"
-                          : "Audio cached pending"}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {isEditing ? (
-                  <form className="stack" onSubmit={(e) => void handleSaveEdit(e, item.id)}>
-                    <input
-                      autoFocus
-                      value={editTitle}
-                      onChange={(e) => setEditTitle(e.target.value)}
-                      aria-label="Media title"
-                    />
-                    <input
-                      value={editNotes}
-                      onChange={(e) => setEditNotes(e.target.value)}
-                      placeholder="Notes (optional)"
-                      aria-label="Media notes"
-                    />
-                    <div className="btn-row">
-                      <button type="submit" className="btn-primary btn-small clickable">Save</button>
-                      <button type="button" className="btn-secondary btn-small clickable" onClick={() => setEditingId(null)}>Cancel</button>
-                    </div>
-                  </form>
-                ) : (
-                  <div className="media-card-body">
-                    <div className="media-card-title">{item.title}</div>
-                    <div className="media-card-meta">
-                      <span>{item.kind === "audio" ? "Audio" : item.kind === "text" ? "Text" : "Image"}</span>
-                      <span>· {formatBytes(item.size)}</span>
-                      {item.durationSeconds ? <span>· {formatDuration(item.durationSeconds)}</span> : null}
-                      <span>
-                        ·{" "}
-                        {item.uploadStatus === "uploaded"
-                          ? "On Google Drive"
-                          : item.uploadStatus === "error"
-                            ? "Upload failed"
-                            : "Cached locally"}
-                      </span>
-                    </div>
-                    <div className="media-card-route" title={item.driveRoute}>
-                      {item.driveUrl ? (
-                        <a href={item.driveUrl} target="_blank" rel="noopener noreferrer" className="pg-link">
-                          {item.driveRoute}
-                        </a>
-                      ) : (
-                        <span>{item.driveRoute}</span>
-                      )}
-                    </div>
-                    {item.uploadError && item.uploadStatus === "error" && (
-                      <p className="rem-form-error">{item.uploadError}</p>
-                    )}
-                    {item.notes && <p className="media-card-notes">{item.notes}</p>}
-                  </div>
-                )}
-
-                <div className="media-card-actions">
-                  <CopyButton text={item.driveUrl || item.driveRoute} label="Copy route" />
-                  {item.kind === "text" && textPreview && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      onClick={() => setLightboxItem(item)}
-                    >
-                      View
-                    </button>
-                  )}
-                  {item.uploadStatus !== "uploaded" && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      disabled={uploading}
-                      onClick={() => void handleRetryOne(item)}
-                    >
-                      Upload
-                    </button>
-                  )}
+      ) : godMode ? (
+        <div className="god-ws-sections" style={{ marginTop: 12 }}>
+          {groupedEntries.map((g) => (
+            <section key={g.workspaceId} className="god-ws-group" aria-label={`Media in ${g.workspaceName}`}>
+              <header className="god-ws-head">
+                <strong className="god-ws-title">{g.workspaceName}</strong>
+                <span className="god-ws-count">{g.entries.length}</span>
+                {!g.isMain && (
                   <button
                     type="button"
                     className="btn-secondary btn-small clickable"
-                    onClick={() => {
-                      setEditingId(item.id);
-                      setEditTitle(item.title);
-                      setEditNotes(item.notes ?? "");
-                    }}
+                    onClick={() => void switchWorkspace(g.workspaceId)}
                   >
-                    Edit
+                    Open workspace
                   </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable tl-danger"
-                    onClick={() => void handleDelete(item)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            );
-          })}
+                )}
+              </header>
+              <ul className="media-grid">
+                {g.entries.map((entry) => renderMediaCard(entry))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      ) : (
+        <ul className="media-grid">
+          {filteredEntries.map((entry) => renderMediaCard(entry))}
         </ul>
       )}
 
-      {lightboxItem && (
+      {lightboxEntry && (
         <div
           className="confirm-backdrop"
           role="dialog"
           aria-modal="true"
-          aria-label={lightboxItem.title}
-          onClick={() => setLightboxItem(null)}
+          aria-label={lightboxEntry.item.title}
+          onClick={() => setLightboxEntry(null)}
         >
           <div className="confirm-dialog media-lightbox" onClick={(e) => e.stopPropagation()}>
             <div className="panel-head-row">
-              <strong className="panel-head-title">{lightboxItem.title}</strong>
+              <strong className="panel-head-title">{lightboxEntry.item.title}</strong>
               <button
                 type="button"
                 className="modal-close-x clickable"
                 aria-label="Close preview"
-                onClick={() => setLightboxItem(null)}
+                onClick={() => setLightboxEntry(null)}
               >
                 ×
               </button>
             </div>
-            {lightboxItem.kind === "text" ? (
+            {lightboxEntry.item.kind === "text" ? (
               <>
-                {textPreviews[lightboxItem.id]?.truncated && (
+                {textPreviews[lightboxEntry.item.id]?.truncated && (
                   <p className="media-drive-state" style={{ margin: "0 0 6px" }}>
                     Showing first 60,000 characters. Use Download for the full file.
                   </p>
                 )}
                 <pre className="media-lightbox-text">
-                  {textPreviews[lightboxItem.id]?.text ?? "Text preview unavailable offline."}
+                  {textPreviews[lightboxEntry.item.id]?.text ?? "Text preview unavailable offline."}
                 </pre>
               </>
             ) : (
-              previewUrls[lightboxItem.id] && (
-                <img src={previewUrls[lightboxItem.id]} alt={lightboxItem.title} className="media-lightbox-img" />
+              previewUrls[lightboxEntry.item.id] && (
+                <img src={previewUrls[lightboxEntry.item.id]} alt={lightboxEntry.item.title} className="media-lightbox-img" />
               )
             )}
             <div className="panel-foot-row">
-              {lightboxItem.kind === "text" && textPreviews[lightboxItem.id] && (
-                <CopyButton text={textPreviews[lightboxItem.id].text} label="Copy text" />
+              {lightboxEntry.item.kind === "text" && textPreviews[lightboxEntry.item.id] && (
+                <CopyButton text={textPreviews[lightboxEntry.item.id].text} label="Copy text" />
               )}
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
-                onClick={() => void handleDownloadItem(lightboxItem)}
+                onClick={() => void handleDownloadItem(lightboxEntry)}
               >
                 Download
               </button>
-              <button type="button" className="btn-secondary btn-small clickable" onClick={() => setLightboxItem(null)}>
+              <button type="button" className="btn-secondary btn-small clickable" onClick={() => setLightboxEntry(null)}>
                 Close
               </button>
             </div>

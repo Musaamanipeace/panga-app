@@ -1,26 +1,46 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  createTask,
-  deleteTask,
-  getTaskTree,
+  addSubtaskInWorkspace,
+  collectGlobalWorkspaceSnapshot,
+  createTaskInWorkspace,
+  deleteTaskInWorkspace,
+  deleteTaskListInWorkspace,
+  getTaskTreeInWorkspace,
+  isGodWorkspaceMode,
+  renameTaskListInWorkspace,
+  toggleTaskCompletionInWorkspace,
+  updateTaskInWorkspace,
+} from "../../data/globalWorkspace";
+import {
   listAllTasks,
   toggleTaskCompleted,
-  updateTask,
-  addSubtask as dataAddSubtask,
   type Task,
   type TaskNode,
 } from "../../data/tasks";
 import {
   createTaskList,
-  deleteTaskList,
   listTaskLists,
-  renameTaskList,
   type TaskList,
 } from "../../data/taskLists";
+import { switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import { ProofreadTrigger } from "../Proofread";
 import { CopyButton, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+
+interface WorkspaceTaskGroup {
+  workspaceId: string;
+  workspaceName: string;
+  isMain: boolean;
+  lists: TaskList[];
+  tasks: Task[];
+}
+
+interface SelectedListRef {
+  workspaceId: string;
+  listId: string;
+}
 
 function formatTaskTreeLines(nodes: TaskNode[], depth = 0): string[] {
   const lines: string[] = [];
@@ -58,73 +78,138 @@ function formatTaskNodeForCopy(node: TaskNode): string {
   return [node.task.title, ...formatTaskTreeLines(node.children, 1)].join("\n");
 }
 
-/** Flat task lists: lists and their checklist items, no folder tree. */
+/** Flat task lists with Main (Global) cross-workspace God view when other active workspaces exist. */
 export default function TaskListsHome({
   initialListId,
   initialTaskId,
+  initialView,
 }: {
   /** Legacy search deep links may still pass a folder id; folders no longer exist here. */
   initialFolderId?: string | null;
   initialListId?: string | null;
   initialTaskId?: string | null;
+  initialView?: string | null;
 }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
-  const { data, error, loading, reload } = useAsync(async () => {
+
+  const loader = useCallback(async () => {
+    if (isGodWorkspaceMode()) {
+      const snap = await collectGlobalWorkspaceSnapshot();
+      const groups: WorkspaceTaskGroup[] = snap.groups.map((g) => ({
+        workspaceId: g.workspace.id,
+        workspaceName: g.label,
+        isMain: g.isMain,
+        lists: g.tables.taskLists,
+        tasks: g.tables.tasks,
+      }));
+      return { godMode: true, groups };
+    }
     const [lists, tasks] = await Promise.all([listTaskLists(), listAllTasks()]);
-    return { lists, tasks };
+    return {
+      godMode: false,
+      groups: [
+        {
+          workspaceId: getActiveWorkspaceId(),
+          workspaceName: "Main",
+          isMain: true,
+          lists,
+          tasks,
+        },
+      ],
+    };
   }, []);
+
+  const { data, error, loading, reload } = useAsync(loader, [loader]);
 
   useEffect(() => {
     const onUpdate = () => void reload();
     window.addEventListener("panga-data-updated", onUpdate);
-    return () => window.removeEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-workspace-switched", onUpdate);
+    window.addEventListener("panga-workspaces-updated", onUpdate);
+    return () => {
+      window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-workspace-switched", onUpdate);
+      window.removeEventListener("panga-workspaces-updated", onUpdate);
+    };
   }, [reload]);
 
-  const [selId, setSelId] = useState<string | null>(null);
+  const [sel, setSel] = useState<SelectedListRef | null>(null);
+  const [viewAllTasks, setViewAllTasks] = useState<boolean>(() => initialView === "all");
+  const [showCompletedInAll, setShowCompletedInAll] = useState(false);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
+  const [editingAllTaskId, setEditingAllTaskId] = useState<string | null>(null);
+  const [editingAllDraft, setEditingAllDraft] = useState("");
+
+  const godMode = data?.godMode ?? false;
+  const groups: WorkspaceTaskGroup[] = useMemo(() => data?.groups ?? [], [data]);
+  const mainGroup = groups.find((g) => g.isMain) ?? groups[0] ?? null;
+
+  useEffect(() => {
+    if (initialView === "all") {
+      setViewAllTasks(true);
+      setSel(null);
+      setHighlightedTaskId(null);
+    }
+  }, [initialView]);
 
   // Search results or reference links select a list / highlight a specific task directly.
   useEffect(() => {
     if (!data) return;
     if (initialTaskId) {
-      const targetTask = data.tasks.find((t) => t.id === initialTaskId);
-      if (targetTask) {
-        if (targetTask.listId && data.lists.some((l) => l.id === targetTask.listId)) {
-          setSelId(targetTask.listId);
-        } else if (initialListId && data.lists.some((l) => l.id === initialListId)) {
-          setSelId(initialListId);
-        } else if (data.lists[0]) {
-          setSelId(data.lists[0].id);
+      for (const g of data.groups) {
+        const targetTask = g.tasks.find((t) => t.id === initialTaskId);
+        if (targetTask) {
+          setViewAllTasks(false);
+          if (targetTask.listId && g.lists.some((l) => l.id === targetTask.listId)) {
+            setSel({ workspaceId: g.workspaceId, listId: targetTask.listId });
+          } else if (initialListId && g.lists.some((l) => l.id === initialListId)) {
+            setSel({ workspaceId: g.workspaceId, listId: initialListId });
+          } else if (g.lists[0]) {
+            setSel({ workspaceId: g.workspaceId, listId: g.lists[0].id });
+          }
+          setHighlightedTaskId(targetTask.id);
+          return;
         }
-        setHighlightedTaskId(targetTask.id);
-        return;
       }
     }
-    if (initialListId && data.lists.some((l) => l.id === initialListId)) {
-      setSelId(initialListId);
-      setHighlightedTaskId(null);
+    if (initialListId) {
+      for (const g of data.groups) {
+        if (g.lists.some((l) => l.id === initialListId)) {
+          setViewAllTasks(false);
+          setSel({ workspaceId: g.workspaceId, listId: initialListId });
+          setHighlightedTaskId(null);
+          return;
+        }
+      }
     }
   }, [data, initialListId, initialTaskId]);
 
-  const lists: TaskList[] = data?.lists ?? [];
-  const allTasks: Task[] = data?.tasks ?? [];
-
-  const counts = useMemo(() => {
+  const countsByKey = useMemo(() => {
     const map: Record<string, { active: number; completed: number }> = {};
-    for (const t of allTasks) {
-      const key = t.listId ?? "";
-      if (!map[key]) map[key] = { active: 0, completed: 0 };
-      map[key][t.completed ? "completed" : "active"]++;
+    for (const g of groups) {
+      for (const t of g.tasks) {
+        const key = `${g.workspaceId}:${t.listId ?? ""}`;
+        if (!map[key]) map[key] = { active: 0, completed: 0 };
+        map[key][t.completed ? "completed" : "active"]++;
+      }
     }
     return map;
-  }, [allTasks]);
+  }, [groups]);
 
-  const list = lists.find((l) => l.id === selId) ?? null;
+  const totalOpenTasks = useMemo(
+    () => groups.reduce((sum, g) => sum + g.tasks.filter((t) => !t.completed).length, 0),
+    [groups]
+  );
+
+  const selectedGroup = sel ? groups.find((g) => g.workspaceId === sel.workspaceId) ?? null : null;
+  const selectedList = sel && selectedGroup
+    ? selectedGroup.lists.find((l) => l.id === sel.listId) ?? null
+    : null;
 
   async function handleAddList(e: React.FormEvent) {
     e.preventDefault();
@@ -134,29 +219,31 @@ export default function TaskListsHome({
     setNewListTitle("");
     setAdding(false);
     await reload();
-    if (created?.id) setSelId(created.id);
+    if (created?.id) {
+      setViewAllTasks(false);
+      setSel({ workspaceId: getActiveWorkspaceId(), listId: created.id });
+    }
   }
 
-  async function commitRename(id: string) {
+  async function commitRename(workspaceId: string, listId: string) {
     const next = renameDraft.trim();
     setRenaming(null);
     if (!next) return;
-    await renameTaskList(id, next);
+    await renameTaskListInWorkspace(workspaceId, listId, next);
     await reload();
   }
 
-  async function handleDeleteList(id: string) {
-    const lst = lists.find((l) => l.id === id);
-    if (!(await confirmDelete({ kind: "task list", name: lst?.title }))) return;
-    await deleteTaskList(id);
-    if (selId === id) setSelId(null);
+  async function handleDeleteList(workspaceId: string, list: TaskList) {
+    if (!(await confirmDelete({ kind: "task list", name: list.title }))) return;
+    await deleteTaskListInWorkspace(workspaceId, list.id);
+    if (sel?.workspaceId === workspaceId && sel.listId === list.id) setSel(null);
     await reload();
   }
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
     if (action === "add_task") {
-      if (list) {
+      if (selectedList) {
         const input = document.querySelector<HTMLInputElement>('input[aria-label="Add a task"]');
         if (input) {
           focusComposerSync(input, { caretToEnd: true, label: "Task" });
@@ -179,31 +266,45 @@ export default function TaskListsHome({
       return;
     }
     if (action === "copy_list") {
-      if (!list) {
+      if (!selectedList || !selectedGroup) {
         showToast("Select a task list first to copy it.", "info");
         return;
       }
       const md = formatTaskListForCopy(
-        list.title,
-        allTasks.filter((t) => t.listId === list.id)
+        selectedList.title,
+        selectedGroup.tasks.filter((t) => t.listId === selectedList.id)
       );
       void copyToClipboard(md);
       return;
     }
     if (action === "back_to_lists") {
-      if (list) {
-        setSelId(null);
+      if (selectedList || viewAllTasks) {
+        setSel(null);
+        setViewAllTasks(false);
       } else {
         showToast("Already viewing all task lists.", "info");
       }
       return;
     }
     if (action === "tick_next") {
-      const candidates = list
-        ? allTasks.filter((t) => t.listId === list.id && !t.completed)
-        : allTasks.filter((t) => !t.completed);
-      candidates.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
-      const next = candidates[0];
+      if (selectedList && selectedGroup) {
+        const candidates = selectedGroup.tasks
+          .filter((t) => t.listId === selectedList.id && !t.completed)
+          .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+        const next = candidates[0];
+        if (!next) {
+          showToast("No active tasks to tick off.", "info");
+          return;
+        }
+        void toggleTaskCompletionInWorkspace(selectedGroup.workspaceId, next.id).then(async () => {
+          await reload();
+          showToast(`Ticked off: ${next.title}`, "success");
+        });
+        return;
+      }
+      const fallbackTasks = (mainGroup?.tasks ?? []).filter((t) => !t.completed);
+      fallbackTasks.sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+      const next = fallbackTasks[0];
       if (!next) {
         showToast("No active tasks to tick off.", "info");
         return;
@@ -229,8 +330,10 @@ export default function TaskListsHome({
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
   if (loading && !data) return <div className="empty-state">Loading task lists…</div>;
 
+  const totalLists = groups.reduce((s, g) => s + g.lists.length, 0);
+
   return (
-    <div className="tl-home" data-view={list ? "tasks" : "lists"}>
+    <div className="tl-home" data-view={selectedList || (godMode && viewAllTasks) ? "tasks" : "lists"}>
       <section className="tl-lists-pane" aria-label="Task lists">
         <header className="tl-pane-head">
           <h2>Task lists</h2>
@@ -260,20 +363,97 @@ export default function TaskListsHome({
           </form>
         )}
 
-        {lists.length === 0 ? (
+        {godMode && (
+          <ul className="tl-list" style={{ marginBottom: 10 }}>
+            <li>
+              <button
+                type="button"
+                className={`tl-row clickable${viewAllTasks && !sel ? " tl-row-active" : ""}`}
+                aria-current={viewAllTasks && !sel ? "true" : undefined}
+                onClick={() => {
+                  setViewAllTasks(true);
+                  setSel(null);
+                  setHighlightedTaskId(null);
+                }}
+              >
+                <span className="tl-box" aria-hidden="true" />
+                <span className="tl-row-title">All tasks across workspaces</span>
+                <span className="tl-row-meta">{totalOpenTasks} active</span>
+              </button>
+            </li>
+          </ul>
+        )}
+
+        {totalLists === 0 ? (
           <p className="tl-empty">No task lists yet. Use New to create one.</p>
+        ) : godMode ? (
+          <div className="god-ws-sections">
+            {groups.map((g) => (
+              <section key={g.workspaceId} className="god-ws-group" aria-label={`Task lists in ${g.workspaceName}`}>
+                <header className="god-ws-head">
+                  <strong className="god-ws-title">{g.workspaceName}</strong>
+                  <span className="god-ws-count">{g.lists.length}</span>
+                  {!g.isMain && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => void switchWorkspace(g.workspaceId)}
+                    >
+                      Open workspace
+                    </button>
+                  )}
+                </header>
+                {g.lists.length === 0 ? (
+                  <p className="tl-empty">No task lists in this workspace.</p>
+                ) : (
+                  <ul className="tl-list">
+                    {g.lists.map((l) => {
+                      const c = countsByKey[`${g.workspaceId}:${l.id}`] ?? { active: 0, completed: 0 };
+                      const done = c.active === 0 && c.completed > 0;
+                      const isActive = sel?.workspaceId === g.workspaceId && sel.listId === l.id;
+                      return (
+                        <li key={l.id}>
+                          <button
+                            type="button"
+                            className={`tl-row clickable${isActive ? " tl-row-active" : ""}`}
+                            aria-current={isActive ? "true" : undefined}
+                            onClick={() => {
+                              setViewAllTasks(false);
+                              setSel({ workspaceId: g.workspaceId, listId: l.id });
+                              setHighlightedTaskId(null);
+                            }}
+                          >
+                            <span className={`tl-box${done ? " tl-box-done" : ""}`} aria-hidden="true" />
+                            <span className="tl-row-title">{l.title}</span>
+                            <span className="tl-row-meta">
+                              {c.active} active{c.completed > 0 ? ` · ${c.completed} done` : ""}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
         ) : (
           <ul className="tl-list">
-            {lists.map((l) => {
-              const c = counts[l.id] ?? { active: 0, completed: 0 };
+            {(mainGroup?.lists ?? []).map((l) => {
+              const wsId = mainGroup?.workspaceId ?? getActiveWorkspaceId();
+              const c = countsByKey[`${wsId}:${l.id}`] ?? { active: 0, completed: 0 };
               const done = c.active === 0 && c.completed > 0;
+              const isActive = sel?.workspaceId === wsId && sel.listId === l.id;
               return (
                 <li key={l.id}>
                   <button
                     type="button"
-                    className={`tl-row clickable${l.id === selId ? " tl-row-active" : ""}`}
-                    aria-current={l.id === selId ? "true" : undefined}
-                    onClick={() => setSelId(l.id)}
+                    className={`tl-row clickable${isActive ? " tl-row-active" : ""}`}
+                    aria-current={isActive ? "true" : undefined}
+                    onClick={() => {
+                      setViewAllTasks(false);
+                      setSel({ workspaceId: wsId, listId: l.id });
+                    }}
                   >
                     <span className={`tl-box${done ? " tl-box-done" : ""}`} aria-hidden="true" />
                     <span className="tl-row-title">{l.title}</span>
@@ -288,49 +468,226 @@ export default function TaskListsHome({
         )}
       </section>
 
-      <section className="tl-tasks-pane sweep-on-mount" key={list?.id ?? "none"} aria-label="Tasks">
-        {!list ? (
+      <section
+        className="tl-tasks-pane sweep-on-mount"
+        key={selectedList ? `${selectedGroup?.workspaceId}:${selectedList.id}` : viewAllTasks ? "all" : "none"}
+        aria-label="Tasks"
+      >
+        {godMode && viewAllTasks && !selectedList ? (
+          <>
+            <header className="tl-pane-head">
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable tl-back"
+                onClick={() => setViewAllTasks(false)}
+              >
+                Back
+              </button>
+              <h2 className="tl-title">All tasks across workspaces</h2>
+              <div className="tl-head-actions">
+                <button
+                  type="button"
+                  className={`btn-secondary btn-small clickable${showCompletedInAll ? " chip-active" : ""}`}
+                  aria-pressed={showCompletedInAll}
+                  onClick={() => setShowCompletedInAll((v) => !v)}
+                >
+                  {showCompletedInAll ? "Hide completed" : "Show completed"}
+                </button>
+              </div>
+            </header>
+
+            <div className="god-ws-sections">
+              {groups.map((g) => {
+                const listTitleById = new Map(g.lists.map((l) => [l.id, l.title]));
+                const visibleTasks = g.tasks
+                  .filter((t) => showCompletedInAll || !t.completed)
+                  .slice()
+                  .sort((a, b) => Number(a.completed) - Number(b.completed) || (a.dueDate ?? Infinity) - (b.dueDate ?? Infinity) || b.updatedAt - a.updatedAt);
+
+                return (
+                  <section key={g.workspaceId} className="god-ws-group" aria-label={`Tasks in ${g.workspaceName}`}>
+                    <header className="god-ws-head">
+                      <strong className="god-ws-title">{g.workspaceName}</strong>
+                      <span className="god-ws-count">{visibleTasks.length}</span>
+                      {!g.isMain && (
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          onClick={() => void switchWorkspace(g.workspaceId)}
+                        >
+                          Open workspace
+                        </button>
+                      )}
+                    </header>
+
+                    {visibleTasks.length === 0 ? (
+                      <p className="tl-empty">
+                        {g.tasks.length === 0 ? "No tasks in this workspace." : "All tasks completed."}
+                      </p>
+                    ) : (
+                      <ul className="tl-tasks">
+                        {visibleTasks.map((t) => {
+                          const listName = t.listId ? listTitleById.get(t.listId) : null;
+                          const isEditingRow = editingAllTaskId === t.id;
+                          return (
+                            <li key={t.id} className="tl-task">
+                              <div className="tl-task-row">
+                                <input
+                                  type="checkbox"
+                                  className="tl-check"
+                                  checked={t.completed}
+                                  aria-label={`Tick off ${t.title}`}
+                                  onChange={() => {
+                                    void toggleTaskCompletionInWorkspace(g.workspaceId, t.id).then(() => reload());
+                                  }}
+                                />
+                                {isEditingRow ? (
+                                  <input
+                                    autoFocus
+                                    className="tl-task-edit"
+                                    value={editingAllDraft}
+                                    aria-label="Task title"
+                                    onChange={(e) => setEditingAllDraft(e.target.value)}
+                                    onBlur={() => {
+                                      const next = editingAllDraft.trim();
+                                      setEditingAllTaskId(null);
+                                      if (next && next !== t.title) {
+                                        void updateTaskInWorkspace(g.workspaceId, t.id, { title: next }).then(() => reload());
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") {
+                                        const next = editingAllDraft.trim();
+                                        setEditingAllTaskId(null);
+                                        if (next && next !== t.title) {
+                                          void updateTaskInWorkspace(g.workspaceId, t.id, { title: next }).then(() => reload());
+                                        }
+                                      } else if (e.key === "Escape") {
+                                        setEditingAllTaskId(null);
+                                      }
+                                    }}
+                                    {...spellInput}
+                                  />
+                                ) : (
+                                  <span
+                                    className={`tl-task-title${t.completed ? " pg-done" : ""}`}
+                                    onDoubleClick={() => {
+                                      setEditingAllTaskId(t.id);
+                                      setEditingAllDraft(t.title);
+                                    }}
+                                  >
+                                    {t.title}
+                                  </span>
+                                )}
+                                {listName && (
+                                  <button
+                                    type="button"
+                                    className="god-ws-badge clickable"
+                                    onClick={() => {
+                                      setViewAllTasks(false);
+                                      setSel({ workspaceId: g.workspaceId, listId: t.listId! });
+                                      setHighlightedTaskId(t.id);
+                                    }}
+                                  >
+                                    {listName}
+                                  </button>
+                                )}
+                                {t.dueDate && (
+                                  <span className="tl-task-due">{new Date(t.dueDate).toLocaleDateString()}</span>
+                                )}
+                                <span className="tl-task-actions">
+                                  <button
+                                    type="button"
+                                    className="btn-secondary btn-small clickable"
+                                    onClick={() => {
+                                      setEditingAllTaskId(t.id);
+                                      setEditingAllDraft(t.title);
+                                    }}
+                                  >
+                                    Edit
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn-secondary btn-small clickable tl-danger"
+                                    onClick={async () => {
+                                      if (!(await confirmDelete({ kind: "task", name: t.title }))) return;
+                                      await deleteTaskInWorkspace(g.workspaceId, t.id);
+                                      await reload();
+                                    }}
+                                  >
+                                    Delete
+                                  </button>
+                                </span>
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </section>
+                );
+              })}
+            </div>
+          </>
+        ) : !selectedList || !selectedGroup ? (
           <p className="tl-empty tl-empty-pane">Select a task list to see its tasks.</p>
         ) : (
           <>
             <header className="tl-pane-head">
-              <button type="button" className="btn-secondary btn-small clickable tl-back" onClick={() => setSelId(null)}>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable tl-back"
+                onClick={() => {
+                  setSel(null);
+                  setViewAllTasks(false);
+                }}
+              >
                 Back
               </button>
-              {renaming === list.id ? (
+              {renaming === selectedList.id ? (
                 <input
                   autoFocus
                   className="tl-rename"
                   value={renameDraft}
                   aria-label="List name"
                   onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={() => void commitRename(list.id)}
+                  onBlur={() => void commitRename(selectedGroup.workspaceId, selectedList.id)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") void commitRename(list.id);
+                    if (e.key === "Enter") void commitRename(selectedGroup.workspaceId, selectedList.id);
                     if (e.key === "Escape") setRenaming(null);
                   }}
                   {...spellInput}
                 />
               ) : (
-                <h2 className="tl-title">{list.title}</h2>
+                <h2 className="tl-title">{selectedList.title}</h2>
               )}
+              {godMode && <span className="god-ws-badge">{selectedGroup.workspaceName}</span>}
               <div className="tl-head-actions">
+                {godMode && !selectedGroup.isMain && selectedGroup.workspaceId !== DEFAULT_WORKSPACE_ID && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    onClick={() => void switchWorkspace(selectedGroup.workspaceId)}
+                  >
+                    Open workspace
+                  </button>
+                )}
                 <CopyButton
                   text={() =>
                     formatTaskListForCopy(
-                      list.title,
-                      allTasks.filter((t) => t.listId === list.id)
+                      selectedList.title,
+                      selectedGroup.tasks.filter((t) => t.listId === selectedList.id)
                     )
                   }
                   tooltip="Copy task list"
-                  title={`Copy ${list.title}`}
+                  title={`Copy ${selectedList.title}`}
                 />
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
                   onClick={() => {
-                    setRenameDraft(list.title);
-                    setRenaming(list.id);
+                    setRenameDraft(selectedList.title);
+                    setRenaming(selectedList.id);
                   }}
                 >
                   Rename
@@ -338,13 +695,18 @@ export default function TaskListsHome({
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable tl-danger"
-                  onClick={() => void handleDeleteList(list.id)}
+                  onClick={() => void handleDeleteList(selectedGroup.workspaceId, selectedList)}
                 >
                   Delete
                 </button>
               </div>
             </header>
-            <TaskTree listId={list.id} highlightedTaskId={highlightedTaskId} onChanged={reload} />
+            <TaskTree
+              workspaceId={selectedGroup.workspaceId}
+              listId={selectedList.id}
+              highlightedTaskId={highlightedTaskId}
+              onChanged={reload}
+            />
           </>
         )}
       </section>
@@ -353,17 +715,22 @@ export default function TaskListsHome({
 }
 
 function TaskTree({
+  workspaceId,
   listId,
   highlightedTaskId,
   onChanged,
 }: {
+  workspaceId: string;
   listId: string;
   highlightedTaskId?: string | null;
   onChanged: () => void | Promise<unknown>;
 }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
-  const { data, error, loading, reload } = useAsync(async () => getTaskTree(listId), [listId]);
+  const { data, error, loading, reload } = useAsync(
+    async () => getTaskTreeInWorkspace(workspaceId, listId),
+    [workspaceId, listId]
+  );
   const [subtask, setSubtask] = useState<{ parentId: string; title: string } | null>(null);
   const [rootTitle, setRootTitle] = useState("");
 
@@ -386,7 +753,7 @@ function TaskTree({
     e.preventDefault();
     const title = rootTitle.trim();
     if (!title) return;
-    await createTask({ listId, title });
+    await createTaskInWorkspace(workspaceId, { listId, title });
     setRootTitle("");
     await refresh();
   }
@@ -394,7 +761,7 @@ function TaskTree({
   async function addSubtask(e: React.FormEvent) {
     e.preventDefault();
     if (!subtask || !subtask.title.trim()) return;
-    await dataAddSubtask(subtask.parentId, subtask.title.trim());
+    await addSubtaskInWorkspace(workspaceId, subtask.parentId, subtask.title.trim());
     setSubtask(null);
     await refresh();
   }
@@ -445,16 +812,16 @@ function TaskTree({
               node={node}
               highlightedTaskId={highlightedTaskId}
               onToggle={async (t) => {
-                await toggleTaskCompleted(t.id);
+                await toggleTaskCompletionInWorkspace(workspaceId, t.id);
                 await refresh();
               }}
               onEdit={async (t, next) => {
-                await updateTask(t.id, { title: next.trim() });
+                await updateTaskInWorkspace(workspaceId, t.id, { title: next.trim() });
                 await refresh();
               }}
               onDelete={async (t) => {
                 if (!(await confirmDelete({ kind: "task", name: t.title }))) return;
-                await deleteTask(t.id);
+                await deleteTaskInWorkspace(workspaceId, t.id);
                 await refresh();
               }}
               onAddSubtask={(parentId) => setSubtask({ parentId, title: "" })}

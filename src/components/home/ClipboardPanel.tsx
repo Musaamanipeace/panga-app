@@ -1,22 +1,72 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { addClip, clearClips, clipTitle, listClips, removeClip } from "../../data/clips";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { addClip, clearClips, listClips, removeClip } from "../../data/clips";
+import {
+  collectGlobalWorkspaceSnapshot,
+  isGodWorkspaceMode,
+  removeClipInWorkspace,
+  saveClipAsNoteInWorkspace,
+  saveClipAsTaskInWorkspace,
+} from "../../data/globalWorkspace";
 import { type Resource } from "../../data/resources";
-import { createTask } from "../../data/tasks";
-import { createNote } from "../../data/notes";
+import { switchWorkspace } from "../../data/workspaces";
+import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { confirmAction, copyToClipboard, showToast } from "../ui";
 import { ProofreadTrigger } from "../Proofread";
 import { pasteWithFeedback } from "../quickPaste";
 import { publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
-export default function ClipboardPanel() {
+interface WorkspaceClipGroup {
+  workspaceId: string;
+  workspaceName: string;
+  isMain: boolean;
+  clips: Resource[];
+}
+
+export default function ClipboardPanel({ initialView: _initialView }: { initialView?: string | null } = {}) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
+  const [godMode, setGodMode] = useState(false);
+  const [groups, setGroups] = useState<WorkspaceClipGroup[]>([]);
   const [clips, setClips] = useState<Resource[]>([]);
   const [box, setBox] = useState("");
   const [open, setOpen] = useState<string | null>(null);
 
-  const reload = useCallback(async () => setClips(await listClips()), []);
+  const reload = useCallback(async () => {
+    if (isGodWorkspaceMode()) {
+      const snap = await collectGlobalWorkspaceSnapshot();
+      const wsGroups: WorkspaceClipGroup[] = snap.groups.map((g) => ({
+        workspaceId: g.workspace.id,
+        workspaceName: g.label,
+        isMain: g.isMain,
+        clips: g.tables.clips.slice().sort((a, b) => b.createdAt - a.createdAt),
+      }));
+      setGodMode(true);
+      setGroups(wsGroups);
+      setClips(wsGroups.find((g) => g.isMain)?.clips ?? []);
+      return;
+    }
+
+    const rows = await listClips();
+    setGodMode(false);
+    setClips(rows);
+    setGroups([
+      {
+        workspaceId: getActiveWorkspaceId(),
+        workspaceName: "Main",
+        isMain: true,
+        clips: rows,
+      },
+    ]);
+  }, []);
+
+  const allScopedClips = useMemo(
+    () =>
+      groups.flatMap((g) =>
+        g.clips.map((clip) => ({ workspaceId: g.workspaceId, clip }))
+      ),
+    [groups]
+  );
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
@@ -39,19 +89,20 @@ export default function ClipboardPanel() {
       });
       return;
     }
-    const latest = clips[0];
-    if (!latest) {
+    const latestEntry = allScopedClips[0];
+    if (!latestEntry) {
       showToast("No clips saved yet.", "info");
       return;
     }
+    const { workspaceId, clip: latest } = latestEntry;
     if (action === "save_latest_note") {
-      void createNote({ folderId: null, title: latest.title, body: latest.body ?? "" }).then(() =>
+      void saveClipAsNoteInWorkspace(workspaceId, latest).then(() =>
         showToast("Saved as a note", "success")
       );
       return;
     }
     if (action === "save_latest_task") {
-      void createTask({ listId: null, title: clipTitle(latest.body ?? "") }).then(() =>
+      void saveClipAsTaskInWorkspace(workspaceId, latest).then(() =>
         showToast("Saved as a task", "success")
       );
     }
@@ -66,9 +117,15 @@ export default function ClipboardPanel() {
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-clips-updated", h);
+    window.addEventListener("panga-data-updated", h);
+    window.addEventListener("panga-workspace-switched", h);
+    window.addEventListener("panga-workspaces-updated", h);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-clips-updated", h);
+      window.removeEventListener("panga-data-updated", h);
+      window.removeEventListener("panga-workspace-switched", h);
+      window.removeEventListener("panga-workspaces-updated", h);
       window.removeEventListener("panga-context-action", onContextAction);
     };
   }, [reload]);
@@ -87,6 +144,58 @@ export default function ClipboardPanel() {
     document.addEventListener("paste", onPaste);
     return () => document.removeEventListener("paste", onPaste);
   }, []);
+
+  const totalClips = godMode ? allScopedClips.length : clips.length;
+
+  function renderClipRow(c: Resource, workspaceId: string) {
+    return (
+      <li key={`${workspaceId}:${c.id}`} className="pg-note">
+        <p className="pg-body pg-clip" onClick={() => setOpen(open === c.id ? null : c.id)}>
+          {open === c.id ? c.body : (c.body ?? "").slice(0, 160) + ((c.body ?? "").length > 160 ? "…" : "")}
+        </p>
+        <div className="pg-actions">
+          <time className="pg-muted">{new Date(c.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
+          <button type="button" className="btn-secondary btn-small" onClick={() => void copyToClipboard(c.body ?? "")}>
+            Copy
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            onClick={async () => {
+              await saveClipAsNoteInWorkspace(workspaceId, c);
+              showToast("Saved as a note", "success");
+            }}
+          >
+            Save as note
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            onClick={async () => {
+              await saveClipAsTaskInWorkspace(workspaceId, c);
+              showToast("Saved as a task", "success");
+            }}
+          >
+            Save as task
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-small"
+            onClick={async () => {
+              if (godMode) {
+                await removeClipInWorkspace(workspaceId, c.id);
+              } else {
+                await removeClip(c.id);
+              }
+              await reload();
+            }}
+          >
+            Delete
+          </button>
+        </div>
+      </li>
+    );
+  }
 
   return (
     <div>
@@ -129,8 +238,33 @@ export default function ClipboardPanel() {
         </div>
       )}
 
-      {clips.length === 0 ? (
+      {totalClips === 0 ? (
         <p className="pg-muted">Nothing saved yet. Text you copy inside Panga also appears here.</p>
+      ) : godMode ? (
+        <div className="god-ws-sections" style={{ marginTop: 12 }}>
+          {groups
+            .filter((g) => g.clips.length > 0)
+            .map((g) => (
+              <section key={g.workspaceId} className="god-ws-group" aria-label={`Clipboard in ${g.workspaceName}`}>
+                <header className="god-ws-head">
+                  <strong className="god-ws-title">{g.workspaceName}</strong>
+                  <span className="god-ws-count">{g.clips.length}</span>
+                  {!g.isMain && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => void switchWorkspace(g.workspaceId)}
+                    >
+                      Open workspace
+                    </button>
+                  )}
+                </header>
+                <ul className="pg-list">
+                  {g.clips.map((c) => renderClipRow(c, g.workspaceId))}
+                </ul>
+              </section>
+            ))}
+        </div>
       ) : (
         <>
           <div className="pg-actions">
@@ -145,42 +279,7 @@ export default function ClipboardPanel() {
             </button>
           </div>
           <ul className="pg-list">
-            {clips.map((c) => (
-              <li key={c.id} className="pg-note">
-                <p className="pg-body pg-clip" onClick={() => setOpen(open === c.id ? null : c.id)}>
-                  {open === c.id ? c.body : (c.body ?? "").slice(0, 160) + ((c.body ?? "").length > 160 ? "…" : "")}
-                </p>
-                <div className="pg-actions">
-                  <time className="pg-muted">{new Date(c.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
-                  <button type="button" className="btn-secondary btn-small" onClick={() => void copyToClipboard(c.body ?? "")}>
-                    Copy
-                  </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      onClick={async () => {
-                        await createNote({ folderId: null, title: c.title, body: c.body ?? "" });
-                        showToast("Saved as a note", "success");
-                      }}
-                    >
-                      Save as note
-                    </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    onClick={async () => {
-                      await createTask({ listId: null, title: clipTitle(c.body ?? "") });
-                      showToast("Saved as a task", "success");
-                    }}
-                  >
-                    Save as task
-                  </button>
-                  <button type="button" className="btn-secondary btn-small" onClick={() => void removeClip(c.id)}>
-                    Delete
-                  </button>
-                </div>
-              </li>
-            ))}
+            {clips.map((c) => renderClipRow(c, getActiveWorkspaceId()))}
           </ul>
         </>
       )}

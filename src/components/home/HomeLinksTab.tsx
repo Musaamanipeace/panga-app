@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  createLink,
-  deleteLink,
+  collectGlobalWorkspaceSnapshot,
+  createLinkInWorkspace,
+  deleteLinkInWorkspace,
+  isGodWorkspaceMode,
+  updateLinkInWorkspace,
+} from "../../data/globalWorkspace";
+import {
   listAllLinks,
-  updateLink,
   type Link,
 } from "../../data/links";
 import {
@@ -13,29 +17,46 @@ import {
   updateLinkFolder,
   type LinkFolder,
 } from "../../data/linkFolders";
+import { switchWorkspace } from "../../data/workspaces";
+import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { copyToClipboard, confirmDelete } from "../../components/ui";
 import { ProofreadTrigger } from "../../components/Proofread";
 import FolderTree from "./FolderTree";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
+interface WorkspaceLinkGroup {
+  workspaceId: string;
+  workspaceName: string;
+  isMain: boolean;
+  folders: LinkFolder[];
+  links: Link[];
+}
+
 export default function HomeLinksTab({
   initialFolderId,
   initialLinkId,
+  initialView,
 }: {
   initialFolderId?: string | null;
   initialLinkId?: string | null;
+  initialView?: string | null;
 }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
+  const [godMode, setGodMode] = useState(false);
+  const [groups, setGroups] = useState<WorkspaceLinkGroup[]>([]);
   const [folders, setFolders] = useState<LinkFolder[]>([]);
   const [links, setLinks] = useState<Link[]>([]);
-  const [selType, setSelType] = useState<"folder" | "link" | null>(null);
+  const [selType, setSelType] = useState<"all" | "workspace" | "folder" | "link" | null>(() =>
+    initialView === "all" ? "all" : null
+  );
   const [selId, setSelId] = useState<string | null>(null);
   const [highlightedLinkId, setHighlightedLinkId] = useState<string | null>(null);
 
   const [showAddForm, setShowAddForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingWorkspaceId, setEditingWorkspaceId] = useState<string>(getActiveWorkspaceId());
   const [targetFolderId, setTargetFolderId] = useState<string | null>(null);
 
   const [title, setTitle] = useState("");
@@ -47,22 +68,58 @@ export default function HomeLinksTab({
   const [saving, setSaving] = useState(false);
 
   const reload = useCallback(async () => {
+    if (isGodWorkspaceMode()) {
+      const snap = await collectGlobalWorkspaceSnapshot();
+      const wsGroups: WorkspaceLinkGroup[] = snap.groups.map((g) => ({
+        workspaceId: g.workspace.id,
+        workspaceName: g.label,
+        isMain: g.isMain,
+        folders: g.tables.linkFolders,
+        links: g.tables.links,
+      }));
+      const mainGroup = wsGroups.find((g) => g.isMain) ?? wsGroups[0];
+      const mainFolders = mainGroup?.folders ?? [];
+      const mainLinks = mainGroup?.links ?? [];
+      setGodMode(true);
+      setGroups(wsGroups);
+      setFolders(mainFolders);
+      setLinks(mainLinks);
+      if (initialView === "all" && !initialFolderId && !initialLinkId) {
+        setSelType("all");
+        setSelId(null);
+      } else {
+        setSelType((prev) => prev ?? "all");
+      }
+      return;
+    }
+
     const [allFolders, allLinks] = await Promise.all([listLinkFolders(), listAllLinks()]);
+    setGodMode(false);
     setFolders(allFolders);
     setLinks(allLinks);
+    setGroups([
+      {
+        workspaceId: getActiveWorkspaceId(),
+        workspaceName: "Main",
+        isMain: true,
+        folders: allFolders,
+        links: allLinks,
+      },
+    ]);
     setSelId((prev) => {
       if (prev && (allFolders.some((f) => f.id === prev) || allLinks.some((l) => l.id === prev))) {
         return prev;
       }
       return allFolders[0]?.id ?? null;
     });
-  }, []);
+  }, [initialFolderId, initialLinkId, initialView]);
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
     if (action === "add_link") {
       setShowAddForm(true);
       setEditingId(null);
+      setEditingWorkspaceId(getActiveWorkspaceId());
       setTargetFolderId(selType === "folder" ? selId : null);
       setTitle("");
       setUrl("");
@@ -90,9 +147,13 @@ export default function HomeLinksTab({
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-workspace-switched", onUpdate);
+    window.addEventListener("panga-workspaces-updated", onUpdate);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-workspace-switched", onUpdate);
+      window.removeEventListener("panga-workspaces-updated", onUpdate);
       window.removeEventListener("panga-context-action", onContextAction);
     };
   }, [reload]);
@@ -108,6 +169,14 @@ export default function HomeLinksTab({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [showAddForm]);
+
+  useEffect(() => {
+    if (initialView === "all" && godMode && !initialFolderId && !initialLinkId) {
+      setSelType("all");
+      setSelId(null);
+      setHighlightedLinkId(null);
+    }
+  }, [initialView, godMode, initialFolderId, initialLinkId]);
 
   // A search result or reference link for a folder/link selects it directly.
   useEffect(() => {
@@ -134,11 +203,40 @@ export default function HomeLinksTab({
     }
   }, [initialFolderId, initialLinkId, folders, links]);
 
-  const currentFolder = useMemo(() => folders.find((f) => f.id === selId) ?? null, [folders, selId]);
-  const currentLink = useMemo(() => links.find((l) => l.id === selId) ?? null, [links, selId]);
-  const currentLinks = useMemo(() => links.filter((l) => l.folderId === (currentFolder?.id ?? null)), [links, currentFolder]);
+  const currentFolder = useMemo(
+    () => (selType === "folder" ? folders.find((f) => f.id === selId) ?? null : null),
+    [folders, selId, selType]
+  );
+  const currentLink = useMemo(
+    () => (selType === "link" ? links.find((l) => l.id === selId) ?? null : null),
+    [links, selId, selType]
+  );
+  const selectedWorkspaceGroup = useMemo(
+    () => (selType === "workspace" ? groups.find((g) => g.workspaceId === selId) ?? null : null),
+    [groups, selId, selType]
+  );
+  const currentLinks = useMemo(
+    () => links.filter((l) => l.folderId === (currentFolder?.id ?? null)),
+    [links, currentFolder]
+  );
 
-  const filtered = useMemo(() => currentLinks.slice().sort((a, b) => a.order - b.order || b.updatedAt - a.updatedAt), [currentLinks]);
+  const filtered = useMemo(
+    () => currentLinks.slice().sort((a, b) => a.order - b.order || b.updatedAt - a.updatedAt),
+    [currentLinks]
+  );
+
+  const showGodCategorized = godMode && (selType === "all" || selType === "workspace");
+  const visibleGodGroups = useMemo(() => {
+    if (!showGodCategorized) return [];
+    const target = selType === "workspace" && selectedWorkspaceGroup ? [selectedWorkspaceGroup] : groups;
+    return target
+      .map((g) => ({
+        group: g,
+        folderNames: new Map(g.folders.map((f) => [f.id, f.title])),
+        items: g.links.slice().sort((a, b) => a.order - b.order || b.updatedAt - a.updatedAt),
+      }))
+      .filter((x) => x.items.length > 0 || selType === "workspace");
+  }, [showGodCategorized, selType, selectedWorkspaceGroup, groups]);
 
   function normalizeUrl(input: string): string {
     const trimmed = input.trim();
@@ -147,13 +245,13 @@ export default function HomeLinksTab({
     return trimmed;
   }
 
-  async function handleCreateFolder(parentId: string | null, title: string) {
-    await createLinkFolder({ title: title.trim(), parentFolderId: parentId });
+  async function handleCreateFolder(parentId: string | null, folderTitle: string) {
+    await createLinkFolder({ title: folderTitle.trim(), parentFolderId: parentId });
     await reload();
   }
 
-  async function handleRenameFolder(id: string, title: string) {
-    await updateLinkFolder(id, { title: title.trim() });
+  async function handleRenameFolder(id: string, folderTitle: string) {
+    await updateLinkFolder(id, { title: folderTitle.trim() });
     await reload();
   }
 
@@ -178,9 +276,25 @@ export default function HomeLinksTab({
     setError(null);
     try {
       if (editingId) {
-        await updateLink(editingId, { title: finalTitle, url: finalUrl, notes: notes.trim() || undefined, tags: tagList, folderId: targetFolderId ?? null });
+        await updateLinkInWorkspace(editingWorkspaceId, editingId, {
+          title: finalTitle,
+          url: finalUrl,
+          notes: notes.trim() || undefined,
+          tags: tagList,
+          folderId: targetFolderId ?? null,
+        });
       } else {
-        await createLink({ folderId: targetFolderId ?? (selType === "folder" ? selId : null), title: finalTitle, url: finalUrl, notes: notes.trim() || undefined, tags: tagList });
+        const wsId =
+          selType === "workspace" && selectedWorkspaceGroup
+            ? selectedWorkspaceGroup.workspaceId
+            : getActiveWorkspaceId();
+        await createLinkInWorkspace(wsId, {
+          folderId: targetFolderId ?? (selType === "folder" ? selId : null),
+          title: finalTitle,
+          url: finalUrl,
+          notes: notes.trim() || undefined,
+          tags: tagList,
+        });
       }
       setShowAddForm(false);
       setEditingId(null);
@@ -197,8 +311,9 @@ export default function HomeLinksTab({
     }
   }
 
-  function startEdit(link: Link) {
+  function startEdit(link: Link, workspaceId = getActiveWorkspaceId()) {
     setEditingId(link.id);
+    setEditingWorkspaceId(workspaceId);
     setTargetFolderId(link.folderId ?? null);
     setTitle(link.title);
     setUrl(link.url);
@@ -207,9 +322,9 @@ export default function HomeLinksTab({
     setShowAddForm(true);
   }
 
-  async function handleDeleteLink(id: string, linkTitle: string) {
+  async function handleDeleteLink(id: string, linkTitle: string, workspaceId = getActiveWorkspaceId()) {
     if (!(await confirmDelete({ kind: "link", name: linkTitle }))) return;
-    await deleteLink(id);
+    await deleteLinkInWorkspace(workspaceId, id);
     await reload();
   }
 
@@ -241,6 +356,56 @@ export default function HomeLinksTab({
     linkUrlAnchor: { fontSize: "12px", color: "var(--color-text-muted)", textDecoration: "none", wordBreak: "break-all" },
   };
 
+  const renderLinkItem = (link: Link, workspaceId: string, folderName?: string | null) => (
+    <li
+      key={`${workspaceId}:${link.id}`}
+      className={`item${highlightedLinkId === link.id ? " link-row-highlight" : ""}`}
+      style={sx.linkItem}
+    >
+      <div style={sx.linkHeader}>
+        <div style={sx.linkTitleWrap}>
+          <a
+            href={link.url}
+            target="_blank"
+            rel="noreferrer noopener"
+            style={sx.linkAnchor}
+            className="clickable"
+            data-tip="Open link"
+          >
+            {link.title || link.url}
+          </a>
+          {folderName && <span className="god-ws-badge">{folderName}</span>}
+        </div>
+        <div style={sx.linkActions}>
+          <button type="button" className="btn-secondary btn-small clickable" onClick={() => copyToClipboard(link.url)} data-tip="Copy link URL">Copy</button>
+          <button type="button" className="btn-secondary btn-small clickable" onClick={() => startEdit(link, workspaceId)} data-tip="Edit link">Edit</button>
+          <button type="button" className="btn-secondary btn-small clickable" onClick={() => void handleDeleteLink(link.id, link.title, workspaceId)} data-tip="Delete link" data-tip-align="right" style={{ color: "var(--color-accent-issue)" }}>Delete</button>
+        </div>
+      </div>
+      {link.url && (
+        <div style={sx.linkUrl}>
+          <a href={link.url} target="_blank" rel="noreferrer noopener" style={sx.linkUrlAnchor}>{link.url}</a>
+        </div>
+      )}
+      {link.notes && (
+        <div style={sx.linkNotes}>{link.notes}</div>
+      )}
+      <div style={sx.linkTags}>
+        {link.tags.map((tag) => (
+          <span key={tag} className="chip-small" style={sx.tagChip}>#{tag}</span>
+        ))}
+        <span style={sx.tagDate}>{new Date(link.updatedAt).toLocaleDateString()}</span>
+      </div>
+    </li>
+  );
+
+  const headerTitle =
+    selType === "all" && godMode
+      ? "All links across workspaces"
+      : selType === "workspace" && selectedWorkspaceGroup
+        ? selectedWorkspaceGroup.workspaceName
+        : currentFolder?.title ?? currentLink?.title ?? "Links";
+
   return (
     <div className="home-links-tab split-pane">
       <aside className="link-folders-sidebar split-sidebar">
@@ -248,6 +413,37 @@ export default function HomeLinksTab({
           <h2 style={sx.sidebarTitle}>Link folders</h2>
           <button type="button" className="btn-secondary btn-small clickable" onClick={() => document.getElementById("new-folder-input")?.focus()} data-tip="New link folder" data-tip-align="right">New</button>
         </div>
+
+        {godMode && (
+          <div style={{ display: "flex", flexDirection: "column", gap: 6, marginBottom: 10 }}>
+            <button
+              type="button"
+              className={`tl-row clickable${selType === "all" ? " tl-row-active" : ""}`}
+              onClick={() => {
+                setSelType("all");
+                setSelId(null);
+              }}
+            >
+              <span className="tl-row-title">All workspaces</span>
+              <span className="tl-row-meta">{groups.reduce((s, g) => s + g.links.length, 0)}</span>
+            </button>
+            {groups.map((g) => (
+              <button
+                key={g.workspaceId}
+                type="button"
+                className={`tl-row clickable${selType === "workspace" && selId === g.workspaceId ? " tl-row-active" : ""}`}
+                onClick={() => {
+                  setSelType("workspace");
+                  setSelId(g.workspaceId);
+                }}
+              >
+                <span className="tl-row-title">{g.workspaceName}</span>
+                <span className="tl-row-meta">{g.links.length}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         <FolderTree
           foldersAsGrid
           rootInputId="new-folder-input"
@@ -259,9 +455,9 @@ export default function HomeLinksTab({
           itemId={(l) => l.id}
           itemFolderId={(l) => l.folderId}
           itemTitle={(l) => l.title}
-          selectedId={selId}
+          selectedId={selType === "folder" || selType === "link" ? selId : null}
           onSelectFolder={(id) => { setSelType("folder"); setSelId(id); }}
-          onSelectItem={(id) => { const l = links.find((x) => x.id === id); if (l) startEdit(l); setSelType("link"); setSelId(id); }}
+          onSelectItem={(id) => { const l = links.find((x) => x.id === id); if (l) startEdit(l, getActiveWorkspaceId()); setSelType("link"); setSelId(id); }}
           onCreateFolder={handleCreateFolder}
           onRenameFolder={handleRenameFolder}
           onDeleteFolder={handleDeleteFolder}
@@ -276,12 +472,22 @@ export default function HomeLinksTab({
       <main className="link-list-main split-main">
         <header className="page-header" style={sx.header}>
           <div style={{ minWidth: 0, flex: "1 1 auto" }}>
-            <h1 style={sx.headerTitle}>{currentFolder?.title ?? currentLink?.title ?? "Links"}</h1>
+            <h1 style={sx.headerTitle}>{headerTitle}</h1>
           </div>
           <button
             type="button"
             className="btn-primary clickable"
-            onClick={() => { setShowAddForm(true); setEditingId(null); setTargetFolderId(selType === "folder" ? selId : null); setTitle(""); setUrl(""); setNotes(""); setTags(""); setError(null); }}
+            onClick={() => {
+              setShowAddForm(true);
+              setEditingId(null);
+              setEditingWorkspaceId(getActiveWorkspaceId());
+              setTargetFolderId(selType === "folder" ? selId : null);
+              setTitle("");
+              setUrl("");
+              setNotes("");
+              setTags("");
+              setError(null);
+            }}
             data-tip="Add a link"
             data-tip-align="right"
           >
@@ -367,7 +573,61 @@ export default function HomeLinksTab({
           </form>
         )}
 
-        {filtered.length === 0 && !showAddForm ? (
+        {showGodCategorized ? (
+          visibleGodGroups.length === 0 && !showAddForm ? (
+            <div className="empty-state" style={sx.emptyLinks}>
+              <p>No links saved across workspaces yet.</p>
+              <button
+                type="button"
+                className="btn-primary btn-small clickable"
+                onClick={() => {
+                  setShowAddForm(true);
+                  setEditingId(null);
+                  setTitle("");
+                  setUrl("");
+                  setNotes("");
+                  setTags("");
+                  setError(null);
+                }}
+              >
+                Add your first link
+              </button>
+            </div>
+          ) : (
+            <div className="god-ws-sections" style={{ marginTop: 12 }}>
+              {visibleGodGroups.map(({ group, folderNames, items }) => (
+                <section key={group.workspaceId} className="god-ws-group" aria-label={`Links in ${group.workspaceName}`}>
+                  <header className="god-ws-head">
+                    <strong className="god-ws-title">{group.workspaceName}</strong>
+                    <span className="god-ws-count">{items.length}</span>
+                    {!group.isMain && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        onClick={() => void switchWorkspace(group.workspaceId)}
+                      >
+                        Open workspace
+                      </button>
+                    )}
+                  </header>
+                  {items.length === 0 ? (
+                    <p className="tl-empty">No links in this workspace.</p>
+                  ) : (
+                    <ul className="item-list" style={sx.linkList}>
+                      {items.map((link) =>
+                        renderLinkItem(
+                          link,
+                          group.workspaceId,
+                          link.folderId ? folderNames.get(link.folderId) ?? null : null
+                        )
+                      )}
+                    </ul>
+                  )}
+                </section>
+              ))}
+            </div>
+          )
+        ) : filtered.length === 0 && !showAddForm ? (
           <div className="empty-state" style={sx.emptyLinks}>
             <p>No links in {currentFolder?.title ? `“${currentFolder.title}”` : "this folder"}.</p>
             <button type="button" className="btn-primary btn-small clickable" onClick={() => { setShowAddForm(true); setEditingId(null); setTargetFolderId(selType === "folder" ? selId : null); setTitle(""); setUrl(""); setNotes(""); setTags(""); setError(null); }}>
@@ -376,47 +636,7 @@ export default function HomeLinksTab({
           </div>
         ) : (
           <ul className="item-list" style={sx.linkList}>
-            {filtered.map((link) => (
-              <li
-                key={link.id}
-                className={`item${highlightedLinkId === link.id ? " link-row-highlight" : ""}`}
-                style={sx.linkItem}
-              >
-                <div style={sx.linkHeader}>
-                  <div style={sx.linkTitleWrap}>
-                    <a
-                      href={link.url}
-                      target="_blank"
-                      rel="noreferrer noopener"
-                      style={sx.linkAnchor}
-                      className="clickable"
-                      data-tip="Open link"
-                    >
-                      {link.title || link.url}
-                    </a>
-                  </div>
-                  <div style={sx.linkActions}>
-                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => copyToClipboard(link.url)} data-tip="Copy link URL">Copy</button>
-                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => startEdit(link)} data-tip="Edit link">Edit</button>
-                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => handleDeleteLink(link.id, link.title)} data-tip="Delete link" data-tip-align="right" style={{ color: "var(--color-accent-issue)" }}>Delete</button>
-                  </div>
-                </div>
-                {link.url && (
-                  <div style={sx.linkUrl}>
-                    <a href={link.url} target="_blank" rel="noreferrer noopener" style={sx.linkUrlAnchor}>{link.url}</a>
-                  </div>
-                )}
-                {link.notes && (
-                  <div style={sx.linkNotes}>{link.notes}</div>
-                )}
-                <div style={sx.linkTags}>
-                  {link.tags.map((tag) => (
-                    <span key={tag} className="chip-small" style={sx.tagChip}>#{tag}</span>
-                  ))}
-                  <span style={sx.tagDate}>{new Date(link.updatedAt).toLocaleDateString()}</span>
-                </div>
-              </li>
-            ))}
+            {filtered.map((link) => renderLinkItem(link, getActiveWorkspaceId()))}
           </ul>
         )}
       </main>

@@ -253,7 +253,7 @@ export async function ensureDefaultWorkspaceTemplates(options?: {
   if (ensureTemplatesInFlight) return ensureTemplatesInFlight;
 
   const run = (async () => {
-    const existing = listWorkspaces({ includeArchived: true });
+    const existing = listWorkspaces();
     const restored: string[] = [];
 
     for (const tpl of DEFAULT_TEMPLATE_DEFS) {

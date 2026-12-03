@@ -65,6 +65,8 @@ export default function PangaHome() {
     setVoiceNotice(null);
   }
 
+  const browseParam = viewParam === "browse" || params.get("browse") === "1";
+
   return (
     <div className="page pg-home">
       <header className="pg-head">
@@ -179,10 +181,29 @@ export default function PangaHome() {
       </nav>
 
       <section className="pg-card sweep-on-mount" key={tab}>
-        {tab === "Task lists" && <TaskListsHome initialFolderId={folderId} initialListId={listId} initialTaskId={taskId} />}
+        {tab === "Task lists" && (
+          <TaskListsHome
+            initialFolderId={folderId}
+            initialListId={listId}
+            initialTaskId={taskId}
+            initialView={viewParam}
+          />
+        )}
         {tab === "Lists" && <ListsHome initialListId={listId} />}
-        {tab === "Links" && <HomeLinksTab initialFolderId={folderId} initialLinkId={linkId} />}
-        {tab === "Notes" && <NotesPanel initialFolderId={folderId} initialNoteId={noteId} />}
+        {tab === "Links" && (
+          <HomeLinksTab
+            initialFolderId={folderId}
+            initialLinkId={linkId}
+            initialView={viewParam}
+          />
+        )}
+        {tab === "Notes" && (
+          <NotesPanel
+            initialFolderId={folderId}
+            initialNoteId={noteId}
+            initialBrowse={browseParam}
+          />
+        )}
         {tab === "Reminders" && (
           <HomeRemindersTab
             initialFolderId={folderId}
@@ -190,8 +211,8 @@ export default function PangaHome() {
             initialView={viewParam}
           />
         )}
-        {tab === "Clipboard" && <ClipboardPanel />}
-        {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} />}
+        {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} />}
+        {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
         {tab === "Daily insights" && <HomeDailyInsightsTab />}
         {tab === "Track record" && <HomeTrackRecordTab />}
       </section>

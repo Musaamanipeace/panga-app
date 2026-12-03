@@ -6,7 +6,9 @@
 import {
   db,
   exportDbState,
+  exportWorkspaceDbState,
   importDbState,
+  importWorkspaceDbState,
   hasLocalData,
   switchWorkspaceDb,
   type Reminder,
@@ -181,24 +183,20 @@ export async function exportSnapshot(): Promise<Snapshot> {
   let workspaces: SnapshotWorkspaces | undefined;
   if (workspaceList.length > 1) {
     const items: SnapshotWorkspaces["items"] = [];
-    try {
-      for (const w of workspaceList) {
-        const wsMeta = {
-          ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
-          ...(w.templateId ? { templateId: w.templateId } : {}),
-          ...(w.archived ? { archived: true } : {}),
-        };
-        if (w.id === activeId) {
-          items.push({ id: w.id, name: w.name, ...wsMeta, data });
-          continue;
-        }
-        setActiveWorkspaceId(w.id);
-        await switchWorkspaceDb();
-        items.push({ id: w.id, name: w.name, ...wsMeta, data: withAccountSettings(await exportDbState({ includeSecrets: true })) });
+    for (const w of workspaceList) {
+      const wsMeta = {
+        ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
+        ...(w.templateId ? { templateId: w.templateId } : {}),
+        ...(w.archived ? { archived: true } : {}),
+      };
+      if (w.id === activeId) {
+        items.push({ id: w.id, name: w.name, ...wsMeta, data });
+        continue;
       }
-    } finally {
-      setActiveWorkspaceId(activeId);
-      await switchWorkspaceDb();
+      const wsData = withAccountSettings(
+        await exportWorkspaceDbState(w.id, { includeSecrets: true })
+      );
+      items.push({ id: w.id, name: w.name, ...wsMeta, data: wsData });
     }
     workspaces = { activeId, items };
   }
@@ -251,15 +249,18 @@ export async function importSnapshot(snapshot: Snapshot): Promise<void> {
         ...(w.archived === true ? { archived: true } : {}),
       }))
     );
+    const wanted = snapshot.workspaces?.activeId;
+    const targetActive = restoredWorkspaces.some(
+      (w) => w.id === wanted && w.archived !== true
+    )
+      ? (wanted as string)
+      : DEFAULT_WORKSPACE_ID;
+    setActiveWorkspaceId(targetActive);
+    await switchWorkspaceDb();
     for (const w of restoredWorkspaces) {
-      setActiveWorkspaceId(w.id);
-      await switchWorkspaceDb();
-      await importDbState(w.data, { includeSecrets: true });
+      await importWorkspaceDbState(w.id, w.data, { includeSecrets: true });
       restoreAccountSettings(w.data);
     }
-    const wanted = snapshot.workspaces?.activeId;
-    setActiveWorkspaceId(restoredWorkspaces.some((w) => w.id === wanted) ? (wanted as string) : DEFAULT_WORKSPACE_ID);
-    await switchWorkspaceDb();
   } else {
     await importDbState(snapshot.data, { includeSecrets: true });
     restoreAccountSettings(snapshot.data);

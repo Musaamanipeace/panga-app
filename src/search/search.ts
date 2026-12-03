@@ -7,7 +7,7 @@ import { formatReminderSummaryWhen, listReminders } from "../data/reminders";
 import {
   formatWorkspaceLabel,
   getActiveWorkspaceId,
-  listWorkspaces,
+  listActiveWorkspaces,
 } from "../data/workspaceState";
 
 export type SearchResultType = "folder" | "file" | "taskList" | "list";
@@ -36,7 +36,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return [];
 
-  const allWorkspaces = listWorkspaces();
+  const allWorkspaces = listActiveWorkspaces();
   const activeWsId = getActiveWorkspaceId();
   // Search active workspace first so its hits appear at the top.
   const orderedWorkspaces = [

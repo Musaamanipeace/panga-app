@@ -1220,9 +1220,47 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
   }
 }
 
+/**
+ * Execute an arbitrary read or write callback against any workspace's IndexedDB
+ * without switching the active global `db` instance.
+ */
+export async function runInWorkspaceDb<T>(
+  workspaceId: string,
+  fn: (conn: PangaDB) => Promise<T>,
+  options: { mutate?: boolean; ensureExists?: boolean; extraEvent?: string } = {}
+): Promise<T | null> {
+  let result: T;
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    result = await fn(db);
+  } else {
+    const dbName = getWorkspaceDbName(workspaceId);
+    const exists = await Dexie.exists(dbName);
+    if (!exists && !options.ensureExists) return null;
+    const tempDb = new PangaDB(dbName);
+    try {
+      await tempDb.open();
+      result = await fn(tempDb);
+    } finally {
+      tempDb.close();
+    }
+  }
+
+  if (options.mutate) {
+    notifyLocalDataMutated();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      if (options.extraEvent) {
+        window.dispatchEvent(new CustomEvent(options.extraEvent));
+      }
+    }
+  }
+  return result;
+}
+
 /** Toggle a task's completed state in any workspace (active or background) without switching active `db`. */
 export async function toggleTaskCompletionInWorkspace(workspaceId: string, taskId: string): Promise<Task | null> {
-  const applyToggle = async (conn: PangaDB): Promise<Task | null> => {
+  const updated = await runInWorkspaceDb(workspaceId, async (conn): Promise<Task | null> => {
     const existing = await conn.tasks.get(taskId);
     if (!existing) return null;
     const updatedAt = Date.now();
@@ -1244,26 +1282,7 @@ export async function toggleTaskCompletionInWorkspace(workspaceId: string, taskI
       updatedAt,
       syncStatus: "pending",
     };
-  };
-
-  let updated: Task | null = null;
-  if (workspaceId === getActiveWorkspaceId()) {
-    if (!db.isOpen()) await db.open();
-    updated = await applyToggle(db);
-  } else {
-    const userId = getSessionUserId();
-    const base = userId ? `panga-db-${userId}` : "panga-db-guest";
-    const dbName = `${base}${workspaceDbSuffix(workspaceId)}`;
-    const exists = await Dexie.exists(dbName);
-    if (!exists) return null;
-    const tempDb = new PangaDB(dbName);
-    try {
-      await tempDb.open();
-      updated = await applyToggle(tempDb);
-    } finally {
-      tempDb.close();
-    }
-  }
+  });
 
   if (updated) {
     notifyLocalDataMutated();
@@ -1361,58 +1380,134 @@ export function isSensitiveSettingKey(key: string): boolean {
   );
 }
 
-/**
- * Export the entire local database state as a plain serializable object.
- * Used by the snapshot/backup system. Strictly excludes all tokens, passwords,
- * and API keys to prevent secret exposure (e.g. GitHub PAT revocation).
- */
-export async function exportDbState(options: { includeSecrets?: boolean } = {}): Promise<Record<string, any[]>> {
-  if (!db.isOpen()) await db.open();
+const WORKSPACE_EXPORT_TABLES = [
+  "projects",
+  "taskLists",
+  "taskListFolders",
+  "tasks",
+  "lists",
+  "listItems",
+  "linkFolders",
+  "noteFolders",
+  "links",
+  "notes",
+  "resources",
+  "docEntries",
+  "milestones",
+  "issues",
+  "contacts",
+  "calendarEvents",
+  "scheduleItems",
+  "conversations",
+  "messages",
+  "insights",
+  "settings",
+  "drafts",
+  "activityLog",
+  "trainOfThought",
+  "mediaItems",
+];
+
+async function exportConnState(
+  conn: PangaDB,
+  options: { includeSecrets?: boolean } = {}
+): Promise<Record<string, any[]>> {
   const includeSecrets = options.includeSecrets === true;
-
-  const tables = [
-    "projects",
-    "taskLists",
-    "taskListFolders",
-    "tasks",
-    "lists",
-    "listItems",
-    "linkFolders",
-    "noteFolders",
-    "links",
-    "notes",
-    "resources",
-    "docEntries",
-    "milestones",
-    "issues",
-    "contacts",
-    "calendarEvents",
-    "scheduleItems",
-    "conversations",
-    "messages",
-    "insights",
-    "settings",
-    "drafts",
-    "activityLog",
-    "trainOfThought",
-    "mediaItems",
-  ];
-
   const data: Record<string, any[]> = {};
-  for (const name of tables) {
+  for (const name of WORKSPACE_EXPORT_TABLES) {
     try {
       if (name === "settings") {
         // Secret tokens/passwords are only included for a full snapshot restore.
-        const rows = await db.settings.toArray();
+        const rows = await conn.settings.toArray();
         data[name] = includeSecrets ? rows : rows.filter((r) => !isSensitiveSettingKey(r.key));
       } else {
-        data[name] = await (db as any)[name].toArray();
+        data[name] = await (conn as any)[name].toArray();
       }
     } catch {
       data[name] = [];
     }
   }
   return data;
+}
+
+async function importConnState(
+  conn: PangaDB,
+  data: Record<string, any[]>,
+  options: { includeSecrets?: boolean } = {}
+): Promise<void> {
+  const includeSecrets = options.includeSecrets === true;
+
+  // Capture existing local credentials to preserve them
+  let localCredentialsToKeep: any[] = [];
+  try {
+    const currentSettings = await conn.settings.toArray();
+    localCredentialsToKeep = currentSettings.filter((r) => isSensitiveSettingKey(r.key));
+  } catch {}
+
+  suppressChangeHooks = true;
+  try {
+    await conn.transaction("rw", WORKSPACE_EXPORT_TABLES, async () => {
+      for (const name of WORKSPACE_EXPORT_TABLES) {
+        const tableData = data[name] ?? [];
+        const table = (conn as any)[name];
+        if (table) {
+          if (name === "settings") {
+            await table.clear();
+            // A full snapshot restore keeps its credentials; ordinary imports do not.
+            const safeIncoming = includeSecrets
+              ? tableData
+              : tableData.filter((r: any) => !isSensitiveSettingKey(r.key));
+            if (safeIncoming.length > 0) {
+              await table.bulkAdd(safeIncoming);
+            }
+            // Keep local credentials unless the snapshot supplied its own value.
+            for (const cred of localCredentialsToKeep) {
+              if (!safeIncoming.some((r: any) => r.key === cred.key)) await table.put(cred);
+            }
+          } else {
+            await table.clear();
+            if (tableData.length > 0) {
+              await table.bulkAdd(tableData);
+            }
+          }
+        }
+      }
+    });
+  } finally {
+    suppressChangeHooks = false;
+  }
+}
+
+/**
+ * Export the entire local database state as a plain serializable object.
+ * Used by the snapshot/backup system. Strictly excludes all tokens, passwords,
+ * and API keys unless `includeSecrets: true`.
+ */
+export async function exportDbState(options: { includeSecrets?: boolean } = {}): Promise<Record<string, any[]>> {
+  if (!db.isOpen()) await db.open();
+  return exportConnState(db, options);
+}
+
+/** Export any workspace's IndexedDB state without switching the active global `db`. */
+export async function exportWorkspaceDbState(
+  workspaceId: string,
+  options: { includeSecrets?: boolean } = {}
+): Promise<Record<string, any[]>> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    return exportDbState(options);
+  }
+  const dbName = getWorkspaceDbName(workspaceId);
+  const exists = await Dexie.exists(dbName);
+  if (!exists) {
+    return Object.fromEntries(WORKSPACE_EXPORT_TABLES.map((t) => [t, []]));
+  }
+  const tempDb = new PangaDB(dbName);
+  try {
+    await tempDb.open();
+    return await exportConnState(tempDb, options);
+  } finally {
+    tempDb.close();
+  }
 }
 
 /**
@@ -1422,75 +1517,29 @@ export async function exportDbState(options: { includeSecrets?: boolean } = {}):
  * Preserves the user's existing local credentials (tokens, API keys, passwords)
  * so restoring data never erases or breaks cloud sync authentication.
  */
-export async function importDbState(data: Record<string, any[]>, options: { includeSecrets?: boolean } = {}): Promise<void> {
+export async function importDbState(
+  data: Record<string, any[]>,
+  options: { includeSecrets?: boolean } = {}
+): Promise<void> {
   if (!db.isOpen()) await db.open();
-  const includeSecrets = options.includeSecrets === true;
+  return importConnState(db, data, options);
+}
 
-  const tables = [
-    "projects",
-    "taskLists",
-    "taskListFolders",
-    "tasks",
-    "lists",
-    "listItems",
-    "linkFolders",
-    "noteFolders",
-    "links",
-    "notes",
-    "resources",
-    "docEntries",
-    "milestones",
-    "issues",
-    "contacts",
-    "calendarEvents",
-    "scheduleItems",
-    "conversations",
-    "messages",
-    "insights",
-    "settings",
-    "drafts",
-    "activityLog",
-    "trainOfThought",
-    "mediaItems",
-  ];
-
-  // Capture existing local credentials to preserve them
-  let localCredentialsToKeep: any[] = [];
+/** Import data into any workspace's IndexedDB without switching the active global `db`. */
+export async function importWorkspaceDbState(
+  workspaceId: string,
+  data: Record<string, any[]>,
+  options: { includeSecrets?: boolean } = {}
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    return importDbState(data, options);
+  }
+  const tempDb = new PangaDB(getWorkspaceDbName(workspaceId));
   try {
-    const currentSettings = await db.settings.toArray();
-    localCredentialsToKeep = currentSettings.filter((r) => isSensitiveSettingKey(r.key));
-  } catch {}
-
-  // Use the array form of transaction to avoid argument limit
-  suppressChangeHooks = true;
-  try {
-  await db.transaction("rw", tables, async () => {
-    for (const name of tables) {
-      const tableData = data[name] ?? [];
-      const table = (db as any)[name];
-      if (table) {
-        if (name === "settings") {
-          await table.clear();
-          // A full snapshot restore keeps its credentials; ordinary imports do not.
-          const safeIncoming = includeSecrets ? tableData : tableData.filter((r: any) => !isSensitiveSettingKey(r.key));
-          if (safeIncoming.length > 0) {
-            await table.bulkAdd(safeIncoming);
-          }
-          // Keep local credentials unless the snapshot supplied its own value.
-          for (const cred of localCredentialsToKeep) {
-            if (!safeIncoming.some((r: any) => r.key === cred.key)) await table.put(cred);
-          }
-        } else {
-          await table.clear();
-          if (tableData.length > 0) {
-            await table.bulkAdd(tableData);
-          }
-        }
-      }
-    }
-  });
+    await tempDb.open();
+    await importConnState(tempDb, data, options);
   } finally {
-    suppressChangeHooks = false;
+    tempDb.close();
   }
 }
 

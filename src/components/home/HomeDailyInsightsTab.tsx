@@ -14,7 +14,12 @@ import {
   type ReferenceIndex,
   type ReferenceRouteTarget,
 } from "../../data/referenceRoutes";
-import { getActiveWorkspaceId } from "../../data/workspaces";
+import {
+  collectGlobalWorkspaceSnapshot,
+  type GlobalWorkspaceSnapshot,
+} from "../../data/globalWorkspace";
+import { getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import ReferenceText from "../ReferenceText";
 import { confirmDelete, showToast } from "../ui";
 
@@ -38,6 +43,7 @@ export default function HomeDailyInsightsTab() {
   const navigate = useNavigate();
   const [reports, setReports] = useState<DailyInsightReport[]>([]);
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
+  const [snapshot, setSnapshot] = useState<GlobalWorkspaceSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,9 +53,14 @@ export default function HomeDailyInsightsTab() {
 
   const reload = useCallback(async () => {
     try {
-      const [list, index] = await Promise.all([listDailyInsights(), loadReferenceIndex()]);
+      const [list, index, globalSnap] = await Promise.all([
+        listDailyInsights(),
+        loadReferenceIndex(),
+        collectGlobalWorkspaceSnapshot(),
+      ]);
       setReports(list);
       setRefIndex(index);
+      setSnapshot(globalSnap);
     } finally {
       setLoading(false);
     }
@@ -119,30 +130,11 @@ export default function HomeDailyInsightsTab() {
     await navigateToReference(target, navigate);
   }
 
-  async function handleOpenTasksMetric() {
-    const curId = getActiveWorkspaceId();
-    const currentWs = refIndex?.workspaces.find((w) => w.id === curId) ?? null;
-    if (currentWs && currentWs.openTasksCount > 0) {
-      await openReference({
-        workspaceId: currentWs.id,
-        targetTab: "Task lists",
-        listId: currentWs.firstOpenListId,
-      });
-      return;
+  async function openInGlobalWorkspace(route: string) {
+    if (getActiveWorkspaceId() !== DEFAULT_WORKSPACE_ID) {
+      await switchWorkspace(DEFAULT_WORKSPACE_ID);
     }
-    const topOpenWs = refIndex?.workspaces
-      .slice()
-      .sort((a, b) => b.openTasksCount - a.openTasksCount)
-      .find((w) => w.openTasksCount > 0);
-    if (topOpenWs) {
-      await openReference({
-        workspaceId: topOpenWs.id,
-        targetTab: "Task lists",
-        listId: topOpenWs.firstOpenListId,
-      });
-      return;
-    }
-    await openReference({ targetTab: "Task lists" });
+    navigate(route);
   }
 
   function resolveTakeawayTarget(item: DailyInsightTakeaway): ReferenceRouteTarget {
@@ -193,6 +185,16 @@ export default function HomeDailyInsightsTab() {
       })
     : null;
 
+  const totals = snapshot?.totals;
+  const workspacesCount = totals?.workspaces ?? latest?.stats.workspacesAnalyzed ?? 0;
+  const openTasksCount = totals?.openTasks ?? latest?.stats.openTasks ?? 0;
+  const notesCount = totals?.notes ?? 0;
+  const linksCount = totals?.links ?? 0;
+  const clipsCount = totals?.clips ?? 0;
+  const mediaCount = totals?.media ?? 0;
+  const dueTodayCount = totals?.dueTodayReminders ?? latest?.stats.dueTodayReminders ?? 0;
+  const overdueCount = totals?.overdueReminders ?? latest?.stats.overdueReminders ?? 0;
+
   return (
     <div className="insights-tab">
       <div className="tl-pane-head">
@@ -235,6 +237,107 @@ export default function HomeDailyInsightsTab() {
         </div>
       )}
 
+      {!loading && (snapshot || latest) && (
+        <div className="insights-stats-grid" aria-label="Cross-workspace snapshot metrics">
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Workspaces: ${workspacesCount}. Open workspace switcher`}
+            onClick={() => void openReference({ action: "open_workspaces" })}
+          >
+            <span className="insights-stat-label">Workspaces</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{workspacesCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Open tasks: ${openTasksCount}. Open all tasks across workspaces in Main (Global)`}
+            onClick={() => void openInGlobalWorkspace("/home?tab=Task+lists&view=all")}
+          >
+            <span className="insights-stat-label">Open tasks</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{openTasksCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Notes: ${notesCount}. Open all notes across workspaces in Main (Global)`}
+            onClick={() => void openInGlobalWorkspace("/home?tab=Notes&browse=1")}
+          >
+            <span className="insights-stat-label">Notes</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{notesCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Links: ${linksCount}. Open all links across workspaces in Main (Global)`}
+            onClick={() => void openInGlobalWorkspace("/home?tab=Links&view=all")}
+          >
+            <span className="insights-stat-label">Links</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{linksCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Clipboard: ${clipsCount}. Open all clipboard items across workspaces in Main (Global)`}
+            onClick={() => void openInGlobalWorkspace("/home?tab=Clipboard&view=all")}
+          >
+            <span className="insights-stat-label">Clipboard</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{clipsCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Media: ${mediaCount}. Open all media across workspaces in Main (Global)`}
+            onClick={() => void openInGlobalWorkspace("/home?tab=Media&view=all")}
+          >
+            <span className="insights-stat-label">Media</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{mediaCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Reminders today: ${dueTodayCount}. Go to Today reminders in Main (Global)`}
+            onClick={() => void openInGlobalWorkspace("/home?tab=Reminders&view=today")}
+          >
+            <span className="insights-stat-label">Reminders today</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{dueTodayCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+          <button
+            type="button"
+            className="insights-stat-card insights-stat-button insights-stat-link clickable"
+            aria-label={`Overdue reminders: ${overdueCount}. Go to Overdue reminders in Main (Global)`}
+            onClick={() => void openInGlobalWorkspace("/home?tab=Reminders&view=overdue")}
+          >
+            <span className="insights-stat-label">Overdue reminders</span>
+            <span className="insights-stat-foot">
+              <strong className="insights-stat-value">{overdueCount}</strong>
+              <span className="insights-stat-arrow" aria-hidden="true">→</span>
+            </span>
+          </button>
+        </div>
+      )}
+
       {loading ? (
         <p className="tl-empty">Loading daily insights...</p>
       ) : !latest ? (
@@ -253,56 +356,6 @@ export default function HomeDailyInsightsTab() {
         </div>
       ) : (
         <>
-          <div className="insights-stats-grid" aria-label="Cross-workspace snapshot metrics">
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Workspaces: ${latest.stats.workspacesAnalyzed}. Open workspace switcher`}
-              onClick={() => void openReference({ action: "open_workspaces" })}
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Workspaces</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">{latest.stats.workspacesAnalyzed}</strong>
-            </button>
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Open tasks: ${latest.stats.openTasks}. Go to Task lists`}
-              onClick={() => void handleOpenTasksMetric()}
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Open tasks</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">{latest.stats.openTasks}</strong>
-            </button>
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Reminders today: ${latest.stats.dueTodayReminders}. Go to Today reminders`}
-              onClick={() => void openReference({ targetTab: "Reminders", view: "today" })}
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Reminders today</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">{latest.stats.dueTodayReminders}</strong>
-            </button>
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Overdue reminders: ${latest.stats.overdueReminders}. Go to Overdue reminders`}
-              onClick={() => void openReference({ targetTab: "Reminders", view: "overdue" })}
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Overdue reminders</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">{latest.stats.overdueReminders}</strong>
-            </button>
-          </div>
 
           <section className="insights-headline" aria-label="Daily focus">
             <div className="insights-row-head">

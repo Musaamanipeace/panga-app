@@ -41,7 +41,7 @@ import {
   DEFAULT_WORKSPACE_ID,
   formatWorkspaceLabel,
   getActiveWorkspaceId,
-  listWorkspaces,
+  listActiveWorkspaces,
   type WorkspaceInfo,
 } from "./workspaceState";
 import { getDriveAccessToken } from "../sync/googleAuth";
@@ -83,13 +83,13 @@ export interface GlobalWorkspaceSnapshot {
 
 /** True when Main (Global) is active and at least one other active workspace exists. */
 export function isGodWorkspaceMode(): boolean {
-  return getActiveWorkspaceId() === DEFAULT_WORKSPACE_ID && listWorkspaces().length > 1;
+  return getActiveWorkspaceId() === DEFAULT_WORKSPACE_ID && listActiveWorkspaces().length > 1;
 }
 
 export async function collectGlobalWorkspaceSnapshot(
   nowMs = Date.now()
 ): Promise<GlobalWorkspaceSnapshot> {
-  const allWorkspaces = listWorkspaces();
+  const allWorkspaces = listActiveWorkspaces();
   const [groupRows, openReminders] = await Promise.all([
     Promise.all(
       allWorkspaces.map(async (workspace) => ({
@@ -710,7 +710,7 @@ export async function uploadPendingMediaToDriveAcrossWorkspaces(
 
   let uploaded = 0;
   let failed = 0;
-  for (const ws of listWorkspaces()) {
+  for (const ws of listActiveWorkspaces()) {
     const pending = await runInWorkspaceDb(ws.id, async (conn) => {
       const items = await conn.mediaItems.filter((m) => m.uploadStatus !== "uploaded").toArray();
       const withCache: MediaItem[] = [];

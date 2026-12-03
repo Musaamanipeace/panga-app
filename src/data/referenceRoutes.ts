@@ -13,7 +13,7 @@ import { isReminderOpen, listReminders, viewOf, type ReminderView } from "./remi
 import {
   formatWorkspaceLabel,
   getActiveWorkspaceId,
-  listWorkspaces,
+  listActiveWorkspaces,
   switchWorkspace,
 } from "./workspaces";
 
@@ -195,7 +195,7 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
 }
 
 export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceIndex> {
-  const workspacesList = listWorkspaces();
+  const workspacesList = listActiveWorkspaces();
   const [workspaceDatasets, allReminders] = await Promise.all([
     Promise.all(
       workspacesList.map(async (w) => ({
