@@ -18,7 +18,7 @@ Panga is a local-first quick-capture organizer built around **task lists (nested
 ## Assistant, Orb, Sync & Polish (Dec 2026)
 - Phases 1–5, 6.1 (research), 6.3–6.4 (app actions), and 7 (visual/a11y polish, 360/390/430px phone verification, and dead `.ai-fab`/`.ai-panel`/`.pg-copy-fab`/`.assistant-tabs`/`.approval-*` CSS cleanup) of `docs/agent/PLAN_ASSISTANT_ORB.md`.
 - Dark and light themes; `prefers-reduced-motion` coverage across Orb, ring, sheets, and thought tokens; per-component diagonal light sweep and responsive bottom tab bar.
-- Workspaces (`Main (Global)` + custom nested workspaces): one IndexedDB per workspace, BYOK keys and AI provider shared across workspaces, JSON snapshots carry all workspaces and account reminders/insights (excluding device-only Orb layout prefs).
+- Workspaces (`Main (Global)` + custom nested workspaces): one IndexedDB per workspace, BYOK keys and AI provider shared across workspaces, Manage workspaces Archive/Unarchive (single & bulk with 6s Undo, archive toggle icon above filter box), JSON snapshots & Drive sync preserving archived workspaces cleanly, and `Main (Global)` God-workspace categorized views across Task lists, Notes, Links, Clipboard, Media, and Reminders opened directly from clickable Daily insights metrics (`src/data/globalWorkspace.ts`, `src/components/WorkspaceSwitcher.tsx`).
 
 ## Pending / approval-gated
 - **Web search UI (`6.2`)**: Pending approval of per-provider web search table from `6.1`.

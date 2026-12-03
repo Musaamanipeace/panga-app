@@ -205,12 +205,17 @@ export default function VoiceProvider({ children, testEngine }: Props) {
         setTarget(null);
       }
     };
+    let focusOutTimer: ReturnType<typeof setTimeout> | null = null;
     const onFocusOut = (e: FocusEvent) => {
       if (listeningRef.current) return;
       const next = e.relatedTarget as Element | null;
       if (next && (isDictatable(next) || inVoiceUi(next))) return;
-      setTimeout(() => {
-        if (!listeningRef.current && !isDictatable(document.activeElement)) setTarget(null);
+      if (focusOutTimer) clearTimeout(focusOutTimer);
+      focusOutTimer = setTimeout(() => {
+        focusOutTimer = null;
+        if (typeof document !== "undefined" && !listeningRef.current && !isDictatable(document.activeElement)) {
+          setTarget(null);
+        }
       }, 150);
     };
     const onKeyDown = (e: KeyboardEvent) => {
@@ -232,6 +237,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     // A field may already be focused when we mount (e.g. autoFocus).
     if (isDictatable(document.activeElement)) setTarget(document.activeElement);
     return () => {
+      if (focusOutTimer) clearTimeout(focusOutTimer);
       document.removeEventListener("focusin", onFocusIn);
       document.removeEventListener("focusout", onFocusOut);
       document.removeEventListener("keydown", onKeyDown);

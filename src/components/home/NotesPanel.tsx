@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  collectGlobalWorkspaceSnapshot,
+  deleteNoteInWorkspace,
+  isGodWorkspaceMode,
+  updateNoteInWorkspace,
+} from "../../data/globalWorkspace";
+import {
   createNote,
-  deleteNote,
   listAllNotes,
-  updateNote,
   type Note,
 } from "../../data/notes";
 import {
@@ -13,7 +17,8 @@ import {
   type NoteFolder,
 } from "../../data/noteFolders";
 import { db } from "../../data/db";
-import { getActiveWorkspaceId } from "../../data/workspaceState";
+import { switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import { getSessionUserId } from "../../auth/sessionUserId";
 import { confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
 import ReadAloudButton from "../ReadAloudButton";
@@ -47,12 +52,15 @@ import {
 
 const ALL = "__all__";
 const UNFILED = "__unfiled__";
+const WS_PREFIX = "ws:";
 const NOTES_STATE_PREFIX = "panga_notes_editor_state";
 const NOTES_DB_DRAFT_ID = "notes_active_draft";
 
 interface Draft {
   /** null while the note has not been saved yet. */
   id: string | null;
+  workspaceId?: string;
+  workspaceName?: string;
   title: string;
   body: string;
   folderId: string | null;
@@ -65,9 +73,26 @@ interface PersistedNotesState {
   draft: Draft | null;
 }
 
+interface ScopedNote {
+  workspaceId: string;
+  workspaceName: string;
+  isMain: boolean;
+  folderName: string | null;
+  note: Note;
+}
+
+interface WorkspaceNoteGroup {
+  workspaceId: string;
+  workspaceName: string;
+  isMain: boolean;
+  folders: NoteFolder[];
+  notes: Note[];
+}
+
 function emptyDraft(folderId: string | null = null): Draft {
   return {
     id: null,
+    workspaceId: getActiveWorkspaceId(),
     title: "",
     body: "",
     folderId,
@@ -94,6 +119,8 @@ function readLocalNotesState(): PersistedNotesState | null {
         view,
         draft: {
           id: typeof d.id === "string" ? d.id : null,
+          workspaceId: typeof d.workspaceId === "string" ? d.workspaceId : undefined,
+          workspaceName: typeof d.workspaceName === "string" ? d.workspaceName : undefined,
           title: typeof d.title === "string" ? d.title : "",
           body: typeof d.body === "string" ? d.body : "",
           folderId: typeof d.folderId === "string" ? d.folderId : null,
@@ -134,24 +161,37 @@ function folderDepth(folders: NoteFolder[], f: NoteFolder): number {
 export default function NotesPanel({
   initialFolderId,
   initialNoteId,
+  initialBrowse,
 }: {
   initialFolderId?: string | null;
   initialNoteId?: string | null;
+  initialBrowse?: boolean;
 }) {
   const initialSaved = useMemo(() => readLocalNotesState(), []);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
-  const [notes, setNotes] = useState<Note[]>([]);
+  const [groups, setGroups] = useState<WorkspaceNoteGroup[]>([]);
+  const [godMode, setGodMode] = useState(false);
   const [view, setView] = useState<string>(() => {
     if (initialFolderId) return initialFolderId;
     return initialSaved?.view || ALL;
   });
-  // Default Notes tab directly into an open editor: restore saved draft if any, else start blank composer.
+  // Default Notes tab directly into an open editor unless ?browse=1 was opened from Insights.
   const [draft, setDraft] = useState<Draft | null>(() => {
+    if (initialBrowse && !initialNoteId) {
+      const savedDraft = initialSaved?.draft;
+      const savedHasContent = Boolean(
+        savedDraft && (savedDraft.title !== savedDraft.baseTitle || savedDraft.body !== savedDraft.baseBody)
+      );
+      if (!savedHasContent) return null;
+    }
     if (initialSaved?.draft) return initialSaved.draft;
     const initFolder =
       initialFolderId && initialFolderId !== ALL && initialFolderId !== UNFILED
         ? initialFolderId
-        : initialSaved?.view && initialSaved.view !== ALL && initialSaved.view !== UNFILED
+        : initialSaved?.view &&
+            initialSaved.view !== ALL &&
+            initialSaved.view !== UNFILED &&
+            !initialSaved.view.startsWith(WS_PREFIX)
           ? initialSaved.view
           : null;
     return emptyDraft(initFolder);
@@ -183,22 +223,74 @@ export default function NotesPanel({
   }, []);
 
   const reload = useCallback(async () => {
+    if (isGodWorkspaceMode()) {
+      const snap = await collectGlobalWorkspaceSnapshot();
+      const wsGroups: WorkspaceNoteGroup[] = snap.groups.map((g) => ({
+        workspaceId: g.workspace.id,
+        workspaceName: g.label,
+        isMain: g.isMain,
+        folders: g.tables.noteFolders,
+        notes: g.tables.notes,
+      }));
+      const mainGroup = wsGroups.find((g) => g.isMain);
+      const mainFolders = mainGroup?.folders ?? [];
+      setGodMode(true);
+      setGroups(wsGroups);
+      setFolders(mainFolders);
+      setView((prev) =>
+        prev === ALL ||
+        prev === UNFILED ||
+        (prev.startsWith(WS_PREFIX) && wsGroups.some((g) => `${WS_PREFIX}${g.workspaceId}` === prev)) ||
+        mainFolders.some((f) => f.id === prev)
+          ? prev
+          : ALL
+      );
+      return;
+    }
+
     const [allFolders, allNotes] = await Promise.all([listNoteFolders(), listAllNotes()]);
+    setGodMode(false);
     setFolders(allFolders);
-    setNotes(allNotes);
-    setView((prev) => (prev === ALL || prev === UNFILED || allFolders.some((f) => f.id === prev) ? prev : ALL));
+    setGroups([
+      {
+        workspaceId: getActiveWorkspaceId(),
+        workspaceName: "Main",
+        isMain: true,
+        folders: allFolders,
+        notes: allNotes,
+      },
+    ]);
+    setView((prev) =>
+      prev === ALL || prev === UNFILED || allFolders.some((f) => f.id === prev) ? prev : ALL
+    );
   }, []);
 
   useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
     window.addEventListener("panga-data-updated", onUpdate);
-    return () => window.removeEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-workspace-switched", onUpdate);
+    window.addEventListener("panga-workspaces-updated", onUpdate);
+    return () => {
+      window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-workspace-switched", onUpdate);
+      window.removeEventListener("panga-workspaces-updated", onUpdate);
+    };
   }, [reload]);
+
+  useEffect(() => {
+    if (initialBrowse && !initialNoteId) {
+      setDraft((cur) => {
+        if (!cur) return null;
+        const isCleanNew = !cur.id && !cur.title.trim() && !cur.body.trim();
+        return isCleanNew ? null : cur;
+      });
+    }
+  }, [initialBrowse, initialNoteId]);
 
   // Fallback hydration from IndexedDB draft record when localStorage had no draft (e.g. after JSON import/sync).
   useEffect(() => {
-    if (hydratedFromDb.current || initialNoteId) return;
+    if (hydratedFromDb.current || initialNoteId || initialBrowse) return;
     hydratedFromDb.current = true;
     if (initialSaved?.draft) return;
     void (async () => {
@@ -240,18 +332,35 @@ export default function NotesPanel({
     return () => window.clearTimeout(timer);
   }, [view, draft]);
 
+  const scopedNotes: ScopedNote[] = useMemo(() => {
+    const out: ScopedNote[] = [];
+    for (const g of groups) {
+      const folderMap = new Map(g.folders.map((f) => [f.id, f.title]));
+      for (const note of g.notes) {
+        out.push({
+          workspaceId: g.workspaceId,
+          workspaceName: g.workspaceName,
+          isMain: g.isMain,
+          folderName: note.folderId ? folderMap.get(note.folderId) ?? null : null,
+          note,
+        });
+      }
+    }
+    return out;
+  }, [groups]);
+
   // A search result or shortcut for a folder/note selects it directly.
   useEffect(() => {
     if (initialNoteId) {
-      const n = notes.find((x) => x.id === initialNoteId);
-      if (n) {
-        openNote(n);
+      const item = scopedNotes.find((x) => x.note.id === initialNoteId);
+      if (item) {
+        openNote(item);
         return;
       }
     }
     if (initialFolderId && folders.some((f) => f.id === initialFolderId)) setView(initialFolderId);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [initialFolderId, initialNoteId, folders, notes]);
+  }, [initialFolderId, initialNoteId, folders, scopedNotes]);
 
   useEffect(() => {
     if (!folderMenuOpen) return;
@@ -297,41 +406,78 @@ export default function NotesPanel({
 
   const dirty = !!draft && (draft.title !== draft.baseTitle || draft.body !== draft.baseBody);
   const currentFolder = folders.find((f) => f.id === view) ?? null;
-  const viewLabel = view === ALL ? "All notes" : view === UNFILED ? "Unfiled" : currentFolder?.title ?? "All notes";
+  const selectedWsGroup = view.startsWith(WS_PREFIX)
+    ? groups.find((g) => `${WS_PREFIX}${g.workspaceId}` === view) ?? null
+    : null;
+  const viewLabel =
+    view === ALL
+      ? godMode
+        ? "All workspaces"
+        : "All notes"
+      : view === UNFILED
+        ? "Unfiled"
+        : selectedWsGroup
+          ? selectedWsGroup.workspaceName
+          : currentFolder?.title ?? "All notes";
 
   const shown = useMemo(() => {
-    const inView = notes.filter((n) => {
+    const inView = scopedNotes.filter((entry) => {
       if (view === ALL) return true;
-      if (view === UNFILED) return !n.folderId;
-      return n.folderId === view;
+      if (view === UNFILED) return (!godMode || entry.isMain) && !entry.note.folderId;
+      if (view.startsWith(WS_PREFIX)) {
+        return `${WS_PREFIX}${entry.workspaceId}` === view;
+      }
+      return entry.isMain && entry.note.folderId === view;
     });
     const q = searchQuery.trim().toLowerCase();
     const list = q
       ? inView.filter(
-          (n) =>
-            n.title.toLowerCase().includes(q) ||
-            n.body.toLowerCase().includes(q) ||
-            n.tags.some((tag) => tag.toLowerCase().includes(q))
+          ({ note, workspaceName, folderName }) =>
+            note.title.toLowerCase().includes(q) ||
+            note.body.toLowerCase().includes(q) ||
+            workspaceName.toLowerCase().includes(q) ||
+            (folderName ?? "").toLowerCase().includes(q) ||
+            note.tags.some((tag) => tag.toLowerCase().includes(q))
         )
       : inView;
-    return list.slice().sort((a, b) => b.updatedAt - a.updatedAt);
-  }, [notes, view, searchQuery]);
+    return list.slice().sort((a, b) => b.note.updatedAt - a.note.updatedAt);
+  }, [scopedNotes, view, searchQuery, godMode]);
 
-  function openNote(n: Note) {
+  const shownByWorkspace = useMemo(() => {
+    if (!godMode) return [];
+    const byWs = new Map<string, ScopedNote[]>();
+    for (const item of shown) {
+      const arr = byWs.get(item.workspaceId) ?? [];
+      arr.push(item);
+      byWs.set(item.workspaceId, arr);
+    }
+    return groups
+      .map((g) => ({
+        group: g,
+        items: byWs.get(g.workspaceId) ?? [],
+      }))
+      .filter((x) => x.items.length > 0);
+  }, [godMode, groups, shown]);
+
+  function openNote(entry: ScopedNote) {
     setError(null);
     setDraft({
-      id: n.id,
-      title: n.title,
-      body: n.body ?? "",
-      folderId: n.folderId ?? null,
-      baseTitle: n.title,
-      baseBody: n.body ?? "",
+      id: entry.note.id,
+      workspaceId: entry.workspaceId,
+      workspaceName: entry.workspaceName,
+      title: entry.note.title,
+      body: entry.note.body ?? "",
+      folderId: entry.note.folderId ?? null,
+      baseTitle: entry.note.title,
+      baseBody: entry.note.body ?? "",
     });
   }
 
   function startNew() {
     setError(null);
-    setDraft(emptyDraft(view === ALL || view === UNFILED ? null : view));
+    const folderId =
+      view === ALL || view === UNFILED || view.startsWith(WS_PREFIX) ? null : view;
+    setDraft(emptyDraft(folderId));
   }
 
   async function closeEditor() {
@@ -358,11 +504,20 @@ export default function NotesPanel({
     try {
       const title = draft.title.trim() || clipTitle(body);
       if (draft.id) {
-        await updateNote(draft.id, { title, body, folderId: draft.folderId });
+        const wsId = draft.workspaceId ?? getActiveWorkspaceId();
+        await updateNoteInWorkspace(wsId, draft.id, { title, body, folderId: draft.folderId });
         setDraft({ ...draft, title, body, baseTitle: title, baseBody: body });
       } else {
         const created = await createNote({ folderId: draft.folderId, title, body });
-        setDraft({ ...draft, id: created.id, title, body, baseTitle: title, baseBody: body });
+        setDraft({
+          ...draft,
+          id: created.id,
+          workspaceId: getActiveWorkspaceId(),
+          title,
+          body,
+          baseTitle: title,
+          baseBody: body,
+        });
       }
       await reload();
     } catch (err: unknown) {
@@ -378,8 +533,11 @@ export default function NotesPanel({
       return;
     }
     if (!(await confirmDelete({ kind: "note", name: draft.title }))) return;
-    await deleteNote(draft.id);
-    setDraft(emptyDraft(view === ALL || view === UNFILED ? null : view));
+    const wsId = draft.workspaceId ?? getActiveWorkspaceId();
+    await deleteNoteInWorkspace(wsId, draft.id);
+    const folderId =
+      view === ALL || view === UNFILED || view.startsWith(WS_PREFIX) ? null : view;
+    setDraft(emptyDraft(folderId));
     await reload();
   }
 
@@ -537,7 +695,15 @@ export default function NotesPanel({
 
   async function handleDeleteFolder() {
     if (!currentFolder) return;
-    if (!(await confirmDelete({ kind: "note folder", name: currentFolder.title, detail: "Its notes move up one level. This cannot be undone." }))) return;
+    if (
+      !(await confirmDelete({
+        kind: "note folder",
+        name: currentFolder.title,
+        detail: "Its notes move up one level. This cannot be undone.",
+      }))
+    ) {
+      return;
+    }
     await deleteNoteFolder(currentFolder.id);
     setView(ALL);
     await reload();
@@ -550,6 +716,28 @@ export default function NotesPanel({
   }
 
   const toolbarBtn = "notes-tool clickable";
+  const mainNotes = groups.find((g) => g.isMain)?.notes ?? [];
+
+  function renderNoteCard(entry: ScopedNote) {
+    const n = entry.note;
+    return (
+      <li key={`${entry.workspaceId}:${n.id}`}>
+        <button
+          type="button"
+          className={`notes-card clickable${draft?.id === n.id ? " notes-card-active" : ""}`}
+          onClick={() => openNote(entry)}
+        >
+          <span className="notes-card-head">
+            <strong className="notes-card-title">{n.title}</strong>
+            {entry.folderName && <span className="god-ws-badge">{entry.folderName}</span>}
+          </span>
+          {n.body && (
+            <span className="notes-card-preview">{stripMarkdown(n.body).slice(0, 160)}</span>
+          )}
+        </button>
+      </li>
+    );
+  }
 
   return (
     <div className="notes-shell" data-mode={draft ? "edit" : "browse"}>
@@ -561,12 +749,15 @@ export default function NotesPanel({
           aria-haspopup="menu"
           onClick={() => setFolderMenuOpen((o) => !o)}
         >
-          <span className="notes-folders-label">Folders: <strong>{viewLabel}</strong></span>
+          <span className="notes-folders-label">
+            {godMode ? "Filter: " : "Folders: "}
+            <strong>{viewLabel}</strong>
+          </span>
           <span className={`workspace-caret${folderMenuOpen ? " workspace-caret-open" : ""}`} aria-hidden="true" />
         </button>
         <div className="notes-folders-panel dropdown-anim sweep-on-mount" data-open={folderMenuOpen} role="menu">
           <div className="panel-head-row notes-folders-panel-head">
-            <strong className="panel-head-title">Note folders</strong>
+            <strong className="panel-head-title">{godMode ? "Workspaces & folders" : "Note folders"}</strong>
             <button
               type="button"
               className="modal-close-x clickable"
@@ -578,21 +769,55 @@ export default function NotesPanel({
           </div>
           <ul className="notes-folder-list">
             <li>
-              <button type="button" role="menuitemradio" aria-checked={view === ALL} className={`notes-folder-item clickable${view === ALL ? " notes-folder-active" : ""}`} onClick={() => pickView(ALL)}>
-                All notes <span className="item-meta">{notes.length}</span>
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={view === ALL}
+                className={`notes-folder-item clickable${view === ALL ? " notes-folder-active" : ""}`}
+                onClick={() => pickView(ALL)}
+              >
+                {godMode ? "All workspaces" : "All notes"} <span className="item-meta">{scopedNotes.length}</span>
               </button>
             </li>
+            {godMode &&
+              groups.map((g) => (
+                <li key={g.workspaceId}>
+                  <button
+                    type="button"
+                    role="menuitemradio"
+                    aria-checked={view === `${WS_PREFIX}${g.workspaceId}`}
+                    className={`notes-folder-item clickable${
+                      view === `${WS_PREFIX}${g.workspaceId}` ? " notes-folder-active" : ""
+                    }`}
+                    onClick={() => pickView(`${WS_PREFIX}${g.workspaceId}`)}
+                  >
+                    {g.workspaceName} <span className="item-meta">{g.notes.length}</span>
+                  </button>
+                </li>
+              ))}
             {folders.map((f) => (
               <li key={f.id} style={{ paddingLeft: Math.min(folderDepth(folders, f), 4) * 12 }}>
-                <button type="button" role="menuitemradio" aria-checked={view === f.id} className={`notes-folder-item clickable${view === f.id ? " notes-folder-active" : ""}`} onClick={() => pickView(f.id)}>
-                  {f.title} <span className="item-meta">{notes.filter((n) => n.folderId === f.id).length}</span>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={view === f.id}
+                  className={`notes-folder-item clickable${view === f.id ? " notes-folder-active" : ""}`}
+                  onClick={() => pickView(f.id)}
+                >
+                  {f.title} <span className="item-meta">{mainNotes.filter((n) => n.folderId === f.id).length}</span>
                 </button>
               </li>
             ))}
-            {notes.some((n) => !n.folderId) && folders.length > 0 && (
+            {mainNotes.some((n) => !n.folderId) && folders.length > 0 && (
               <li>
-                <button type="button" role="menuitemradio" aria-checked={view === UNFILED} className={`notes-folder-item clickable${view === UNFILED ? " notes-folder-active" : ""}`} onClick={() => pickView(UNFILED)}>
-                  Unfiled <span className="item-meta">{notes.filter((n) => !n.folderId).length}</span>
+                <button
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={view === UNFILED}
+                  className={`notes-folder-item clickable${view === UNFILED ? " notes-folder-active" : ""}`}
+                  onClick={() => pickView(UNFILED)}
+                >
+                  Unfiled <span className="item-meta">{mainNotes.filter((n) => !n.folderId).length}</span>
                 </button>
               </li>
             )}
@@ -644,21 +869,33 @@ export default function NotesPanel({
               <button type="button" className="btn-primary btn-small clickable" onClick={startNew}>Add your first note</button>
             )}
           </div>
-        ) : (
-          <ul className="notes-cards">
-            {shown.map((n) => (
-              <li key={n.id}>
-                <button
-                  type="button"
-                  className={`notes-card clickable${draft?.id === n.id ? " notes-card-active" : ""}`}
-                  onClick={() => openNote(n)}
-                >
-                  <strong className="notes-card-title">{n.title}</strong>
-                  {n.body && <span className="notes-card-preview">{stripMarkdown(n.body).slice(0, 160)}</span>}
-                </button>
-              </li>
+        ) : godMode ? (
+          <div className="god-ws-sections">
+            {shownByWorkspace.map(({ group, items }) => (
+              <section
+                key={group.workspaceId}
+                className="god-ws-group"
+                aria-label={`Notes in ${group.workspaceName}`}
+              >
+                <header className="god-ws-head">
+                  <strong className="god-ws-title">{group.workspaceName}</strong>
+                  <span className="god-ws-count">{items.length}</span>
+                  {!group.isMain && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => void switchWorkspace(group.workspaceId)}
+                    >
+                      Open workspace
+                    </button>
+                  )}
+                </header>
+                <ul className="notes-cards">{items.map((entry) => renderNoteCard(entry))}</ul>
+              </section>
             ))}
-          </ul>
+          </div>
+        ) : (
+          <ul className="notes-cards">{shown.map((entry) => renderNoteCard(entry))}</ul>
         )}
       </section>
 
@@ -686,6 +923,18 @@ export default function NotesPanel({
                 onChange={(e) => setDraft({ ...draft, title: e.target.value })}
                 {...spellInput}
               />
+              {godMode && draft.workspaceName && (
+                <span className="god-ws-badge">{draft.workspaceName}</span>
+              )}
+              {godMode && draft.workspaceId && draft.workspaceId !== DEFAULT_WORKSPACE_ID && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => void switchWorkspace(draft.workspaceId!)}
+                >
+                  Open workspace
+                </button>
+              )}
               <button type="button" className="btn-secondary btn-small clickable" onClick={startNew}>
                 New note
               </button>

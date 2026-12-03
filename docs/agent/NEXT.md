@@ -7,7 +7,11 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
-## Latest completed work (2026-12-01)
+## Latest completed work (2026-12-03)
+- [x] **Workspace Archive & Archive Toggle UI**: Added `archiveWorkspaces`/`unarchiveWorkspaces` (`workspaceState.ts`, `workspaces.ts`), an archive-view toggle icon above `Filter workspaces…`, single and multiselect Archive/Unarchive controls with 6s Undo in `WorkspaceSwitcher.tsx`, `Main` protection, archived workspace exclusion across active views/search/templates/insights, and direct IndexedDB snapshot/Drive round-tripping (`exportWorkspaceDbState`/`importWorkspaceDbState`).
+- [x] **Main (Global) God Workspace & Clickable Daily Insights Navigation**: Added `globalWorkspace.ts` and upgraded `TaskListsHome`, `NotesPanel`, `HomeLinksTab`, `ClipboardPanel`, and `HomeMediaTab` so `Main (Global)` aggregates all active workspaces categorized by workspace and routes mutations to each item's owning workspace DB; wired every Daily insights metric card (`Workspaces`, `Open tasks`, `Notes`, `Links`, `Clipboard`, `Media`, `Reminders today`, `Overdue reminders`) to switch to `Main (Global)` (`DEFAULT_WORKSPACE_ID`) and open the matching categorized view (`ui-no-redundancy`).
+
+## Previously completed work (2026-12-01)
 - [x] **AI-powered Daily Insights**: Scheduled daily at 10:00 AM local time (`AppShell` scheduler + manual Refresh), analyzing all workspaces and account reminders via BYOK Settings or `/api/insights/daily` (`gemini-4-hydrogen`), displaying Key Takeaways and What to Do Right Now with direct workspace/tab launch.
 - [x] **Track Record**: Cross-workspace progress tracker verifying completion rate, daily streak, list stalls, overdue tasks, completed task log (filterable by workspace, time period, and search with cross-workspace Reopen/Tick off), Daily Insights follow-through verification against completed tasks, and optional on-demand AI audit (`/api/insights/track-record`).
 - [x] **Inline Thought Editing & Workspace Option Kept**: Added inline editing in `ThoughtStream` and `ThoughtTrain` while preserving `GlobalWorkspacePrompt` / workspace filing for thoughts.

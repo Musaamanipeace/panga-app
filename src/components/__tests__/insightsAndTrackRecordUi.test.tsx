@@ -105,9 +105,12 @@ describe("Daily insights and Track record tabs UI", () => {
     await act(async () => {
       genBtn!.click();
     });
-    await settle();
-
-    expect(host.textContent).toContain("Verify staging deployment across Developer workspace.");
+    await vi.waitFor(
+      () => {
+        expect(host.textContent).toContain("Verify staging deployment across Developer workspace.");
+      },
+      { timeout: 3000 }
+    );
     expect(host.textContent).toContain("Staging task done");
     expect(host.textContent).toContain("Deploy staging build");
 
