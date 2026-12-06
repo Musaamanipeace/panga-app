@@ -178,7 +178,7 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(document.documentElement.dataset.remoteOnly).toBeUndefined();
   });
 
-  it("wires Notes and Tasks 'This screen' actions and remote Type/Mic controls", async () => {
+  it("highlights and steps/executes Tasks & Notes controls via Orb 'This screen' and remote Type/Mic", async () => {
     const list = await createTaskList({ title: "Today" });
     await createTask({ listId: list.id, title: "Call dentist" });
 
@@ -202,18 +202,25 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const sheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(sheet.textContent).toContain("Add task");
-    expect(sheet.textContent).toContain("New task list");
-    expect(sheet.textContent).toContain("Tick next task");
-    expect(sheet.textContent).toContain("Copy task list");
-    expect(sheet.textContent).toContain("Back to lists");
+    expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
+    const hlOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    expect(hlOverlay).not.toBeNull();
 
-    const tickBtn = [...sheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Tick next task")
-    )!;
+    // Step with Forward to the task checkbox toggle and Execute (green ✓)
+    const boxes = [...hlOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")];
+    const tickIdx = boxes.findIndex((b) => /call dentist|complete/i.test(b.dataset.hlLabel ?? "") && b.dataset.hlKind === "toggle");
+    expect(tickIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < tickIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
+    expect(
+      hlOverlay.querySelector<HTMLElement>('[data-hl-active="true"]')?.dataset.hlIndex
+    ).toBe(String(tickIdx));
+
     await act(async () => {
-      tickBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));
@@ -222,18 +229,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     const updatedTasks = await listAllTasks();
     expect(updatedTasks[0].completed).toBe(true);
 
-    // Back to lists action returns mobile task view to lists pane
-    await openOrbThisScreen();
-    const sheet2 = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    const backBtn = [...sheet2.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Back to lists")
-    )!;
+    // Back button steps backwards cleanly (wrapping around)
+    const curBoxes = [...document.body.querySelectorAll<HTMLElement>('[aria-label="This screen highlights"] [data-hl-index]')];
+    const backListsIdx = curBoxes.findIndex((b) => /back|lists/i.test(b.dataset.hlLabel ?? ""));
+    expect(backListsIdx).toBeGreaterThanOrEqual(0);
+    // Exit via Orb × and re-open cleanly
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
     await act(async () => {
-      backBtn.click();
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
     });
-    expect(host.querySelector(".tl-home")?.getAttribute("data-view")).toBe("lists");
+    expect(document.body.querySelector('[aria-label="This screen highlights"]')).toBeNull();
 
-    // Switch to Notes route and open This screen
+    // Switch to Notes route and test direct highlight focus -> Typing Assistant
     await act(async () => root!.unmount());
     root = createRoot(host);
     await act(async () => {
@@ -250,61 +258,59 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const notesSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(notesSheet.textContent).toContain("Add note");
-    expect(notesSheet.textContent).toContain("Add note folder");
-    expect(notesSheet.textContent).toContain("Save note");
-    expect(notesSheet.textContent).toContain("Read aloud");
-    expect(notesSheet.textContent).toContain("Proofread");
-    expect(notesSheet.textContent).toContain("Delete note");
-
-    // Tapping Add note opens edit mode, focuses note body without restore-focus stealing it, and mounts Remote Type + Mic tools
-    const addNoteBtn = [...notesSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Add note")
-    )!;
+    const notesOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const notesBoxes = [...notesOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")];
+    const bodyInputIdx = notesBoxes.findIndex(
+      (b) => b.dataset.hlKind === "input" && /write your note|note text/i.test(b.dataset.hlLabel ?? "")
+    );
+    expect(bodyInputIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < bodyInputIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      addNoteBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 25));
     });
-    expect(host.querySelector(".notes-shell")?.getAttribute("data-mode")).toBe("edit");
     const noteBody = host.querySelector<HTMLTextAreaElement>(".notes-body-input")!;
     expect(document.activeElement).toBe(noteBody);
     const composeBar = document.body.querySelector('[aria-label="Remote compose tools"]');
     expect(composeBar).not.toBeNull();
     const typePill = composeBar!.querySelector<HTMLButtonElement>(".pg-orb-type-pill")!;
-    expect(typePill.getAttribute("aria-label")).toBe("Open keyboard for Note");
+    expect(typePill.getAttribute("aria-label")).toBe("Open type assist buttons");
 
-    // Blur and use Type tool to synchronously re-focus note body
-    noteBody.blur();
+    // Clicking Type moves navigation to type assist buttons, while Back -> backdrop exposes collapsed Keyboard button to re-focus Note
     await act(async () => {
       typePill.click();
     });
+    expect(document.body.querySelector('[role="group"][aria-label="Type assist buttons"]')).not.toBeNull();
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to typing options"]')!.click();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb options"]')!.click();
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLElement>(".pg-orb-ring-backdrop")!.click();
+    });
+    noteBody.blur();
+    const kbBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
+    expect(kbBtn.getAttribute("aria-label")).toBe("Open keyboard for Note");
+    await act(async () => {
+      kbBtn.click();
+    });
     expect(document.activeElement).toBe(noteBody);
-
-    // Tapping Add note folder opens folder panel & focuses new folder input
-    await openOrbThisScreen();
-    const notesSheet2 = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    const addFolderBtn = [...notesSheet2.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Add note folder")
-    )!;
-    await act(async () => {
-      addFolderBtn.click();
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30));
-    });
-    expect(host.querySelector(".notes-folders-panel")?.getAttribute("data-open")).toBe("true");
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("New folder name");
   });
 
-  it("prioritizes ThoughtTrain, ChatSheet, and GlobalSearch overlays over background tabs in 'This screen'", async () => {
+  it("isolates 'This screen' highlights to topmost overlay (ThoughtTrain, ChatSheet, GlobalSearch) and checks full-width ThoughtTrain actions", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
 
-    // ThoughtTrain open on top of /home?tab=Notes MUST show Thought train actions, never Add note
+    // ThoughtTrain open on top of /home?tab=Notes MUST only highlight ThoughtTrain controls, never background Notes buttons
     await act(async () => {
       root!.render(
         <VoiceProvider>
@@ -322,20 +328,39 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    await openOrbThisScreen();
-    const ttSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(ttSheet.querySelector("h2")?.textContent).toBe("Thought train");
-    expect(ttSheet.textContent).toContain("Write thought");
-    expect(ttSheet.textContent).toContain("Dictate thought");
-    expect(ttSheet.textContent).toContain("Proofread draft");
-    expect(ttSheet.textContent).toContain("Close Thought train");
-    expect(ttSheet.textContent).not.toContain("Add note");
+    // ThoughtTrain composer keeps Add and Expand below full-width textarea and removes redundant inline Add link
+    const thoughtPanel = host.querySelector(".thought-panel")!;
+    const actionBtns = [...thoughtPanel.querySelectorAll<HTMLButtonElement>(".thought-input-actions button")].map(
+      (b) => b.textContent?.trim()
+    );
+    expect(actionBtns).toEqual(["Add", "Expand"]);
+    expect(thoughtPanel.querySelector('button[aria-label="Add link to thought"]')).toBeNull();
 
-    const writeThoughtBtn = [...ttSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Write thought")
-    )!;
+    const indexCss = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
+    expect(indexCss).toMatch(/\.thought-input-row\s*\{[^}]*flex-direction:\s*column;/);
+    expect(indexCss).toMatch(/\.thought-input-row textarea\s*\{[^}]*width:\s*100%;/);
+
+    await openOrbThisScreen();
+    expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
+    const ttOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const ttLabels = [...ttOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    expect(ttLabels.some((l) => /What just crossed your mind/i.test(l))).toBe(true);
+    // Add starts disabled while draft is empty; Expand is enabled immediately
+    expect(ttLabels).not.toContain("Add");
+    expect(ttLabels).toContain("Expand thought editor");
+    expect(ttLabels.some((l) => /New note folder/i.test(l))).toBe(false);
+
+    // Step to Thought textarea and Execute -> focuses Thought textarea and arms Type assist
+    const thoughtIdx = ttLabels.findIndex((l) => /What just crossed your mind/i.test(l));
+    for (let i = 0; i < thoughtIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      writeThoughtBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
@@ -343,16 +368,17 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     const thoughtInput = host.querySelector<HTMLTextAreaElement>(".thought-input-row textarea")!;
     expect(thoughtInput).not.toBeNull();
     expect(document.activeElement).toBe(thoughtInput);
-    expect(document.body.querySelector('.pg-orb-type-pill')?.getAttribute("aria-label")).toBe(
-      "Open keyboard for Thought"
+    expect(document.body.querySelector(".pg-orb-type-pill")?.getAttribute("aria-label")).toBe(
+      "Open type assist buttons"
     );
 
-    // ChatSheet open -> shows Assistant chat actions
+    // ChatSheet open -> isolates highlights to Assistant sheet, and starting New highlights Composer
     await act(async () => root!.unmount());
     root = createRoot(host);
     await act(async () => {
       root!.render(
         <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <NotesPanel />
           <ChatSheet open onOpenChange={() => {}} />
           <Orb />
           <ToastContainer />
@@ -364,19 +390,45 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const chatSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(chatSheet.querySelector("h2")?.textContent).toBe("Assistant chat");
-    expect(chatSheet.textContent).toContain("Write message");
-    expect(chatSheet.textContent).toContain("Dictate message");
-    expect(chatSheet.textContent).toContain("New conversation");
-    expect(chatSheet.textContent).toContain("Close assistant");
+    const chatOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const chatLabels = [...chatOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    expect(chatLabels).toContain("New");
+    expect(chatLabels).toContain("Close assistant");
+    expect(chatLabels.some((l) => /New note folder/i.test(l))).toBe(false);
 
-    // GlobalSearch open -> shows Search actions
+    // Step to New and execute -> creates conversation and exposes Composer input in live highlights
+    const newChatIdx = chatLabels.indexOf("New");
+    for (let i = 0; i < newChatIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    const activeChatOverlay = document.body.querySelector('[aria-label="This screen highlights"]');
+    if (activeChatOverlay) {
+      const activeChatLabels = [...activeChatOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+        (b) => b.dataset.hlLabel ?? ""
+      );
+      expect(activeChatLabels.some((l) => /ask panga|message/i.test(l))).toBe(true);
+      expect(activeChatLabels.some((l) => /New note folder/i.test(l))).toBe(false);
+    } else {
+      expect(host.querySelector('textarea[aria-label="Your message"], input[aria-label="Your message"]')).not.toBeNull();
+    }
+
+    // GlobalSearch open -> isolates highlights to Search overlay and focuses query box on Execute
     await act(async () => root!.unmount());
     root = createRoot(host);
     await act(async () => {
       root!.render(
         <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <NotesPanel />
           <GlobalSearch open onOpenChange={() => {}} />
           <Orb />
           <ToastContainer />
@@ -385,27 +437,29 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const searchSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(searchSheet.querySelector("h2")?.textContent).toBe("Search");
-    expect(searchSheet.textContent).toContain("Focus search box");
-    expect(searchSheet.textContent).toContain("Clear query");
-    expect(searchSheet.textContent).toContain("Close search");
+    const searchOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const searchBoxes = [...searchOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")];
+    const searchLabels = searchBoxes.map((b) => b.dataset.hlLabel ?? "");
+    expect(searchLabels).toContain("Search across all workspaces");
+    expect(searchLabels.some((l) => /New note folder/i.test(l))).toBe(false);
 
-    const focusSearchBtn = [...searchSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Focus search box")
-    )!;
+    const searchInputIdx = searchLabels.indexOf("Search across all workspaces");
+    for (let i = 0; i < searchInputIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      focusSearchBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
     const searchInput = host.querySelector<HTMLInputElement>('input[aria-label="Search across all workspaces"]')!;
-    expect(searchInput).not.toBeNull();
     expect(document.activeElement).toBe(searchInput);
   });
 
-  it("wires Clipboard and ThoughtEditorSheet 'This screen' actions", async () => {
+  it("highlights Clipboard and ThoughtEditorSheet topmost controls via 'This screen'", async () => {
     await addClip("Clipped meeting agenda");
 
     host = document.createElement("div");
@@ -426,13 +480,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const clipSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(clipSheet.textContent).toContain("Paste from clipboard");
-    const saveNoteBtn = [...clipSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Save latest as note")
-    )!;
+    const clipOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const clipLabels = [...clipOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    const saveNoteIdx = clipLabels.findIndex((l) => /save as note/i.test(l));
+    expect(saveNoteIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < saveNoteIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      saveNoteBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 30));
@@ -440,7 +500,7 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     const notes = await listAllNotes();
     expect(notes.some((n) => n.body === "Clipped meeting agenda")).toBe(true);
 
-    // ThoughtEditorSheet active -> prioritizes Dictate, Word back, Word forward, Save thought, Close editor
+    // ThoughtEditorSheet active -> isolates highlights to ThoughtEditorSheet buttons/textarea
     await act(async () => root!.unmount());
     root = createRoot(host);
     const thought = {
@@ -454,6 +514,7 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     await act(async () => {
       root!.render(
         <MemoryRouter initialEntries={["/home"]}>
+          <NotesPanel />
           <ThoughtEditorSheet
             open
             thought={thought as any}
@@ -469,24 +530,16 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const editorSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(editorSheet.textContent).toContain("Dictate");
-    expect(editorSheet.textContent).toContain("Word back");
-    expect(editorSheet.textContent).toContain("Word forward");
-    expect(editorSheet.textContent).toContain("Save thought");
-    expect(editorSheet.textContent).toContain("Close editor");
-
-    const wbBtn = [...editorSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Word back")
-    )!;
-    await act(async () => {
-      wbBtn.click();
-    });
-    const ta = document.body.querySelector<HTMLTextAreaElement>(".thought-editor-textarea")!;
-    expect(ta.selectionStart).toBeLessThan(17);
+    const editorOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const editorLabels = [...editorOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    expect(editorLabels).toContain("Edit thought text");
+    expect(editorLabels.some((l) => /^save$/i.test(l))).toBe(true);
+    expect(editorLabels.some((l) => /New note folder/i.test(l))).toBe(false);
   });
 
-  it("wires Reminders, Links, Media, Daily insights, Track record & Settings actions and defines Large controls CSS tokens", async () => {
+  it("highlights & executes controls across Reminders, Links, Media, Daily insights, Track record & Settings and defines Large controls tokens", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -507,24 +560,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const remSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(remSheet.textContent).toContain("Toggle more options");
-    expect(remSheet.textContent).toContain("Switch view");
-    const addRemBtn = [...remSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Add reminder")
-    )!;
+    const remOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const remLabels = [...remOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    const overdueIdx = remLabels.findIndex((l) => /Overdue/i.test(l));
+    expect(overdueIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < overdueIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      addRemBtn.click();
-    });
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Add a reminder");
-
-    await openOrbThisScreen();
-    const remSheet2 = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    const switchViewBtn = [...remSheet2.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Switch view")
-    )!;
-    await act(async () => {
-      switchViewBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     const activeRemTab = host.querySelector('[role="tablist"][aria-label="Reminder views"] [aria-selected="true"]');
     expect(activeRemTab?.textContent).toContain("Overdue");
@@ -547,13 +595,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const linksSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(linksSheet.textContent).toContain("Add link folder");
-    const addLinkBtn = [...linksSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Add link")
-    )!;
+    const linksOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const linksLabels = [...linksOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    const addLinkIdx = linksLabels.findIndex((l) => /add link/i.test(l) && !/folder/i.test(l));
+    expect(addLinkIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < addLinkIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      addLinkBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     expect(host.querySelector("#link-url")).not.toBeNull();
 
@@ -573,15 +627,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       await new Promise((r) => setTimeout(r, 30));
     });
     await openOrbThisScreen();
-    const mediaSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(mediaSheet.textContent).toContain("Add file");
-    expect(mediaSheet.textContent).toContain("Upload pending to Drive");
-    expect(mediaSheet.textContent).toContain("Cycle media filter");
-    const cycleMediaBtn = [...mediaSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Cycle media filter")
-    )!;
+    const mediaOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const mediaLabels = [...mediaOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    const imagesIdx = mediaLabels.findIndex((l) => /^Images/i.test(l));
+    expect(imagesIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < imagesIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      cycleMediaBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     const activeMediaTab = host.querySelector('[aria-label="Filter media"] [aria-selected="true"]');
     expect(activeMediaTab?.textContent).toContain("Images");
@@ -602,9 +660,8 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       await new Promise((r) => setTimeout(r, 20));
     });
     await openOrbThisScreen();
-    const insightsSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(insightsSheet.textContent).toContain("Refresh insights");
-    expect(insightsSheet.textContent).toContain("Toggle past briefings");
+    const insightsOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    expect(insightsOverlay.querySelectorAll("[data-hl-index]").length).toBeGreaterThan(0);
 
     // Track record
     await act(async () => root!.unmount());
@@ -622,14 +679,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       await new Promise((r) => setTimeout(r, 30));
     });
     await openOrbThisScreen();
-    const trSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(trSheet.textContent).toContain("Run AI check");
-    expect(trSheet.textContent).toContain("Cycle time window");
-    const cyclePeriodBtn = [...trSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Cycle time window")
-    )!;
+    const trOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const trLabels = [...trOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    const todayIdx = trLabels.findIndex((l) => /^Today$/i.test(l));
+    expect(todayIdx).toBeGreaterThanOrEqual(0);
+    for (let i = 0; i < todayIdx; i += 1) {
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
     await act(async () => {
-      cyclePeriodBtn.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     const activeTrTab = host.querySelector('[aria-label="Completed tasks window"] [aria-selected="true"]');
     expect(activeTrTab?.textContent).toContain("Today");
@@ -649,24 +711,13 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    const orbSection = host.querySelector<HTMLElement>('[data-settings-section="orb"]')!;
-    const scrollSpy = vi.fn();
-    orbSection.scrollIntoView = scrollSpy;
     await openOrbThisScreen();
-    const settingsSheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(settingsSheet.textContent).toContain("Jump to AI assistant");
-    expect(settingsSheet.textContent).toContain("Jump to Orb remote");
-    expect(settingsSheet.textContent).toContain("Jump to Drive sync");
-    expect(settingsSheet.textContent).toContain("Jump to Voice & Speech");
-    expect(settingsSheet.textContent).toContain("Open Customize Orb");
-    expect(settingsSheet.textContent).not.toContain("Restore starter templates");
-    const jumpOrbBtn = [...settingsSheet.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Jump to Orb remote")
-    )!;
-    await act(async () => {
-      jumpOrbBtn.click();
-    });
-    expect(scrollSpy).toHaveBeenCalled();
+    const settingsOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const settingsLabels = [...settingsOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+    expect(settingsLabels.some((l) => /Customize Orb/i.test(l))).toBe(true);
+    expect(settingsLabels.some((l) => /Large controls/i.test(l))).toBe(true);
 
     const uiCss = fs.readFileSync(path.resolve(process.cwd(), "src/styles/panga-ui.css"), "utf8");
     expect(uiCss).toContain(':root[data-large-controls="true"]');

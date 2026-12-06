@@ -3370,8 +3370,10 @@ body { background: var(--color-page); color: var(--color-text); }
 .thought-input-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
+  width: 100%;
 }
 .thought-ws-label {
   font-size: 11px;
@@ -4022,7 +4024,10 @@ body { background: var(--color-page); color: var(--color-text); }
 .pg-orb-surrounding-save {
   border-color: var(--color-orb-focus-border);
 }
-.pg-orb-surrounding-close {
+.pg-orb-surrounding-back {
+  border-color: var(--color-border-strong);
+}
+.pg-orb-surrounding-tool {
   border-color: var(--color-border-strong);
 }
 .pg-orb-typing-strip {
@@ -4210,9 +4215,52 @@ body { background: var(--color-page); color: var(--color-text); }
   border-top: 1px solid var(--color-border);
   padding-top: 12px;
 }
+.pg-orb-layer > .pg-orb-highlight-overlay,
+.pg-orb-highlight-overlay,
+.pg-orb-highlight-overlay * {
+  pointer-events: none;
+}
+.pg-orb-highlight-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+}
+.pg-orb-hl-box {
+  position: fixed;
+  border-radius: 10px;
+  border: 1.5px dashed color-mix(in srgb, var(--color-orb-focus-border) 55%, transparent);
+  background: color-mix(in srgb, var(--color-orb-focus-bg) 16%, transparent);
+  box-sizing: border-box;
+  transition: left 120ms ease-out, top 120ms ease-out, width 120ms ease-out, height 120ms ease-out, border-color 120ms ease-out, box-shadow 120ms ease-out;
+}
+.pg-orb-hl-box-active {
+  border: 2.5px solid var(--color-orb-focus-border);
+  background: color-mix(in srgb, var(--color-orb-focus-bg) 28%, transparent);
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--color-orb-focus-border) 34%, transparent),
+    0 6px 18px color-mix(in srgb, var(--color-orb-focus) 22%, transparent);
+}
+.pg-orb-hl-badge {
+  position: fixed;
+  z-index: 2;
+  max-width: min(260px, calc(100vw - 24px));
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--color-orb-focus-border);
+  background: var(--color-orb-focus-bg);
+  color: var(--color-orb-focus-text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow-pop);
+}
 @media (prefers-reduced-motion: reduce) {
   .pg-orb-nav-btn,
-  .pg-customize-dropzone {
+  .pg-customize-dropzone,
+  .pg-orb-hl-box {
     transition: none;
   }
 }

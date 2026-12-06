@@ -203,7 +203,15 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       root!.render(
         <MemoryRouter initialEntries={["/home"]}>
           <Routes>
-            <Route path="*" element={<RouteSpy />} />
+            <Route
+              path="*"
+              element={
+                <>
+                  <RouteSpy />
+                  <button type="button">Sample page action</button>
+                </>
+              }
+            />
           </Routes>
           <Orb />
           <ToastContainer />
@@ -506,33 +514,23 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       });
     };
 
-    // 1. This screen -> Back lives in bottom footer (no top Back, no top X, no bottom Close); backdrop dismisses all
+    // 1. This screen -> activates non-blocking live highlights (no bottom popup sheet); Orb controls remain visible and Orb × exits highlight mode
     await openRing();
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
     });
     expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("this_screen");
 
-    expect(document.body.querySelector(".pg-orb-sheet-header button")).toBeNull();
-    expect(document.body.querySelector('button[aria-label="Close This screen"]')).toBeNull();
-    expect(document.body.querySelectorAll(".pg-orb-sheet-footer button")).toHaveLength(1);
-    const thisScreenBack = document.body.querySelector<HTMLButtonElement>('.pg-orb-sheet-footer button[aria-label="Back to Orb remote"]')!;
-    expect(thisScreenBack).not.toBeNull();
-    await act(async () => {
-      thisScreenBack.click();
-    });
-    expect(document.body.querySelector('[aria-label="Orb remote"]')).not.toBeNull();
     expect(document.body.querySelector('[aria-label="This screen actions"]')).toBeNull();
+    expect(document.body.querySelector('[aria-label="This screen highlights"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-back"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-forward"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-execute"]')).not.toBeNull();
 
-    // Backdrop tap closes all Orb options without reopening ring
-    await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
-    });
-    await act(async () => {
-      document.body.querySelector<HTMLElement>(".pg-orb-sheet-backdrop")!.click();
-    });
+    // Tapping Orb center (×) exits highlight mode cleanly without reopening ring
+    await openRing();
     expect(document.body.querySelector('[aria-label="Orb remote"]')).toBeNull();
-    expect(document.body.querySelector('[aria-label="This screen actions"]')).toBeNull();
+    expect(document.body.querySelector('[aria-label="This screen highlights"]')).toBeNull();
 
     // 2. Go to -> Back lives in bottom footer (no top X / bottom Close) and returns to Orb remote ring
     await openRing();

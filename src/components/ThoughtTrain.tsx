@@ -449,25 +449,6 @@ export default function ThoughtTrain({ open, onClose }: Props) {
             >
               Expand
             </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              aria-label="Add link to thought"
-              title="Link a Panga resource or web URL"
-              onClick={() => {
-                const el = draftInputRef.current;
-                const start = el?.selectionStart ?? draft.length;
-                const end = el?.selectionEnd ?? start;
-                setInlineLinkSel({
-                  start,
-                  end,
-                  selectedText: draft.slice(start, end),
-                });
-                setInlineLinkPickerOpen(true);
-              }}
-            >
-              Add link
-            </button>
             {draft.trim() && <ProofreadTrigger value={draft} onApply={setDraft} />}
           </div>
         </div>

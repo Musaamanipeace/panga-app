@@ -286,19 +286,22 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     });
     await click(document.body.querySelector('button[aria-label="Actions for this screen"]'));
 
-    const sheet = document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')!;
-    expect(sheet.querySelector("h2")?.textContent).toBe("Lists actions");
-    expect(sheet.textContent).toContain("Add item");
-    expect(sheet.textContent).toContain("New list");
-    expect(sheet.textContent).toContain("Copy list");
-    expect(sheet.textContent).toContain("Back to lists");
+    expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
+    const hlOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    expect(hlOverlay).not.toBeNull();
 
-    const addItemBtn = [...sheet.querySelectorAll("button")].find((b) => b.textContent?.includes("Add item"))!;
-    await click(addItemBtn);
+    const hlBoxes = [...hlOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")];
+    const targetIdx = hlBoxes.findIndex((b) => b.dataset.hlLabel === "Add a list item");
+    expect(targetIdx).toBeGreaterThanOrEqual(0);
+    for (let step = 0; step < targetIdx; step += 1) {
+      await click(document.body.querySelector('[data-testid="panga-orb-forward"]'));
+    }
+    await click(document.body.querySelector('[data-testid="panga-orb-execute"]'));
+
     const input = host.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
     expect(document.activeElement).toBe(input);
     expect(document.body.querySelector(".pg-orb-type-pill")?.getAttribute("aria-label")).toBe(
-      "Open keyboard for List item"
+      "Open type assist buttons"
     );
   });
 });

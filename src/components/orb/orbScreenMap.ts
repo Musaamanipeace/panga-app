@@ -11,18 +11,104 @@ export interface MappedClosable {
   close: () => void;
 }
 
-function isElementVisible(el: HTMLElement): boolean {
+export type ScreenTargetKind = "button" | "input" | "toggle" | "link";
+
+export interface TargetRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export interface ScreenHighlightTarget {
+  id: string;
+  element: HTMLElement;
+  kind: ScreenTargetKind;
+  label: string;
+  rect: TargetRect;
+}
+
+const LAYER_SELECTOR = [
+  '[aria-modal="true"]',
+  '[role="dialog"]',
+  ".confirm-dialog",
+  ".confirm-backdrop",
+  ".ref-picker-modal",
+  ".move-workspace-modal",
+  ".thought-editor-sheet",
+  ".thought-panel",
+  ".assistant-sheet",
+  "#assistant-panel",
+  ".search-overlay",
+  ".workspace-menu",
+  ".header-popover",
+  '.notes-folders-panel[data-open="true"]',
+  ".shortcuts-picker",
+  ".modal",
+  ".drawer-panel",
+].join(", ");
+
+const INTERACTIVE_SELECTOR = [
+  "button",
+  "a[href]",
+  'input:not([type="hidden"])',
+  "textarea",
+  "select",
+  "summary",
+  '[role="button"]',
+  '[role="link"]',
+  '[role="switch"]',
+  '[role="checkbox"]',
+  '[role="tab"]',
+  "[aria-expanded]",
+  "[aria-pressed]",
+].join(", ");
+
+function hasDocumentLayout(): boolean {
+  if (typeof document === "undefined" || !document.body) return false;
+  const r = document.body.getBoundingClientRect();
+  return r.width > 0 || r.height > 0;
+}
+
+function getSafeComputedStyle(el: HTMLElement): CSSStyleDeclaration | null {
+  try {
+    return typeof window !== "undefined" ? window.getComputedStyle(el) : null;
+  } catch {
+    return null;
+  }
+}
+
+function isElementVisible(el: HTMLElement, checkLayoutRect = false): boolean {
   if (!el.isConnected) return false;
-  if (el.hasAttribute("hidden")) return false;
-  if (el.style?.display === "none" || el.style?.visibility === "hidden") return false;
-  // Walk up ancestors to catch hidden sections/backdrops without relying strictly on layout in jsdom
   let cur: HTMLElement | null = el;
   while (cur) {
     if (cur.hasAttribute("hidden")) return false;
-    if (cur.style?.display === "none") return false;
+    if (cur.getAttribute("aria-hidden") === "true") return false;
+    if (cur.classList.contains("sr-only")) return false;
+    if (cur.style?.display === "none" || cur.style?.visibility === "hidden" || cur.style?.opacity === "0") {
+      return false;
+    }
+    if (cur.classList.contains("notes-folders-panel") && cur.getAttribute("data-open") !== "true") {
+      return false;
+    }
+    const cs = getSafeComputedStyle(cur);
+    if (cs) {
+      if (cs.display === "none" || cs.visibility === "hidden" || cs.opacity === "0") return false;
+    }
     cur = cur.parentElement;
   }
+  if (checkLayoutRect && hasDocumentLayout()) {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 1 && r.height <= 1) return false;
+  }
   return true;
+}
+
+function isElementDisabled(el: HTMLElement): boolean {
+  if ((el as HTMLButtonElement | HTMLInputElement).disabled) return true;
+  if (el.getAttribute("aria-disabled") === "true") return true;
+  if (el.hasAttribute("disabled")) return true;
+  return false;
 }
 
 function cleanText(raw: string | null | undefined): string {
@@ -30,6 +116,211 @@ function cleanText(raw: string | null | undefined): string {
     .replace(/[▾▸⌄⌃▼▲▶◀+×]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function layerSemanticPriority(el: HTMLElement): number {
+  if (el.classList.contains("confirm-dialog") || el.classList.contains("confirm-backdrop")) return 500;
+  if (el.classList.contains("ref-picker-modal") || el.classList.contains("move-workspace-modal")) return 400;
+  if (el.classList.contains("thought-editor-sheet")) return 350;
+  if (el.classList.contains("assistant-sheet") || el.id === "assistant-panel") return 320;
+  if (el.classList.contains("thought-panel")) return 300;
+  if (el.classList.contains("search-overlay")) return 280;
+  if (
+    el.classList.contains("workspace-menu") ||
+    el.classList.contains("header-popover") ||
+    el.classList.contains("notes-folders-panel") ||
+    el.classList.contains("shortcuts-picker")
+  ) {
+    return 250;
+  }
+  if (el.getAttribute("aria-modal") === "true" || el.classList.contains("modal")) return 200;
+  return 150;
+}
+
+function layerEffectiveZIndex(el: HTMLElement): number {
+  let maxZ = 0;
+  let cur: HTMLElement | null = el;
+  while (cur && cur !== document.body) {
+    const cs = getSafeComputedStyle(cur);
+    const rawZ = cs?.zIndex || cur.style?.zIndex;
+    if (rawZ && rawZ !== "auto") {
+      const parsed = Number.parseInt(rawZ, 10);
+      if (Number.isFinite(parsed)) {
+        maxZ = Math.max(maxZ, parsed);
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return maxZ;
+}
+
+export function findTopmostLayerRoot(): HTMLElement | null {
+  if (typeof document === "undefined" || !document.body) return null;
+  const checkBox = hasDocumentLayout();
+  const rawCandidates = [...document.querySelectorAll<HTMLElement>(LAYER_SELECTOR)].filter((el) => {
+    if (el.closest("[data-orb-ui]")) return false;
+    return isElementVisible(el, checkBox);
+  });
+  if (rawCandidates.length === 0) return document.body;
+
+  // Prefer the innermost layer element when a backdrop wraps a dialog container.
+  const leafCandidates = rawCandidates.filter(
+    (el) => !rawCandidates.some((other) => other !== el && el.contains(other)),
+  );
+  const candidates = leafCandidates.length > 0 ? leafCandidates : rawCandidates;
+
+  let best = candidates[0];
+  let bestZ = layerEffectiveZIndex(best);
+  let bestPrio = layerSemanticPriority(best);
+  for (let i = 1; i < candidates.length; i += 1) {
+    const cand = candidates[i];
+    const z = layerEffectiveZIndex(cand);
+    const prio = layerSemanticPriority(cand);
+    if (z > bestZ || (z === bestZ && prio >= bestPrio)) {
+      best = cand;
+      bestZ = z;
+      bestPrio = prio;
+    }
+  }
+  return best;
+}
+
+export function classifyTargetKind(el: HTMLElement): ScreenTargetKind {
+  const tag = el.tagName.toLowerCase();
+  const role = el.getAttribute("role")?.toLowerCase() ?? "";
+  if (tag === "textarea" || tag === "select") return "input";
+  if (tag === "input") {
+    const t = ((el as HTMLInputElement).type || "text").toLowerCase();
+    if (t === "checkbox" || t === "radio") return "toggle";
+    if (t === "button" || t === "submit" || t === "reset") return "button";
+    return "input";
+  }
+  if (
+    role === "switch" ||
+    role === "checkbox" ||
+    role === "tab" ||
+    el.hasAttribute("aria-expanded") ||
+    el.hasAttribute("aria-pressed") ||
+    tag === "summary"
+  ) {
+    return "toggle";
+  }
+  if (tag === "a" || role === "link") return "link";
+  return "button";
+}
+
+function getLabelTextForInput(el: HTMLElement): string {
+  const id = el.getAttribute("id");
+  if (id && typeof document !== "undefined") {
+    const explicit = document.querySelector<HTMLLabelElement>(`label[for="${CSS?.escape ? CSS.escape(id) : id}"]`);
+    if (explicit) {
+      const txt = cleanText(explicit.textContent);
+      if (txt) return txt;
+    }
+  }
+  const wrapping = el.closest("label");
+  if (wrapping) {
+    const clone = wrapping.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll("input, select, textarea, button").forEach((n) => n.remove());
+    const txt = cleanText(clone.textContent);
+    if (txt) return txt;
+  }
+  return "";
+}
+
+export function describeHighlightTarget(el: HTMLElement, kind: ScreenTargetKind, index: number): string {
+  const aria = cleanText(el.getAttribute("aria-label"));
+  if (aria) return aria;
+
+  const labelledBy = el.getAttribute("aria-labelledby");
+  if (labelledBy && typeof document !== "undefined") {
+    const parts = labelledBy
+      .split(/\s+/)
+      .map((id) => cleanText(document.getElementById(id)?.textContent))
+      .filter(Boolean);
+    if (parts.length > 0) return parts.join(" ");
+  }
+
+  if (kind === "input" || kind === "toggle") {
+    const lbl = getLabelTextForInput(el);
+    if (lbl) return lbl;
+  }
+
+  const placeholder = cleanText(el.getAttribute("placeholder"));
+  if (placeholder) return placeholder;
+
+  const text = cleanText(el.textContent);
+  if (text) return text.length > 48 ? `${text.slice(0, 47)}…` : text;
+
+  const title = cleanText(el.getAttribute("title") || el.getAttribute("data-tip"));
+  if (title) return title;
+
+  const kindDefault =
+    kind === "input" ? "Text input" : kind === "toggle" ? "Toggle" : kind === "link" ? "Link" : "Button";
+  return `${kindDefault} ${index + 1}`;
+}
+
+export function readTargetRect(el: HTMLElement): TargetRect {
+  const r = el.getBoundingClientRect();
+  return {
+    left: Math.round(r.left),
+    top: Math.round(r.top),
+    width: Math.round(r.width),
+    height: Math.round(r.height),
+  };
+}
+
+export function scanTopmostLayerTargets(): {
+  layerRoot: HTMLElement | null;
+  targets: ScreenHighlightTarget[];
+} {
+  if (typeof document === "undefined") return { layerRoot: null, targets: [] };
+  const layerRoot = findTopmostLayerRoot();
+  if (!layerRoot) return { layerRoot: null, targets: [] };
+
+  const checkBox = hasDocumentLayout();
+  const seenElements = new Set<HTMLElement>();
+  const rawNodes = [...layerRoot.querySelectorAll<HTMLElement>(INTERACTIVE_SELECTOR)];
+  const candidates: Array<{ el: HTMLElement; kind: ScreenTargetKind; rect: TargetRect; domIdx: number }> = [];
+
+  for (let i = 0; i < rawNodes.length; i += 1) {
+    const el = rawNodes[i];
+    if (seenElements.has(el)) continue;
+    if (el.closest("[data-orb-ui]")) continue;
+    if (isElementDisabled(el)) continue;
+    if (!isElementVisible(el, checkBox)) continue;
+    seenElements.add(el);
+    const kind = classifyTargetKind(el);
+    const rect = readTargetRect(el);
+    candidates.push({ el, kind, rect, domIdx: i });
+  }
+
+  if (checkBox) {
+    candidates.sort((a, b) => {
+      const rowA = Math.round(a.rect.top / 10);
+      const rowB = Math.round(b.rect.top / 10);
+      if (rowA !== rowB) return rowA - rowB;
+      if (a.rect.left !== b.rect.left) return a.rect.left - b.rect.left;
+      return a.domIdx - b.domIdx;
+    });
+  }
+
+  const seenLabels = new Map<string, number>();
+  const targets: ScreenHighlightTarget[] = candidates.map(({ el, kind, rect }, idx) => {
+    const baseLabel = describeHighlightTarget(el, kind, idx);
+    const count = (seenLabels.get(baseLabel) ?? 0) + 1;
+    seenLabels.set(baseLabel, count);
+    const label = count > 1 ? `${baseLabel} (${count})` : baseLabel;
+    return {
+      id: `hl-${idx}-${kind}`,
+      element: el,
+      kind,
+      label,
+      rect,
+    };
+  });
+
+  return { layerRoot, targets };
 }
 
 function describeExpandable(el: HTMLElement, index: number): string {

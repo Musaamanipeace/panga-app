@@ -331,5 +331,7 @@ describe("Phase 7 polish, responsive phones (360/390/430), keyboard focus & dead
     expect(pangaCss).toMatch(/\.pg-orb-sheet\.pg-orb-sheet-half\s*\{[^}]*45dvh[^}]*\}/);
     expect(pangaCss).toMatch(/\.pg-orb-sheet\.pg-orb-sheet-half\s*\{[^}]*45%[^}]*\}/);
     expect(pangaCss).toMatch(/\.pg-orb-sheet-body\s*\{[^}]*min-height:\s*0;[^}]*\}/);
+    expect(pangaCss).toMatch(/\.pg-orb-highlight-overlay\s*\*?\s*\{[^}]*pointer-events:\s*none;/);
+    expect(pangaCss).toContain(".pg-orb-hl-box-active");
   });
 });

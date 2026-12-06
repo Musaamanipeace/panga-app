@@ -12,6 +12,7 @@ import {
   GLOBAL_LINK_PICKER_EVENT,
   TYPING_ASSISTANT_EVENT,
   applyComposeAction,
+  closeTypingAssistant,
   focusComposerSync,
   getComposeTarget,
   inferComposeLabel,
@@ -31,9 +32,11 @@ import {
   useOrbPrefs,
   yFromFraction,
   type OrbSide,
+  type TypingAssistantItemId,
 } from "./orbPrefs";
 import { REMOTE_ITEM_DEFS, TYPING_ITEM_DEFS } from "./remoteItems";
 import OrbRemoteRing, {
+  MAX_VISIBLE_RING_ITEMS,
   computeRingArcPositions,
   computeRingControlAnchors,
   getMiddleFocusIndex,
@@ -43,7 +46,12 @@ import OrbRemoteRing, {
 } from "./OrbRemoteRing";
 import OrbQuickLinksSheet from "./OrbQuickLinksSheet";
 import OrbGoToSheet from "./OrbGoToSheet";
-import OrbContextSheet from "./OrbContextSheet";
+import OrbScreenHighlighter from "./OrbScreenHighlighter";
+import {
+  readTargetRect,
+  scanTopmostLayerTargets,
+  type ScreenHighlightTarget,
+} from "./orbScreenMap";
 
 const DRAG_THRESHOLD_PX = 8;
 const IDLE_TUCK_MS = 3000;
@@ -215,6 +223,14 @@ function resolveNonOverlappingCoords(
   return { x: baseX, y: belowY };
 }
 
+function initialToolsRotationOffset(toolCount: number): number {
+  const total = toolCount + 1;
+  if (total <= 1) return 0;
+  const visibleCount = Math.min(total, MAX_VISIBLE_RING_ITEMS);
+  const middleIdx = getMiddleFocusIndex(visibleCount);
+  return (total - middleIdx) % total;
+}
+
 function triggerHaptic(ms = 10) {
   try {
     navigator.vibrate?.(ms);
@@ -256,7 +272,12 @@ export default function Orb() {
   const [ringOpen, setRingOpen] = useState(false);
   const [ringRotationOffset, setRingRotationOffset] = useState(0);
   const [typingRotationOffset, setTypingRotationOffset] = useState(0);
-  const [activeSheet, setActiveSheet] = useState<"quick_links" | "go_to" | "this_screen" | null>(null);
+  const [typingToolsRotationOffset, setTypingToolsRotationOffset] = useState(0);
+  const [typingNavMode, setTypingNavMode] = useState<"core" | "tools">("core");
+  const [activeSheet, setActiveSheet] = useState<"quick_links" | "go_to" | null>(null);
+  const [highlightActive, setHighlightActive] = useState(false);
+  const [highlightTargets, setHighlightTargets] = useState<ScreenHighlightTarget[]>([]);
+  const [highlightIndex, setHighlightIndex] = useState(0);
   const [typingOpen, setTypingOpen] = useState<boolean>(() => isTypingAssistantOpen());
   const [blockingRects, setBlockingRects] = useState<PanelRect[]>([]);
 
@@ -295,6 +316,11 @@ export default function Orb() {
   const idleTimerRef = useRef<number | null>(null);
   const routerNavRef = useRef<((path: string) => void) | null>(null);
   const orbBtnRef = useRef<HTMLButtonElement | null>(null);
+  const highlightTargetsRef = useRef<ScreenHighlightTarget[]>([]);
+  const highlightIndexRef = useRef(0);
+  highlightTargetsRef.current = highlightTargets;
+  highlightIndexRef.current = highlightIndex;
+  const startScreenHighlightRef = useRef<() => void>(() => {});
 
   // Claim voice and selection-copy hosting while Orb is mounted.
   useEffect(() => {
@@ -405,8 +431,16 @@ export default function Orb() {
     };
 
     const onContextOpen = () => {
-      setRingOpen(false);
-      setActiveSheet("this_screen");
+      startScreenHighlightRef.current();
+    };
+    const onCloseOverlays = (e: Event) => {
+      const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+      if (except !== "this_screen") {
+        setHighlightActive(false);
+      }
+      if (except !== "quick_links" && except !== "go_to") {
+        setActiveSheet(null);
+      }
     };
     const onComposeTarget = (e: Event) => {
       const detail = (e as CustomEvent<ComposeTargetInfo | null>).detail ?? getComposeTarget();
@@ -417,7 +451,9 @@ export default function Orb() {
       const next = typeof open === "boolean" ? open : isTypingAssistantOpen();
       setTypingOpen(next);
       if (!next) {
+        setTypingNavMode("core");
         setTypingRotationOffset(0);
+        setTypingToolsRotationOffset(0);
       }
     };
     const onGlobalLinkPicker = (e: Event) => {
@@ -441,6 +477,7 @@ export default function Orb() {
       const el = e.target as Element | null;
       if (el?.closest?.("[data-orb-ui]")) return;
       if (isEditableField(el)) {
+        setHighlightActive(false);
         const existing = getComposeTarget();
         if (existing?.el !== el) {
           publishComposeTarget(el, inferComposeLabel(el));
@@ -455,6 +492,7 @@ export default function Orb() {
     window.addEventListener("panga-reminder-alert-resolved", onReminderResolved);
     window.addEventListener("panga-selection-state", onSelectionState);
     window.addEventListener("panga-orb-context-open", onContextOpen);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
     window.addEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
     window.addEventListener(TYPING_ASSISTANT_EVENT, onTypingState);
     window.addEventListener(GLOBAL_LINK_PICKER_EVENT, onGlobalLinkPicker);
@@ -471,12 +509,139 @@ export default function Orb() {
       window.removeEventListener("panga-reminder-alert-resolved", onReminderResolved);
       window.removeEventListener("panga-selection-state", onSelectionState);
       window.removeEventListener("panga-orb-context-open", onContextOpen);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
       window.removeEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
       window.removeEventListener(TYPING_ASSISTANT_EVENT, onTypingState);
       window.removeEventListener(GLOBAL_LINK_PICKER_EVENT, onGlobalLinkPicker);
       document.removeEventListener("focusin", onFocusIn);
     };
   }, []);
+
+  const refreshHighlightPositions = useCallback(() => {
+    setHighlightTargets((prev) => {
+      if (prev.length === 0) return prev;
+      return prev.map((item) => ({
+        ...item,
+        rect: item.element.isConnected ? readTargetRect(item.element) : item.rect,
+      }));
+    });
+  }, []);
+
+  const refreshHighlightScan = useCallback((preferredEl?: HTMLElement | null) => {
+    const { targets } = scanTopmostLayerTargets();
+    if (targets.length === 0) {
+      setHighlightTargets([]);
+      setHighlightIndex(0);
+      setHighlightActive(false);
+      return false;
+    }
+    let nextIdx = 0;
+    if (preferredEl) {
+      const matchIdx = targets.findIndex((t) => t.element === preferredEl);
+      if (matchIdx >= 0) nextIdx = matchIdx;
+    } else {
+      const curEl = highlightTargetsRef.current[highlightIndexRef.current]?.element;
+      const matchIdx = curEl ? targets.findIndex((t) => t.element === curEl) : -1;
+      if (matchIdx >= 0) {
+        nextIdx = matchIdx;
+      } else {
+        nextIdx = Math.min(highlightIndexRef.current, targets.length - 1);
+      }
+    }
+    setHighlightTargets(targets);
+    setHighlightIndex(Math.max(0, nextIdx));
+    return true;
+  }, []);
+
+  const startScreenHighlight = useCallback(() => {
+    window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "this_screen" } }));
+    setRingOpen(false);
+    setRingRotationOffset(0);
+    setActiveSheet(null);
+    const { targets } = scanTopmostLayerTargets();
+    if (targets.length === 0) {
+      setHighlightTargets([]);
+      setHighlightIndex(0);
+      setHighlightActive(false);
+      showToast("No actionable controls found on this screen.", "info");
+      return;
+    }
+    setHighlightTargets(targets);
+    setHighlightIndex(0);
+    setHighlightActive(true);
+    targets[0]?.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, []);
+  startScreenHighlightRef.current = startScreenHighlight;
+
+  useEffect(() => {
+    if (!highlightActive) return;
+    let moTimer: number | null = null;
+    const onViewportChange = () => {
+      refreshHighlightPositions();
+    };
+    const onLayoutSync = () => {
+      window.setTimeout(() => {
+        refreshHighlightScan();
+      }, 0);
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setHighlightActive(false);
+        orbBtnRef.current?.focus();
+      }
+    };
+    const mo =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver((records) => {
+            const hasPageMutation = records.some((r) => {
+              const targetEl = r.target instanceof HTMLElement ? r.target : r.target.parentElement;
+              return !targetEl?.closest("[data-orb-ui]");
+            });
+            if (!hasPageMutation) return;
+            if (moTimer !== null) return;
+            moTimer = window.setTimeout(() => {
+              moTimer = null;
+              refreshHighlightScan();
+            }, 30);
+          })
+        : null;
+    mo?.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: [
+        "hidden",
+        "disabled",
+        "aria-disabled",
+        "aria-expanded",
+        "aria-pressed",
+        "aria-hidden",
+        "data-open",
+        "style",
+        "class",
+      ],
+    });
+    window.addEventListener("scroll", onViewportChange, true);
+    window.addEventListener("resize", onViewportChange);
+    window.visualViewport?.addEventListener("resize", onViewportChange);
+    window.visualViewport?.addEventListener("scroll", onViewportChange);
+    window.addEventListener("panga-ui-layout", onLayoutSync);
+    window.addEventListener("panga-workspace-switched", onLayoutSync);
+    window.addEventListener("panga-thought-editor-state", onLayoutSync);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      if (moTimer !== null) window.clearTimeout(moTimer);
+      mo?.disconnect();
+      window.removeEventListener("scroll", onViewportChange, true);
+      window.removeEventListener("resize", onViewportChange);
+      window.visualViewport?.removeEventListener("resize", onViewportChange);
+      window.visualViewport?.removeEventListener("scroll", onViewportChange);
+      window.removeEventListener("panga-ui-layout", onLayoutSync);
+      window.removeEventListener("panga-workspace-switched", onLayoutSync);
+      window.removeEventListener("panga-thought-editor-state", onLayoutSync);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [highlightActive, refreshHighlightPositions, refreshHighlightScan]);
 
   // Close open ring on Escape globally and return focus to the Orb.
   useEffect(() => {
@@ -559,6 +724,7 @@ export default function Orb() {
     const busyOrEngaged =
       dragging ||
       ringOpen ||
+      highlightActive ||
       activeSheet !== null ||
       typingOpen ||
       keyboardOpen ||
@@ -582,6 +748,7 @@ export default function Orb() {
   }, [
     dragging,
     ringOpen,
+    highlightActive,
     activeSheet,
     typingOpen,
     keyboardOpen,
@@ -610,11 +777,16 @@ export default function Orb() {
     }
     if (hasError) {
       setActiveSheet(null);
+      setHighlightActive(false);
       setRingOpen(false);
       setRingRotationOffset(0);
       window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "chat" } }));
       window.dispatchEvent(new Event("panga-open-assistant"));
       window.dispatchEvent(new Event("panga-assistant-retry"));
+      return;
+    }
+    if (highlightActive) {
+      setHighlightActive(false);
       return;
     }
     setActiveSheet(null);
@@ -623,7 +795,7 @@ export default function Orb() {
       if (!next) setRingRotationOffset(0);
       return next;
     });
-  }, [wakeOrb, voiceState.listening, hasError]);
+  }, [wakeOrb, voiceState.listening, hasError, highlightActive]);
 
   function handleSelectRemoteItem(id: RingOptionId) {
     setRingOpen(false);
@@ -631,37 +803,47 @@ export default function Orb() {
     triggerHaptic(8);
     if (id === "__typing__") {
       setActiveSheet(null);
-      openTypingAssistant();
+      setHighlightActive(false);
+      setTypingNavMode("core");
+      setTypingRotationOffset(0);
+      if (activeCompose?.el && activeCompose.el.isConnected) {
+        focusComposerSync(activeCompose.el);
+      } else {
+        openTypingAssistant();
+      }
       return;
     }
     switch (id) {
       case "chat":
         setActiveSheet(null);
+        setHighlightActive(false);
         window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "chat" } }));
         window.dispatchEvent(new Event("panga-open-assistant"));
         break;
       case "search":
         setActiveSheet(null);
+        setHighlightActive(false);
         window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "search" } }));
         window.dispatchEvent(new Event("panga-open-search"));
         break;
       case "quick_links":
+        setHighlightActive(false);
         window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "quick_links" } }));
         setActiveSheet("quick_links");
         break;
       case "thought":
         setActiveSheet(null);
+        setHighlightActive(false);
         window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
         window.dispatchEvent(new Event("panga-open-thoughts"));
         break;
       case "go_to":
+        setHighlightActive(false);
         window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "go_to" } }));
         setActiveSheet("go_to");
         break;
       case "this_screen":
-        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "this_screen" } }));
-        setActiveSheet("this_screen");
-        window.dispatchEvent(new CustomEvent("panga-orb-context-open", { detail: { side: effectiveSide } }));
+        startScreenHighlight();
         break;
       case "voice": {
         setActiveSheet(null);
@@ -715,6 +897,7 @@ export default function Orb() {
       if (dragRef.current && dragRef.current.pointerId === e.pointerId && !dragRef.current.moved) {
         dragRef.current.longPressed = true;
         setRingOpen(false);
+        setHighlightActive(false);
         triggerHaptic(15);
         window.dispatchEvent(new CustomEvent("panga-voice-start"));
       }
@@ -731,6 +914,7 @@ export default function Orb() {
       if (state.longPressed) return;
       state.moved = true;
       setRingOpen(false);
+      setHighlightActive(false);
       setDragging(true);
     }
     if (!state.moved) return;
@@ -795,6 +979,7 @@ export default function Orb() {
       e.preventDefault();
       setRingOpen(false);
       setActiveSheet(null);
+      setHighlightActive(false);
       if (voiceState.listening) window.dispatchEvent(new Event("panga-voice-stop"));
       return;
     }
@@ -831,6 +1016,7 @@ export default function Orb() {
   if (assistantState.thinking) statusParts.push("thinking");
   if (assistantState.pendingCount > 0) statusParts.push(`${assistantState.pendingCount} pending approvals`);
   if (reminderAlertIds.length > 0) statusParts.push("reminder alert");
+  if (highlightActive) statusParts.push("highlighting this screen");
   if (hasError) statusParts.push("error, tap to retry");
   if (syncDotKind === "conflict") statusParts.push("sync conflict");
   else if (syncDotKind === "pending") statusParts.push("sync pending");
@@ -844,14 +1030,15 @@ export default function Orb() {
     !keyboardOpen &&
     (voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose))));
   const showTypingSurrounding =
-    !ringOpen && activeSheet === null && typingOpen && Boolean(activeCompose);
+    !ringOpen && activeSheet === null && !highlightActive && typingOpen && Boolean(activeCompose);
   const showComposeBar =
     !ringOpen &&
     activeSheet === null &&
+    !highlightActive &&
     !showTypingSurrounding &&
     (showMicAbove || Boolean(activeCompose));
   const showThumbControls =
-    activeSheet === null && !dragging && (ringOpen || showTypingSurrounding);
+    activeSheet === null && !dragging && (ringOpen || showTypingSurrounding || highlightActive);
 
   const composeBarTop =
     curY - bounds.minTop >= 48
@@ -860,27 +1047,43 @@ export default function Orb() {
 
   const coreBtnSize = prefs.largeControls ? 54 : 48;
 
-  // Compute circular surrounding positions for core ring (Mic when !keyboardOpen, Type, Save, Close)
+  type TypingArcItemId = "mic" | "type" | "save" | "back" | "tools_back" | TypingAssistantItemId;
+
+  const typingToolTotalCount = prefs.typingAssistantItems.length + 1;
+
+  // Compute circular surrounding positions for Typing Assistant (core: Mic, Type, Save, Back; tools: type assist buttons + Back)
   const coreSurroundingItems = useMemo(() => {
     if (!showTypingSurrounding || !activeCompose) return [];
-    const base: Array<{ id: "mic" | "type" | "save" | "close"; label: string; aria: string }> = [];
-    if (!keyboardOpen && (voiceState.listening || voiceState.available)) {
-      base.push({
-        id: "mic",
-        label: voiceState.listening ? "Stop" : "Mic",
-        aria: voiceState.listening ? "Stop voice dictation" : "Dictate into active field",
-      });
+    let rotated: Array<{ id: TypingArcItemId; label: string; aria: string }>;
+    if (typingNavMode === "tools") {
+      const toolBase: Array<{ id: TypingArcItemId; label: string; aria: string }> = [
+        ...prefs.typingAssistantItems.map((toolId) => {
+          const def = TYPING_ITEM_DEFS[toolId];
+          return { id: toolId, label: def.shortLabel, aria: def.ariaLabel };
+        }),
+        { id: "tools_back", label: "Back", aria: "Back to typing options" },
+      ];
+      rotated = rotateRingOptions(toolBase, typingToolsRotationOffset).slice(0, MAX_VISIBLE_RING_ITEMS);
+    } else {
+      const base: Array<{ id: TypingArcItemId; label: string; aria: string }> = [];
+      if (!keyboardOpen && (voiceState.listening || voiceState.available)) {
+        base.push({
+          id: "mic",
+          label: voiceState.listening ? "Stop" : "Mic",
+          aria: voiceState.listening ? "Stop voice dictation" : "Dictate into active field",
+        });
+      }
+      base.push(
+        { id: "type", label: "Type", aria: "Open type assist buttons" },
+        { id: "save", label: "Save", aria: `Save ${activeCompose.label}` },
+        { id: "back", label: "Back", aria: "Back to Orb options" },
+      );
+      rotated = rotateRingOptions(base, typingRotationOffset);
     }
-    base.push(
-      { id: "type", label: "Type", aria: `Open keyboard for ${activeCompose.label}` },
-      { id: "save", label: "Save", aria: `Save ${activeCompose.label}` },
-      { id: "close", label: "Close", aria: "Close typing assistant" },
-    );
-    const items = rotateRingOptions(base, typingRotationOffset);
     const orbCenterX = curX + diameter / 2;
     const orbCenterY = curY + diameter / 2;
     const positions = computeRingArcPositions({
-      count: items.length,
+      count: rotated.length,
       side: effectiveSide,
       orbCenterX,
       orbCenterY,
@@ -889,13 +1092,16 @@ export default function Orb() {
       viewportH: ringViewportH,
       buttonSize: coreBtnSize,
     });
-    return items.map((item, i) => ({
+    return rotated.map((item, i) => ({
       ...item,
       pos: positions[i] ?? { left: Math.max(8, curX - 56), top: curY },
     }));
   }, [
     showTypingSurrounding,
     activeCompose,
+    typingNavMode,
+    prefs.typingAssistantItems,
+    typingToolsRotationOffset,
     keyboardOpen,
     voiceState.listening,
     voiceState.available,
@@ -959,15 +1165,19 @@ export default function Orb() {
     ? coreSurroundingItems[getMiddleFocusIndex(coreSurroundingItems.length)] ?? null
     : null;
 
-  const executeTargetLabel = showTypingSurrounding
-    ? focusedTypingItem?.label ?? "typing action"
-    : focusedRingId === "__typing__"
-      ? "Typing assistant"
-      : focusedRingId
-        ? REMOTE_ITEM_DEFS[focusedRingId].label
-        : "focused action";
+  const activeHighlight = highlightActive ? highlightTargets[highlightIndex] ?? null : null;
 
-  const runTypingSurroundingAction = (id: "mic" | "type" | "save" | "close") => {
+  const executeTargetLabel = highlightActive
+    ? activeHighlight?.label ?? "highlighted item"
+    : showTypingSurrounding
+      ? focusedTypingItem?.label ?? "typing action"
+      : focusedRingId === "__typing__"
+        ? "Typing assistant"
+        : focusedRingId
+          ? REMOTE_ITEM_DEFS[focusedRingId].label
+          : "focused action";
+
+  const runTypingSurroundingAction = (id: TypingArcItemId) => {
     if (id === "mic") {
       window.dispatchEvent(
         new CustomEvent("panga-voice-toggle", {
@@ -975,20 +1185,42 @@ export default function Orb() {
         }),
       );
     } else if (id === "type") {
-      focusComposerSync(activeCompose?.el);
+      setTypingNavMode("tools");
+      setTypingToolsRotationOffset(initialToolsRotationOffset(prefs.typingAssistantItems.length));
     } else if (id === "save") {
       applyComposeAction("save");
-    } else if (id === "close") {
-      applyComposeAction("close");
+    } else if (id === "back") {
+      closeTypingAssistant(true);
+      setTypingNavMode("core");
+      setTypingRotationOffset(0);
+      setRingRotationOffset(0);
+      setRingOpen(true);
+    } else if (id === "tools_back") {
+      setTypingNavMode("core");
+    } else {
+      applyComposeAction(id);
     }
   };
 
   const handleStepSelection = (delta: 1 | -1) => {
     wakeOrb();
     triggerHaptic(8);
+    if (highlightActive) {
+      if (highlightTargets.length === 0) return;
+      const n = highlightTargets.length;
+      const nextIdx = (highlightIndex + delta + n) % n;
+      setHighlightIndex(nextIdx);
+      highlightTargets[nextIdx]?.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      return;
+    }
     if (showTypingSurrounding) {
-      const n = Math.max(1, coreSurroundingItems.length);
-      setTypingRotationOffset((prev) => (prev + delta + n) % n);
+      if (typingNavMode === "tools") {
+        const n = Math.max(1, typingToolTotalCount);
+        setTypingToolsRotationOffset((prev) => (prev + delta + n) % n);
+      } else {
+        const n = Math.max(1, coreSurroundingItems.length);
+        setTypingRotationOffset((prev) => (prev + delta + n) % n);
+      }
       return;
     }
     const n = Math.max(1, ringBaseItems.length);
@@ -998,6 +1230,27 @@ export default function Orb() {
   const handleExecuteFocus = () => {
     wakeOrb();
     triggerHaptic(10);
+    if (highlightActive) {
+      const target = highlightTargets[highlightIndex];
+      if (!target || !target.element.isConnected) {
+        refreshHighlightScan();
+        return;
+      }
+      const el = target.element;
+      if (isEditableField(el)) {
+        setHighlightActive(false);
+        setTypingNavMode("core");
+        setTypingRotationOffset(0);
+        focusComposerSync(el);
+        return;
+      }
+      el.focus?.();
+      el.click();
+      window.setTimeout(() => {
+        refreshHighlightScan(el);
+      }, 20);
+      return;
+    }
     if (showTypingSurrounding) {
       if (focusedTypingItem) {
         runTypingSurroundingAction(focusedTypingItem.id);
@@ -1088,7 +1341,11 @@ export default function Orb() {
               title={`Open typing assistant for ${activeCompose.label}`}
               onMouseDown={preventFocusLoss}
               onPointerDown={preventFocusLoss}
-              onClick={() => focusComposerSync(activeCompose.el)}
+              onClick={() => {
+                setTypingNavMode("core");
+                setTypingRotationOffset(0);
+                focusComposerSync(activeCompose.el);
+              }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="2" y="5" width="20" height="14" rx="2" />
@@ -1105,12 +1362,28 @@ export default function Orb() {
           className="pg-orb-typing-assistant"
           data-orb-ui
           data-voice-ui
+          data-typing-mode={typingNavMode}
           role="toolbar"
           aria-label="Orb typing assistant"
         >
-          <div data-orb-ui data-voice-ui role="group" aria-label="Remote compose tools">
+          <div
+            data-orb-ui
+            data-voice-ui
+            role="group"
+            aria-label={typingNavMode === "tools" ? "Type assist buttons" : "Remote compose tools"}
+          >
             {coreSurroundingItems.map((item, idx) => {
               const isMiddle = idx === getMiddleFocusIndex(coreSurroundingItems.length);
+              const kindClass =
+                item.id === "type"
+                  ? " pg-orb-type-pill"
+                  : item.id === "mic"
+                    ? ` pg-orb-voice-pill${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`
+                    : item.id === "save"
+                      ? " pg-orb-surrounding-save"
+                      : item.id === "back" || item.id === "tools_back"
+                        ? " pg-orb-surrounding-back"
+                        : " pg-orb-surrounding-tool";
               return (
                 <button
                   key={item.id}
@@ -1120,15 +1393,7 @@ export default function Orb() {
                   data-middle-focus={isMiddle ? "true" : "false"}
                   className={`pg-orb-surrounding-btn clickable${
                     isMiddle ? " pg-orb-ring-btn-focused" : ""
-                  }${
-                    item.id === "type"
-                      ? " pg-orb-type-pill"
-                      : item.id === "mic"
-                        ? ` pg-orb-voice-pill${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`
-                        : item.id === "save"
-                          ? " pg-orb-surrounding-save"
-                          : " pg-orb-surrounding-close"
-                  }`}
+                  }${kindClass}`}
                   style={{ left: item.pos.left, top: item.pos.top }}
                   aria-label={item.aria}
                   aria-pressed={item.id === "mic" ? voiceState.listening : undefined}
@@ -1142,7 +1407,7 @@ export default function Orb() {
             })}
           </div>
 
-          {prefs.typingAssistantItems.length > 0 && (
+          {typingNavMode === "core" && prefs.typingAssistantItems.length > 0 && (
             <div
               className="pg-orb-typing-strip"
               data-orb-ui
@@ -1181,7 +1446,7 @@ export default function Orb() {
         ref={orbBtnRef}
         type="button"
         data-testid="panga-orb"
-        className={`pg-orb${dragging ? " pg-orb-dragging" : ""}${tuckClass}${ringOpen ? " pg-orb-open" : ""}${voiceState.listening ? " pg-orb-listening" : ""}${assistantState.thinking ? " pg-orb-thinking" : ""}${reminderAlertIds.length > 0 ? " pg-orb-reminder-pulse" : ""}`}
+        className={`pg-orb${dragging ? " pg-orb-dragging" : ""}${tuckClass}${ringOpen || highlightActive ? " pg-orb-open" : ""}${voiceState.listening ? " pg-orb-listening" : ""}${assistantState.thinking ? " pg-orb-thinking" : ""}${reminderAlertIds.length > 0 ? " pg-orb-reminder-pulse" : ""}`}
         style={{
           width: diameter,
           height: diameter,
@@ -1192,7 +1457,7 @@ export default function Orb() {
         data-size={prefs.size}
         data-tucked={tucked ? "true" : "false"}
         aria-label={ariaLabel}
-        aria-expanded={ringOpen}
+        aria-expanded={ringOpen || highlightActive}
         title={ariaLabel}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -1215,7 +1480,7 @@ export default function Orb() {
               <path d="M5 11a7 7 0 0 0 14 0" />
               <line x1="12" y1="18" x2="12" y2="22" />
             </svg>
-          ) : ringOpen ? (
+          ) : ringOpen || highlightActive ? (
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
               <line x1="18" y1="6" x2="6" y2="18" />
               <line x1="6" y1="6" x2="18" y2="18" />
@@ -1246,7 +1511,7 @@ export default function Orb() {
         )}
       </button>
 
-      {!prefs.firstRunHintDismissed && !ringOpen && activeSheet === null && !dragging && !showComposeBar && !showTypingSurrounding && (
+      {!prefs.firstRunHintDismissed && !ringOpen && !highlightActive && activeSheet === null && !dragging && !showComposeBar && !showTypingSurrounding && (
         <div
           className="pg-orb-hint"
           role="region"
@@ -1288,8 +1553,16 @@ export default function Orb() {
               width: anchors.back.width,
               height: anchors.back.height,
             }}
-            aria-label={showTypingSurrounding ? "Previous typing action" : "Previous Orb option"}
-            title="Select previous option"
+            aria-label={
+              highlightActive
+                ? "Previous highlighted item"
+                : showTypingSurrounding
+                  ? typingNavMode === "tools"
+                    ? "Previous type assist button"
+                    : "Previous typing action"
+                  : "Previous Orb option"
+            }
+            title={highlightActive ? "Select previous highlighted item" : "Select previous option"}
             onMouseDown={preventFocusLoss}
             onPointerDown={preventFocusLoss}
             onClick={() => handleStepSelection(-1)}
@@ -1311,8 +1584,16 @@ export default function Orb() {
               width: anchors.forward.width,
               height: anchors.forward.height,
             }}
-            aria-label={showTypingSurrounding ? "Next typing action" : "Next Orb option"}
-            title="Select next option"
+            aria-label={
+              highlightActive
+                ? "Next highlighted item"
+                : showTypingSurrounding
+                  ? typingNavMode === "tools"
+                    ? "Next type assist button"
+                    : "Next typing action"
+                  : "Next Orb option"
+            }
+            title={highlightActive ? "Select next highlighted item" : "Select next option"}
             onMouseDown={preventFocusLoss}
             onPointerDown={preventFocusLoss}
             onClick={() => handleStepSelection(1)}
@@ -1386,19 +1667,12 @@ export default function Orb() {
         }}
       />
 
-      <OrbContextSheet
-        open={activeSheet === "this_screen"}
-        side={effectiveSide}
-        onClose={() => setActiveSheet(null)}
-        onBack={() => {
-          setActiveSheet(null);
-          setRingOpen(true);
-        }}
-        onOpenChat={() => {
-          window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "chat" } }));
-          window.dispatchEvent(new Event("panga-open-assistant"));
-        }}
-        onOpenGoTo={() => setActiveSheet("go_to")}
+      <OrbScreenHighlighter
+        open={highlightActive}
+        targets={highlightTargets}
+        activeIndex={highlightIndex}
+        viewportW={viewport.w}
+        viewportH={viewport.h}
       />
 
       <ResourceLinkPickerModal
