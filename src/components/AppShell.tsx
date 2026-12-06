@@ -326,84 +326,6 @@ export default function AppShell() {
 
         <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
 
-        <button
-          type="button"
-          className="btn-secondary btn-small clickable header-btn"
-          onClick={() => {
-            window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
-            setThoughtsOpen(true);
-          }}
-          data-tip="Thought train — capture notes quickly"
-          data-tip-pos="bottom"
-        >
-          💭 Thoughts
-        </button>
-
-        <button
-          type="button"
-          className="btn-secondary btn-small clickable header-btn"
-          onClick={() => void pasteWithFeedback()}
-          data-tip="Save what is on your clipboard"
-          data-tip-pos="bottom"
-        >
-          📋 Paste
-        </button>
-
-        <div className="header-popover-wrap" ref={tabsRef}>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable header-btn"
-            aria-expanded={tabsOpen}
-            aria-haspopup="menu"
-            onClick={() => {
-              if (!tabsOpen) {
-                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_tabs" } }));
-              }
-              setMenuOpen(false);
-              setShortcutsOpen(false);
-              setTabsOpen((o) => !o);
-            }}
-          >
-            Tabs ▾
-          </button>
-          {tabsOpen && (
-            <div className="header-popover dropdown-anim" role="menu" aria-label="Tab routes">
-              <div className="panel-head-row">
-                <strong className="panel-head-title">Tabs</strong>
-                <button
-                  type="button"
-                  className="modal-close-x clickable"
-                  aria-label="Close tabs"
-                  onClick={() => setTabsOpen(false)}
-                >
-                  ×
-                </button>
-              </div>
-              {HOME_TABS.map((t) => {
-                const isActive = activeHomeTab === t.id;
-                return (
-                  <Link
-                    key={t.id}
-                    to={homeTabRoute(t.id)}
-                    className={`header-menu-item header-tab-item clickable${isActive ? " header-menu-item-active" : ""}`}
-                    role="menuitem"
-                    aria-current={isActive ? "page" : undefined}
-                    onClick={() => setTabsOpen(false)}
-                  >
-                    <span>{t.id}</span>
-                    <kbd className="header-tab-kbd">{t.shortcut}</kbd>
-                  </Link>
-                );
-              })}
-              <div className="panel-foot-row">
-                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setTabsOpen(false)}>
-                  Close
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
-
         <div className="header-popover-wrap" ref={menuRef}>
           <button
             type="button"
@@ -629,6 +551,84 @@ export default function AppShell() {
             </div>
           )}
         </div>
+
+        <button
+          type="button"
+          className="btn-secondary btn-small clickable header-btn"
+          onClick={() => void pasteWithFeedback()}
+          data-tip="Save what is on your clipboard"
+          data-tip-pos="bottom"
+        >
+          📋 Paste
+        </button>
+
+        <div className="header-popover-wrap" ref={tabsRef}>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable header-btn"
+            aria-expanded={tabsOpen}
+            aria-haspopup="menu"
+            onClick={() => {
+              if (!tabsOpen) {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_tabs" } }));
+              }
+              setMenuOpen(false);
+              setShortcutsOpen(false);
+              setTabsOpen((o) => !o);
+            }}
+          >
+            Tabs ▾
+          </button>
+          {tabsOpen && (
+            <div className="header-popover dropdown-anim" role="menu" aria-label="Tab routes">
+              <div className="panel-head-row">
+                <strong className="panel-head-title">Tabs</strong>
+                <button
+                  type="button"
+                  className="modal-close-x clickable"
+                  aria-label="Close tabs"
+                  onClick={() => setTabsOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
+              {HOME_TABS.map((t) => {
+                const isActive = activeHomeTab === t.id;
+                return (
+                  <Link
+                    key={t.id}
+                    to={homeTabRoute(t.id)}
+                    className={`header-menu-item header-tab-item clickable${isActive ? " header-menu-item-active" : ""}`}
+                    role="menuitem"
+                    aria-current={isActive ? "page" : undefined}
+                    onClick={() => setTabsOpen(false)}
+                  >
+                    <span>{t.id}</span>
+                    <kbd className="header-tab-kbd">{t.shortcut}</kbd>
+                  </Link>
+                );
+              })}
+              <div className="panel-foot-row">
+                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setTabsOpen(false)}>
+                  Close
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+
+        <button
+          type="button"
+          className="btn-secondary btn-small clickable header-btn"
+          onClick={() => {
+            window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
+            setThoughtsOpen(true);
+          }}
+          data-tip="Thought train — capture notes quickly"
+          data-tip-pos="bottom"
+        >
+          💭 Thoughts
+        </button>
       </header>
       <input
         ref={jsonInputRef}

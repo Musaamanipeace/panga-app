@@ -99,6 +99,10 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(header.textContent).toContain("📋 Paste");
     expect(header.textContent).toContain("Tabs");
     expect(header.textContent).toContain("Menu");
+    const headerButtons = [...header.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? "");
+    expect(headerButtons.indexOf("Menu")).toBeGreaterThan(-1);
+    expect(headerButtons.indexOf("Menu")).toBeLessThan(headerButtons.indexOf("📋 Paste"));
+    expect(headerButtons.indexOf("Tabs ▾")).toBeLessThan(headerButtons.indexOf("💭 Thoughts"));
     expect(header.textContent).not.toContain("Shortcuts");
     expect(header.textContent).not.toContain("Settings");
     expect(header.textContent).not.toContain("Exit");
