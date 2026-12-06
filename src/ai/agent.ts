@@ -66,6 +66,36 @@ import { speak, stopSpeaking } from "../speech/tts";
 import { HOME_TABS } from "../shortcuts";
 import { chatCompletion, type ChatMessage } from "./chat";
 import { parseWhen } from "./commands";
+import {
+  addGreengoCase,
+  addGreengoOption,
+  addSusArgument,
+  analyzeGreengoProblem,
+  analyzeSusCase,
+  approveGreengoSuggestion,
+  approveSusSuggestion,
+  createGreengoProblem,
+  createSusCase,
+  deleteGreengoProblem,
+  deleteSusCase,
+  deleteVocabEntry,
+  dismissGreengoSuggestion,
+  dismissSusSuggestion,
+  getGreengoProblem,
+  getPangaAppsDigest,
+  getSusCase,
+  getVocabEntry,
+  listGreengoProblems,
+  listSusCases,
+  listVocabEntries,
+  lookupDictionary,
+  PANGA_APPS_UPDATED_EVENT,
+  restoreGreengoProblem,
+  restoreSusCase,
+  restoreVocabEntry,
+  saveVocabWord,
+  searchDictionary,
+} from "../data/pangaApps";
 
 export type AgentActionType =
   | "create_task_list"
@@ -117,7 +147,22 @@ export type AgentActionType =
   | "switch_workspace"
   | "export_backup"
   | "open_item"
-  | "move_item_to_workspace";
+  | "move_item_to_workspace"
+  | "create_greengo_problem"
+  | "add_greengo_option"
+  | "add_greengo_case"
+  | "approve_greengo_suggestion"
+  | "dismiss_greengo_suggestion"
+  | "analyze_greengo_problem"
+  | "delete_greengo_problem"
+  | "create_sus_case"
+  | "add_sus_argument"
+  | "approve_sus_suggestion"
+  | "dismiss_sus_suggestion"
+  | "analyze_sus_case"
+  | "delete_sus_case"
+  | "save_vocab_word"
+  | "delete_vocab_word";
 
 const ACTION_TYPES = new Set<string>([
   "create_task_list",
@@ -170,11 +215,40 @@ const ACTION_TYPES = new Set<string>([
   "export_backup",
   "open_item",
   "move_item_to_workspace",
+  "create_greengo_problem",
+  "add_greengo_option",
+  "add_greengo_case",
+  "approve_greengo_suggestion",
+  "dismiss_greengo_suggestion",
+  "analyze_greengo_problem",
+  "delete_greengo_problem",
+  "create_sus_case",
+  "add_sus_argument",
+  "approve_sus_suggestion",
+  "dismiss_sus_suggestion",
+  "analyze_sus_case",
+  "delete_sus_case",
+  "save_vocab_word",
+  "delete_vocab_word",
 ]);
 
 export interface ReadCall {
-  tool: "search" | "get_note" | "list_notes" | "list_links" | "list_tasks" | "list_lists" | "list_reminders" | "list_clips" | "list_thoughts";
+  tool:
+    | "search"
+    | "get_note"
+    | "list_notes"
+    | "list_links"
+    | "list_tasks"
+    | "list_lists"
+    | "list_reminders"
+    | "list_clips"
+    | "list_thoughts"
+    | "list_greengo_problems"
+    | "list_sus_cases"
+    | "list_vocabulary"
+    | "lookup_dictionary";
   query?: string;
+  word?: string;
   id?: string;
   folderId?: string | null;
   listId?: string | null;
@@ -185,6 +259,8 @@ export interface ReadCall {
 export interface UiCall {
   tool: "navigate" | "open_thoughts" | "open_search" | "read_aloud" | "stop_read_aloud";
   tab?: string;
+  app?: string | null;
+  id?: string | null;
   view?: string | null;
   workspaceId?: string | null;
   workspaceName?: string | null;
@@ -214,6 +290,7 @@ export function notifyWorkspaceUpdated(): void {
   if (typeof window === "undefined") return;
   window.dispatchEvent(new CustomEvent("panga-data-updated"));
   window.dispatchEvent(new CustomEvent("panga-clips-updated"));
+  window.dispatchEvent(new Event(PANGA_APPS_UPDATED_EVENT));
 }
 
 function normalizeUrl(raw: string): string {
@@ -235,10 +312,16 @@ export function isDestructiveAction(type: AgentActionType): boolean {
 }
 
 export async function buildAgentSystemInstruction(currentRoute = "/home"): Promise<string> {
-  const [snap, reminderFolders, reminders] = await Promise.all([
+  const [snap, reminderFolders, reminders, appsDigest] = await Promise.all([
     collectGlobalWorkspaceSnapshot(),
     listReminderFolders(),
     listReminders(),
+    getPangaAppsDigest().catch(() => ({
+      greengo: [],
+      sus: [],
+      vocab: [],
+      totals: { greengo: 0, sus: 0, vocab: 0, cachedDictionaryWords: 0, offlineLexiconWords: 0 },
+    })),
   ]);
 
   const nowDate = new Date();
@@ -351,12 +434,31 @@ export async function buildAgentSystemInstruction(currentRoute = "/home"): Promi
   const currentTone = getAccountSetting<string>("defaultReminderTone") ?? "default";
   const settingsSummary = `theme=${getTheme()}, orbSize=${getOrbPrefs().size}, reminderSoundEnabled=${getReminderSoundEnabled()}, osNotificationsEnabled=${getOsNotificationsEnabled()}, notificationTone=${currentTone}`;
 
+  const appsGreengoSummary = appsDigest.greengo
+    .map(
+      (g) =>
+        `- [account] Greengo id=${g.id} mode=${g.mode} verdict=${g.verdictColor} options=${g.optionCount} "${g.statement}"`
+    )
+    .join("\n");
+  const appsSusSummary = appsDigest.sus
+    .map(
+      (s) =>
+        `- [account] SusCase id=${s.id} type=${s.subjectType} score=${s.susScore ?? "unscored"} (${s.scoreBand ?? "none"}) subject="${s.subject}"`
+    )
+    .join("\n");
+  const appsVocabSummary = appsDigest.vocab
+    .map(
+      (v) =>
+        `- [account] Vocab id=${v.id} word="${v.word}" status=${v.definitionStatus} date=${v.learnedDate} meaning="${v.meaning.slice(0, 70)}"`
+    )
+    .join("\n");
+
   return `You are Panga's built-in assistant and action agent.
-Panga is an offline-first personal organizer with: Task lists, Lists (plain reusable copyable lists), Links, Notes, Reminders, Clipboard, Media, Daily insights, Track record, Thoughts, Search, Read aloud, and Settings.
+Panga is an offline-first personal organizer with: Task lists, Lists (plain reusable copyable lists), Links, Notes, Reminders, Clipboard, Media, Daily insights, Track record, Thoughts, Panga apps (global: Greengo decision solver, Sus-app red-flag evaluator, Vocabulary & offline Dictionary), Search, Read aloud, and Settings.
 CRITICAL: Panga has NO projects, NO milestones, and NO resources tab. Never mention, assume, or pretend to create projects, milestones, or a resources tab.
 CRITICAL: NEVER write "Approved", "Approved and executed", or pretend any write already happened in your reply text. Every write must be proposed as an ACTION: line and only runs after the user clicks Approve.
 
-Scope: GLOBAL across Main (Global) and all active subworkspaces.
+Scope: GLOBAL across Main (Global) and all active subworkspaces (and Panga apps are always account-global across every workspace).
 - You can read, search, open, update, and move items across EVERY workspace below (each item is tagged \`[ws:<id>|<name>]\`).
 - Default destination for new items: Always save newly created tasks, task lists, lists, notes, links, reminders, thoughts, and clips to Main (\`workspaceId: "main"\`) unless the user explicitly names another workspace via \`workspaceId\` or \`workspaceName\`. All items remain movable between workspaces at any time via \`move_item_to_workspace\`.
 
@@ -366,7 +468,7 @@ Current device settings: ${settingsSummary}
 
 You can perform anything a human does in Panga using three line-based directives at the end of your reply (each directive MUST be a single line starting with READ:, UI:, or ACTION: followed by valid JSON):
 
-1. READ tools (auto-run silently across ALL workspaces; use whenever you need to search or inspect full note/clip/list content before answering or editing):
+1. READ tools (auto-run silently across ALL workspaces & global Panga apps; use whenever you need to search or inspect full content before answering or editing):
 READ:{"tool":"search","query":"tax"}
 READ:{"tool":"get_note","id":"<note id>"}
 READ:{"tool":"list_notes","folderId":null}
@@ -376,10 +478,14 @@ READ:{"tool":"list_lists","listId":null}
 READ:{"tool":"list_reminders","folderId":null}
 READ:{"tool":"list_clips"}
 READ:{"tool":"list_thoughts"}
+READ:{"tool":"list_greengo_problems","id":null}
+READ:{"tool":"list_sus_cases","id":null}
+READ:{"tool":"list_vocabulary","query":""}
+READ:{"tool":"lookup_dictionary","word":"ephemeral"}
 If you emit READ: lines, wait for the tool results before emitting ACTION: lines that depend on unknown IDs or full text.
 
 2. UI tools (auto-run immediately for navigation, opening Search/Thoughts, or Read Aloud):
-UI:{"tool":"navigate","tab":"Task lists"|"Lists"|"Links"|"Notes"|"Reminders"|"Clipboard"|"Media"|"Daily insights"|"Track record"|"Settings","view":"today"|"overdue"|"upcoming"|"all"|null,"workspaceId":null,"folderId":null,"listId":null,"taskId":null,"noteId":null,"linkId":null,"reminderId":null,"mediaId":null}
+UI:{"tool":"navigate","tab":"Task lists"|"Lists"|"Links"|"Notes"|"Reminders"|"Clipboard"|"Media"|"Daily insights"|"Track record"|"Panga apps"|"Settings","app":"greengo"|"sus"|"vocabulary"|null,"id":null,"view":"today"|"overdue"|"upcoming"|"all"|null,"workspaceId":null,"folderId":null,"listId":null,"taskId":null,"noteId":null,"linkId":null,"reminderId":null,"mediaId":null}
 UI:{"tool":"open_thoughts"}
 UI:{"tool":"open_search","query":"..."}
 UI:{"tool":"read_aloud","text":"..."}
@@ -443,8 +549,24 @@ Workspace, navigation, settings & backup:
 ACTION:{"type":"update_settings","description":"Update theme/notifications/Orb size","data":{"theme":"light"|"dark","reminderSoundEnabled":true,"osNotificationsEnabled":true,"notificationTone":"default"|"chime"|"soft"|"urgent","orbSize":"M"|"L"|"XL"}}
 ACTION:{"type":"switch_workspace","description":"Switch workspace to '...'","data":{"workspaceId":"...","workspaceName":"..."}}
 ACTION:{"type":"export_backup","description":"Export JSON backup","data":{}}
-ACTION:{"type":"open_item","description":"Open note, task list, task, list, reminder, link, or media '...'","data":{"kind":"note"|"task_list"|"task"|"list"|"reminder"|"link"|"media","id":"..."}}
+ACTION:{"type":"open_item","description":"Open note, task list, task, list, reminder, link, media, greengo, sus, or vocab item '...'","data":{"kind":"note"|"task_list"|"task"|"list"|"reminder"|"link"|"media"|"greengo"|"sus"|"vocab","id":"..."}}
 ACTION:{"type":"move_item_to_workspace","description":"Move any item to '...'","data":{"kind":"task"|"reminder"|"taskList"|"list"|"note"|"link"|"thought"|"clip"|"media","id":"...","targetWorkspaceId":"...","targetWorkspaceName":"..."}}
+Panga Apps (global — Greengo, Sus-app, Vocabulary & Dictionary):
+ACTION:{"type":"create_greengo_problem","description":"Create Greengo problem '...'","data":{"statement":"...","context":"","mode":"yes_no"|"solutions"|"pick_one","options":[{"title":"...","summary":""}]}}
+ACTION:{"type":"add_greengo_option","description":"Add option '...' to Greengo problem","data":{"problemId":"...","title":"...","summary":""}}
+ACTION:{"type":"add_greengo_case","description":"Add supporting/denouncing case to option","data":{"problemId":"...","optionId":"...","side":"support"|"denounce","text":"..."}}
+ACTION:{"type":"approve_greengo_suggestion","description":"Approve AI Greengo case suggestion","data":{"problemId":"...","suggestionId":"..."}}
+ACTION:{"type":"dismiss_greengo_suggestion","description":"Dismiss AI Greengo case suggestion","data":{"problemId":"...","suggestionId":"..."}}
+ACTION:{"type":"analyze_greengo_problem","description":"Run Greengo AI evaluation (Green/Red + suggested cases)","data":{"problemId":"...","focusOptionId":null}}
+ACTION:{"type":"delete_greengo_problem","description":"Delete Greengo problem '...'","data":{"id":"..."}}
+ACTION:{"type":"create_sus_case","description":"Create Sus-app case '...'","data":{"subject":"...","subjectType":"person"|"product"|"situation","claim":"..."}}
+ACTION:{"type":"add_sus_argument","description":"Add sus/not-sus argument","data":{"caseId":"...","side":"support"|"non_support","text":"..."}}
+ACTION:{"type":"approve_sus_suggestion","description":"Approve AI Sus-app argument suggestion","data":{"caseId":"...","suggestionId":"..."}}
+ACTION:{"type":"dismiss_sus_suggestion","description":"Dismiss AI Sus-app argument suggestion","data":{"caseId":"...","suggestionId":"..."}}
+ACTION:{"type":"analyze_sus_case","description":"Run Sus-app AI scoring (0-100 Red<->Blue + suggested arguments)","data":{"caseId":"..."}}
+ACTION:{"type":"delete_sus_case","description":"Delete Sus-app case '...'","data":{"id":"..."}}
+ACTION:{"type":"save_vocab_word","description":"Save vocabulary word '...' (auto-defines meaning)","data":{"word":"...","notes":"","learnedDate":null}}
+ACTION:{"type":"delete_vocab_word","description":"Delete vocabulary word '...'","data":{"id":"..."}}
 
 If a request is genuinely ambiguous, ask via:
 CLARIFY: Question text || Option 1 || Option 2 || Option 3
@@ -489,6 +611,16 @@ ${clipSummary || "(none)"}
 
 Recent thoughts:
 ${thoughtSummary || "(none)"}
+
+Panga Apps (global):
+Greengo problems (${appsDigest.totals.greengo}):
+${appsGreengoSummary || "(none)"}
+
+Sus-app cases (${appsDigest.totals.sus}):
+${appsSusSummary || "(none)"}
+
+Vocabulary log (${appsDigest.totals.vocab} words, offline lexicon ${appsDigest.totals.offlineLexiconWords}, local cache ${appsDigest.totals.cachedDictionaryWords}):
+${appsVocabSummary || "(none)"}
 `;
 }
 
@@ -580,6 +712,9 @@ function actionOrderRank(type: AgentActionType): number {
       return 0;
     case "create_task_list":
     case "create_list":
+    case "create_greengo_problem":
+    case "create_sus_case":
+    case "save_vocab_word":
       return 1;
     case "create_task":
     case "add_list_item":
@@ -592,6 +727,9 @@ function actionOrderRank(type: AgentActionType): number {
     case "paste_from_system_clipboard":
     case "paste_clip_to_item":
     case "promote_thought_to_task":
+    case "add_greengo_option":
+    case "add_greengo_case":
+    case "add_sus_argument":
       return 2;
     case "update_task_list_folder":
     case "update_note_folder":
@@ -609,6 +747,12 @@ function actionOrderRank(type: AgentActionType): number {
     case "update_thought":
     case "update_settings":
     case "move_item_to_workspace":
+    case "approve_greengo_suggestion":
+    case "dismiss_greengo_suggestion":
+    case "analyze_greengo_problem":
+    case "approve_sus_suggestion":
+    case "dismiss_sus_suggestion":
+    case "analyze_sus_case":
       return 3;
     case "export_backup":
     case "switch_workspace":
@@ -658,6 +802,14 @@ function summarizeReadCalls(reads: ReadCall[]): string {
           return "Read clipboard";
         case "list_thoughts":
           return "Read thoughts";
+        case "list_greengo_problems":
+          return "Read Greengo problems";
+        case "list_sus_cases":
+          return "Read Sus-app cases";
+        case "list_vocabulary":
+          return "Read vocabulary log";
+        case "lookup_dictionary":
+          return r.word || r.query ? `Looked up "${r.word || r.query}"` : "Looked up dictionary";
         default:
           return `Read ${r.tool}`;
       }
@@ -825,6 +977,53 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
 
           const matchedReminders = reminders.filter((r) => r.message.toLowerCase().includes(q));
           const matchedRemFolders = remFolders.filter((f) => f.title.toLowerCase().includes(q));
+          const [greengoProblems, susCases, vocabEntries] = await Promise.all([
+            listGreengoProblems(),
+            listSusCases(),
+            listVocabEntries(),
+          ]);
+          const matchedGreengo = greengoProblems
+            .filter(
+              (g) =>
+                g.statement.toLowerCase().includes(q) ||
+                (g.context ?? "").toLowerCase().includes(q) ||
+                g.options.some((o) => o.title.toLowerCase().includes(q) || o.summary.toLowerCase().includes(q))
+            )
+            .slice(0, 12)
+            .map((g) => ({
+              id: g.id,
+              statement: g.statement,
+              mode: g.mode,
+              verdictColor: g.verdictColor,
+            }));
+          const matchedSus = susCases
+            .filter(
+              (s) =>
+                s.subject.toLowerCase().includes(q) ||
+                s.claim.toLowerCase().includes(q) ||
+                s.arguments.some((a) => a.text.toLowerCase().includes(q))
+            )
+            .slice(0, 12)
+            .map((s) => ({
+              id: s.id,
+              subject: s.subject,
+              subjectType: s.subjectType,
+              susScore: s.susScore,
+            }));
+          const matchedVocab = vocabEntries
+            .filter(
+              (v) =>
+                v.word.toLowerCase().includes(q) ||
+                v.meaning.toLowerCase().includes(q) ||
+                (v.notes ?? "").toLowerCase().includes(q)
+            )
+            .slice(0, 15)
+            .map((v) => ({
+              id: v.id,
+              word: v.word,
+              meaning: v.meaning,
+              learnedDate: v.learnedDate,
+            }));
 
           sections.push(
             `search("${q}"):\n` +
@@ -845,6 +1044,9 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
                   })),
                   clips: clips.slice(0, 15),
                   thoughts: thoughts.slice(0, 20),
+                  greengoProblems: matchedGreengo,
+                  susCases: matchedSus,
+                  vocabulary: matchedVocab,
                   folders: {
                     noteFolders,
                     linkFolders,
@@ -937,6 +1139,59 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
           sections.push(`list_thoughts:\n${JSON.stringify(thoughts)}`);
           break;
         }
+        case "list_greengo_problems": {
+          if (call.id) {
+            const problem = await getGreengoProblem(call.id);
+            sections.push(
+              problem
+                ? `list_greengo_problems(${call.id}):\n${JSON.stringify(problem)}`
+                : `list_greengo_problems(${call.id}): not found`
+            );
+          } else {
+            const all = await listGreengoProblems();
+            sections.push(`list_greengo_problems:\n${JSON.stringify(all.slice(0, 30))}`);
+          }
+          break;
+        }
+        case "list_sus_cases": {
+          if (call.id) {
+            const susCase = await getSusCase(call.id);
+            sections.push(
+              susCase
+                ? `list_sus_cases(${call.id}):\n${JSON.stringify(susCase)}`
+                : `list_sus_cases(${call.id}): not found`
+            );
+          } else {
+            const all = await listSusCases();
+            sections.push(`list_sus_cases:\n${JSON.stringify(all.slice(0, 30))}`);
+          }
+          break;
+        }
+        case "list_vocabulary": {
+          const all = await listVocabEntries();
+          const q = String(call.query ?? "").trim().toLowerCase();
+          const filtered = q
+            ? all.filter(
+                (v) =>
+                  v.word.toLowerCase().includes(q) ||
+                  v.meaning.toLowerCase().includes(q) ||
+                  (v.notes ?? "").toLowerCase().includes(q)
+              )
+            : all;
+          sections.push(`list_vocabulary:\n${JSON.stringify(filtered.slice(0, 60))}`);
+          break;
+        }
+        case "lookup_dictionary": {
+          const term = String(call.word ?? call.query ?? "").trim();
+          if (!term) {
+            sections.push("lookup_dictionary: empty word");
+            break;
+          }
+          const exact = await lookupDictionary(term, { allowAi: true }).catch(() => null);
+          const related = await searchDictionary(term, 8);
+          sections.push(`lookup_dictionary("${term}"):\n${JSON.stringify({ exact, related })}`);
+          break;
+        }
       }
     } catch (err) {
       sections.push(`${call.tool} error: ${err instanceof Error ? err.message : String(err)}`);
@@ -954,9 +1209,47 @@ export function executeUiCalls(
   for (const call of uiCalls) {
     switch (call.tool) {
       case "navigate": {
-        if (String(call.tab ?? "").trim().toLowerCase() === "settings") {
+        const rawTab = String(call.tab ?? "").trim().toLowerCase();
+        if (rawTab === "settings") {
           navigate("/settings");
           summaries.push("Opened Settings");
+          break;
+        }
+        if (
+          rawTab === "panga apps" ||
+          rawTab === "apps" ||
+          rawTab === "greengo" ||
+          rawTab === "sus-app" ||
+          rawTab === "sus app" ||
+          rawTab === "sus" ||
+          rawTab === "vocabulary" ||
+          rawTab === "dictionary" ||
+          rawTab === "vocabulary & dictionary"
+        ) {
+          const explicitApp = String(call.app ?? "").trim().toLowerCase();
+          const subApp =
+            explicitApp === "sus" || rawTab.startsWith("sus")
+              ? "sus"
+              : explicitApp === "vocabulary" ||
+                  explicitApp === "dictionary" ||
+                  rawTab.includes("vocab") ||
+                  rawTab.includes("dict")
+                ? "vocabulary"
+                : "greengo";
+          const qp = new URLSearchParams();
+          if (subApp !== "greengo" || call.id) qp.set("app", subApp);
+          if (call.id) qp.set("id", call.id);
+          const dest = qp.toString() ? `/apps?${qp.toString()}` : "/apps";
+          navigate(dest);
+          summaries.push(
+            subApp === "sus"
+              ? "Opened Sus-app"
+              : subApp === "vocabulary"
+                ? "Opened Vocabulary & Dictionary"
+                : rawTab === "greengo"
+                  ? "Opened Greengo"
+                  : "Opened Panga apps"
+          );
           break;
         }
         const matchedTab = HOME_TABS.find(
@@ -2864,8 +3157,25 @@ export async function executeAgentAction(
         ownerWsId = found.workspaceId;
         openThoughtsDrawer = true;
         summary = `Opened thought "${found.item.text.slice(0, 40)}"`;
+      } else if (kind === "greengo") {
+        const problem = await getGreengoProblem(id);
+        if (!problem) throw new Error("Greengo problem not found.");
+        to = `/apps?app=greengo&id=${encodeURIComponent(problem.id)}`;
+        summary = `Opened Greengo "${problem.statement}"`;
+      } else if (kind === "sus") {
+        const susCase = await getSusCase(id);
+        if (!susCase) throw new Error("Sus-app case not found.");
+        to = `/apps?app=sus&id=${encodeURIComponent(susCase.id)}`;
+        summary = `Opened Sus-app case "${susCase.subject}"`;
+      } else if (kind === "vocab" || kind === "vocabulary") {
+        const entry = await getVocabEntry(id);
+        if (!entry) throw new Error("Vocabulary entry not found.");
+        to = "/apps?app=vocabulary";
+        summary = `Opened vocabulary word "${entry.word}"`;
       } else {
-        throw new Error('open_item requires kind "note", "task_list", "task", "list", "reminder", "link", or "media".');
+        throw new Error(
+          'open_item requires kind "note", "task_list", "task", "list", "reminder", "link", "media", "greengo", "sus", or "vocab".'
+        );
       }
 
       const go = (dest: string) => {
@@ -3057,6 +3367,271 @@ export async function executeAgentAction(
               { mutate: true }
             );
           }
+        },
+      };
+      break;
+    }
+
+    // ---- Panga Apps: Greengo ----
+    case "create_greengo_problem": {
+      const statement = String(d.statement ?? "").trim();
+      if (!statement) throw new Error("Problem statement is required.");
+      const mode =
+        d.mode === "yes_no" || d.mode === "solutions" || d.mode === "pick_one" ? d.mode : "solutions";
+      const options = Array.isArray(d.options)
+        ? d.options
+            .map((o: any) =>
+              typeof o === "string"
+                ? { title: o }
+                : { title: String(o?.title ?? ""), summary: String(o?.summary ?? "") }
+            )
+            .filter((o: { title: string }) => o.title.trim())
+        : undefined;
+      const created = await createGreengoProblem({
+        statement,
+        context: typeof d.context === "string" ? d.context : "",
+        mode,
+        options,
+      });
+      res = {
+        summary: `Created Greengo problem "${created.statement}"`,
+        undo: async () => {
+          await deleteGreengoProblem(created.id);
+        },
+      };
+      break;
+    }
+
+    case "add_greengo_option": {
+      const problemId = String(d.problemId ?? "").trim();
+      const title = String(d.title ?? "").trim();
+      if (!problemId || !title) throw new Error("problemId and option title are required.");
+      const prev = await getGreengoProblem(problemId);
+      if (!prev) throw new Error("Greengo problem not found.");
+      const color = d.color === "green" || d.color === "red" || d.color === "neutral" ? d.color : "neutral";
+      await addGreengoOption(problemId, {
+        title,
+        summary: typeof d.summary === "string" ? d.summary : "",
+        color,
+      });
+      res = {
+        summary: `Added Greengo option "${title}"`,
+        undo: async () => {
+          await restoreGreengoProblem(prev);
+        },
+      };
+      break;
+    }
+
+    case "add_greengo_case": {
+      const problemId = String(d.problemId ?? "").trim();
+      const optionId = String(d.optionId ?? "").trim();
+      const text = String(d.text ?? "").trim();
+      if (!problemId || !optionId || !text) throw new Error("problemId, optionId, and text are required.");
+      const prev = await getGreengoProblem(problemId);
+      if (!prev) throw new Error("Greengo problem not found.");
+      const side = d.side === "denounce" ? "denounce" : "support";
+      await addGreengoCase(problemId, optionId, { side, text });
+      res = {
+        summary: `Added ${side === "support" ? "supporting" : "denouncing"} case`,
+        undo: async () => {
+          await restoreGreengoProblem(prev);
+        },
+      };
+      break;
+    }
+
+    case "approve_greengo_suggestion": {
+      const problemId = String(d.problemId ?? "").trim();
+      const suggestionId = String(d.suggestionId ?? "").trim();
+      if (!problemId || !suggestionId) throw new Error("problemId and suggestionId are required.");
+      const prev = await getGreengoProblem(problemId);
+      if (!prev) throw new Error("Greengo problem not found.");
+      await approveGreengoSuggestion(problemId, suggestionId);
+      res = {
+        summary: "Approved Greengo AI case suggestion",
+        undo: async () => {
+          await restoreGreengoProblem(prev);
+        },
+      };
+      break;
+    }
+
+    case "dismiss_greengo_suggestion": {
+      const problemId = String(d.problemId ?? "").trim();
+      const suggestionId = String(d.suggestionId ?? "").trim();
+      if (!problemId || !suggestionId) throw new Error("problemId and suggestionId are required.");
+      const prev = await getGreengoProblem(problemId);
+      if (!prev) throw new Error("Greengo problem not found.");
+      await dismissGreengoSuggestion(problemId, suggestionId);
+      res = {
+        summary: "Dismissed Greengo AI case suggestion",
+        undo: async () => {
+          await restoreGreengoProblem(prev);
+        },
+      };
+      break;
+    }
+
+    case "analyze_greengo_problem": {
+      const problemId = String(d.problemId ?? "").trim();
+      if (!problemId) throw new Error("problemId is required.");
+      const prev = await getGreengoProblem(problemId);
+      if (!prev) throw new Error("Greengo problem not found.");
+      const analyzed = await analyzeGreengoProblem(
+        problemId,
+        typeof d.focusOptionId === "string" && d.focusOptionId.trim() ? d.focusOptionId.trim() : undefined
+      );
+      res = {
+        summary: `Analyzed Greengo problem (${analyzed.verdictColor === "green" ? "Green — Go" : "Red — Cut it"})`,
+        undo: async () => {
+          await restoreGreengoProblem(prev);
+        },
+      };
+      break;
+    }
+
+    case "delete_greengo_problem": {
+      const id = String(d.id ?? "").trim();
+      if (!id) throw new Error("Greengo problem ID is required.");
+      const deleted = await deleteGreengoProblem(id);
+      if (!deleted) throw new Error("Greengo problem not found.");
+      res = {
+        summary: `Deleted Greengo problem "${deleted.statement}"`,
+        undo: async () => {
+          await restoreGreengoProblem(deleted);
+        },
+      };
+      break;
+    }
+
+    // ---- Panga Apps: Sus-app ----
+    case "create_sus_case": {
+      const subject = String(d.subject ?? "").trim();
+      const claim = String(d.claim ?? "").trim();
+      if (!subject || !claim) throw new Error("subject and claim are required.");
+      const subjectType =
+        d.subjectType === "person" || d.subjectType === "product" || d.subjectType === "situation"
+          ? d.subjectType
+          : "situation";
+      const created = await createSusCase({ subject, subjectType, claim });
+      res = {
+        summary: `Created Sus-app case "${created.subject}"`,
+        undo: async () => {
+          await deleteSusCase(created.id);
+        },
+      };
+      break;
+    }
+
+    case "add_sus_argument": {
+      const caseId = String(d.caseId ?? "").trim();
+      const text = String(d.text ?? "").trim();
+      if (!caseId || !text) throw new Error("caseId and argument text are required.");
+      const prev = await getSusCase(caseId);
+      if (!prev) throw new Error("Sus-app case not found.");
+      const side = d.side === "non_support" ? "non_support" : "support";
+      await addSusArgument(caseId, { side, text });
+      res = {
+        summary: `Added ${side === "support" ? "sus" : "not-sus"} argument`,
+        undo: async () => {
+          await restoreSusCase(prev);
+        },
+      };
+      break;
+    }
+
+    case "approve_sus_suggestion": {
+      const caseId = String(d.caseId ?? "").trim();
+      const suggestionId = String(d.suggestionId ?? "").trim();
+      if (!caseId || !suggestionId) throw new Error("caseId and suggestionId are required.");
+      const prev = await getSusCase(caseId);
+      if (!prev) throw new Error("Sus-app case not found.");
+      await approveSusSuggestion(caseId, suggestionId);
+      res = {
+        summary: "Approved Sus-app AI argument suggestion",
+        undo: async () => {
+          await restoreSusCase(prev);
+        },
+      };
+      break;
+    }
+
+    case "dismiss_sus_suggestion": {
+      const caseId = String(d.caseId ?? "").trim();
+      const suggestionId = String(d.suggestionId ?? "").trim();
+      if (!caseId || !suggestionId) throw new Error("caseId and suggestionId are required.");
+      const prev = await getSusCase(caseId);
+      if (!prev) throw new Error("Sus-app case not found.");
+      await dismissSusSuggestion(caseId, suggestionId);
+      res = {
+        summary: "Dismissed Sus-app AI argument suggestion",
+        undo: async () => {
+          await restoreSusCase(prev);
+        },
+      };
+      break;
+    }
+
+    case "analyze_sus_case": {
+      const caseId = String(d.caseId ?? "").trim();
+      if (!caseId) throw new Error("caseId is required.");
+      const prev = await getSusCase(caseId);
+      if (!prev) throw new Error("Sus-app case not found.");
+      const analyzed = await analyzeSusCase(caseId);
+      res = {
+        summary: `Scored Sus-app case "${analyzed.subject}" (${analyzed.susScore ?? 0}/100)`,
+        undo: async () => {
+          await restoreSusCase(prev);
+        },
+      };
+      break;
+    }
+
+    case "delete_sus_case": {
+      const id = String(d.id ?? "").trim();
+      if (!id) throw new Error("Sus-app case ID is required.");
+      const deleted = await deleteSusCase(id);
+      if (!deleted) throw new Error("Sus-app case not found.");
+      res = {
+        summary: `Deleted Sus-app case "${deleted.subject}"`,
+        undo: async () => {
+          await restoreSusCase(deleted);
+        },
+      };
+      break;
+    }
+
+    // ---- Panga Apps: Vocabulary & Dictionary ----
+    case "save_vocab_word": {
+      const word = String(d.word ?? "").trim();
+      if (!word) throw new Error("Word is required.");
+      const saved = await saveVocabWord({
+        word,
+        notes: typeof d.notes === "string" ? d.notes : "",
+        learnedDate: typeof d.learnedDate === "string" ? d.learnedDate : undefined,
+      });
+      res = {
+        summary:
+          saved.definitionStatus === "ready"
+            ? `Saved vocabulary word "${saved.word}" with meaning`
+            : `Saved vocabulary word "${saved.word}" (definition pending)`,
+        undo: async () => {
+          await deleteVocabEntry(saved.id);
+        },
+      };
+      break;
+    }
+
+    case "delete_vocab_word": {
+      const id = String(d.id ?? "").trim();
+      if (!id) throw new Error("Vocabulary entry ID is required.");
+      const deleted = await deleteVocabEntry(id);
+      if (!deleted) throw new Error("Vocabulary entry not found.");
+      res = {
+        summary: `Deleted vocabulary word "${deleted.word}"`,
+        undo: async () => {
+          await restoreVocabEntry(deleted);
         },
       };
       break;

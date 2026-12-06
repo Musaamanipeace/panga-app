@@ -357,6 +357,14 @@ export default function AppShell() {
                 </button>
               </div>
               <Link
+                to="/apps"
+                className="header-menu-item clickable"
+                role="menuitem"
+                onClick={() => setMenuOpen(false)}
+              >
+                Panga apps
+              </Link>
+              <Link
                 to="/settings"
                 className="header-menu-item clickable"
                 role="menuitem"

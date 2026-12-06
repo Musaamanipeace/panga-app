@@ -550,6 +550,222 @@ app.post("/api/insights/track-record", rateLimit, async (req, res) => {
   }
 });
 
+// --- Panga Apps server-side Gemini endpoints ---
+app.post("/api/apps/greengo/analyze", rateLimit, async (req, res) => {
+  try {
+    const { statement, context, mode, focusOptionId, options, clientApiKey } = req.body ?? {};
+    const apiKey = process.env.GEMINI_API_KEY || (typeof clientApiKey === "string" ? clientApiKey.trim() : "");
+    if (!apiKey) {
+      return res.status(400).json({
+        error: "No AI API key configured. Add an API key in Settings → AI assistant or configure GEMINI_API_KEY on the server.",
+      });
+    }
+    if (typeof statement !== "string" || !statement.trim() || !Array.isArray(options) || options.length === 0) {
+      return res.status(400).json({ error: "Missing Greengo problem statement or option cards." });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: `Analyze this Greengo problem and its option cards.\n\n${JSON.stringify({
+        statement,
+        context: typeof context === "string" ? context : "",
+        mode: typeof mode === "string" ? mode : "solutions",
+        focusOptionId: typeof focusOptionId === "string" ? focusOptionId : null,
+        options,
+      })}`,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction:
+          "You are Greengo, a practical decision analyst. Weigh the supporting and denouncing cases on each option card. Green means Go (viable/recommended); Red means Cut it (reject/unviable). For pick_one mode, pick one strongest option as green and mark others red. Suggest 2 to 4 crisp new supporting or denouncing cases for user approval using exact optionId values. Provide an overall green or red verdict and a clear 2-3 sentence explanation.",
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            overallVerdict: { type: Type.STRING },
+            winningOptionId: { type: Type.STRING },
+            explanation: { type: Type.STRING },
+            optionEvaluations: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  optionId: { type: Type.STRING },
+                  color: { type: Type.STRING },
+                  summary: { type: Type.STRING },
+                },
+              },
+            },
+            suggestedCases: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  optionId: { type: Type.STRING },
+                  side: { type: Type.STRING },
+                  text: { type: Type.STRING },
+                  rationale: { type: Type.STRING },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    res.json({
+      analysis: parsed,
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+    });
+  } catch (error: any) {
+    console.error("Greengo Gemini error:", error);
+    res.status(500).json({
+      error: error?.message || "Failed to analyze Greengo problem.",
+    });
+  }
+});
+
+app.post("/api/apps/sus/analyze", rateLimit, async (req, res) => {
+  try {
+    const { subject, subjectType, claim, supportingArguments, nonSupportingArguments, clientApiKey } = req.body ?? {};
+    const apiKey = process.env.GEMINI_API_KEY || (typeof clientApiKey === "string" ? clientApiKey.trim() : "");
+    if (!apiKey) {
+      return res.status(400).json({
+        error: "No AI API key configured. Add an API key in Settings → AI assistant or configure GEMINI_API_KEY on the server.",
+      });
+    }
+    if (typeof subject !== "string" || !subject.trim() || typeof claim !== "string" || !claim.trim()) {
+      return res.status(400).json({ error: "Missing Sus-app subject or claim." });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: `Evaluate how suspicious ('sus') this case is.\n\n${JSON.stringify({
+        subject,
+        subjectType: typeof subjectType === "string" ? subjectType : "situation",
+        claim,
+        supportingArguments: Array.isArray(supportingArguments) ? supportingArguments : [],
+        nonSupportingArguments: Array.isArray(nonSupportingArguments) ? nonSupportingArguments : [],
+      })}`,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction:
+          "You are Sus-app, a level-headed skepticism analyst. Evaluate whether a person, product, or situation is suspicious ('sus'). Assign an integer susScore from 0 to 100 where 0 means completely clear/not sus (blue) and 100 means a definite red flag (red). Provide a balanced 2-3 sentence reasoning and suggest 2 to 4 additional supporting ('support') or mitigating ('non_support') arguments for user approval.",
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            susScore: { type: Type.INTEGER },
+            reasoning: { type: Type.STRING },
+            suggestedArguments: {
+              type: Type.ARRAY,
+              items: {
+                type: Type.OBJECT,
+                properties: {
+                  side: { type: Type.STRING },
+                  text: { type: Type.STRING },
+                  rationale: { type: Type.STRING },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    res.json({
+      analysis: parsed,
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+    });
+  } catch (error: any) {
+    console.error("Sus-app Gemini error:", error);
+    res.status(500).json({
+      error: error?.message || "Failed to analyze Sus-app case.",
+    });
+  }
+});
+
+app.post("/api/apps/vocab/define", rateLimit, async (req, res) => {
+  try {
+    const { word, context, clientApiKey } = req.body ?? {};
+    const apiKey = process.env.GEMINI_API_KEY || (typeof clientApiKey === "string" ? clientApiKey.trim() : "");
+    if (!apiKey) {
+      return res.status(400).json({
+        error: "No AI API key configured. Add an API key in Settings → AI assistant or configure GEMINI_API_KEY on the server.",
+      });
+    }
+    if (typeof word !== "string" || !word.trim()) {
+      return res.status(400).json({ error: "Missing word to define." });
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
+      },
+    });
+
+    const response = await ai.models.generateContent({
+      model: "gemini-4-hydrogen",
+      contents: `Define this vocabulary term, acronym, trend, coined word, or new meaning clearly.\n\n${JSON.stringify({
+        word: word.trim(),
+        context: typeof context === "string" ? context : "",
+      })}`,
+      config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
+        systemInstruction:
+          "You are Panga Dictionary, a sharp, up-to-date lexicographer. Account for standard English words as well as acronyms/initialisms (spell out the expansion), internet trends and slang, newly coined words or portmanteaus, and new or evolving meanings of existing words (especially when context points to a modern or domain-specific sense; mention alternate senses briefly when helpful). Return the canonical form (keeping acronym capitalization when appropriate), a clear partOfSpeech/category (e.g. noun, verb, adjective, acronym, slang, trend, neologism, phrase), a crisp meaning, 1-2 natural examples, and 2-4 synonyms or related terms.",
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            word: { type: Type.STRING },
+            partOfSpeech: { type: Type.STRING },
+            meaning: { type: Type.STRING },
+            examples: { type: Type.ARRAY, items: { type: Type.STRING } },
+            synonyms: { type: Type.ARRAY, items: { type: Type.STRING } },
+          },
+        },
+      },
+    });
+
+    const parsed = JSON.parse((response.text ?? "{}").trim());
+    res.json({
+      definition: parsed,
+      provider: "gemini",
+      model: "gemini-4-hydrogen",
+    });
+  } catch (error: any) {
+    console.error("Vocab define Gemini error:", error);
+    res.status(500).json({
+      error: error?.message || "Failed to define word.",
+    });
+  }
+});
+
 async function start() {
   if (process.env.NODE_ENV !== "production") {
     const { createServer: createViteServer } = await import("vite");

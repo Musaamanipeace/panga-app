@@ -278,4 +278,22 @@ describe("Panga home (smoke)", () => {
       window.removeEventListener("panga-drive-sync-request", syncRequestSpy);
     }
   });
+
+  it("opens What each tab does popup from Home header and explains all Home tabs and Panga apps", async () => {
+    await mount("/home");
+    const guideBtn = host.querySelector('button[aria-label="What each tab does"]');
+    expect(guideBtn).not.toBeNull();
+    await click(guideBtn);
+
+    const dialog = document.body.querySelector('[role="dialog"][aria-label="What each tab does"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog?.textContent).toContain("Task lists");
+    expect(dialog?.textContent).toContain("Notes");
+    expect(dialog?.textContent).toContain("Track record");
+    expect(dialog?.textContent).toContain("Panga apps");
+
+    const closeBtn = dialog?.querySelector('button[aria-label="Close What each tab does"]');
+    await click(closeBtn);
+    expect(document.body.querySelector('[role="dialog"][aria-label="What each tab does"]')).toBeNull();
+  });
 });

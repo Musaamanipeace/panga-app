@@ -18,6 +18,7 @@ import { formatReminderSummaryWhen, listReminders } from "./reminders";
 export const QUICK_SHORTCUTS_KEY = "quickShortcuts";
 
 export type ShortcutTargetKind =
+  | "app"
   | "url"
   | "link"
   | "taskList"
@@ -37,8 +38,18 @@ export interface QuickShortcut {
   targetId?: string;
   route?: string;
   url?: string;
+  readonly?: boolean;
   createdAt: number;
 }
+
+export const DEFAULT_PANGA_APPS_SHORTCUT: QuickShortcut = {
+  id: "default:panga-apps",
+  kind: "app",
+  name: "Panga apps",
+  route: "/apps",
+  readonly: true,
+  createdAt: 0,
+};
 
 export interface ShortcutTargetOption {
   kind: ShortcutTargetKind;
@@ -125,6 +136,8 @@ function autoShortcutName(input: { kind: ShortcutTargetKind; name?: string; url?
     case "link":
     case "url":
       return "Link";
+    case "app":
+      return "Panga apps";
     case "tab":
       return "Section";
   }
@@ -132,12 +145,22 @@ function autoShortcutName(input: { kind: ShortcutTargetKind; name?: string; url?
 
 export async function listShortcuts(): Promise<QuickShortcut[]> {
   const raw = await getSetting<QuickShortcut[]>(QUICK_SHORTCUTS_KEY);
-  if (!Array.isArray(raw)) return [];
-  return raw.filter((item) => item && typeof item.id === "string" && typeof item.name === "string");
+  const custom = Array.isArray(raw)
+    ? raw.filter(
+        (item) =>
+          item &&
+          typeof item.id === "string" &&
+          typeof item.name === "string" &&
+          item.id !== DEFAULT_PANGA_APPS_SHORTCUT.id &&
+          !item.readonly
+      )
+    : [];
+  return [DEFAULT_PANGA_APPS_SHORTCUT, ...custom];
 }
 
 async function saveShortcuts(items: QuickShortcut[]): Promise<void> {
-  await setSetting(QUICK_SHORTCUTS_KEY, items);
+  const persistable = items.filter((s) => !s.readonly && s.id !== DEFAULT_PANGA_APPS_SHORTCUT.id);
+  await setSetting(QUICK_SHORTCUTS_KEY, persistable);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("panga-shortcuts-updated"));
   }
@@ -195,11 +218,12 @@ export async function addUrlShortcut(rawText: string): Promise<{ shortcut: Quick
 }
 
 export async function removeShortcut(id: string): Promise<void> {
+  if (id === DEFAULT_PANGA_APPS_SHORTCUT.id) return;
   const existing = await listShortcuts();
-  const next = existing.filter((s) => s.id !== id);
-  if (next.length !== existing.length) {
-    await saveShortcuts(next);
-  }
+  const target = existing.find((s) => s.id === id);
+  if (!target || target.readonly) return;
+  const next = existing.filter((s) => s.id !== id && !s.readonly);
+  await saveShortcuts(next);
 }
 
 export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOption[]> {
@@ -339,6 +363,15 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     { id: "tab:Clipboard", label: "Clipboard", route: "/home?tab=Clipboard" },
     { id: "tab:Settings", label: "Settings", route: "/settings" },
   ];
+
+  options.push({
+    kind: "app",
+    targetId: DEFAULT_PANGA_APPS_SHORTCUT.id,
+    name: "Panga apps",
+    categoryLabel: "App suite",
+    subtitle: "Greengo, Sus-app & Vocabulary",
+    route: "/apps",
+  });
 
   for (const t of tabs) {
     options.push({

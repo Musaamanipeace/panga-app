@@ -250,6 +250,70 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("search", "close"),
       },
     ];
+  } else if (routeLoc.pathname === "/apps") {
+    const rawApp = new URLSearchParams(routeLoc.search).get("app");
+    const appTab = rawApp === "sus" || rawApp === "vocabulary" ? rawApp : "greengo";
+    if (appTab === "sus") {
+      screenLabel = "Sus-app actions";
+      actions = [
+        {
+          id: "new_sus",
+          label: "New Sus-app case",
+          sublabel: "Open a new suspiciousness check",
+          run: () => dispatchDomainAction("panga_apps", "new_sus"),
+        },
+        {
+          id: "switch_greengo",
+          label: "Open Greengo",
+          sublabel: "Switch to Greengo decisions",
+          run: () => dispatchDomainAction("panga_apps", "switch_greengo"),
+        },
+        {
+          id: "switch_vocabulary",
+          label: "Open Vocabulary & Dictionary",
+          sublabel: "Switch to daily vocabulary & offline dictionary",
+          run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
+        },
+      ];
+    } else if (appTab === "vocabulary") {
+      screenLabel = "Vocabulary & Dictionary actions";
+      actions = [
+        {
+          id: "switch_greengo",
+          label: "Open Greengo",
+          sublabel: "Switch to Greengo decisions",
+          run: () => dispatchDomainAction("panga_apps", "switch_greengo"),
+        },
+        {
+          id: "switch_sus",
+          label: "Open Sus-app",
+          sublabel: "Switch to Sus-app red-flag checks",
+          run: () => dispatchDomainAction("panga_apps", "switch_sus"),
+        },
+      ];
+    } else {
+      screenLabel = "Greengo actions";
+      actions = [
+        {
+          id: "new_greengo",
+          label: "New Greengo problem",
+          sublabel: "Start a fresh problem statement & option cards",
+          run: () => dispatchDomainAction("panga_apps", "new_greengo"),
+        },
+        {
+          id: "switch_sus",
+          label: "Open Sus-app",
+          sublabel: "Switch to Sus-app red-flag checks",
+          run: () => dispatchDomainAction("panga_apps", "switch_sus"),
+        },
+        {
+          id: "switch_vocabulary",
+          label: "Open Vocabulary & Dictionary",
+          sublabel: "Switch to daily vocabulary & offline dictionary",
+          run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
+        },
+      ];
+    }
   } else if (routeLoc.pathname === "/settings") {
     screenLabel = "Settings";
     actions = [

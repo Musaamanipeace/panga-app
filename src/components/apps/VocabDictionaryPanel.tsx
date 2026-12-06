@@ -1,0 +1,531 @@
+import { useMemo, useRef, useState } from "react";
+import type { VocabEntry } from "../../data/db";
+import {
+  deleteVocabEntry,
+  retryVocabDefinition,
+  saveVocabWord,
+  syncPendingVocabMeanings,
+  updateVocabEntry,
+  type DictionaryLookupResult,
+} from "../../data/pangaApps";
+import { showToast } from "../ui";
+import DictionarySearchTool from "./DictionarySearchTool";
+
+interface Props {
+  entries: VocabEntry[];
+}
+
+const CATEGORY_SUGGESTIONS = [
+  "noun",
+  "verb",
+  "adjective",
+  "adverb",
+  "acronym",
+  "slang",
+  "trend",
+  "neologism",
+  "phrase",
+  "idiom",
+];
+
+function formatEntrySource(entry: VocabEntry): string {
+  if (entry.definitionStatus === "pending") return "Pending";
+  if (entry.source === "user") return "custom";
+  if (entry.source === "offline_lexicon") return "offline";
+  if (entry.source === "local_cache") return "cached";
+  return "AI";
+}
+
+export default function VocabDictionaryPanel({ entries }: Props) {
+  const [newWord, setNewWord] = useState("");
+  const [newNotes, setNewNotes] = useState("");
+  const [showCustom, setShowCustom] = useState(false);
+  const [customPos, setCustomPos] = useState("");
+  const [customMeaning, setCustomMeaning] = useState("");
+  const [customExample, setCustomExample] = useState("");
+  const [customSynonyms, setCustomSynonyms] = useState("");
+
+  const [vocabFilter, setVocabFilter] = useState("");
+  const [busySave, setBusySave] = useState(false);
+  const [busySync, setBusySync] = useState(false);
+  const [busyEntryId, setBusyEntryId] = useState<string | null>(null);
+
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editWord, setEditWord] = useState("");
+  const [editPos, setEditPos] = useState("");
+  const [editMeaning, setEditMeaning] = useState("");
+  const [editExample, setEditExample] = useState("");
+  const [editSynonyms, setEditSynonyms] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+
+  const customMeaningRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const pendingCount = useMemo(
+    () => entries.filter((e) => e.definitionStatus === "pending").length,
+    [entries]
+  );
+
+  const filteredVocab = useMemo(() => {
+    const q = vocabFilter.trim().toLowerCase();
+    if (!q) return entries;
+    return entries.filter(
+      (e) =>
+        e.word.toLowerCase().includes(q) ||
+        e.meaning.toLowerCase().includes(q) ||
+        e.partOfSpeech.toLowerCase().includes(q) ||
+        (e.notes ?? "").toLowerCase().includes(q) ||
+        e.synonyms.some((s) => s.toLowerCase().includes(q))
+    );
+  }, [entries, vocabFilter]);
+
+  function openCustomComposer(prefill: {
+    word: string;
+    partOfSpeech?: string;
+    meaning?: string;
+    examples?: string[];
+    synonyms?: string[];
+    notes?: string;
+  }) {
+    setNewWord(prefill.word);
+    if (prefill.partOfSpeech !== undefined) setCustomPos(prefill.partOfSpeech);
+    if (prefill.meaning !== undefined) setCustomMeaning(prefill.meaning);
+    if (prefill.examples?.length) setCustomExample(prefill.examples.join("\n"));
+    if (prefill.synonyms?.length) setCustomSynonyms(prefill.synonyms.join(", "));
+    if (prefill.notes !== undefined) setNewNotes(prefill.notes);
+    setShowCustom(true);
+    setTimeout(() => customMeaningRef.current?.focus(), 0);
+  }
+
+  async function handleSaveWord(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newWord.trim()) return;
+    setBusySave(true);
+    try {
+      const parsedExamples = customExample
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const parsedSynonyms = customSynonyms
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      const saved = await saveVocabWord({
+        word: newWord,
+        notes: newNotes,
+        meaning: showCustom ? customMeaning : undefined,
+        partOfSpeech: showCustom ? customPos : undefined,
+        examples: showCustom ? parsedExamples : undefined,
+        synonyms: showCustom ? parsedSynonyms : undefined,
+      });
+
+      setNewWord("");
+      setNewNotes("");
+      setCustomPos("");
+      setCustomMeaning("");
+      setCustomExample("");
+      setCustomSynonyms("");
+      setShowCustom(false);
+
+      if (saved.definitionStatus === "ready") {
+        showToast(`Saved "${saved.word}" to vocabulary & offline dictionary.`, "success");
+      } else {
+        showToast(`Saved "${saved.word}" — meaning pending, or click Edit to write your own.`, "info");
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save vocabulary word.", "error");
+    } finally {
+      setBusySave(false);
+    }
+  }
+
+  async function handleSyncPending() {
+    setBusySync(true);
+    try {
+      const count = await syncPendingVocabMeanings();
+      showToast(
+        count > 0
+          ? `Updated ${count} pending definition${count === 1 ? "" : "s"}.`
+          : "No pending definitions resolved.",
+        count > 0 ? "success" : "info"
+      );
+    } finally {
+      setBusySync(false);
+    }
+  }
+
+  async function handleQuickSaveFromDict(item: DictionaryLookupResult, context?: string) {
+    setBusySave(true);
+    try {
+      const saved = await saveVocabWord({
+        word: item.word,
+        notes: context?.trim() || undefined,
+        meaning: item.source === "user" ? item.meaning : undefined,
+        partOfSpeech: item.source === "user" ? item.partOfSpeech : undefined,
+        examples: item.source === "user" ? item.examples : undefined,
+        synonyms: item.source === "user" ? item.synonyms : undefined,
+      });
+      showToast(`Saved "${saved.word}" to your daily vocabulary.`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save word.", "error");
+    } finally {
+      setBusySave(false);
+    }
+  }
+
+  function startEditing(entry: VocabEntry) {
+    setEditingId(entry.id);
+    setEditWord(entry.word);
+    setEditPos(entry.partOfSpeech);
+    setEditMeaning(entry.definitionStatus === "pending" ? "" : entry.meaning);
+    setEditExample(entry.examples.join("\n"));
+    setEditSynonyms(entry.synonyms.join(", "));
+    setEditNotes(entry.notes ?? "");
+  }
+
+  function cancelEditing() {
+    setEditingId(null);
+  }
+
+  async function handleSaveEdit(entry: VocabEntry) {
+    if (!editWord.trim() || !editMeaning.trim()) {
+      showToast("Term and meaning cannot be empty.", "error");
+      return;
+    }
+    setBusyEntryId(entry.id);
+    try {
+      const updated = await updateVocabEntry(entry.id, {
+        word: editWord,
+        partOfSpeech: editPos || "term",
+        meaning: editMeaning,
+        examples: editExample
+          .split(/\r?\n/)
+          .map((s) => s.trim())
+          .filter(Boolean),
+        synonyms: editSynonyms
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean),
+        notes: editNotes,
+      });
+      if (updated) {
+        setEditingId(null);
+        showToast(`Updated "${updated.word}" in vocabulary & offline dictionary.`, "success");
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not update word.", "error");
+    } finally {
+      setBusyEntryId(null);
+    }
+  }
+
+  async function handleRedefineWithAi(entry: VocabEntry, contextOverride?: string) {
+    setBusyEntryId(entry.id);
+    try {
+      if (editingId === entry.id && editWord.trim() && editWord.trim() !== entry.word) {
+        await updateVocabEntry(entry.id, { word: editWord.trim(), notes: contextOverride ?? entry.notes });
+      }
+      const updated = await retryVocabDefinition(entry.id, {
+        forceAi: true,
+        context: contextOverride ?? entry.notes,
+      });
+      if (editingId === entry.id) {
+        setEditPos(updated.partOfSpeech);
+        setEditMeaning(updated.meaning);
+        setEditExample(updated.examples.join("\n"));
+        setEditSynonyms(updated.synonyms.join(", "));
+      }
+      showToast(`Updated "${updated.word}" with AI meaning.`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not redefine with AI.", "error");
+    } finally {
+      setBusyEntryId(null);
+    }
+  }
+
+  return (
+    <section aria-label="Panga Vocabulary and Dictionary" className="pa-vocab-stack">
+      <datalist id="pa-pos-options">
+        {CATEGORY_SUGGESTIONS.map((opt) => (
+          <option key={opt} value={opt} />
+        ))}
+      </datalist>
+
+      <DictionarySearchTool
+        savedEntries={entries}
+        busySave={busySave}
+        onSaveResult={handleQuickSaveFromDict}
+        onOpenCustom={openCustomComposer}
+      />
+
+      <div className="pg-card pa-form-stack">
+        <div className="pa-form-row" style={{ justifyContent: "space-between" }}>
+          <div>
+            <h2 style={{ margin: 0, fontSize: 17 }}>Daily vocabulary log</h2>
+            <span className="pa-meta-line">
+              {entries.length} word{entries.length === 1 ? "" : "s"} saved
+              {pendingCount > 0 ? ` · ${pendingCount} pending meaning` : ""}
+            </span>
+          </div>
+          {pendingCount > 0 && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              disabled={busySync}
+              onClick={() => void handleSyncPending()}
+            >
+              Sync pending
+            </button>
+          )}
+        </div>
+
+        <form className="pa-form-stack" onSubmit={(e) => void handleSaveWord(e)}>
+          <div className="pa-form-row">
+            <input
+              type="text"
+              value={newWord}
+              onChange={(e) => setNewWord(e.target.value)}
+              placeholder="Word, acronym, trend, or coined term…"
+              aria-label="New vocabulary word"
+              required
+            />
+            <button
+              type="submit"
+              className="btn-primary btn-small clickable"
+              disabled={busySave || !newWord.trim()}
+            >
+              {busySave ? "Saving…" : "Save word"}
+            </button>
+          </div>
+          <div className="pa-form-row">
+            <input
+              type="text"
+              value={newNotes}
+              onChange={(e) => setNewNotes(e.target.value)}
+              placeholder="Optional context (e.g. slang, AI acronym, where you heard it)…"
+              aria-label="Vocabulary context note"
+            />
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              aria-expanded={showCustom}
+              onClick={() => setShowCustom((v) => !v)}
+            >
+              {showCustom ? "Hide custom meaning" : "+ Custom meaning"}
+            </button>
+          </div>
+
+          {showCustom && (
+            <div className="pa-custom-meaning-box">
+              <div className="pa-form-row">
+                <input
+                  type="text"
+                  list="pa-pos-options"
+                  value={customPos}
+                  onChange={(e) => setCustomPos(e.target.value)}
+                  placeholder="Type (e.g. acronym, slang, trend, noun, verb)…"
+                  aria-label="Custom part of speech"
+                />
+              </div>
+              <textarea
+                ref={customMeaningRef}
+                rows={2}
+                value={customMeaning}
+                onChange={(e) => setCustomMeaning(e.target.value)}
+                placeholder="Write your own meaning, acronym expansion, or new sense (leave blank to auto-fill)…"
+                aria-label="Custom meaning"
+              />
+              <div className="pa-form-row">
+                <input
+                  type="text"
+                  value={customExample}
+                  onChange={(e) => setCustomExample(e.target.value)}
+                  placeholder="Example usage (optional)…"
+                  aria-label="Custom example"
+                />
+                <input
+                  type="text"
+                  value={customSynonyms}
+                  onChange={(e) => setCustomSynonyms(e.target.value)}
+                  placeholder="Synonyms / related, comma-separated (optional)…"
+                  aria-label="Custom synonyms"
+                />
+              </div>
+            </div>
+          )}
+        </form>
+
+        <input
+          type="search"
+          value={vocabFilter}
+          onChange={(e) => setVocabFilter(e.target.value)}
+          placeholder="Filter your saved words…"
+          aria-label="Filter vocabulary log"
+        />
+
+        {filteredVocab.length === 0 ? (
+          <p className="pg-muted" style={{ margin: 0, fontSize: 13 }}>
+            Save any word, acronym, trend, or coined term you learn — meanings fill automatically or you can write and edit your own.
+          </p>
+        ) : (
+          <div className="pa-form-stack">
+            {filteredVocab.map((entry) => {
+              const isEditing = editingId === entry.id;
+              const isBusy = busyEntryId === entry.id;
+              return (
+                <article key={entry.id} className="pa-word-card">
+                  {isEditing ? (
+                    <form
+                      className="pa-form-stack"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleSaveEdit(entry);
+                      }}
+                    >
+                      <div className="pa-form-row">
+                        <input
+                          type="text"
+                          value={editWord}
+                          onChange={(e) => setEditWord(e.target.value)}
+                          placeholder="Term"
+                          aria-label="Edit word"
+                          required
+                        />
+                        <input
+                          type="text"
+                          list="pa-pos-options"
+                          value={editPos}
+                          onChange={(e) => setEditPos(e.target.value)}
+                          placeholder="Type (acronym, slang, noun…)"
+                          aria-label="Edit part of speech"
+                        />
+                      </div>
+                      <textarea
+                        rows={3}
+                        value={editMeaning}
+                        onChange={(e) => setEditMeaning(e.target.value)}
+                        placeholder="Edit meaning or add new senses…"
+                        aria-label="Edit meaning"
+                        required
+                      />
+                      <input
+                        type="text"
+                        value={editExample}
+                        onChange={(e) => setEditExample(e.target.value)}
+                        placeholder="Example sentence(s)…"
+                        aria-label="Edit example"
+                      />
+                      <input
+                        type="text"
+                        value={editSynonyms}
+                        onChange={(e) => setEditSynonyms(e.target.value)}
+                        placeholder="Synonyms / related terms (comma-separated)…"
+                        aria-label="Edit synonyms"
+                      />
+                      <input
+                        type="text"
+                        value={editNotes}
+                        onChange={(e) => setEditNotes(e.target.value)}
+                        placeholder="Context note…"
+                        aria-label="Edit context note"
+                      />
+                      <div className="pa-form-row">
+                        <button
+                          type="submit"
+                          className="btn-primary btn-small clickable"
+                          disabled={isBusy}
+                        >
+                          {isBusy ? "Saving…" : "Save changes"}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          disabled={isBusy}
+                          onClick={() => void handleRedefineWithAi(entry, editNotes)}
+                        >
+                          Redefine with AI
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          onClick={cancelEditing}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <>
+                      <div className="pa-word-head">
+                        <div>
+                          <span className="pa-word-title">{entry.word}</span>
+                          <span className="pa-meta-line" style={{ marginLeft: 8 }}>
+                            {[entry.partOfSpeech, entry.learnedDate, formatEntrySource(entry)]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </span>
+                        </div>
+                        <div className="pa-form-row" style={{ gap: 6 }}>
+                          <button
+                            type="button"
+                            className="btn-secondary btn-small clickable"
+                            aria-label={`Edit ${entry.word}`}
+                            onClick={() => startEditing(entry)}
+                          >
+                            Edit
+                          </button>
+                          {entry.definitionStatus === "pending" ? (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-small clickable"
+                              disabled={isBusy}
+                              onClick={() =>
+                                void retryVocabDefinition(entry.id).catch((err) =>
+                                  showToast(err instanceof Error ? err.message : "Could not define.", "error")
+                                )
+                              }
+                            >
+                              Retry
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-small clickable"
+                              disabled={isBusy}
+                              aria-label={`Redefine ${entry.word} with AI`}
+                              onClick={() => void handleRedefineWithAi(entry)}
+                            >
+                              {isBusy ? "Updating…" : "AI sense"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="task-delete-btn"
+                            aria-label={`Delete ${entry.word}`}
+                            onClick={() => void deleteVocabEntry(entry.id)}
+                          >
+                            ×
+                          </button>
+                        </div>
+                      </div>
+                      <p style={{ margin: 0, fontSize: 13.5 }}>{entry.meaning}</p>
+                      {entry.examples.length > 0 && (
+                        <p style={{ margin: 0, fontSize: 12.5, color: "var(--color-text-muted)", fontStyle: "italic" }}>
+                          “{entry.examples[0]}”
+                        </p>
+                      )}
+                      {entry.synonyms.length > 0 && (
+                        <div className="pa-meta-line">Related: {entry.synonyms.join(", ")}</div>
+                      )}
+                      {entry.notes && <div className="pa-meta-line">Note: {entry.notes}</div>}
+                    </>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </div>
+    </section>
+  );
+}

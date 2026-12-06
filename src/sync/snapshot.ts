@@ -14,6 +14,10 @@ import {
   type Reminder,
   type ReminderFolder,
   type DailyInsightReport,
+  type GreengoProblem,
+  type SusCase,
+  type VocabEntry,
+  type DictionaryCacheEntry,
 } from "../data/db";
 import {
   exportAccountDbState,
@@ -74,6 +78,10 @@ export interface SnapshotAccountData {
   reminders: Reminder[];
   reminderFolders: ReminderFolder[];
   dailyInsights?: DailyInsightReport[];
+  greengoProblems?: GreengoProblem[];
+  susCases?: SusCase[];
+  vocabEntries?: VocabEntry[];
+  dictionaryCache?: DictionaryCacheEntry[];
 }
 
 export interface Snapshot {

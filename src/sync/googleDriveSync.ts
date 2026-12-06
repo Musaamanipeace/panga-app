@@ -193,6 +193,18 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
     if (Array.isArray(snap.accountData.dailyInsights)) {
       scanTimestamps(snap.accountData.dailyInsights);
     }
+    if (Array.isArray(snap.accountData.greengoProblems)) {
+      scanTimestamps(snap.accountData.greengoProblems);
+    }
+    if (Array.isArray(snap.accountData.susCases)) {
+      scanTimestamps(snap.accountData.susCases);
+    }
+    if (Array.isArray(snap.accountData.vocabEntries)) {
+      scanTimestamps(snap.accountData.vocabEntries);
+    }
+    if (Array.isArray(snap.accountData.dictionaryCache)) {
+      scanTimestamps(snap.accountData.dictionaryCache);
+    }
   }
 
   return {
@@ -236,6 +248,18 @@ export function computeSnapshotDigest(snap: Snapshot): string {
           reminderFolders: snap.accountData.reminderFolders || [],
           ...(Array.isArray(snap.accountData.dailyInsights) && snap.accountData.dailyInsights.length > 0
             ? { dailyInsights: snap.accountData.dailyInsights }
+            : {}),
+          ...(Array.isArray(snap.accountData.greengoProblems) && snap.accountData.greengoProblems.length > 0
+            ? { greengoProblems: snap.accountData.greengoProblems }
+            : {}),
+          ...(Array.isArray(snap.accountData.susCases) && snap.accountData.susCases.length > 0
+            ? { susCases: snap.accountData.susCases }
+            : {}),
+          ...(Array.isArray(snap.accountData.vocabEntries) && snap.accountData.vocabEntries.length > 0
+            ? { vocabEntries: snap.accountData.vocabEntries }
+            : {}),
+          ...(Array.isArray(snap.accountData.dictionaryCache) && snap.accountData.dictionaryCache.length > 0
+            ? { dictionaryCache: snap.accountData.dictionaryCache }
             : {}),
         })
       : null,
@@ -494,6 +518,10 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
         reminders: Array.isArray(snap.accountData.reminders) ? snap.accountData.reminders : [],
         reminderFolders: Array.isArray(snap.accountData.reminderFolders) ? snap.accountData.reminderFolders : [],
         dailyInsights: Array.isArray(snap.accountData.dailyInsights) ? snap.accountData.dailyInsights : [],
+        greengoProblems: Array.isArray(snap.accountData.greengoProblems) ? snap.accountData.greengoProblems : [],
+        susCases: Array.isArray(snap.accountData.susCases) ? snap.accountData.susCases : [],
+        vocabEntries: Array.isArray(snap.accountData.vocabEntries) ? snap.accountData.vocabEntries : [],
+        dictionaryCache: Array.isArray(snap.accountData.dictionaryCache) ? snap.accountData.dictionaryCache : [],
       };
     }
     const sources: Array<{ id: string; data: Record<string, any[]> }> =
@@ -553,6 +581,18 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
       reminderFolders: mergedAccountMap.reminderFolders || [],
       ...(Array.isArray(mergedAccountMap.dailyInsights) && mergedAccountMap.dailyInsights.length > 0
         ? { dailyInsights: mergedAccountMap.dailyInsights }
+        : {}),
+      ...(Array.isArray(mergedAccountMap.greengoProblems) && mergedAccountMap.greengoProblems.length > 0
+        ? { greengoProblems: mergedAccountMap.greengoProblems }
+        : {}),
+      ...(Array.isArray(mergedAccountMap.susCases) && mergedAccountMap.susCases.length > 0
+        ? { susCases: mergedAccountMap.susCases }
+        : {}),
+      ...(Array.isArray(mergedAccountMap.vocabEntries) && mergedAccountMap.vocabEntries.length > 0
+        ? { vocabEntries: mergedAccountMap.vocabEntries }
+        : {}),
+      ...(Array.isArray(mergedAccountMap.dictionaryCache) && mergedAccountMap.dictionaryCache.length > 0
+        ? { dictionaryCache: mergedAccountMap.dictionaryCache }
         : {}),
     },
     data: stripWorkspaceReminders(activeData),

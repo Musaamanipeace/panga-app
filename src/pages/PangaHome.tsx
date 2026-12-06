@@ -10,7 +10,8 @@ import ClipboardPanel from "../components/home/ClipboardPanel";
 import HomeMediaTab from "../components/home/HomeMediaTab";
 import HomeDailyInsightsTab from "../components/home/HomeDailyInsightsTab";
 import HomeTrackRecordTab from "../components/home/HomeTrackRecordTab";
-import { HOME_TABS, type HomeTabId } from "../shortcuts";
+import { HOME_TABS, homeTabRoute, type HomeTabId } from "../shortcuts";
+import TabGuideModal, { type TabGuideItem } from "../components/TabGuideModal";
 import {
   dismissReadAloudNotice,
   getVoiceStatus,
@@ -18,6 +19,18 @@ import {
   type VoiceStatus,
 } from "../speech/tts";
 import { useSyncIndicator } from "../sync/syncStatus";
+
+const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
+  "Task lists": "Organize actionable tasks, subtasks, due dates, and checklists inside flat or nested folders.",
+  Lists: "Keep reusable, copy-ready lists without checkboxes (packing lists, addresses, templates).",
+  Links: "Save important bookmarks and web references organized cleanly by folder.",
+  Notes: "Write long-form notes with markdown formatting, grammar/spelling proofreading, read-aloud, and export.",
+  Reminders: "Schedule account-wide dated alerts, recurring reminders, and .ics calendar imports across workspaces.",
+  Clipboard: "Capture snippets pasted from your clipboard and turn any clip into a note, task, or link.",
+  Media: "Store images, audio, and text files locally with optional Google Drive upload.",
+  "Daily insights": "Review daily activity summaries and AI-generated briefings across your workspaces.",
+  "Track record": "Inspect completion trends over time and audit finished tasks against open gaps.",
+};
 
 export default function PangaHome() {
   const [params, setParams] = useSearchParams();
@@ -34,6 +47,7 @@ export default function PangaHome() {
   const viewParam = params.get("view") ?? null;
   const mediaId = params.get("media") ?? null;
   const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
+  const [tabGuideOpen, setTabGuideOpen] = useState(false);
   const sync = useSyncIndicator();
 
   // Launched from the "Quick capture" app shortcut: open the Thought train drawer.
@@ -84,6 +98,14 @@ export default function PangaHome() {
           <span>{sync.label}</span>
         </button>
         <div className="pg-actions">
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            onClick={() => setTabGuideOpen(true)}
+            aria-label="What each tab does"
+          >
+            ? Tab guide
+          </button>
           <button
             type="button"
             className="btn-secondary btn-small clickable"
@@ -216,6 +238,31 @@ export default function PangaHome() {
         {tab === "Daily insights" && <HomeDailyInsightsTab />}
         {tab === "Track record" && <HomeTrackRecordTab />}
       </section>
+
+      <TabGuideModal
+        open={tabGuideOpen}
+        title="What each tab does"
+        subtitle="A quick overview of every section in Panga and how to jump straight to it."
+        items={[
+          ...HOME_TABS.map<TabGuideItem>((t) => ({
+            id: t.id,
+            title: t.id,
+            meta: t.shortcut,
+            description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
+            active: tab === t.id,
+            onOpen: () => navigate(homeTabRoute(t.id)),
+          })),
+          {
+            id: "panga-apps",
+            title: "Panga apps",
+            meta: "Global suite",
+            description:
+              "AI-assisted tools across workspaces: Greengo (Green/Red decisions), Sus-app (Red-flag Sus-Score), and Vocabulary & offline Dictionary.",
+            onOpen: () => navigate("/apps"),
+          },
+        ]}
+        onClose={() => setTabGuideOpen(false)}
+      />
     </div>
   );
 }

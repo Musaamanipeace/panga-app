@@ -29,11 +29,13 @@ function GoToRouterBridge({
   const activeRoute =
     location.pathname === "/settings"
       ? "/settings"
-      : location.pathname === "/home"
-        ? activeTabParam
-          ? `/home?tab=${encodeURIComponent(activeTabParam)}`
-          : "/home"
-        : location.pathname;
+      : location.pathname === "/apps"
+        ? "/apps"
+        : location.pathname === "/home"
+          ? activeTabParam
+            ? `/home?tab=${encodeURIComponent(activeTabParam)}`
+            : "/home"
+          : location.pathname;
 
   const workspaces = listWorkspaces();
   const activeWorkspaceId = getActiveWorkspaceId();
@@ -87,6 +89,17 @@ function GoToContent({
               </li>
             );
           })}
+          <li>
+            <button
+              type="button"
+              className={`pg-orb-sheet-row clickable${activeRoute === "/apps" ? " pg-orb-sheet-row-active" : ""}`}
+              aria-current={activeRoute === "/apps" ? "page" : undefined}
+              onClick={() => onNavigate("/apps")}
+            >
+              <span className="pg-orb-sheet-row-title">Panga apps</span>
+              <span className="pg-orb-sheet-row-sub">Greengo, Sus-app &amp; Dictionary</span>
+            </button>
+          </li>
           <li>
             <button
               type="button"

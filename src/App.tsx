@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Landing from "./pages/Landing";
 import PangaHome from "./pages/PangaHome";
+import PangaApps from "./pages/PangaApps";
 import Settings from "./pages/Settings";
 import AppShell from "./components/AppShell";
 import VoiceProvider from "./voice/VoiceProvider";
@@ -55,6 +56,7 @@ function App() {
             }
           >
             <Route path="/home" element={<PangaHome />} />
+            <Route path="/apps" element={<PangaApps />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />

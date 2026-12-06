@@ -1,0 +1,383 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { accountDb } from "../accountDb";
+import {
+  addGreengoCase,
+  addSusArgument,
+  analyzeGreengoProblem,
+  analyzeSusCase,
+  approveGreengoSuggestion,
+  approveSusSuggestion,
+  createGreengoProblem,
+  createSusCase,
+  dismissGreengoSuggestion,
+  dismissSusSuggestion,
+  getGreengoProblem,
+  getOfflineLexiconSize,
+  getSusCase,
+  listGreengoProblems,
+  listSusCases,
+  listVocabEntries,
+  lookupDictionary,
+  saveVocabWord,
+  syncPendingVocabMeanings,
+} from "../pangaApps";
+import { lookupOfflineLexicon } from "../pangaAppsLexicon";
+import { resetGuestSession } from "../../auth/session";
+import { createWorkspace, deleteWorkspace, switchWorkspace } from "../workspaces";
+import { DEFAULT_WORKSPACE_ID } from "../workspaceState";
+import { exportSnapshot, importSnapshot } from "../../sync/snapshot";
+import { mergeSnapshots } from "../../sync/googleDriveSync";
+import { executeAgentAction, executeReadCalls, executeUiCalls } from "../../ai/agent";
+
+beforeEach(async () => {
+  localStorage.clear();
+  await resetGuestSession();
+  await Promise.all([
+    accountDb.greengoProblems.clear(),
+    accountDb.susCases.clear(),
+    accountDb.vocabEntries.clear(),
+    accountDb.dictionaryCache.clear(),
+  ]);
+  Object.defineProperty(navigator, "onLine", { value: true, configurable: true, writable: true });
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await switchWorkspace(DEFAULT_WORKSPACE_ID);
+});
+
+describe("Panga Apps (Greengo, Sus-app, Vocabulary & Dictionary)", () => {
+  it("runs Greengo modes, cases, AI evaluation, suggestion approval/dismissal, and pending sharing status", async () => {
+    const yesNo = await createGreengoProblem({
+      statement: "Should we buy the used espresso machine?",
+      mode: "yes_no",
+    });
+    expect(yesNo.options.map((o) => o.title)).toEqual(["Yes", "No"]);
+    expect(yesNo.sharingStatus).toBe("pending_accounts");
+
+    const yesOpt = yesNo.options[0];
+    await addGreengoCase(yesNo.id, yesOpt.id, { side: "support", text: "Half price compared to new" });
+    await addGreengoCase(yesNo.id, yesOpt.id, { side: "denounce", text: "No manufacturer warranty left" });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          analysis: {
+            overallVerdict: "green",
+            winningOptionId: yesOpt.id,
+            explanation: "Savings outweigh warranty risk after a pressure test.",
+            optionEvaluations: [
+              { optionId: yesOpt.id, color: "green", summary: "Best value if boiler passes check" },
+              { optionId: yesNo.options[1].id, color: "red", summary: "Overpriced to buy retail" },
+            ],
+            suggestedCases: [
+              {
+                optionId: yesOpt.id,
+                side: "support",
+                text: "Parts are widely available offline",
+                rationale: "Easy repairability",
+              },
+              {
+                optionId: yesOpt.id,
+                side: "denounce",
+                text: "May need immediate descaling service",
+                rationale: "Hidden maintenance cost",
+              },
+            ],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const analyzed = await analyzeGreengoProblem(yesNo.id, yesOpt.id);
+    expect(analyzed.verdictColor).toBe("green");
+    expect(analyzed.options[0].color).toBe("green");
+    expect(analyzed.options[1].color).toBe("red");
+    expect(analyzed.pendingSuggestions).toHaveLength(2);
+
+    const afterApprove = await approveGreengoSuggestion(yesNo.id, analyzed.pendingSuggestions[0].id);
+    expect(afterApprove!.pendingSuggestions).toHaveLength(1);
+    expect(afterApprove!.options[0].cases.some((c) => c.source === "ai_approved")).toBe(true);
+
+    const afterDismiss = await dismissGreengoSuggestion(yesNo.id, afterApprove!.pendingSuggestions[0].id);
+    expect(afterDismiss!.pendingSuggestions).toHaveLength(0);
+  });
+
+  it("runs Sus-app case creation, sus/not-sus arguments, and Red<->Blue sus-score", async () => {
+    const sc = await createSusCase({
+      subject: "Instant 400% yield crypto link",
+      subjectType: "situation",
+      claim: "Claims guaranteed zero-risk daily payouts",
+    });
+    await addSusArgument(sc.id, { side: "support", text: "Domain registered 2 days ago" });
+    await addSusArgument(sc.id, { side: "non_support", text: "Friend says they saw an ad" });
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          analysis: {
+            susScore: 92,
+            reasoning: "Unrealistic guaranteed return plus fresh domain is a classic red flag.",
+            suggestedArguments: [
+              { side: "support", text: "No verifiable audit or team identity", rationale: "Opacity risk" },
+            ],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const scored = await analyzeSusCase(sc.id);
+    expect(scored.susScore).toBe(92);
+    expect(scored.scoreBand).toBe("red_flag");
+    expect(scored.pendingSuggestions).toHaveLength(1);
+
+    const approved = await approveSusSuggestion(sc.id, scored.pendingSuggestions[0].id);
+    expect(approved!.arguments).toHaveLength(3);
+    expect(approved!.pendingSuggestions).toHaveLength(0);
+
+    // Clear low-score band check
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          analysis: {
+            susScore: 14,
+            reasoning: "Verified official domain and receipts.",
+            suggestedArguments: [
+              { side: "non_support", text: "Signed receipt matches invoice", rationale: "Authentic proof" },
+            ],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const cool = await analyzeSusCase(sc.id);
+    expect(cool.scoreBand).toBe("clear");
+    expect(cool.pendingSuggestions).toHaveLength(1);
+    const dismissed = await dismissSusSuggestion(sc.id, cool.pendingSuggestions[0].id);
+    expect(dismissed!.pendingSuggestions).toHaveLength(0);
+  });
+
+  it("auto-defines vocabulary from built-in offline lexicon, caches AI lookups, and resolves offline pending words on sync", async () => {
+    expect(getOfflineLexiconSize()).toBeGreaterThanOrEqual(150);
+    expect(lookupOfflineLexicon("denounced")?.word).toBe("denounce");
+
+    // Offline auto-definition via built-in core lexicon
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true, writable: true });
+    const offlineSaved = await saveVocabWord({ word: "candor", notes: "From team retro" });
+    expect(offlineSaved.definitionStatus).toBe("ready");
+    expect(offlineSaved.source).toBe("offline_lexicon");
+    expect(offlineSaved.meaning.length).toBeGreaterThan(10);
+
+    // Unknown word while offline -> pending fallback
+    const pendingWord = await saveVocabWord({ word: "zephyrine" });
+    expect(pendingWord.definitionStatus).toBe("pending");
+    expect(pendingWord.source).toBe("pending");
+
+    // Back online -> syncPendingVocabMeanings populates meaning & caches locally
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true, writable: true });
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          definition: {
+            word: "zephyrine",
+            partOfSpeech: "adjective",
+            meaning: "Resembling or carried by a gentle west breeze.",
+            examples: ["A zephyrine draft cooled the porch."],
+            synonyms: ["breezy", "gentle"],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const synced = await syncPendingVocabMeanings();
+    expect(synced).toBe(1);
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    // Subsequent offline lookup hits local IndexedDB cache without network
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true, writable: true });
+    const cachedLookup = await lookupDictionary("zephyrine", { allowAi: false });
+    expect(cachedLookup?.source).toBe("local_cache");
+    expect(cachedLookup?.meaning).toContain("gentle west breeze");
+  });
+
+  it("handles acronyms, custom coined words, edited meanings, and AI re-definitions for new word senses", async () => {
+    const { updateVocabEntry, retryVocabDefinition, searchDictionary } = await import("../pangaApps");
+    const { normalizeDictWord } = await import("../pangaAppsLexicon");
+
+    expect(normalizeDictWord("C++")).toBe("c++");
+    expect(normalizeDictWord("TL;DR!")).toBe("tl;dr");
+
+    // Save a custom coined/trend term offline and verify it enters offline dictionary search immediately
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true, writable: true });
+    const coined = await saveVocabWord({
+      word: "vibe coding",
+      partOfSpeech: "trend",
+      meaning: "Building software primarily by guiding AI prompts iteratively.",
+      notes: "2025 tech trend",
+    });
+    expect(coined.source).toBe("user");
+    expect(coined.definitionStatus).toBe("ready");
+
+    const foundOffline = await searchDictionary("vibe coding", 10);
+    expect(foundOffline.some((r) => r.word === "vibe coding" && r.meaning.includes("AI prompts"))).toBe(true);
+
+    // Edit meaning and verify offline dictionary reflects the edited meaning
+    const edited = await updateVocabEntry(coined.id, {
+      meaning: "Rapidly prototyping apps via conversational AI prompts and iterative testing.",
+    });
+    expect(edited?.meaning).toContain("conversational AI prompts");
+    const refreshedSearch = await lookupDictionary("vibe coding", { allowAi: false });
+    expect(refreshedSearch?.meaning).toContain("conversational AI prompts");
+
+    // New meaning of an existing word via forceAi re-definition
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true, writable: true });
+    const cook = await saveVocabWord({
+      word: "cook",
+      partOfSpeech: "verb",
+      meaning: "To prepare food with heat.",
+    });
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          definition: {
+            word: "cook",
+            partOfSpeech: "slang",
+            meaning: "To perform effortlessly well or create something impressive.",
+            examples: ["Let her cook on the final presentation."],
+            synonyms: ["excel", "dominate"],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+    const updatedSense = await retryVocabDefinition(cook.id, {
+      forceAi: true,
+      context: "modern internet slang meaning",
+    });
+    expect(updatedSense.partOfSpeech).toBe("slang");
+    expect(updatedSense.meaning).toContain("perform effortlessly well");
+  });
+
+  it("stays global across workspaces and round-trips through snapshot export, import, and merge", async () => {
+    const g = await createGreengoProblem({ statement: "Relocate workshop?", mode: "yes_no" });
+    const s = await createSusCase({ subject: "Supplier B", subjectType: "product", claim: "Suspiciously cheap copper" });
+    await saveVocabWord({ word: "acumen" });
+
+    const ws = await createWorkspace("Side Studio");
+    try {
+      await switchWorkspace(ws.id);
+      expect((await listGreengoProblems()).map((x) => x.id)).toContain(g.id);
+      expect((await listSusCases()).map((x) => x.id)).toContain(s.id);
+      expect((await listVocabEntries()).map((x) => x.word)).toContain("acumen");
+
+      const snap = await exportSnapshot();
+      expect(snap.accountData?.greengoProblems).toHaveLength(1);
+      expect(snap.accountData?.susCases).toHaveLength(1);
+      expect(snap.accountData?.vocabEntries).toHaveLength(1);
+
+      await accountDb.greengoProblems.clear();
+      await accountDb.susCases.clear();
+      await accountDb.vocabEntries.clear();
+      await importSnapshot(snap);
+      expect(await listGreengoProblems()).toHaveLength(1);
+      expect(await listSusCases()).toHaveLength(1);
+      expect(await listVocabEntries()).toHaveLength(1);
+
+      const remoteSnap = structuredClone(snap);
+      remoteSnap.accountData!.vocabEntries!.push({
+        id: "remote-v1",
+        word: "corroborate",
+        normalizedWord: "corroborate",
+        partOfSpeech: "verb",
+        meaning: "Confirm or give support to.",
+        examples: [],
+        synonyms: ["verify"],
+        notes: "",
+        source: "offline_lexicon",
+        definitionStatus: "ready",
+        learnedDate: "2026-12-06",
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+        syncStatus: "synced",
+      });
+      const merged = mergeSnapshots(snap, remoteSnap);
+      expect(merged.accountData?.vocabEntries).toHaveLength(2);
+    } finally {
+      await switchWorkspace(DEFAULT_WORKSPACE_ID);
+      await deleteWorkspace(ws.id);
+    }
+  });
+
+  it("integrates Greengo, Sus-app, and Vocabulary with AI assistant READ, UI, and confirmation ACTION + Undo", async () => {
+    const createG = await executeAgentAction({
+      type: "create_greengo_problem",
+      description: "Create decision",
+      data: { statement: "Adopt new ERP?", mode: "yes_no" },
+    });
+    const problem = (await listGreengoProblems())[0];
+    expect(problem.statement).toBe("Adopt new ERP?");
+
+    const addOpt = await executeAgentAction({
+      type: "add_greengo_option",
+      description: "Add pilot option",
+      data: { problemId: problem.id, title: "30-day pilot" },
+    });
+    expect((await getGreengoProblem(problem.id))!.options).toHaveLength(3);
+    await addOpt.undo!();
+    expect((await getGreengoProblem(problem.id))!.options).toHaveLength(2);
+
+    const createS = await executeAgentAction({
+      type: "create_sus_case",
+      description: "Create Sus case",
+      data: { subject: "Caller ID 000", subjectType: "person", claim: "Asks for PIN over phone" },
+    });
+    const susCase = (await listSusCases())[0];
+    await executeAgentAction({
+      type: "add_sus_argument",
+      description: "Add red flag",
+      data: { caseId: susCase.id, side: "support", text: "Banks never request PINs" },
+    });
+    expect((await getSusCase(susCase.id))!.arguments).toHaveLength(1);
+
+    const saveV = await executeAgentAction({
+      type: "save_vocab_word",
+      description: "Save dichotomy",
+      data: { word: "dichotomy" },
+    });
+    expect((await listVocabEntries())[0].meaning.length).toBeGreaterThan(10);
+
+    const readOut = await executeReadCalls([
+      { tool: "list_greengo_problems" },
+      { tool: "list_sus_cases" },
+      { tool: "list_vocabulary" },
+      { tool: "lookup_dictionary", word: "acuity" },
+    ]);
+    expect(readOut).toContain("Adopt new ERP?");
+    expect(readOut).toContain("Caller ID 000");
+    expect(readOut).toContain("dichotomy");
+    expect(readOut).toContain("Sharpness or keenness");
+
+    const nav = vi.fn();
+    const uiRes = executeUiCalls(
+      [
+        { tool: "navigate", tab: "Panga apps", app: "sus", id: susCase.id },
+        { tool: "navigate", tab: "Vocabulary" },
+      ],
+      nav
+    );
+    expect(uiRes).toEqual(["Opened Sus-app", "Opened Vocabulary & Dictionary"]);
+    expect(nav).toHaveBeenNthCalledWith(1, `/apps?app=sus&id=${encodeURIComponent(susCase.id)}`);
+    expect(nav).toHaveBeenNthCalledWith(2, "/apps?app=vocabulary");
+
+    await saveV.undo!();
+    await createS.undo!();
+    await createG.undo!();
+    expect(await listVocabEntries()).toHaveLength(0);
+    expect(await listSusCases()).toHaveLength(0);
+    expect(await listGreengoProblems()).toHaveLength(0);
+  });
+});

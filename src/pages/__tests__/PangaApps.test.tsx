@@ -1,0 +1,253 @@
+import "fake-indexeddb/auto";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import PangaApps from "../PangaApps";
+import AppShell from "../../components/AppShell";
+import OrbContextSheet from "../../components/orb/OrbContextSheet";
+import { accountDb } from "../../data/accountDb";
+import { createGreengoProblem, createSusCase } from "../../data/pangaApps";
+import { resetGuestSession } from "../../auth/session";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLElement;
+let currentRoute = "";
+
+function RouteSpy() {
+  const loc = useLocation();
+  currentRoute = `${loc.pathname}${loc.search}`;
+  return null;
+}
+
+async function settle(ms = 40) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+}
+
+async function click(el: Element | null | undefined) {
+  if (!el) throw new Error("element not found");
+  await act(async () => {
+    (el as HTMLElement).click();
+  });
+  await settle();
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  await resetGuestSession();
+  await Promise.all([
+    accountDb.greengoProblems.clear(),
+    accountDb.susCases.clear(),
+    accountDb.vocabEntries.clear(),
+    accountDb.dictionaryCache.clear(),
+  ]);
+  currentRoute = "";
+});
+
+afterEach(async () => {
+  vi.restoreAllMocks();
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+});
+
+describe("PangaApps UI, Menu, and Orb context sheet", () => {
+  it("renders Greengo, Sus-app, and Vocabulary & Dictionary tabs and shows pending-accounts share notice", async () => {
+    await createGreengoProblem({ statement: "Switch to solar?", mode: "yes_no" });
+    await createSusCase({ subject: "Miracle charger", subjectType: "product", claim: "Claims 10x charge speed" });
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/apps"]}>
+          <Routes>
+            <Route
+              path="/apps"
+              element={
+                <>
+                  <RouteSpy />
+                  <PangaApps />
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    expect(host.textContent).toContain("Panga apps");
+    expect(host.textContent).toContain("Switch to solar?");
+    expect(host.textContent).toContain("Yes");
+    expect(host.textContent).toContain("No");
+
+    const shareBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Share & vote")
+    );
+    await click(shareBtn);
+    const modal = document.body.querySelector('[aria-label="Share and vote status"]');
+    expect(modal?.textContent?.toLowerCase()).toContain("pending user profile accounts");
+
+    const susTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
+      b.textContent?.includes("Sus-app")
+    );
+    await click(susTab);
+    expect(currentRoute).toBe("/apps?app=sus");
+    expect(host.textContent).toContain("Miracle charger");
+
+    const vocabTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
+      b.textContent?.includes("Vocabulary & Dictionary")
+    );
+    await click(vocabTab);
+    expect(currentRoute).toBe("/apps?app=vocabulary");
+    expect(host.textContent).toContain("Dictionary search");
+    expect(host.textContent).not.toContain("347 built-in core words");
+
+    const guideBtn = host.querySelector('button[aria-label="What each tab does"]');
+    expect(guideBtn).not.toBeNull();
+    await click(guideBtn);
+    const guideModal = document.body.querySelector('[aria-label="What each Panga app does"]');
+    expect(guideModal).not.toBeNull();
+    expect(guideModal?.textContent).toContain("Greengo");
+    expect(guideModal?.textContent).toContain("Sus-app");
+    expect(guideModal?.textContent).toContain("Vocabulary & Dictionary");
+    const openSusFromGuide = [...guideModal!.querySelectorAll("li")].find((li) =>
+      li.textContent?.includes("Sus-app")
+    )?.querySelector("button");
+    await click(openSusFromGuide);
+    expect(currentRoute).toBe("/apps?app=sus");
+    expect(document.body.querySelector('[aria-label="What each Panga app does"]')).toBeNull();
+  });
+
+  it("supports AI search caching, custom acronyms/coined terms, and inline meaning editing", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/apps?app=vocabulary"]}>
+          <Routes>
+            <Route path="/apps" element={<PangaApps />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    // Search tool stays compact until user searches
+    expect(host.querySelectorAll(".pa-dict-results .pa-word-card")).toHaveLength(0);
+
+    // Search and Define with AI for an acronym/trend term
+    const searchInput = host.querySelector('input[aria-label="Dictionary search"]') as HTMLInputElement;
+    const setReactInput = (el: HTMLInputElement | HTMLTextAreaElement, val: string) => {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
+      setter.call(el, val);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    await act(async () => {
+      setReactInput(searchInput, "LGTM");
+    });
+    await settle();
+
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          definition: {
+            word: "LGTM",
+            partOfSpeech: "acronym",
+            meaning: "Looks Good To Me — quick approval in code or document reviews.",
+            examples: ["Left one nit, otherwise LGTM."],
+            synonyms: ["approved", "ship it"],
+          },
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const defineBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Define with AI")
+    );
+    await click(defineBtn);
+    expect(host.textContent).toContain("Looks Good To Me");
+
+    const saveFromSearchBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("+ Save to log")
+    );
+    await click(saveFromSearchBtn);
+    expect(host.textContent).toContain("1 word saved");
+
+    // Edit the meaning of the saved entry inline
+    const editBtn = host.querySelector('button[aria-label="Edit LGTM"]');
+    await click(editBtn);
+    const editMeaningInput = host.querySelector('textarea[aria-label="Edit meaning"]') as HTMLTextAreaElement;
+    await act(async () => {
+      setReactInput(editMeaningInput, "Looks Good To Me — also used jokingly for 'Let's Get This Merged'.");
+    });
+    const saveChangesBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Save changes")
+    );
+    await click(saveChangesBtn);
+
+    expect(host.textContent).toContain("Let's Get This Merged");
+  });
+
+  it("includes Panga apps inside AppShell Menu and OrbContextSheet handles /apps actions", async () => {
+    await createGreengoProblem({ statement: "Existing decision", mode: "yes_no" });
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/apps"]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route
+                path="/apps"
+                element={
+                  <>
+                    <RouteSpy />
+                    <PangaApps />
+                    <OrbContextSheet
+                      open={true}
+                      side="right"
+                      onClose={() => {}}
+                      onOpenChat={() => {}}
+                      onOpenGoTo={() => {}}
+                    />
+                  </>
+                }
+              />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle(180);
+
+    const menuBtn = [...host.querySelectorAll("button")].find((b) =>
+      b.textContent?.trim().startsWith("Menu")
+    );
+    await click(menuBtn);
+    const menuItems = [...host.querySelectorAll('.header-popover [role="menuitem"]')].map((el) =>
+      el.textContent?.trim()
+    );
+    expect(menuItems).toContain("Panga apps");
+
+    const newGreengoBtn = [...document.body.querySelectorAll(".pg-orb-sheet-row")].find((el) =>
+      el.textContent?.includes("New Greengo problem")
+    );
+    expect(newGreengoBtn).toBeDefined();
+    await click(newGreengoBtn);
+
+    expect(host.querySelector('input[aria-label="Problem statement"]')).not.toBeNull();
+  });
+});

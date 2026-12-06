@@ -13,6 +13,7 @@ import {
 import { showToast } from "../ui";
 
 const KIND_ICON: Record<ShortcutTargetKind, string> = {
+  app: "🧩",
   url: "🔗",
   link: "🔗",
   taskList: "☑️",
@@ -182,7 +183,8 @@ export default function ShortcutsBar() {
   const existingKeys = useMemo(() => {
     const set = new Set<string>();
     for (const s of shortcuts) {
-      if (s.targetId) set.add(`${s.kind}:${s.targetId}`);
+      if (s.readonly) set.add(`${s.kind}:${s.id}`);
+      else if (s.targetId) set.add(`${s.kind}:${s.targetId}`);
       else if (s.url) set.add(`url:${s.url}`);
     }
     return set;
@@ -355,15 +357,17 @@ export default function ShortcutsBar() {
                   <span className="shortcuts-tile-name">{s.name}</span>
                 </button>
               )}
-              <button
-                type="button"
-                className="shortcuts-tile-remove"
-                aria-label={`Remove ${s.name}`}
-                title="Remove quick link"
-                onClick={() => void handleRemove(s.id)}
-              >
-                ×
-              </button>
+              {!s.readonly && (
+                <button
+                  type="button"
+                  className="shortcuts-tile-remove"
+                  aria-label={`Remove ${s.name}`}
+                  title="Remove quick link"
+                  onClick={() => void handleRemove(s.id)}
+                >
+                  ×
+                </button>
+              )}
             </div>
           ))}
         </div>

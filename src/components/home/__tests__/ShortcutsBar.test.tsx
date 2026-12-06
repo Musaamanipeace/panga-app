@@ -8,7 +8,7 @@ import { resetGuestSession } from "../../../auth/session";
 import { createTaskList } from "../../../data/taskLists";
 import { createNoteFolder } from "../../../data/noteFolders";
 import { createLink } from "../../../data/links";
-import { autoNameFromUrl, listShortcuts, normalizeLinkUrl } from "../../../data/shortcuts";
+import { autoNameFromUrl, listShortcuts, normalizeLinkUrl, removeShortcut } from "../../../data/shortcuts";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -87,6 +87,20 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(autoNameFromUrl("https://docs.google.com/document/d/1A2B3C4D5E6F7G8H9I0J/edit")).toBe("docs.google.com");
   });
 
+  it("pins non-removable Panga apps quicklink by default and routes to /apps", async () => {
+    await mount();
+    const tiles = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile")];
+    expect(tiles).toHaveLength(1);
+    expect(tiles[0].querySelector(".shortcuts-tile-name")?.textContent).toBe("Panga apps");
+    expect(tiles[0].querySelector(".shortcuts-tile-remove")).toBeNull();
+
+    await removeShortcut("default:panga-apps");
+    expect((await listShortcuts()).map((s) => s.name)).toContain("Panga apps");
+
+    await click(tiles[0].querySelector(".shortcuts-tile-link"));
+    expect(currentRoute).toBe("/apps");
+  });
+
   it("pastes a link directly via Paste link button using clipboard API and auto-names the shortcut", async () => {
     Object.defineProperty(navigator, "clipboard", {
       value: {
@@ -98,15 +112,14 @@ describe("ShortcutsBar & shortcuts data", () => {
     await mount();
     await click(buttonByText("Paste link"));
 
-    const tileLink = host.querySelector(".shortcuts-grid .shortcuts-tile-link") as HTMLAnchorElement;
-    expect(tileLink).not.toBeNull();
-    expect(tileLink.tagName).toBe("A");
-    expect(tileLink.href).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
-    expect(tileLink.querySelector(".shortcuts-tile-name")?.textContent).toBe("youtube.com");
+    const tileLinks = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile-link")];
+    const extLink = tileLinks.find((el) => el.tagName === "A") as HTMLAnchorElement;
+    expect(extLink).not.toBeNull();
+    expect(extLink.href).toBe("https://www.youtube.com/watch?v=dQw4w9WgXcQ");
+    expect(extLink.querySelector(".shortcuts-tile-name")?.textContent).toBe("youtube.com");
 
     const saved = await listShortcuts();
-    expect(saved).toHaveLength(1);
-    expect(saved[0].name).toBe("youtube.com");
+    expect(saved.map((s) => s.name)).toEqual(["Panga apps", "youtube.com"]);
   });
 
   it("falls back to inline paste input when clipboard read is blocked and adds on paste event", async () => {
@@ -130,13 +143,15 @@ describe("ShortcutsBar & shortcuts data", () => {
     });
     await settle();
 
-    const tileLink = host.querySelector(".shortcuts-grid .shortcuts-tile-link") as HTMLAnchorElement;
-    expect(tileLink).not.toBeNull();
-    expect(tileLink.href).toBe("https://example.org/notes");
-    expect(tileLink.querySelector(".shortcuts-tile-name")?.textContent).toBe("example.org/notes");
+    const extLink = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile-link")].find(
+      (el) => el.tagName === "A"
+    ) as HTMLAnchorElement;
+    expect(extLink).not.toBeNull();
+    expect(extLink.href).toBe("https://example.org/notes");
+    expect(extLink.querySelector(".shortcuts-tile-name")?.textContent).toBe("example.org/notes");
   });
 
-  it("adds task lists, note folders, and saved links via + Add picker, navigates on click, and removes shortcuts", async () => {
+  it("adds task lists, note folders, and saved links via + Add picker, navigates on click, and removes user shortcuts", async () => {
     const list = await createTaskList({ title: "Compound Chores" });
     const folder = await createNoteFolder({ title: "Field Notes" });
     await createLink({ folderId: null, title: "Docs Portal", url: "https://docs.example.com" });
@@ -162,18 +177,19 @@ describe("ShortcutsBar & shortcuts data", () => {
     await click(folderBtn);
 
     const tiles = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile")];
-    expect(tiles).toHaveLength(2);
-    expect(tiles[0].querySelector(".shortcuts-tile-name")?.textContent).toBe("Compound Chores");
-    expect(tiles[1].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
-
-    await click(tiles[0].querySelector(".shortcuts-tile-link"));
-    expect(currentRoute).toBe(`/home?tab=Task%20lists&list=${encodeURIComponent(list.id)}`);
+    expect(tiles).toHaveLength(3);
+    expect(tiles[0].querySelector(".shortcuts-tile-name")?.textContent).toBe("Panga apps");
+    expect(tiles[1].querySelector(".shortcuts-tile-name")?.textContent).toBe("Compound Chores");
+    expect(tiles[2].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
 
     await click(tiles[1].querySelector(".shortcuts-tile-link"));
+    expect(currentRoute).toBe(`/home?tab=Task%20lists&list=${encodeURIComponent(list.id)}`);
+
+    await click(tiles[2].querySelector(".shortcuts-tile-link"));
     expect(currentRoute).toBe(`/home?tab=Notes&folder=${encodeURIComponent(folder.id)}`);
 
-    await click(tiles[0].querySelector(".shortcuts-tile-remove"));
-    expect(host.querySelectorAll(".shortcuts-grid .shortcuts-tile")).toHaveLength(1);
-    expect((await listShortcuts()).map((s) => s.name)).toEqual(["Field Notes"]);
+    await click(tiles[1].querySelector(".shortcuts-tile-remove"));
+    expect(host.querySelectorAll(".shortcuts-grid .shortcuts-tile")).toHaveLength(2);
+    expect((await listShortcuts()).map((s) => s.name)).toEqual(["Panga apps", "Field Notes"]);
   });
 });

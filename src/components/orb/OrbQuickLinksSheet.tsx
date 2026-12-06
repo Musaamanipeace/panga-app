@@ -12,6 +12,8 @@ interface Props {
 
 function shortcutKindLabel(kind: QuickShortcut["kind"]): string {
   switch (kind) {
+    case "app":
+      return "Panga Apps";
     case "url":
       return "Web link";
     case "link":

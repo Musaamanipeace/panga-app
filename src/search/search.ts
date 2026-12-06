@@ -3,6 +3,7 @@
 // Clicking a result switches into the item's workspace (when needed) and navigates directly to it.
 
 import { readWorkspaceTablesForSearch } from "../data/db";
+import { listGreengoProblems, listSusCases, listVocabEntries } from "../data/pangaApps";
 import { formatReminderSummaryWhen, listReminders } from "../data/reminders";
 import {
   formatWorkspaceLabel,
@@ -44,7 +45,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     ...allWorkspaces.filter((w) => w.id !== activeWsId),
   ];
 
-  const [workspaceDatasets, reminders] = await Promise.all([
+  const [workspaceDatasets, reminders, greengoProblems, susCases, vocabEntries] = await Promise.all([
     Promise.all(
       orderedWorkspaces.map(async (w) => ({
         workspace: w,
@@ -53,6 +54,9 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
       }))
     ),
     listReminders(),
+    listGreengoProblems(),
+    listSusCases(),
+    listVocabEntries(),
   ]);
 
   const results: SearchResult[] = [];
@@ -241,6 +245,67 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceName: "Account · Reminders",
         skipWorkspaceSwitch: true,
         route: r.folderId ? `/home?tab=Reminders&folder=${r.folderId}` : "/home?tab=Reminders",
+      });
+    }
+  }
+
+  for (const g of greengoProblems) {
+    if (
+      matches(
+        q,
+        g.statement,
+        g.context,
+        g.verdictExplanation,
+        g.options.map((o) => `${o.title} ${o.summary}`)
+      )
+    ) {
+      results.push({
+        type: "file",
+        key: `greengo-${g.id}`,
+        title: g.statement,
+        subtitle: `Greengo · ${g.verdictColor === "green" ? "Green (Go)" : g.verdictColor === "red" ? "Red (Cut it)" : "Pending"}`,
+        workspaceId: activeWsId,
+        workspaceName: "Account · Panga apps",
+        skipWorkspaceSwitch: true,
+        route: `/apps?app=greengo&id=${encodeURIComponent(g.id)}`,
+      });
+    }
+  }
+
+  for (const s of susCases) {
+    if (
+      matches(
+        q,
+        s.subject,
+        s.claim,
+        s.reasoning,
+        s.arguments.map((a) => a.text)
+      )
+    ) {
+      results.push({
+        type: "file",
+        key: `sus-${s.id}`,
+        title: s.subject,
+        subtitle: `Sus-app · ${s.susScore !== null ? `Score ${s.susScore}/100` : "Unscored"}`,
+        workspaceId: activeWsId,
+        workspaceName: "Account · Panga apps",
+        skipWorkspaceSwitch: true,
+        route: `/apps?app=sus&id=${encodeURIComponent(s.id)}`,
+      });
+    }
+  }
+
+  for (const v of vocabEntries) {
+    if (matches(q, v.word, v.meaning, v.notes, v.synonyms)) {
+      results.push({
+        type: "file",
+        key: `vocab-${v.id}`,
+        title: v.word,
+        subtitle: `Vocabulary · ${v.meaning.slice(0, 80)}`,
+        workspaceId: activeWsId,
+        workspaceName: "Account · Panga apps",
+        skipWorkspaceSwitch: true,
+        route: `/apps?app=vocabulary`,
       });
     }
   }

@@ -547,6 +547,122 @@ export interface DailyInsightReport {
   updatedAt: number;
 }
 
+export type GreengoMode = "yes_no" | "solutions" | "pick_one";
+export type GreengoColor = "green" | "red" | "neutral";
+export type GreengoCaseSide = "support" | "denounce";
+
+export interface GreengoCaseItem {
+  id: string;
+  side: GreengoCaseSide;
+  text: string;
+  source: "user" | "ai_approved";
+  createdAt: number;
+}
+
+export interface GreengoAiSuggestion {
+  id: string;
+  optionId: string;
+  side: GreengoCaseSide;
+  text: string;
+  rationale?: string;
+  createdAt: number;
+}
+
+export interface GreengoOptionCard {
+  id: string;
+  title: string;
+  summary: string;
+  color: GreengoColor;
+  cases: GreengoCaseItem[];
+  aiSummary?: string | null;
+  order: number;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface GreengoProblem {
+  id: string;
+  statement: string;
+  context?: string;
+  mode: GreengoMode;
+  options: GreengoOptionCard[];
+  pendingSuggestions: GreengoAiSuggestion[];
+  verdictColor: GreengoColor;
+  verdictOptionId?: string | null;
+  verdictExplanation?: string | null;
+  /** External sharing & crowd voting await user profile accounts. */
+  sharingStatus: "pending_accounts";
+  createdAt: number;
+  updatedAt: number;
+  syncStatus: SyncStatus;
+}
+
+export type SusSubjectType = "person" | "product" | "situation";
+export type SusArgumentSide = "support" | "non_support";
+export type SusScoreBand = "red_flag" | "caution" | "neutral" | "clear";
+
+export interface SusArgumentItem {
+  id: string;
+  side: SusArgumentSide;
+  text: string;
+  source: "user" | "ai_approved";
+  createdAt: number;
+}
+
+export interface SusAiSuggestion {
+  id: string;
+  side: SusArgumentSide;
+  text: string;
+  rationale?: string;
+  createdAt: number;
+}
+
+export interface SusCase {
+  id: string;
+  subject: string;
+  subjectType: SusSubjectType;
+  claim: string;
+  arguments: SusArgumentItem[];
+  pendingSuggestions: SusAiSuggestion[];
+  /** 0 (low concern / blue) to 100 (high red flag / red), null before analysis */
+  susScore: number | null;
+  scoreBand: SusScoreBand | null;
+  reasoning: string | null;
+  createdAt: number;
+  updatedAt: number;
+  syncStatus: SyncStatus;
+}
+
+export type VocabDefinitionStatus = "ready" | "pending" | "error";
+
+export interface VocabEntry {
+  id: string;
+  word: string;
+  normalizedWord: string;
+  partOfSpeech: string;
+  meaning: string;
+  examples: string[];
+  synonyms: string[];
+  notes?: string;
+  source: "offline_lexicon" | "local_cache" | "ai" | "user" | "pending";
+  definitionStatus: VocabDefinitionStatus;
+  learnedDate: string; // YYYY-MM-DD
+  createdAt: number;
+  updatedAt: number;
+  syncStatus: SyncStatus;
+}
+
+export interface DictionaryCacheEntry {
+  wordKey: string;
+  word: string;
+  partOfSpeech: string;
+  meaning: string;
+  examples: string[];
+  synonyms: string[];
+  source: "offline_lexicon" | "ai" | "user";
+  updatedAt: number;
+}
+
 export class PangaDB extends Dexie {
   projects!: Table<Project, string>;
   tasks!: Table<Task, string>;
