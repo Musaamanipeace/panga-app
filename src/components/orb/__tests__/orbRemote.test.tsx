@@ -86,7 +86,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     }
   });
 
-  it("keeps 3-item Page 2 arc clear of 1/2 pager, Rotate Focus, and Orb across 360/390/430 viewports", () => {
+  it("keeps 3-item and 6-item arcs clear of Back/Forward, green Execute, and Orb across 360/390/430 viewports", () => {
     const viewports = [
       { w: 360, h: 640 },
       { w: 390, h: 844 },
@@ -95,60 +95,92 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     for (const vp of viewports) {
       for (const side of ["left", "right"] as const) {
         for (const yFrac of [0.05, 0.5, 0.92]) {
-          const orbX = side === "left" ? 12 : vp.w - 56 - 12;
-          const orbY = Math.round(60 + yFrac * (vp.h - 140));
-          const btnSize = 58;
-          const pts = computeRingArcPositions({
-            count: 3,
-            side,
-            orbCenterX: orbX + 28,
-            orbCenterY: orbY + 28,
-            orbDiameter: 56,
-            viewportW: vp.w,
-            viewportH: vp.h,
-            buttonSize: btnSize,
-          });
-          const anchors = computeRingControlAnchors({
-            side,
-            orbX,
-            orbY,
-            orbDiameter: 56,
-            viewportW: vp.w,
-            viewportH: vp.h,
-          });
-          const pagerRect = {
-            left: anchors.pager.left,
-            top: anchors.pager.top,
-            right: anchors.pager.left + anchors.pager.width,
-            bottom: anchors.pager.top + anchors.pager.height,
-          };
-          const rotateRect = {
-            left: anchors.rotate.left,
-            top: anchors.rotate.top,
-            right: anchors.rotate.left + anchors.rotate.size,
-            bottom: anchors.rotate.top + anchors.rotate.size,
-          };
-          const orbRect = {
-            left: orbX,
-            top: orbY,
-            right: orbX + 56,
-            bottom: orbY + 56,
-          };
-
-          for (const pt of pts) {
-            const btnRect = {
-              left: pt.left,
-              top: pt.top,
-              right: pt.left + btnSize,
-              bottom: pt.top + btnSize,
+          for (const count of [3, 6]) {
+            const orbX = side === "left" ? 12 : vp.w - 56 - 12;
+            const orbY = Math.round(60 + yFrac * (vp.h - 140));
+            const btnSize = 58;
+            const pts = computeRingArcPositions({
+              count,
+              side,
+              orbCenterX: orbX + 28,
+              orbCenterY: orbY + 28,
+              orbDiameter: 56,
+              viewportW: vp.w,
+              viewportH: vp.h,
+              buttonSize: btnSize,
+            });
+            const anchors = computeRingControlAnchors({
+              side,
+              orbX,
+              orbY,
+              orbDiameter: 56,
+              viewportW: vp.w,
+              viewportH: vp.h,
+            });
+            const backRect = {
+              left: anchors.back.left,
+              top: anchors.back.top,
+              right: anchors.back.left + anchors.back.width,
+              bottom: anchors.back.top + anchors.back.height,
             };
-            for (const blocker of [pagerRect, rotateRect, orbRect]) {
-              const noOverlap =
-                btnRect.right + 8 <= blocker.left ||
-                btnRect.left >= blocker.right + 8 ||
-                btnRect.bottom + 8 <= blocker.top ||
-                btnRect.top >= blocker.bottom + 8;
-              expect(noOverlap).toBe(true);
+            const forwardRect = {
+              left: anchors.forward.left,
+              top: anchors.forward.top,
+              right: anchors.forward.left + anchors.forward.width,
+              bottom: anchors.forward.top + anchors.forward.height,
+            };
+            const executeRect = {
+              left: anchors.execute.left,
+              top: anchors.execute.top,
+              right: anchors.execute.left + anchors.execute.size,
+              bottom: anchors.execute.top + anchors.execute.size,
+            };
+            const orbRect = {
+              left: orbX,
+              top: orbY,
+              right: orbX + 56,
+              bottom: orbY + 56,
+            };
+
+            for (const rect of [backRect, forwardRect, executeRect]) {
+              expect(rect.left).toBeGreaterThanOrEqual(8);
+              expect(rect.right).toBeLessThanOrEqual(vp.w - 8);
+              expect(rect.top).toBeGreaterThanOrEqual(8);
+              expect(rect.bottom).toBeLessThanOrEqual(vp.h - 12);
+            }
+            // Back and Forward sit cleanly side-by-side with 6px gap
+            expect(forwardRect.left - backRect.right).toBeGreaterThanOrEqual(6);
+
+            for (const [a, b] of [
+              [executeRect, backRect],
+              [executeRect, forwardRect],
+              [executeRect, orbRect],
+              [backRect, orbRect],
+              [forwardRect, orbRect],
+            ]) {
+              const disjoint =
+                a.right + 8 <= b.left ||
+                a.left >= b.right + 8 ||
+                a.bottom + 8 <= b.top ||
+                a.top >= b.bottom + 8;
+              expect(disjoint).toBe(true);
+            }
+
+            for (const pt of pts) {
+              const btnRect = {
+                left: pt.left,
+                top: pt.top,
+                right: pt.left + btnSize,
+                bottom: pt.top + btnSize,
+              };
+              for (const blocker of [backRect, forwardRect, executeRect, orbRect]) {
+                const noOverlap =
+                  btnRect.right + 8 <= blocker.left ||
+                  btnRect.left >= blocker.right + 8 ||
+                  btnRect.bottom + 8 <= blocker.top ||
+                  btnRect.top >= blocker.bottom + 8;
+                expect(noOverlap).toBe(true);
+              }
             }
           }
         }
@@ -156,7 +188,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     }
   });
 
-  it("opens default 6 items, rotates to Page 2 on swipe/button, and fires Chat, Search (no Web option), and Thought", async () => {
+  it("opens 6 visible items without page switcher, steps Forward/Back across all items & swipe, and fires Chat, Search, and Thought", async () => {
     const openChatSpy = vi.fn();
     const openSearchSpy = vi.fn();
     const openThoughtsSpy = vi.fn();
@@ -186,34 +218,59 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
     });
 
+    // Page switcher (1/2) and old Rotate Focus are gone; Back, Forward, and Execute are mounted
+    expect(document.body.querySelector(".pg-orb-page-btn")).toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-rotate"]')).toBeNull();
+    const backBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-back"]')!;
+    const forwardBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!;
+    const executeBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!;
+    expect(backBtn).not.toBeNull();
+    expect(forwardBtn).not.toBeNull();
+    expect(executeBtn).not.toBeNull();
+
     const labels = [...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent);
     expect(labels).toEqual(["Chat", "Search", "Quick links", "Thought", "Go to", "This screen"]);
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Quick links");
 
-    // Page 2 toggle via button -> Dictate, Paste, Customize, Settings
+    // Step Forward -> slides Dictate into the arc and focuses Thought
     await act(async () => {
-      document.body.querySelector<HTMLButtonElement>(".pg-orb-page-btn")!.click();
+      forwardBtn.click();
     });
     expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
-      "Dictate",
-      "Paste",
-      "Customize",
-      "Settings",
-    ]);
-
-    // Swipe back to Page 1
-    const ring = document.body.querySelector<HTMLElement>('[aria-label="Orb remote"]')!;
-    await act(async () => {
-      ring.dispatchEvent(createPointerEvent("pointerdown", { clientX: 250, clientY: 400 }));
-      ring.dispatchEvent(createPointerEvent("pointerup", { clientX: 160, clientY: 400 }));
-    });
-    expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
-      "Chat",
       "Search",
       "Quick links",
       "Thought",
       "Go to",
       "This screen",
+      "Dictate",
     ]);
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Thought");
+
+    // Step Back -> returns focus to Quick links, then Search (sliding Settings into start)
+    await act(async () => {
+      backBtn.click();
+    });
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Quick links");
+    await act(async () => {
+      backBtn.click();
+    });
+    expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
+      "Settings",
+      "Chat",
+      "Search",
+      "Quick links",
+      "Thought",
+      "Go to",
+    ]);
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Search");
+
+    // Swipe steps selection forward back to Quick links
+    const ring = document.body.querySelector<HTMLElement>('[aria-label="Orb remote"]')!;
+    await act(async () => {
+      ring.dispatchEvent(createPointerEvent("pointerdown", { clientX: 250, clientY: 400 }));
+      ring.dispatchEvent(createPointerEvent("pointerup", { clientX: 160, clientY: 400 }));
+    });
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Quick links");
 
     // Tap Chat
     await act(async () => {
@@ -312,7 +369,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect(currentRoute).toBe("/home?tab=Reminders");
   });
 
-  it("supports long-press push-to-talk, Rotate Focus middle cycling without mutating saved order, and Settings vs Customize Orb separation", async () => {
+  it("supports long-press push-to-talk, Forward/Back selection without mutating saved order, green Execute, and Settings vs Customize Orb separation", async () => {
     const startVoice = vi.fn();
     const stopVoice = vi.fn();
     window.addEventListener("panga-voice-start", startVoice);
@@ -337,34 +394,27 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     const settingsSection = host.querySelector('[data-settings-section="orb"]')!;
     expect(settingsSection.textContent).not.toContain("Orb remote items");
     expect(settingsSection.textContent).toContain("Customize Orb ring");
+    expect(host.textContent).not.toContain("Page 2 (");
 
-    // Customize Orb owns ring ordering via keyboard handle ArrowDown & Add/Remove
-    const chatDragHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat on Page 1"]')!;
+    // Customize Orb owns unified ring ordering via keyboard handle ArrowDown & Add/Remove
+    const chatDragHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat"]')!;
     await act(async () => {
       chatDragHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     });
     expect(getOrbPrefs().remoteItems[1]).toBe("chat");
 
-    // Empty Page 2 persists [] rather than snapping back to defaults
-    for (const label of ["Dictate", "Paste", "Customize", "Settings"]) {
-      const rmBtn = host.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${label} from Page 2"]`)!;
-      await act(async () => {
-        rmBtn.click();
-      });
-    }
-    expect(getOrbPrefs().remotePage2Items).toEqual([]);
+    // Remove and re-add Settings from unified Customize Orb pool
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Remove Settings"]')!.click();
+    });
+    expect(getOrbPrefs().remoteItems).not.toContain("settings");
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Add Settings"]')!.click();
+    });
+    expect(getOrbPrefs().remoteItems).toContain("settings");
 
-    // Restore 3 Page 2 items from the pool for Rotate Focus + Page 2 check
-    for (const label of ["Dictate", "Paste", "Settings"]) {
-      const addP2 = host.querySelector<HTMLButtonElement>(`button[aria-label="Add ${label} to Page 2"]`)!;
-      await act(async () => {
-        addP2.click();
-      });
-    }
-    expect(getOrbPrefs().remotePage2Items).toEqual(["voice", "paste", "settings"]);
-
-    // Open ring -> Rotate Focus cycles middle-most focused slot without changing saved remoteItems
-    const savedBeforeRotate = [...getOrbPrefs().remoteItems];
+    // Open ring -> Forward & Back cycle middle-most green focused slot without changing saved remoteItems
+    const savedBeforeStep = [...getOrbPrefs().remoteItems];
     const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
@@ -372,21 +422,41 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     });
 
     const middleBefore = document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent;
-    const rotateBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-rotate"]')!;
-    expect(rotateBtn).not.toBeNull();
+    const backBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-back"]')!;
+    const forwardBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!;
+    const executeBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!;
+    expect(backBtn).not.toBeNull();
+    expect(forwardBtn).not.toBeNull();
+    expect(executeBtn).not.toBeNull();
     await act(async () => {
-      rotateBtn.click();
+      forwardBtn.click();
     });
-    const middleAfter = document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent;
-    expect(middleAfter).not.toBe(middleBefore);
-    expect(getOrbPrefs().remoteItems).toEqual(savedBeforeRotate);
+    const middleAfterForward = document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent;
+    expect(middleAfterForward).not.toBe(middleBefore);
+    await act(async () => {
+      backBtn.click();
+    });
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe(middleBefore);
+    expect(getOrbPrefs().remoteItems).toEqual(savedBeforeStep);
 
-    // Close ring before long-press push-to-talk test
+    // Step Forward until "Go to" is in green middle focus, then click Execute to open Go to without stretching to arc
+    for (let i = 0; i < 10; i++) {
+      const focusedLabel = document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent;
+      if (focusedLabel === "Go to") break;
+      await act(async () => {
+        forwardBtn.click();
+      });
+    }
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Go to");
     await act(async () => {
-      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
-      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+      executeBtn.click();
     });
-    updateOrbPrefs({ remotePage2Items: ["voice", "paste", "customize", "settings"] });
+    expect(document.body.querySelector('[role="dialog"][aria-label="Go to section or workspace"]')).not.toBeNull();
+    // Dismiss Go to via backdrop before push-to-talk test
+    await act(async () => {
+      document.body.querySelector<HTMLElement>(".pg-orb-sheet-backdrop")!.click();
+    });
+    updateOrbPrefs({ remoteItems: savedBeforeStep });
 
     // Long-press on Orb (450ms) -> push-to-talk start, release -> stop
     vi.useFakeTimers();
@@ -436,14 +506,17 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       });
     };
 
-    // 1. This screen -> Back returns to Orb remote ring; re-open -> Close × closes everything
+    // 1. This screen -> Back lives in bottom footer (no top Back, no top X, no bottom Close); backdrop dismisses all
     await openRing();
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
     });
     expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("this_screen");
 
-    const thisScreenBack = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb remote"]')!;
+    expect(document.body.querySelector(".pg-orb-sheet-header button")).toBeNull();
+    expect(document.body.querySelector('button[aria-label="Close This screen"]')).toBeNull();
+    expect(document.body.querySelectorAll(".pg-orb-sheet-footer button")).toHaveLength(1);
+    const thisScreenBack = document.body.querySelector<HTMLButtonElement>('.pg-orb-sheet-footer button[aria-label="Back to Orb remote"]')!;
     expect(thisScreenBack).not.toBeNull();
     await act(async () => {
       thisScreenBack.click();
@@ -451,36 +524,37 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect(document.body.querySelector('[aria-label="Orb remote"]')).not.toBeNull();
     expect(document.body.querySelector('[aria-label="This screen actions"]')).toBeNull();
 
-    // Close × closes all Orb options without reopening ring
+    // Backdrop tap closes all Orb options without reopening ring
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
     });
-    const thisScreenClose = document.body.querySelector<HTMLButtonElement>('button[aria-label="Close This screen"]')!;
     await act(async () => {
-      thisScreenClose.click();
+      document.body.querySelector<HTMLElement>(".pg-orb-sheet-backdrop")!.click();
     });
     expect(document.body.querySelector('[aria-label="Orb remote"]')).toBeNull();
     expect(document.body.querySelector('[aria-label="This screen actions"]')).toBeNull();
 
-    // 2. Go to -> Back returns to Orb remote ring
+    // 2. Go to -> Back lives in bottom footer (no top X / bottom Close) and returns to Orb remote ring
     await openRing();
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('button[aria-label="Go to section or workspace"]')!.click();
     });
     expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("go_to");
-    const goBack = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb remote"]')!;
+    expect(document.body.querySelector(".pg-orb-sheet-header button")).toBeNull();
+    const goBack = document.body.querySelector<HTMLButtonElement>('.pg-orb-sheet-footer button[aria-label="Back to Orb remote"]')!;
     expect(goBack).not.toBeNull();
     await act(async () => {
       goBack.click();
     });
     expect(document.body.querySelector('[aria-label="Orb remote"]')).not.toBeNull();
 
-    // 3. Quick links -> Back returns to Orb remote ring, then selecting Chat closes other collapsibles except chat
+    // 3. Quick links -> Back lives in bottom footer (no top X / bottom Close) and returns to Orb remote ring
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('button[aria-label="Open Quick links"]')!.click();
     });
     expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("quick_links");
-    const qlBack = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb remote"]')!;
+    expect(document.body.querySelector(".pg-orb-sheet-header button")).toBeNull();
+    const qlBack = document.body.querySelector<HTMLButtonElement>('.pg-orb-sheet-footer button[aria-label="Back to Orb remote"]')!;
     expect(qlBack).not.toBeNull();
     await act(async () => {
       qlBack.click();

@@ -42,7 +42,6 @@ export interface OrbPrefs {
     landscape: OrbPosition;
   };
   remoteItems: OrbRemoteItemId[];
-  remotePage2Items: OrbRemoteItemId[];
   typingAssistantItems: TypingAssistantItemId[];
   largeControls: boolean;
   remoteOnlyMode: boolean;
@@ -58,26 +57,20 @@ export const ORB_DIAMETERS: Record<OrbSize, number> = {
   XL: 88,
 };
 
-export const DEFAULT_REMOTE_PAGE_1: OrbRemoteItemId[] = [
+export const DEFAULT_REMOTE_ITEMS: OrbRemoteItemId[] = [
   "chat",
   "search",
   "quick_links",
   "thought",
   "go_to",
   "this_screen",
-];
-
-export const DEFAULT_REMOTE_PAGE_2: OrbRemoteItemId[] = [
   "voice",
   "paste",
   "customize",
   "settings",
 ];
 
-export const ALL_REMOTE_ITEM_IDS: OrbRemoteItemId[] = [
-  ...DEFAULT_REMOTE_PAGE_1,
-  ...DEFAULT_REMOTE_PAGE_2,
-];
+export const ALL_REMOTE_ITEM_IDS: OrbRemoteItemId[] = [...DEFAULT_REMOTE_ITEMS];
 
 export const DEFAULT_TYPING_ASSISTANT_ITEMS: TypingAssistantItemId[] = [
   "word_back",
@@ -151,8 +144,7 @@ export function defaultOrbPrefs(): OrbPrefs {
       portrait: { side: "right", yFraction: DEFAULT_Y_FRACTION },
       landscape: { side: "right", yFraction: DEFAULT_Y_FRACTION },
     },
-    remoteItems: [...DEFAULT_REMOTE_PAGE_1],
-    remotePage2Items: [...DEFAULT_REMOTE_PAGE_2],
+    remoteItems: [...DEFAULT_REMOTE_ITEMS],
     typingAssistantItems: [...DEFAULT_TYPING_ASSISTANT_ITEMS],
     largeControls: false,
     remoteOnlyMode: false,
@@ -187,6 +179,11 @@ export function getOrbPrefs(): OrbPrefs {
       parsed.positions && typeof parsed.positions === "object"
         ? (parsed.positions as Record<string, unknown>)
         : {};
+    const mergedRemoteRaw = Array.isArray(parsed.remoteItems)
+      ? Array.isArray(parsed.remotePage2Items)
+        ? [...parsed.remoteItems, ...parsed.remotePage2Items]
+        : parsed.remoteItems
+      : DEFAULT_REMOTE_ITEMS;
     return {
       size,
       leftHanded,
@@ -194,8 +191,7 @@ export function getOrbPrefs(): OrbPrefs {
         portrait: normalizePosition(posObj.portrait, defaultSide),
         landscape: normalizePosition(posObj.landscape, defaultSide),
       },
-      remoteItems: normalizeRemoteList(parsed.remoteItems, DEFAULT_REMOTE_PAGE_1, false),
-      remotePage2Items: normalizeRemoteList(parsed.remotePage2Items, DEFAULT_REMOTE_PAGE_2, true),
+      remoteItems: normalizeRemoteList(mergedRemoteRaw, DEFAULT_REMOTE_ITEMS, false),
       typingAssistantItems: normalizeTypingList(parsed.typingAssistantItems),
       largeControls: Boolean(parsed.largeControls),
       remoteOnlyMode: Boolean(parsed.remoteOnlyMode),

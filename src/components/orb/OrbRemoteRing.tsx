@@ -13,21 +13,21 @@ interface Props {
   viewportW: number;
   viewportH: number;
   buttonSize?: number;
-  page: 0 | 1;
-  onPageChange: (nextPage: 0 | 1) => void;
   rotationOffset?: number;
   includeTypingOption?: boolean;
-  page1Items: OrbRemoteItemId[];
-  page2Items: OrbRemoteItemId[];
+  items: OrbRemoteItemId[];
   onSelectItem: (id: RingOptionId) => void;
+  onStepSelection?: (delta: 1 | -1) => void;
   onClose: () => void;
 }
 
 const DEFAULT_BTN_SIZE = 58;
 const MIN_GAP = 12;
-const PAGER_W = 48;
-const PAGER_H = 36;
-const ROTATE_BTN_SIZE = 40;
+const NAV_BTN_W = 36;
+const NAV_BTN_H = 36;
+const NAV_GAP = 6;
+const EXECUTE_BTN_SIZE = 40;
+export const MAX_VISIBLE_RING_ITEMS = 6;
 
 export function getMiddleFocusIndex(count: number): number {
   if (count <= 0) return 0;
@@ -40,6 +40,14 @@ export function rotateRingOptions<T>(items: readonly T[], offset: number): T[] {
   const norm = ((offset % n) + n) % n;
   if (norm === 0) return [...items];
   return items.map((_, i) => items[(i + norm) % n]);
+}
+
+export function getVisibleRingItems(
+  baseItems: readonly RingOptionId[],
+  rotationOffset = 0,
+): RingOptionId[] {
+  if (baseItems.length === 0) return [];
+  return rotateRingOptions(baseItems, rotationOffset).slice(0, MAX_VISIBLE_RING_ITEMS);
 }
 
 function KeyboardGlyph() {
@@ -189,8 +197,8 @@ export function computeRingArcPositions(params: {
   const arcSpanRad = ((Math.abs(endDeg - startDeg) || 90) * Math.PI) / 180;
   const requiredStep = buttonSize + MIN_GAP;
   const minRadiusBySpacing = count > 1 ? ((count - 1) * requiredStep) / arcSpanRad : 116;
-  // Reserve 62px radial clearance so Rotate Focus (beside Orb) and 1/2 pager (above/below Orb) never overlap arc buttons.
-  const minRadiusByOrb = orbDiameter / 2 + buttonSize / 2 + 62;
+  // Reserve 86px radial clearance so Back/Forward and Execute never overlap arc buttons.
+  const minRadiusByOrb = orbDiameter / 2 + buttonSize / 2 + 86;
   const maxHorizRadius =
     side === "right"
       ? orbCenterX - buttonSize / 2 - 8
@@ -233,55 +241,49 @@ export function computeRingControlAnchors(params: {
   viewportW: number;
   viewportH: number;
 }): {
-  pager: { left: number; top: number; width: number; height: number; placement: "above" | "below" };
-  rotate: { left: number; top: number; size: number };
+  back: { left: number; top: number; width: number; height: number };
+  forward: { left: number; top: number; width: number; height: number };
+  execute: { left: number; top: number; size: number };
+  placement: "above" | "below";
 } {
   const { side, orbX, orbY, orbDiameter, viewportW, viewportH } = params;
   const orbCenterY = orbY + orbDiameter / 2;
   const yRatio = viewportH > 0 ? orbCenterY / viewportH : 0.5;
 
-  const pagerLeft = Math.round(
-    Math.min(
-      Math.max(8, orbX + (orbDiameter - PAGER_W) / 2),
-      Math.max(8, viewportW - PAGER_W - 8),
-    ),
-  );
   const belowTop = orbY + orbDiameter + 10;
-  const aboveTop = orbY - PAGER_H - 10;
-  const canPlaceBelow = belowTop + PAGER_H <= viewportH - 12;
+  const aboveTop = orbY - NAV_BTN_H - 10;
+  const canPlaceBelow = belowTop + NAV_BTN_H <= viewportH - 12;
   const canPlaceAbove = aboveTop >= 8;
   const placeAbove = (yRatio > 0.7 && canPlaceAbove) || (!canPlaceBelow && canPlaceAbove);
-  const pagerTop = Math.round(
+  const navTop = Math.round(
     placeAbove
       ? Math.max(8, aboveTop)
-      : Math.min(Math.max(8, belowTop), Math.max(8, viewportH - PAGER_H - 12)),
+      : Math.min(Math.max(8, belowTop), Math.max(8, viewportH - NAV_BTN_H - 12)),
   );
 
-  const rawRotateLeft =
-    side === "right" ? orbX - ROTATE_BTN_SIZE - 10 : orbX + orbDiameter + 10;
-  const rotateLeft = Math.round(
-    Math.min(Math.max(8, rawRotateLeft), Math.max(8, viewportW - ROTATE_BTN_SIZE - 8)),
+  const pairWidth = NAV_BTN_W * 2 + NAV_GAP;
+  const rawPairLeft = side === "right" ? orbX + orbDiameter - pairWidth : orbX;
+  const pairLeft = Math.round(
+    Math.min(Math.max(8, rawPairLeft), Math.max(8, viewportW - pairWidth - 8)),
   );
-  const rotateTop = Math.round(
+
+  const rawExecuteLeft =
+    side === "right" ? orbX - EXECUTE_BTN_SIZE - 10 : orbX + orbDiameter + 10;
+  const executeLeft = Math.round(
+    Math.min(Math.max(8, rawExecuteLeft), Math.max(8, viewportW - EXECUTE_BTN_SIZE - 8)),
+  );
+  const executeTop = Math.round(
     Math.min(
-      Math.max(8, orbCenterY - ROTATE_BTN_SIZE / 2),
-      Math.max(8, viewportH - ROTATE_BTN_SIZE - 12),
+      Math.max(8, orbCenterY - EXECUTE_BTN_SIZE / 2),
+      Math.max(8, viewportH - EXECUTE_BTN_SIZE - 12),
     ),
   );
 
   return {
-    pager: {
-      left: pagerLeft,
-      top: pagerTop,
-      width: PAGER_W,
-      height: PAGER_H,
-      placement: placeAbove ? "above" : "below",
-    },
-    rotate: {
-      left: rotateLeft,
-      top: rotateTop,
-      size: ROTATE_BTN_SIZE,
-    },
+    back: { left: pairLeft, top: navTop, width: NAV_BTN_W, height: NAV_BTN_H },
+    forward: { left: pairLeft + NAV_BTN_W + NAV_GAP, top: navTop, width: NAV_BTN_W, height: NAV_BTN_H },
+    execute: { left: executeLeft, top: executeTop, size: EXECUTE_BTN_SIZE },
+    placement: placeAbove ? "above" : "below",
   };
 }
 
@@ -294,13 +296,11 @@ export default function OrbRemoteRing({
   viewportW,
   viewportH,
   buttonSize = DEFAULT_BTN_SIZE,
-  page,
-  onPageChange,
   rotationOffset = 0,
   includeTypingOption = false,
-  page1Items,
-  page2Items,
+  items,
   onSelectItem,
+  onStepSelection,
   onClose,
 }: Props) {
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -308,21 +308,14 @@ export default function OrbRemoteRing({
 
   if (!open) return null;
 
-  const hasPage2 = page2Items.length > 0;
-  const activePage: 0 | 1 = page === 1 && hasPage2 ? 1 : 0;
-  const baseItems: RingOptionId[] =
-    activePage === 0
-      ? includeTypingOption
-        ? [...page1Items, "__typing__"]
-        : [...page1Items]
-      : [...page2Items];
-  const items = rotateRingOptions(baseItems, rotationOffset);
-  const middleIdx = getMiddleFocusIndex(items.length);
+  const baseItems: RingOptionId[] = includeTypingOption ? [...items, "__typing__"] : [...items];
+  const visibleItems = getVisibleRingItems(baseItems, rotationOffset);
+  const middleIdx = getMiddleFocusIndex(visibleItems.length);
 
   const orbCenterX = orbX + orbDiameter / 2;
   const orbCenterY = orbY + orbDiameter / 2;
   const coords = computeRingArcPositions({
-    count: items.length,
+    count: visibleItems.length,
     side,
     orbCenterX,
     orbCenterY,
@@ -330,14 +323,6 @@ export default function OrbRemoteRing({
     viewportW,
     viewportH,
     buttonSize,
-  });
-  const anchors = computeRingControlAnchors({
-    side,
-    orbX,
-    orbY,
-    orbDiameter,
-    viewportW,
-    viewportH,
   });
 
   function onRingKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
@@ -374,16 +359,16 @@ export default function OrbRemoteRing({
       onPointerUp={(e) => {
         const st = swipeStartRef.current;
         swipeStartRef.current = null;
-        if (!st || !hasPage2) return;
+        if (!st || baseItems.length <= 1 || !onStepSelection) return;
         const dx = e.clientX - st.x;
         const dy = e.clientY - st.y;
         if (Math.hypot(dx, dy) >= 36) {
           e.stopPropagation();
-          onPageChange(activePage === 0 ? 1 : 0);
+          onStepSelection(dx + dy < 0 ? 1 : -1);
         }
       }}
     >
-      {items.map((id, index) => {
+      {visibleItems.map((id, index) => {
         const isTyping = id === "__typing__";
         const label = isTyping ? "Typing" : REMOTE_ITEM_DEFS[id].label;
         const ariaLabel = isTyping ? "Open typing assistant" : REMOTE_ITEM_DEFS[id].ariaLabel;
@@ -409,22 +394,6 @@ export default function OrbRemoteRing({
           </button>
         );
       })}
-
-      {hasPage2 && (
-        <button
-          type="button"
-          className="pg-orb-page-btn clickable"
-          data-pager-placement={anchors.pager.placement}
-          style={{ left: anchors.pager.left, top: anchors.pager.top }}
-          aria-label={activePage === 0 ? "Show ring page 2" : "Show ring page 1"}
-          onClick={(e) => {
-            e.stopPropagation();
-            onPageChange(activePage === 0 ? 1 : 0);
-          }}
-        >
-          {activePage + 1}/2
-        </button>
-      )}
     </div>
   );
 }

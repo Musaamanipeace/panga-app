@@ -205,7 +205,8 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(document.body.querySelector(".pg-orb-compose-bar .pg-orb-keyboard-btn")).not.toBeNull();
   });
 
-  it("integrates Typing Assistant as an Orb option via Rotate Focus and keeps tool strip clear of surrounding ring", async () => {
+  it("steps Typing Assistant into green focus via Forward/Back and executes green-focused ring and typing actions via Execute button", async () => {
+    const onSaveSpy = vi.fn();
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -225,38 +226,67 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
 
     const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Compose field"]')!;
     await act(async () => {
-      publishComposeTarget(input, "Compose field");
+      publishComposeTarget(input, "Compose field", { onSave: onSaveSpy });
     });
 
     // Collapsed state shows Keyboard icon button, not expanded toolbar
     expect(document.body.querySelector(".pg-orb-compose-bar .pg-orb-keyboard-btn")).not.toBeNull();
     expect(document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
 
-    // Open Orb Ring -> Typing option appears as compact Keyboard icon button
+    // Open Orb Ring -> Typing option appears as compact Keyboard icon button when stepped into view
     const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
       orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
     });
-    expect(document.body.querySelector('button[aria-label="Open typing assistant"]')).not.toBeNull();
 
-    // Rotate Focus until Typing Assistant lands in middle focus and expands
-    const rotateBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-rotate"]')!;
-    for (let i = 0; i < 4; i++) {
-      if (document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')) break;
+    // Back/Forward steps Typing Assistant into green focus without auto-launching it
+    const backBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-back"]')!;
+    const forwardBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!;
+    for (let i = 0; i < 12; i++) {
+      if (document.body.querySelector('button[aria-label="Open typing assistant"][data-middle-focus="true"]')) break;
       await act(async () => {
-        rotateBtn.click();
+        backBtn.click();
       });
     }
+    expect(document.body.querySelector('button[aria-label="Open typing assistant"][data-middle-focus="true"]')).not.toBeNull();
+    expect(document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
+
+    // Clicking green Execute launches the green-focused Typing Assistant option
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+    });
     const assistantToolbar = document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')!;
     expect(assistantToolbar).not.toBeNull();
 
-    // Rotating away from Typing Assistant collapses it back to Keyboard icon and opens the ring cleanly
+    // Inside Typing Assistant, Forward/Back step Mic/Type/Save/Close into green middle focus, and Execute fires it
+    for (let i = 0; i < 4; i++) {
+      const focused = assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim();
+      if (focused === "Save") break;
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
+    expect(assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim()).toBe("Save");
     await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-rotate"]')!.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+    });
+    expect(onSaveSpy).toHaveBeenCalledTimes(1);
+
+    // Step Back or Forward until Close is in green focus -> Execute closes Typing Assistant cleanly back to compact Keyboard icon
+    for (let i = 0; i < 4; i++) {
+      const focused = assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim();
+      if (focused === "Close") break;
+      await act(async () => {
+        forwardBtn.click();
+      });
+    }
+    expect(assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim()).toBe("Close");
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     expect(document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
-    expect(document.body.querySelector('[aria-label="Orb remote"]')).not.toBeNull();
+    expect(document.body.querySelector(".pg-orb-compose-bar .pg-orb-keyboard-btn")).not.toBeNull();
   });
 
   it("arranges Go to as Home -> collapsible Workspaces (+N collapsed count & drill-down) -> collapsible Tabs -> Settings -> Customize Orb", async () => {
@@ -444,30 +474,29 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     const footerClose = [...host.querySelectorAll(".panel-foot-row button")];
     expect(footerClose).toHaveLength(0);
 
-    // Drag Chat from Page 1 into Page 2 using pointer events
-    const p1Container = host.querySelector<HTMLElement>('[data-drop-container="page1"]')!;
-    const p2Container = host.querySelector<HTMLElement>('[data-drop-container="page2"]')!;
-    p1Container.getBoundingClientRect = () =>
-      ({ left: 10, top: 10, right: 300, bottom: 250, width: 290, height: 240, x: 10, y: 10, toJSON: () => ({}) });
-    p2Container.getBoundingClientRect = () =>
-      ({ left: 10, top: 280, right: 300, bottom: 500, width: 290, height: 220, x: 10, y: 280, toJSON: () => ({}) });
-    for (const slot of p2Container.querySelectorAll<HTMLElement>("[data-drop-slot]")) {
+    // Drag Chat down to the end of the unified ring list using pointer events
+    const ringContainer = host.querySelector<HTMLElement>('[data-drop-container="ring"]')!;
+    ringContainer.getBoundingClientRect = () =>
+      ({ left: 10, top: 10, right: 300, bottom: 520, width: 290, height: 510, x: 10, y: 10, toJSON: () => ({}) });
+    const slots = [...ringContainer.querySelectorAll<HTMLElement>("[data-drop-slot]")];
+    slots.forEach((slot, idx) => {
+      const top = 20 + idx * 45;
       slot.getBoundingClientRect = () =>
-        ({ left: 16, top: 360, right: 290, bottom: 410, width: 274, height: 50, x: 16, y: 360, toJSON: () => ({}) });
-    }
+        ({ left: 16, top, right: 290, bottom: top + 40, width: 274, height: 40, x: 16, y: top, toJSON: () => ({}) });
+    });
 
-    const dragChatHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat on Page 1"]')!;
+    const dragChatHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat"]')!;
     await act(async () => {
       dragChatHandle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 30, clientY: 30 }));
     });
     await act(async () => {
-      window.dispatchEvent(createPointerEvent("pointermove", { clientX: 40, clientY: 300 }));
+      window.dispatchEvent(createPointerEvent("pointermove", { clientX: 40, clientY: 480 }));
     });
     await act(async () => {
-      window.dispatchEvent(createPointerEvent("pointerup", { clientX: 40, clientY: 300 }));
+      window.dispatchEvent(createPointerEvent("pointerup", { clientX: 40, clientY: 480 }));
     });
-    expect(getOrbPrefs().remotePage2Items[0]).toBe("chat");
-    expect(getOrbPrefs().remoteItems).not.toContain("chat");
+    expect(getOrbPrefs().remoteItems[getOrbPrefs().remoteItems.length - 1]).toBe("chat");
+    expect(getOrbPrefs().remoteItems[0]).not.toBe("chat");
 
     // Open Orb This screen on /customize -> sees Customize actions & expandable Sample Drawer
     const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
@@ -492,13 +521,12 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     });
     expect(dummyToggleSpy).toHaveBeenCalledTimes(1);
 
-    // Bottom Close button closes This screen sheet
-    const bottomClose = [...sheet.querySelectorAll<HTMLButtonElement>("footer button")].find(
-      (b) => b.textContent?.trim() === "Close"
-    )!;
-    expect(bottomClose).not.toBeNull();
+    // Bottom footer shows Back button (no Close button), and backdrop tap dismisses the sheet
+    const bottomBtns = [...sheet.querySelectorAll<HTMLButtonElement>("footer button")];
+    expect(bottomBtns).toHaveLength(1);
+    expect(bottomBtns[0].textContent?.trim()).toBe("← Back");
     await act(async () => {
-      bottomClose.click();
+      document.body.querySelector<HTMLElement>(".pg-orb-sheet-backdrop")!.click();
     });
     expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
   });

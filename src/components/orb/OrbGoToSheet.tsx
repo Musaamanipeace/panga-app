@@ -651,25 +651,17 @@ export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
     >
       <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
-          {onBack && (
+          <h2>Go to</h2>
+          {!onBack && (
             <button
               type="button"
-              className="orb-sheet-back btn-secondary btn-small clickable"
-              aria-label="Back to Orb remote"
-              onClick={handleBack}
+              className="modal-close-x clickable"
+              aria-label="Close Go to"
+              onClick={onClose}
             >
-              ← Back
+              ×
             </button>
           )}
-          <h2>Go to</h2>
-          <button
-            type="button"
-            className="modal-close-x clickable"
-            aria-label="Close Go to"
-            onClick={onClose}
-          >
-            ×
-          </button>
         </header>
         {inRouter ? (
           <GoToRouterBridge
@@ -695,9 +687,20 @@ export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
           />
         )}
         <footer className="pg-orb-sheet-footer">
-          <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
-            Close
-          </button>
+          {onBack ? (
+            <button
+              type="button"
+              className="orb-sheet-back btn-secondary btn-small clickable"
+              aria-label="Back to Orb remote"
+              onClick={handleBack}
+            >
+              ← Back
+            </button>
+          ) : (
+            <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+              Close
+            </button>
+          )}
         </footer>
       </div>
     </div>

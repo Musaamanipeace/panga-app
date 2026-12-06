@@ -316,7 +316,11 @@ describe("Phase 7 polish, responsive phones (360/390/430), keyboard focus & dead
     expect(indexCss).not.toContain(".assistant-tabs");
     expect(indexCss).not.toContain(".approval-box");
     expect(pangaCss).not.toContain(".ai-panel");
-    expect(pangaCss).toContain(':root[data-theme="dark"] .pg-orb-ring-icon');
+    expect(pangaCss).not.toContain(".pg-orb-page-btn");
+    expect(pangaCss).not.toContain(".pg-orb-rotate-btn");
+    expect(pangaCss).toContain("--color-orb-focus");
+    expect(pangaCss).toContain(".pg-orb-nav-btn");
+    expect(pangaCss).toContain(".pg-orb-execute-btn");
     expect(pangaCss).toContain(".thought-word-token");
     expect(pangaCss).toContain(".pg-orb-sheet-backdrop");
   });
