@@ -26,7 +26,8 @@ import {
   updateReminderFolder,
   type ReminderFolder,
 } from "../../data/reminderFolders";
-import { listWorkspaces } from "../../data/workspaces";
+import { getActiveWorkspaceId, listWorkspaces } from "../../data/workspaces";
+import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
 import {
   confirmAction,
   confirmDelete,
@@ -818,6 +819,13 @@ export default function HomeRemindersTab({
           {r.notes && <div className="rem-row-notes">{r.notes}</div>}
         </div>
         <div className="rem-row-actions">
+          <MoveToWorkspaceButton
+            kind="reminder"
+            id={r.id}
+            itemLabel={r.message}
+            sourceWorkspaceId={r.workspaceId ?? getActiveWorkspaceId()}
+            onMoved={() => reload()}
+          />
           <button
             type="button"
             className="btn-secondary btn-small clickable"

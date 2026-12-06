@@ -1,0 +1,337 @@
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
+import {
+  loadReferenceIndex,
+  sanitizeExternalHttpUrl,
+  type IndexedEntity,
+  type ReferenceEntityType,
+  type ReferenceIndex,
+} from "../data/referenceRoutes";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+
+interface Props {
+  open: boolean;
+  initialLabel?: string;
+  onClose: () => void;
+  onInsert: (tokenText: string) => void;
+}
+
+const TYPE_FILTERS: Array<{ id: "all" | ReferenceEntityType; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "task_list", label: "Task lists" },
+  { id: "list", label: "Lists" },
+  { id: "task", label: "Tasks" },
+  { id: "note", label: "Notes" },
+  { id: "link", label: "Links" },
+  { id: "reminder", label: "Reminders" },
+  { id: "media", label: "Media" },
+  { id: "thought", label: "Thoughts" },
+];
+
+const TYPE_LABELS: Record<ReferenceEntityType, string> = {
+  task_list: "Task list",
+  list: "List",
+  task: "Task",
+  note: "Note",
+  link: "Link",
+  reminder: "Reminder",
+  media: "Media",
+  thought: "Thought",
+  workspace: "Workspace",
+  folder: "Folder",
+};
+
+function sanitizeRefLabel(raw: string): string {
+  return raw.replace(/[\]|]/g, " ").replace(/\s+/g, " ").trim();
+}
+
+export default function ResourceLinkPickerModal({
+  open,
+  initialLabel = "",
+  onClose,
+  onInsert,
+}: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
+  const [mode, setMode] = useState<"resource" | "url">("resource");
+  const [index, setIndex] = useState<ReferenceIndex | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [query, setQuery] = useState("");
+  const [typeFilter, setTypeFilter] = useState<"all" | ReferenceEntityType>("all");
+  const [labelDraft, setLabelDraft] = useState(initialLabel);
+  const [urlDraft, setUrlDraft] = useState("");
+  const [selectedEntity, setSelectedEntity] = useState<IndexedEntity | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setMode("resource");
+    setQuery("");
+    setTypeFilter("all");
+    setLabelDraft(initialLabel.trim());
+    setUrlDraft("");
+    setSelectedEntity(null);
+    setError(null);
+    setLoading(true);
+    let cancelled = false;
+    void loadReferenceIndex()
+      .then((res) => {
+        if (!cancelled) setIndex(res);
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, initialLabel]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [open, onClose]);
+
+  const filteredEntities = useMemo(() => {
+    if (!index) return [];
+    const q = query.trim().toLowerCase();
+    return index.entities
+      .filter((e) => {
+        if (e.type === "folder" || e.type === "workspace") return false;
+        if (typeFilter !== "all" && e.type !== typeFilter) return false;
+        if (!q) return true;
+        return (
+          e.label.toLowerCase().includes(q) ||
+          e.workspaceName.toLowerCase().includes(q) ||
+          TYPE_LABELS[e.type].toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 80);
+  }, [index, query, typeFilter]);
+
+  if (!open) return null;
+
+  function insertEntity(entity: IndexedEntity, overrideLabel?: string) {
+    const cleanLabel = sanitizeRefLabel(overrideLabel ?? (labelDraft.trim() || entity.label));
+    const token = cleanLabel
+      ? `[[ref:${entity.type}:${entity.id}|${cleanLabel}]]`
+      : `[[ref:${entity.type}:${entity.id}]]`;
+    onInsert(token);
+  }
+
+  function handleConfirmResource() {
+    if (!selectedEntity) {
+      setError("Pick a resource from the list above.");
+      return;
+    }
+    insertEntity(selectedEntity);
+  }
+
+  function handleConfirmUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const trimmed = urlDraft.trim();
+    const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : trimmed ? `https://${trimmed}` : "";
+    const safeUrl = sanitizeExternalHttpUrl(withProtocol);
+    if (!safeUrl) {
+      setError("Enter a valid http:// or https:// URL.");
+      return;
+    }
+    const cleanLabel = (labelDraft.trim() || safeUrl).replace(/[[\]]/g, "");
+    onInsert(`[${cleanLabel}](${safeUrl})`);
+  }
+
+  const modalNode = (
+    <div
+      className="modal-backdrop ref-picker-backdrop"
+      role="presentation"
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        className="modal ref-picker-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Insert hypertext link"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <header className="modal-header">
+          <span>Insert link</span>
+          <button
+            type="button"
+            className="modal-close-x clickable"
+            aria-label="Close insert link"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </header>
+
+        <div className="modal-body ref-picker-body">
+          <div className="ref-picker-mode-row" role="tablist" aria-label="Link type">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "resource"}
+              className={`rem-view-tab clickable${mode === "resource" ? " rem-view-tab-active" : ""}`}
+              onClick={() => {
+                setMode("resource");
+                setError(null);
+              }}
+            >
+              Panga resource
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "url"}
+              className={`rem-view-tab clickable${mode === "url" ? " rem-view-tab-active" : ""}`}
+              onClick={() => {
+                setMode("url");
+                setError(null);
+              }}
+            >
+              Web URL
+            </button>
+          </div>
+
+          <div className="ref-picker-field">
+            <label htmlFor="ref-picker-label">Display text</label>
+            <input
+              id="ref-picker-label"
+              type="text"
+              value={labelDraft}
+              onChange={(e) => setLabelDraft(e.target.value)}
+              placeholder="Word or phrase to link (defaults to item name)"
+              {...spellInput}
+            />
+          </div>
+
+          {mode === "resource" ? (
+            <>
+              <div className="ref-picker-field">
+                <label htmlFor="ref-picker-search">Find item across all workspaces</label>
+                <input
+                  id="ref-picker-search"
+                  autoFocus
+                  type="search"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Search lists, tasks, notes, reminders, links, thoughts…"
+                  {...spellInput}
+                />
+              </div>
+
+              <div className="ref-picker-chips" role="group" aria-label="Filter resource type">
+                {TYPE_FILTERS.map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    aria-pressed={typeFilter === f.id}
+                    className={`chip-small clickable${typeFilter === f.id ? " chip-active" : ""}`}
+                    onClick={() => setTypeFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="ref-picker-results" role="listbox" aria-label="Panga resources">
+                {loading && <p className="tl-empty">Loading resources across workspaces…</p>}
+                {!loading && filteredEntities.length === 0 && (
+                  <p className="tl-empty">No matching resources found.</p>
+                )}
+                {!loading &&
+                  filteredEntities.map((ent) => {
+                    const isSelected =
+                      selectedEntity?.id === ent.id && selectedEntity.type === ent.type;
+                    return (
+                      <button
+                        key={`${ent.type}:${ent.id}:${ent.workspaceId ?? ""}`}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`ref-picker-item clickable${isSelected ? " ref-picker-item-active" : ""}`}
+                        onClick={() => {
+                          const prevAuto = selectedEntity?.label ?? "";
+                          setSelectedEntity(ent);
+                          setError(null);
+                          if (!initialLabel.trim() && (!labelDraft.trim() || labelDraft.trim() === prevAuto)) {
+                            setLabelDraft(ent.label);
+                          }
+                        }}
+                        onDoubleClick={() => insertEntity(ent)}
+                      >
+                        <span className="ref-picker-item-title">{ent.label}</span>
+                        <span className="ref-picker-item-meta">
+                          {ent.workspaceName} · {TYPE_LABELS[ent.type]}
+                        </span>
+                      </button>
+                    );
+                  })}
+              </div>
+
+              {error && <p className="form-error" role="alert">{error}</p>}
+
+              <div className="panel-foot-row">
+                <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary btn-small clickable"
+                  disabled={!selectedEntity}
+                  onClick={handleConfirmResource}
+                >
+                  Insert link
+                </button>
+              </div>
+            </>
+          ) : (
+            <form className="ref-picker-url-form" onSubmit={handleConfirmUrl}>
+              <div className="ref-picker-field">
+                <label htmlFor="ref-picker-url">URL</label>
+                <input
+                  id="ref-picker-url"
+                  autoFocus
+                  type="text"
+                  value={urlDraft}
+                  onChange={(e) => {
+                    setUrlDraft(e.target.value);
+                    setError(null);
+                  }}
+                  placeholder="https://example.com"
+                />
+              </div>
+
+              {error && <p className="form-error" role="alert">{error}</p>}
+
+              <div className="panel-foot-row">
+                <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary btn-small clickable"
+                  disabled={!urlDraft.trim()}
+                >
+                  Insert URL
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
+}

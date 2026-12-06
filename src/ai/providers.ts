@@ -168,7 +168,17 @@ export async function fetchAvailableModels(
       url = `${cfg.listModelsUrl}?key=${encodeURIComponent(apiKey)}`;
     }
 
-    const res = await fetch(url, { headers });
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    const timer = ctrl && typeof setTimeout === "function" ? setTimeout(() => ctrl.abort(), 10_000) : null;
+    let res: Response;
+    try {
+      res = await fetch(url, {
+        headers,
+        ...(ctrl ? { signal: ctrl.signal } : {}),
+      });
+    } finally {
+      if (timer !== null) clearTimeout(timer);
+    }
     if (!res.ok) {
       throw new Error(`Failed to list models: ${res.status} ${await res.text()}`);
     }
@@ -222,20 +232,88 @@ export function filterFreeModels(models: AIModelInfo[]): AIModelInfo[] {
 
 const DEFAULT_CHAT_MODELS: Record<AIProviderId, string> = {
   openrouter: "openrouter/free",
-  gemini: "gemini-2.5-flash",
-  groq: "llama-3.3-70b-versatile",
+  gemini: "gemini-3.1-flash-lite",
+  groq: "llama-3.1-8b-instant",
   openai: "gpt-4o-mini",
-  anthropic: "claude-sonnet-4-5",
+  anthropic: "claude-haiku-4-5",
   xai: "grok-3-mini",
 };
+
+const GEMINI_FAST_PRESETS = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+
+const RESOLVED_MODEL_LS_PREFIX = "panga.ai.resolved_model.";
+const RESOLVED_MODEL_TTL_MS = 12 * 60 * 60 * 1000;
 
 const resolvedModelCache = new Map<string, string>();
 const failedAutoModels = new Map<string, Set<string>>();
 
+function hashCacheKey(raw: string): string {
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function getPersistedResolvedModel(cacheKey: string): string | null {
+  try {
+    if (typeof localStorage === "undefined") return null;
+    const raw = localStorage.getItem(`${RESOLVED_MODEL_LS_PREFIX}${hashCacheKey(cacheKey)}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { model?: string; ts?: number };
+    if (!parsed.model || typeof parsed.ts !== "number") return null;
+    if (Date.now() - parsed.ts > RESOLVED_MODEL_TTL_MS) return null;
+    return parsed.model;
+  } catch {
+    return null;
+  }
+}
+
+function setPersistedResolvedModel(cacheKey: string, model: string): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    localStorage.setItem(
+      `${RESOLVED_MODEL_LS_PREFIX}${hashCacheKey(cacheKey)}`,
+      JSON.stringify({ model, ts: Date.now() })
+    );
+  } catch {
+    /* ignore storage quota errors */
+  }
+}
+
+function clearPersistedResolvedModel(cacheKey?: string): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    if (cacheKey) {
+      localStorage.removeItem(`${RESOLVED_MODEL_LS_PREFIX}${hashCacheKey(cacheKey)}`);
+      return;
+    }
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(RESOLVED_MODEL_LS_PREFIX)) {
+        localStorage.removeItem(k);
+      }
+    }
+  } catch {
+    /* ignore storage errors */
+  }
+}
+
 const NON_CHAT_MODEL_RE =
   /embed|whisper|audio|tts|image|vision|toolcall|tool-call|function-call|guard|safeguard|moderation|rerank|scaledown/i;
+const SLOW_REASONING_MODEL_RE = /thinking|reason|r1|qwq|deepthink|405b|235b|671b/i;
+const FAST_CHAT_MODEL_RE = /flash|lite|mini|instant|nano|fast|8b|7b|4b|3b|9b|small/i;
 const PREFERRED_OPENROUTER_CHAT_RE =
-  /^(openrouter\/free|meta-llama\/|google\/gemini|qwen\/|mistralai\/|deepseek\/|google\/gemma|openai\/gpt-oss)/i;
+  /^(openrouter\/free|google\/gemini|meta-llama\/|qwen\/|mistralai\/|deepseek\/|google\/gemma|openai\/gpt-oss)/i;
+
+function scoreOpenRouterCandidate(m: AIModelInfo): number {
+  let score = 0;
+  if (PREFERRED_OPENROUTER_CHAT_RE.test(m.id)) score += 10;
+  if (FAST_CHAT_MODEL_RE.test(m.id) || FAST_CHAT_MODEL_RE.test(m.name)) score += 20;
+  if (SLOW_REASONING_MODEL_RE.test(m.id) || SLOW_REASONING_MODEL_RE.test(m.name)) score -= 20;
+  return score;
+}
 
 function pickOpenRouterChatModel(
   models: AIModelInfo[],
@@ -250,8 +328,16 @@ function pickOpenRouterChatModel(
   if (candidates.length === 0) return null;
   const autoRouter = candidates.find((m) => m.id === "openrouter/free");
   if (autoRouter) return autoRouter.id;
-  const preferred = candidates.find((m) => PREFERRED_OPENROUTER_CHAT_RE.test(m.id));
-  return (preferred ?? candidates[0]).id;
+  let best = candidates[0];
+  let bestScore = scoreOpenRouterCandidate(best);
+  for (let i = 1; i < candidates.length; i++) {
+    const score = scoreOpenRouterCandidate(candidates[i]);
+    if (score > bestScore) {
+      best = candidates[i];
+      bestScore = score;
+    }
+  }
+  return best.id;
 }
 
 export function markAutoModelFailed(
@@ -263,6 +349,9 @@ export function markAutoModelFailed(
   if (resolvedModelCache.get(cacheKey) === modelId) {
     resolvedModelCache.delete(cacheKey);
   }
+  if (getPersistedResolvedModel(cacheKey) === modelId) {
+    clearPersistedResolvedModel(cacheKey);
+  }
   let set = failedAutoModels.get(cacheKey);
   if (!set) {
     set = new Set<string>();
@@ -272,17 +361,20 @@ export function markAutoModelFailed(
 }
 
 /**
- * Pick a sensible chat model automatically when the user only provides an API key.
- * Free-tier providers try live model discovery first and fall back cleanly.
+ * Pick a low-latency chat model automatically when the user only provides an API key.
+ * Uses persisted fast defaults immediately to avoid catalog preflight delays, with live fallback on retry.
  */
 export async function resolveDefaultModel(
   providerId: AIProviderId,
   apiKey: string
 ): Promise<string> {
   const cacheKey = `${providerId}:${apiKey}`;
-  const cached = resolvedModelCache.get(cacheKey);
   const failed = failedAutoModels.get(cacheKey) ?? new Set<string>();
-  if (cached && !failed.has(cached)) return cached;
+  const cached = resolvedModelCache.get(cacheKey) ?? getPersistedResolvedModel(cacheKey);
+  if (cached && !failed.has(cached)) {
+    resolvedModelCache.set(cacheKey, cached);
+    return cached;
+  }
 
   let chosen = DEFAULT_CHAT_MODELS[providerId];
 
@@ -291,26 +383,38 @@ export async function resolveDefaultModel(
     const picked = pickOpenRouterChatModel(models, failed);
     if (picked) chosen = picked;
   } else if (providerId === "gemini") {
-    const models = await fetchAvailableModels(providerId, apiKey);
-    const available = models.filter((m) => !failed.has(m.id));
-    const flashCandidate =
-      available.find((m) => /^gemini-.*flash/i.test(m.id) && !/tts|image/i.test(m.id)) ??
-      available.find((m) => /^gemini-/i.test(m.id) && !/embed|tts|image/i.test(m.id)) ??
-      available[0];
-    if (flashCandidate) chosen = flashCandidate.id;
+    const preset = GEMINI_FAST_PRESETS.find((id) => !failed.has(id));
+    if (preset) {
+      chosen = preset;
+    } else {
+      const models = await fetchAvailableModels(providerId, apiKey);
+      const available = models.filter((m) => !failed.has(m.id));
+      const flashCandidate =
+        available.find((m) => /^gemini-.*flash-lite/i.test(m.id) && !/tts|image/i.test(m.id)) ??
+        available.find((m) => /^gemini-.*(flash|hydrogen)/i.test(m.id) && !/tts|image/i.test(m.id)) ??
+        available.find((m) => /^gemini-/i.test(m.id) && !/embed|tts|image/i.test(m.id)) ??
+        available[0];
+      if (flashCandidate) chosen = flashCandidate.id;
+    }
   } else if (providerId === "groq") {
     const models = await fetchAvailableModels(providerId, apiKey);
     const chatModels = models.filter((m) => !failed.has(m.id) && !/whisper|tts|guard/i.test(m.id));
     const preferred =
-      chatModels.find((m) => /llama/i.test(m.id)) ?? chatModels[0];
+      chatModels.find((m) => /8b-instant/i.test(m.id)) ??
+      chatModels.find((m) => /llama/i.test(m.id)) ??
+      chatModels[0];
     if (preferred) chosen = preferred.id;
   }
 
   resolvedModelCache.set(cacheKey, chosen);
+  setPersistedResolvedModel(cacheKey, chosen);
   return chosen;
 }
 
-export function clearResolvedModelCache(): void {
+export function clearResolvedModelCache(options?: { keepPersisted?: boolean }): void {
   resolvedModelCache.clear();
   failedAutoModels.clear();
+  if (!options?.keepPersisted) {
+    clearPersistedResolvedModel();
+  }
 }

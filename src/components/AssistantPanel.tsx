@@ -15,11 +15,18 @@ export default function AssistantPanel({ suppressFab = false }: Props) {
   useEffect(() => {
     const onOpenAssistant = () => setOpen(true);
     const onToggleAssistant = () => setOpen((v) => !v);
+    const onCloseOverlays = (e: Event) => {
+      const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+      if (except === "assistant" || except === "chat" || except === "this_screen") return;
+      setOpen(false);
+    };
     window.addEventListener("panga-open-assistant", onOpenAssistant);
     window.addEventListener("panga-toggle-assistant", onToggleAssistant);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
     return () => {
       window.removeEventListener("panga-open-assistant", onOpenAssistant);
       window.removeEventListener("panga-toggle-assistant", onToggleAssistant);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
     };
   }, []);
 

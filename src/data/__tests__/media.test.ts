@@ -140,4 +140,27 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     const count = await db.mediaBlobs.count();
     expect(count).toBe(MAX_CACHED_MEDIA_BLOBS);
   });
+
+  it("supports mobile HEIC/3GPP media types and recovers from IndexedDB DataCloneError using Uint8Array bytes", async () => {
+    expect(inferMediaKind({ type: "image/heic", name: "IMG_1024.HEIC" })).toBe("image");
+    expect(inferMediaKind({ type: "", name: "camera-roll.heif" })).toBe("image");
+    expect(inferMediaKind({ type: "audio/mp4", name: "Voice 001.m4a" })).toBe("audio");
+    expect(inferMediaKind({ type: "", name: "memo.3gp" })).toBe("audio");
+
+    const putSpy = vi
+      .spyOn(db.mediaBlobs, "put")
+      .mockRejectedValueOnce(new DOMException("The object could not be cloned.", "DataCloneError"));
+
+    const bytes = new Uint8Array([10, 20, 30, 40]);
+    const file = new File([bytes], "photo.heic", { type: "image/heic" });
+    const item = await createMediaFromFile(file);
+
+    expect(putSpy).toHaveBeenCalled();
+    const cachedRow = await db.mediaBlobs.get(item.id);
+    expect(cachedRow).toBeDefined();
+    expect(cachedRow!.bytes).toBeDefined();
+    const restored = await getCachedMediaBlob(item.id);
+    expect(restored).not.toBeNull();
+    expect(restored!.size).toBe(4);
+  });
 });

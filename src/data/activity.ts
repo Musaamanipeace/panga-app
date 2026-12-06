@@ -17,7 +17,10 @@ export type ActivityEntityType =
   | "note"
   | "noteFolder"
   | "reminder"
-  | "reminderFolder";
+  | "reminderFolder"
+  | "thought"
+  | "clip"
+  | "media";
 
 export type ActivityAction = "created" | "updated" | "deleted" | "status_changed";
 

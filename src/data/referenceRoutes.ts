@@ -134,6 +134,8 @@ function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
       return "Reminders";
     case "media":
       return "Media";
+    case "thought":
+      return "Task lists";
     default:
       return "Task lists";
   }
@@ -350,6 +352,20 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         targetTab: "Media",
       });
     }
+
+    for (const th of tables.thoughts) {
+      const firstLine = th.text.trim().split("\n")[0]?.trim() ?? "";
+      if (!firstLine) continue;
+      push({
+        id: th.id,
+        type: "thought",
+        label: firstLine.slice(0, 80),
+        workspaceId: workspace.id,
+        workspaceName: label,
+        targetTab: "Task lists",
+        secondaryText: th.text,
+      });
+    }
   }
 
   for (const r of allReminders.filter(isReminderOpen)) {
@@ -398,6 +414,7 @@ function entityToTarget(entity: IndexedEntity): ReferenceRouteTarget {
   if (entity.type === "media") base.mediaId = entity.id;
   if (entity.type === "task_list" || entity.type === "list") base.listId = entity.id;
   if (entity.type === "folder") base.folderId = entity.id;
+  if (entity.type === "thought") base.action = "open_thoughts";
   return base;
 }
 
@@ -552,6 +569,17 @@ export function resolveReferenceTargetFromIndex(
     folderId: hint.folderId ?? null,
     listId: hint.listId ?? null,
   };
+}
+
+export async function resolveExplicitTargetOnDemand(
+  target: ReferenceRouteTarget
+): Promise<ReferenceRouteTarget> {
+  if (!target.missingItemLabel || !target.itemId || !target.itemType) {
+    return target;
+  }
+  const idx = await loadReferenceIndex();
+  const matched = idx.byKey.get(entityKey(target.itemType, target.itemId));
+  return matched ? entityToTarget(matched) : target;
 }
 
 export async function navigateToReference(
@@ -733,6 +761,114 @@ export function extractReferenceSegments(
   }
   if (cursor < text.length) {
     out.push({ kind: "text", text: text.slice(cursor) });
+  }
+  return out;
+}
+
+export type ExplicitHypertextSegment =
+  | { kind: "text"; text: string; start: number; end: number }
+  | { kind: "ref"; label: string; target: ReferenceRouteTarget; start: number; end: number }
+  | { kind: "url"; label: string; url: string; start: number; end: number };
+
+export function sanitizeExternalHttpUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {
+    /* invalid url */
+  }
+  return null;
+}
+
+/**
+ * Splits text into plain text spans and ONLY explicit hypertext links:
+ * `[[ref:type:id|Label]]` / `[[ref:type:id]]` and Markdown `[Label](https://...)`.
+ * Exact character offsets are preserved so inline word click-to-edit still aligns.
+ */
+export function extractExplicitHypertextSegments(
+  text: string,
+  index: ReferenceIndex | null | undefined
+): ExplicitHypertextSegment[] {
+  if (!text) return [];
+  const matches: Array<
+    | { kind: "ref"; start: number; end: number; label: string; target: ReferenceRouteTarget }
+    | { kind: "url"; start: number; end: number; label: string; url: string }
+  > = [];
+
+  const refRe = /\[\[ref:([a-z_]+):([^|\]]+)(?:\|([^\]]+))?\]\]/gi;
+  let rm: RegExpExecArray | null;
+  while ((rm = refRe.exec(text)) !== null) {
+    const rawType = rm[1].toLowerCase() as ReferenceEntityType;
+    const rawId = rm[2].trim();
+    const explicitLabel = rm[3]?.trim();
+    const matched = index?.byKey.get(entityKey(rawType, rawId));
+    let target: ReferenceRouteTarget;
+    if (matched) {
+      target = entityToTarget(matched);
+    } else if (rawType === "workspace") {
+      const ws = index?.workspaces.find((w) => w.id === rawId);
+      target = ws
+        ? { workspaceId: ws.id, workspaceName: ws.label, targetTab: "Task lists", listId: ws.firstOpenListId }
+        : { workspaceId: rawId, targetTab: "Task lists" };
+    } else if (rawType === "thought") {
+      target = { action: "open_thoughts", itemId: rawId, itemType: "thought" };
+    } else {
+      target = {
+        targetTab: inferTabFromType(rawType),
+        itemId: rawId,
+        itemType: rawType,
+        missingItemLabel: explicitLabel || rawId,
+      };
+    }
+    matches.push({
+      kind: "ref",
+      start: rm.index,
+      end: refRe.lastIndex,
+      label: explicitLabel || matched?.label || rawId,
+      target,
+    });
+  }
+
+  const mdLinkRe = /\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi;
+  let lm: RegExpExecArray | null;
+  while ((lm = mdLinkRe.exec(text)) !== null) {
+    const safeUrl = sanitizeExternalHttpUrl(lm[2]);
+    if (!safeUrl) continue;
+    matches.push({
+      kind: "url",
+      start: lm.index,
+      end: mdLinkRe.lastIndex,
+      label: lm[1].trim() || safeUrl,
+      url: safeUrl,
+    });
+  }
+
+  if (matches.length === 0) {
+    return [{ kind: "text", text, start: 0, end: text.length }];
+  }
+
+  matches.sort((a, b) => a.start - b.start);
+  const chosen: typeof matches = [];
+  for (const m of matches) {
+    if (chosen.some((c) => m.start < c.end && m.end > c.start)) continue;
+    chosen.push(m);
+  }
+
+  const out: ExplicitHypertextSegment[] = [];
+  let cursor = 0;
+  for (const m of chosen) {
+    if (m.start > cursor) {
+      out.push({ kind: "text", text: text.slice(cursor, m.start), start: cursor, end: m.start });
+    }
+    out.push(m);
+    cursor = m.end;
+  }
+  if (cursor < text.length) {
+    out.push({ kind: "text", text: text.slice(cursor), start: cursor, end: text.length });
   }
   return out;
 }

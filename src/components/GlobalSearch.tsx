@@ -99,7 +99,9 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Pro
       if (detail?.domain !== "search" || !detail.action) return;
       contextActionRef.current(detail.action);
     };
-    const onCloseOverlays = () => {
+    const onCloseOverlays = (e: Event) => {
+      const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+      if (except === "search" || except === "this_screen") return;
       if (open) setOpen(false);
     };
     window.addEventListener("panga-context-action", onContextAction);
@@ -138,7 +140,12 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Pro
         className="global-search-trigger clickable"
         data-tip="Search across all workspaces"
         data-tip-pos="bottom"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          if (!open) {
+            window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "search" } }));
+          }
+          setOpen(true);
+        }}
       >
         <span>Search</span>
         <kbd>Ctrl+K</kbd>

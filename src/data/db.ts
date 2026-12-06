@@ -471,7 +471,7 @@ export interface MediaBlobCache {
   id: string;
   mimeType: string;
   size: number;
-  blob: Blob;
+  blob?: Blob;
   bytes?: Uint8Array;
   updatedAt: number;
 }

@@ -24,6 +24,7 @@ import {
 } from "../../data/taskLists";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
+import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
 import { CopyButton, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
@@ -596,6 +597,13 @@ export default function TaskListsHome({
                                   <span className="tl-task-due">{new Date(t.dueDate).toLocaleDateString()}</span>
                                 )}
                                 <span className="tl-task-actions">
+                                  <MoveToWorkspaceButton
+                                    kind="task"
+                                    id={t.id}
+                                    itemLabel={t.title}
+                                    sourceWorkspaceId={g.workspaceId}
+                                    onMoved={() => reload()}
+                                  />
                                   <button
                                     type="button"
                                     className="btn-secondary btn-small clickable"
@@ -681,6 +689,20 @@ export default function TaskListsHome({
                   }
                   tooltip="Copy task list"
                   title={`Copy ${selectedList.title}`}
+                />
+                <MoveToWorkspaceButton
+                  kind="taskList"
+                  id={selectedList.id}
+                  itemLabel={selectedList.title}
+                  sourceWorkspaceId={selectedGroup.workspaceId}
+                  onMoved={async (targetWsId) => {
+                    await reload();
+                    if (godMode) {
+                      setSel({ workspaceId: targetWsId, listId: selectedList.id });
+                    } else {
+                      setSel(null);
+                    }
+                  }}
                 />
                 <button
                   type="button"
@@ -809,6 +831,7 @@ function TaskTree({
           {roots.map((node) => (
             <TaskTreeNode
               key={node.task.id}
+              workspaceId={workspaceId}
               node={node}
               highlightedTaskId={highlightedTaskId}
               onToggle={async (t) => {
@@ -825,6 +848,7 @@ function TaskTree({
                 await refresh();
               }}
               onAddSubtask={(parentId) => setSubtask({ parentId, title: "" })}
+              onMoved={refresh}
             />
           ))}
         </ul>
@@ -840,19 +864,23 @@ function nodeContainsTask(node: TaskNode, targetId: string | null | undefined): 
 }
 
 function TaskTreeNode({
+  workspaceId,
   node,
   highlightedTaskId,
   onToggle,
   onEdit,
   onDelete,
   onAddSubtask,
+  onMoved,
 }: {
+  workspaceId: string;
   node: TaskNode;
   highlightedTaskId?: string | null;
   onToggle: (task: Task) => void | Promise<void>;
   onEdit: (task: Task, next: string) => void | Promise<void>;
   onDelete: (task: Task) => void | Promise<void>;
   onAddSubtask: (parentId: string) => void;
+  onMoved: () => void | Promise<unknown>;
 }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -930,6 +958,17 @@ function TaskTreeNode({
             tooltip="Copy task"
             title={`Copy ${task.title}`}
           />
+          {!task.parentId && (
+            <MoveToWorkspaceButton
+              kind="task"
+              id={task.id}
+              itemLabel={task.title}
+              sourceWorkspaceId={workspaceId}
+              onMoved={() => {
+                void onMoved();
+              }}
+            />
+          )}
           <button type="button" className="btn-secondary btn-small clickable" onClick={() => setEditing(true)}>
             Edit
           </button>
@@ -946,12 +985,14 @@ function TaskTreeNode({
           {node.children.map((child) => (
             <TaskTreeNode
               key={child.task.id}
+              workspaceId={workspaceId}
               node={child}
               highlightedTaskId={highlightedTaskId}
               onToggle={onToggle}
               onEdit={onEdit}
               onDelete={onDelete}
               onAddSubtask={onAddSubtask}
+              onMoved={onMoved}
             />
           ))}
         </ul>

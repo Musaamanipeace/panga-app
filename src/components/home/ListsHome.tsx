@@ -1,104 +1,148 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  addSavedListItem,
+  addSavedListItemInWorkspace,
+  collectGlobalSavedLists,
+  createSavedListInWorkspace,
+  deleteSavedListInWorkspace,
+  deleteSavedListItemInWorkspace,
+  isGodWorkspaceMode,
+  renameSavedListInWorkspace,
+  updateSavedListItemInWorkspace,
+  type GlobalSavedListGroup,
+} from "../../data/globalWorkspace";
+import {
   createSavedList,
-  deleteSavedList,
-  deleteSavedListItem,
   formatSavedListForCopy,
   listAllSavedListItems,
   listSavedLists,
-  renameSavedList,
-  updateSavedListItem,
   type SavedList,
   type SavedListItem,
 } from "../../data/lists";
+import { switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
+import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
 import { CopyButton, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+
+interface SelectedPlainListRef {
+  workspaceId: string;
+  listId: string;
+}
 
 /** Plain, reusable lists with per-item copy controls (no checkboxes or due dates). */
 export default function ListsHome({ initialListId }: { initialListId?: string | null }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const { data, error, loading, reload } = useAsync(async () => {
+    if (isGodWorkspaceMode()) {
+      const groups = await collectGlobalSavedLists();
+      return { godMode: true, groups };
+    }
     const [lists, items] = await Promise.all([listSavedLists(), listAllSavedListItems()]);
-    return { lists, items };
+    const wsId = getActiveWorkspaceId();
+    const groups: GlobalSavedListGroup[] = [
+      {
+        workspace: { id: wsId, name: "Main" },
+        label: "Main",
+        isMain: true,
+        lists,
+        items,
+      },
+    ];
+    return { godMode: false, groups };
   }, []);
 
   useEffect(() => {
     const onUpdate = () => void reload();
     window.addEventListener("panga-data-updated", onUpdate);
-    return () => window.removeEventListener("panga-data-updated", onUpdate);
+    window.addEventListener("panga-workspace-switched", onUpdate);
+    window.addEventListener("panga-workspaces-updated", onUpdate);
+    return () => {
+      window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener("panga-workspace-switched", onUpdate);
+      window.removeEventListener("panga-workspaces-updated", onUpdate);
+    };
   }, [reload]);
 
-  const [selId, setSelId] = useState<string | null>(null);
+  const [sel, setSel] = useState<SelectedPlainListRef | null>(null);
   const [adding, setAdding] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
   const [renaming, setRenaming] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [newItemText, setNewItemText] = useState("");
 
+  const godMode = data?.godMode ?? false;
+  const groups: GlobalSavedListGroup[] = useMemo(() => data?.groups ?? [], [data]);
+  const mainGroup = groups.find((g) => g.isMain) ?? groups[0] ?? null;
+
   useEffect(() => {
     if (!data || !initialListId) return;
-    if (data.lists.some((l) => l.id === initialListId)) {
-      setSelId(initialListId);
+    for (const g of data.groups) {
+      if (g.lists.some((l) => l.id === initialListId)) {
+        setSel({ workspaceId: g.workspace.id, listId: initialListId });
+        return;
+      }
     }
   }, [data, initialListId]);
 
-  const lists: SavedList[] = data?.lists ?? [];
-  const allItems: SavedListItem[] = data?.items ?? [];
-
-  const counts = useMemo(() => {
+  const countsByKey = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const item of allItems) {
-      map[item.listId] = (map[item.listId] ?? 0) + 1;
+    for (const g of groups) {
+      for (const item of g.items) {
+        const key = `${g.workspace.id}:${item.listId}`;
+        map[key] = (map[key] ?? 0) + 1;
+      }
     }
     return map;
-  }, [allItems]);
+  }, [groups]);
 
-  const list = lists.find((l) => l.id === selId) ?? null;
+  const selectedGroup = sel ? groups.find((g) => g.workspace.id === sel.workspaceId) ?? null : null;
+  const list: SavedList | null =
+    sel && selectedGroup ? selectedGroup.lists.find((l) => l.id === sel.listId) ?? null : null;
 
   const activeItems = useMemo(() => {
-    if (!list) return [];
-    return allItems
+    if (!list || !selectedGroup) return [];
+    return selectedGroup.items
       .filter((item) => item.listId === list.id)
       .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
-  }, [allItems, list]);
+  }, [selectedGroup, list]);
 
   async function handleAddList(e: React.FormEvent) {
     e.preventDefault();
     const title = newListTitle.trim();
     if (!title) return;
-    const created = await createSavedList({ title });
+    const created = godMode
+      ? await createSavedListInWorkspace(DEFAULT_WORKSPACE_ID, { title })
+      : await createSavedList({ title });
     setNewListTitle("");
     setAdding(false);
     await reload();
-    if (created?.id) setSelId(created.id);
+    if (created?.id) setSel({ workspaceId: getActiveWorkspaceId(), listId: created.id });
   }
 
-  async function commitRename(id: string) {
+  async function commitRename(workspaceId: string, id: string) {
     const next = renameDraft.trim();
     setRenaming(null);
     if (!next) return;
-    await renameSavedList(id, next);
+    await renameSavedListInWorkspace(workspaceId, id, next);
     await reload();
   }
 
-  async function handleDeleteList(id: string) {
-    const lst = lists.find((l) => l.id === id);
-    if (!(await confirmDelete({ kind: "list", name: lst?.title }))) return;
-    await deleteSavedList(id);
-    if (selId === id) setSelId(null);
+  async function handleDeleteList(workspaceId: string, targetList: SavedList) {
+    if (!(await confirmDelete({ kind: "list", name: targetList.title }))) return;
+    await deleteSavedListInWorkspace(workspaceId, targetList.id);
+    if (sel?.workspaceId === workspaceId && sel.listId === targetList.id) setSel(null);
     await reload();
   }
 
   async function handleAddItem(e: React.FormEvent) {
     e.preventDefault();
-    if (!list) return;
+    if (!list || !selectedGroup) return;
     const text = newItemText.trim();
     if (!text) return;
-    await addSavedListItem({ listId: list.id, text });
+    await addSavedListItemInWorkspace(selectedGroup.workspace.id, { listId: list.id, text });
     setNewItemText("");
     await reload();
   }
@@ -138,7 +182,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
     }
     if (action === "back_to_lists") {
       if (list) {
-        setSelId(null);
+        setSel(null);
       } else {
         showToast("Already viewing all lists.", "info");
       }
@@ -157,6 +201,8 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
 
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
   if (loading && !data) return <div className="empty-state">Loading lists…</div>;
+
+  const totalLists = groups.reduce((s, g) => s + g.lists.length, 0);
 
   return (
     <div className="tl-home" data-view={list ? "items" : "lists"}>
@@ -190,19 +236,66 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
           </form>
         )}
 
-        {lists.length === 0 ? (
+        {totalLists === 0 ? (
           <p className="tl-empty">No lists yet. Use New to create one.</p>
+        ) : godMode ? (
+          <div className="god-ws-sections">
+            {groups.map((g) => (
+              <section key={g.workspace.id} className="god-ws-group" aria-label={`Lists in ${g.label}`}>
+                <header className="god-ws-head">
+                  <strong className="god-ws-title">{g.label}</strong>
+                  <span className="god-ws-count">{g.lists.length}</span>
+                  {!g.isMain && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => void switchWorkspace(g.workspace.id)}
+                    >
+                      Open workspace
+                    </button>
+                  )}
+                </header>
+                {g.lists.length === 0 ? (
+                  <p className="tl-empty">No lists in this workspace.</p>
+                ) : (
+                  <ul className="tl-list">
+                    {g.lists.map((l) => {
+                      const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
+                      const isActive = sel?.workspaceId === g.workspace.id && sel.listId === l.id;
+                      return (
+                        <li key={l.id}>
+                          <button
+                            type="button"
+                            className={`tl-row clickable${isActive ? " tl-row-active" : ""}`}
+                            aria-current={isActive ? "true" : undefined}
+                            onClick={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
+                          >
+                            <span className="tl-row-title">{l.title}</span>
+                            <span className="tl-row-meta">
+                              {count} {count === 1 ? "item" : "items"}
+                            </span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
         ) : (
           <ul className="tl-list">
-            {lists.map((l) => {
-              const count = counts[l.id] ?? 0;
+            {(mainGroup?.lists ?? []).map((l) => {
+              const wsId = mainGroup?.workspace.id ?? getActiveWorkspaceId();
+              const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
+              const isActive = sel?.workspaceId === wsId && sel.listId === l.id;
               return (
                 <li key={l.id}>
                   <button
                     type="button"
-                    className={`tl-row clickable${l.id === selId ? " tl-row-active" : ""}`}
-                    aria-current={l.id === selId ? "true" : undefined}
-                    onClick={() => setSelId(l.id)}
+                    className={`tl-row clickable${isActive ? " tl-row-active" : ""}`}
+                    aria-current={isActive ? "true" : undefined}
+                    onClick={() => setSel({ workspaceId: wsId, listId: l.id })}
                   >
                     <span className="tl-row-title">{l.title}</span>
                     <span className="tl-row-meta">
@@ -216,13 +309,13 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
         )}
       </section>
 
-      <section className="tl-tasks-pane sweep-on-mount" key={list?.id ?? "none"} aria-label="List items">
-        {!list ? (
+      <section className="tl-tasks-pane sweep-on-mount" key={list ? `${selectedGroup?.workspace.id}:${list.id}` : "none"} aria-label="List items">
+        {!list || !selectedGroup ? (
           <p className="tl-empty tl-empty-pane">Select a list to see its items.</p>
         ) : (
           <>
             <header className="tl-pane-head">
-              <button type="button" className="btn-secondary btn-small clickable tl-back" onClick={() => setSelId(null)}>
+              <button type="button" className="btn-secondary btn-small clickable tl-back" onClick={() => setSel(null)}>
                 Back
               </button>
               {renaming === list.id ? (
@@ -232,9 +325,9 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                   value={renameDraft}
                   aria-label="List name"
                   onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={() => void commitRename(list.id)}
+                  onBlur={() => void commitRename(selectedGroup.workspace.id, list.id)}
                   onKeyDown={(e) => {
-                    if (e.key === "Enter") void commitRename(list.id);
+                    if (e.key === "Enter") void commitRename(selectedGroup.workspace.id, list.id);
                     if (e.key === "Escape") setRenaming(null);
                   }}
                   {...spellInput}
@@ -242,11 +335,26 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
               ) : (
                 <h2 className="tl-title">{list.title}</h2>
               )}
+              {godMode && <span className="god-ws-badge">{selectedGroup.label}</span>}
               <div className="tl-head-actions">
                 <CopyButton
                   text={() => formatSavedListForCopy(list.title, activeItems)}
                   tooltip="Copy list"
                   title={`Copy ${list.title}`}
+                />
+                <MoveToWorkspaceButton
+                  kind="list"
+                  id={list.id}
+                  itemLabel={list.title}
+                  sourceWorkspaceId={selectedGroup.workspace.id}
+                  onMoved={async (targetWsId) => {
+                    await reload();
+                    if (godMode) {
+                      setSel({ workspaceId: targetWsId, listId: list.id });
+                    } else {
+                      setSel(null);
+                    }
+                  }}
                 />
                 <button
                   type="button"
@@ -261,7 +369,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable tl-danger"
-                  onClick={() => void handleDeleteList(list.id)}
+                  onClick={() => void handleDeleteList(selectedGroup.workspace.id, list)}
                 >
                   Delete
                 </button>
@@ -292,12 +400,12 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                     key={item.id}
                     item={item}
                     onEdit={async (changes) => {
-                      await updateSavedListItem(item.id, changes);
+                      await updateSavedListItemInWorkspace(selectedGroup.workspace.id, item.id, changes);
                       await reload();
                     }}
                     onDelete={async () => {
                       if (!(await confirmDelete({ kind: "list item", name: item.title ?? item.text }))) return;
-                      await deleteSavedListItem(item.id);
+                      await deleteSavedListItemInWorkspace(selectedGroup.workspace.id, item.id);
                       await reload();
                     }}
                   />

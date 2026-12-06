@@ -12,6 +12,7 @@ interface Props {
   open: boolean;
   side: OrbSide;
   onClose: () => void;
+  onBack?: () => void;
   onOpenChat: () => void;
   onOpenGoTo: () => void;
 }
@@ -54,6 +55,7 @@ export default function OrbContextSheet({
   open,
   side,
   onClose,
+  onBack,
   onOpenChat,
   onOpenGoTo,
 }: Props) {
@@ -532,6 +534,11 @@ export default function OrbContextSheet({
     fn();
   }
 
+  function handleBack() {
+    skipRestoreFocusRef.current = true;
+    onBack?.();
+  }
+
   return (
     <div
       className={`pg-orb-sheet-backdrop pg-orb-sheet-side-${side}`}
@@ -543,6 +550,16 @@ export default function OrbContextSheet({
       {inRouter && <RouterLocationReader onChange={setRouteLoc} />}
       <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
+          {onBack && (
+            <button
+              type="button"
+              className="orb-sheet-back btn-secondary btn-small clickable"
+              aria-label="Back to Orb remote"
+              onClick={handleBack}
+            >
+              ← Back
+            </button>
+          )}
           <h2>{screenLabel}</h2>
           <button
             type="button"

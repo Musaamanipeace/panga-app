@@ -71,9 +71,12 @@ export function toggleLinePrefix(value: string, start: number, end: number, kind
   };
 }
 
-/** Plain text for previews and read-aloud: formatting markers removed. */
+/** Plain text for previews and read-aloud: formatting markers and link markup removed. */
 export function stripMarkdown(text: string): string {
   return text
+    .replace(/\[\[ref:[a-z_]+:([^|\]]+)\|([^\]]+)\]\]/gi, "$2")
+    .replace(/\[\[ref:[a-z_]+:([^\]]+)\]\]/gi, "$1")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/gi, "$1")
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/^>\s?/gm, "")
     .replace(/^- \[[ x]\]\s+/gm, "")

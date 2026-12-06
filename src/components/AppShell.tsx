@@ -142,11 +142,20 @@ export default function AppShell() {
       const to = (ev as CustomEvent<{ to?: string }>).detail?.to;
       if (to) navigate(to);
     };
+    const onCloseOverlays = (e: Event) => {
+      const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+      if (except !== "header_tabs") setTabsOpen(false);
+      if (except !== "header_menu") setMenuOpen(false);
+      if (except !== "header_shortcuts") setShortcutsOpen(false);
+      if (except !== "thought" && except !== "this_screen") setThoughtsOpen(false);
+      if (except !== "search" && except !== "this_screen") setSearchOpen(false);
+    };
     const onDriveSyncRequest = () => handleContinueSync();
     const onDriveSyncReview = () => void drive.openSyncReview();
     window.addEventListener("panga-open-thoughts", onOpenThoughts);
     window.addEventListener("panga-open-search", onOpenSearch);
     window.addEventListener("panga-navigate", onNavigate);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
     window.addEventListener("panga-drive-sync-request", onDriveSyncRequest);
     window.addEventListener("panga-drive-sync-review", onDriveSyncReview);
     return () => {
@@ -154,6 +163,7 @@ export default function AppShell() {
       window.removeEventListener("panga-open-thoughts", onOpenThoughts);
       window.removeEventListener("panga-open-search", onOpenSearch);
       window.removeEventListener("panga-navigate", onNavigate);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
       window.removeEventListener("panga-drive-sync-request", onDriveSyncRequest);
       window.removeEventListener("panga-drive-sync-review", onDriveSyncReview);
     };
@@ -319,7 +329,10 @@ export default function AppShell() {
         <button
           type="button"
           className="btn-secondary btn-small clickable header-btn"
-          onClick={() => setThoughtsOpen(true)}
+          onClick={() => {
+            window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
+            setThoughtsOpen(true);
+          }}
           data-tip="Thought train — capture notes quickly"
           data-tip-pos="bottom"
         >
@@ -343,6 +356,9 @@ export default function AppShell() {
             aria-expanded={tabsOpen}
             aria-haspopup="menu"
             onClick={() => {
+              if (!tabsOpen) {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_tabs" } }));
+              }
               setMenuOpen(false);
               setShortcutsOpen(false);
               setTabsOpen((o) => !o);
@@ -395,6 +411,9 @@ export default function AppShell() {
             aria-expanded={menuOpen}
             aria-haspopup="menu"
             onClick={() => {
+              if (!menuOpen) {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_menu" } }));
+              }
               setTabsOpen(false);
               setShortcutsOpen(false);
               setMenuOpen((o) => !o);

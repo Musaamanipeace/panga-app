@@ -122,11 +122,15 @@ describe("Daily insights and Track record tabs UI", () => {
     await act(async () => {
       trackChip!.click();
     });
-    await settle();
 
-    expect(host.textContent).toContain("Check against Daily Insights");
-    expect(host.textContent).toContain("Completed");
-    expect(host.textContent).toContain("Deploy staging build");
+    await vi.waitFor(
+      () => {
+        expect(host.textContent).toContain("Check against Daily Insights");
+        expect(host.textContent).toContain("Completed");
+        expect(host.textContent).toContain("Deploy staging build");
+      },
+      { timeout: 3000 }
+    );
 
     // Reopen the completed task directly from Track record and verify update.
     const reopenBtn = [...host.querySelectorAll("button")].find(

@@ -103,12 +103,14 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
       </>
     );
 
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30));
-    });
-
-    const moveBtn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement;
-    expect(moveBtn).not.toBeNull();
+    const moveBtn = await vi.waitFor(
+      () => {
+        const btn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement | null;
+        expect(btn).not.toBeNull();
+        return btn!;
+      },
+      { timeout: 3000 }
+    );
     act(() => {
       moveBtn.click();
     });
@@ -170,11 +172,14 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
       </>
     );
 
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30));
-    });
-
-    const moveBtn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement;
+    const moveBtn = await vi.waitFor(
+      () => {
+        const btn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement | null;
+        expect(btn).not.toBeNull();
+        return btn!;
+      },
+      { timeout: 3000 }
+    );
     act(() => {
       moveBtn.click();
     });
@@ -214,12 +219,16 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
       </>
     );
 
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 30));
-    });
-
+    const moveBtn = await vi.waitFor(
+      () => {
+        const btn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement | null;
+        expect(btn).not.toBeNull();
+        return btn!;
+      },
+      { timeout: 3000 }
+    );
     act(() => {
-      (host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement).click();
+      moveBtn.click();
     });
 
     const picker = host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]');
@@ -232,8 +241,14 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
       await Promise.resolve();
     });
 
-    const confirmDlg = host!.querySelector('[role="dialog"][aria-label="Move linked thought?"]');
-    expect(confirmDlg).not.toBeNull();
+    const confirmDlg = await vi.waitFor(
+      () => {
+        const dlg = host!.querySelector('[role="dialog"][aria-label="Move linked thought?"]');
+        expect(dlg).not.toBeNull();
+        return dlg!;
+      },
+      { timeout: 3000 }
+    );
     expect(confirmDlg?.textContent).toContain("turned into a task");
     expect(confirmDlg?.textContent).toContain("The link won't carry over");
 

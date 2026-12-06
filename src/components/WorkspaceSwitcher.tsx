@@ -25,15 +25,23 @@ import { confirmAction, confirmDelete, showToast } from "./ui";
 interface TreeRow {
   workspace: WorkspaceInfo;
   depth: number;
+  hasChildren: boolean;
+  childCount: number;
 }
 
-function buildWorkspaceTreeRows(items: WorkspaceInfo[]): TreeRow[] {
+function buildWorkspaceTreeRows(
+  items: WorkspaceInfo[],
+  collapsedIds?: Set<string>
+): TreeRow[] {
   const byId = new Map(items.map((w) => [w.id, w]));
   const childrenMap = new Map<string, WorkspaceInfo[]>();
   const roots: WorkspaceInfo[] = [];
 
   for (const w of items) {
-    const pid = w.parentWorkspaceId && byId.has(w.parentWorkspaceId) && w.parentWorkspaceId !== w.id ? w.parentWorkspaceId : null;
+    const pid =
+      w.parentWorkspaceId && byId.has(w.parentWorkspaceId) && w.parentWorkspaceId !== w.id
+        ? w.parentWorkspaceId
+        : null;
     if (!pid) {
       roots.push(w);
     } else {
@@ -48,8 +56,15 @@ function buildWorkspaceTreeRows(items: WorkspaceInfo[]): TreeRow[] {
   const visit = (ws: WorkspaceInfo, depth: number) => {
     if (visited.has(ws.id)) return;
     visited.add(ws.id);
-    rows.push({ workspace: ws, depth });
-    for (const child of childrenMap.get(ws.id) ?? []) {
+    const children = childrenMap.get(ws.id) ?? [];
+    rows.push({
+      workspace: ws,
+      depth,
+      hasChildren: children.length > 0,
+      childCount: children.length,
+    });
+    if (collapsedIds?.has(ws.id)) return;
+    for (const child of children) {
       visit(child, depth + 1);
     }
   };
@@ -79,10 +94,12 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   const [newName, setNewName] = useState("");
   const [newParentId, setNewParentId] = useState("");
   const [newTemplateId, setNewTemplateId] = useState<"" | WorkspaceTemplateId>("");
+  const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [restoring, setRestoring] = useState(false);
   const [bulkBusy, setBulkBusy] = useState<"delete" | "archive" | "unarchive" | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [collapsedParentIds, setCollapsedParentIds] = useState<Set<string>>(() => new Set());
   const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
   const [shareIncludeReminders, setShareIncludeReminders] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
@@ -100,9 +117,12 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   const visibleWorkspaces = showArchived ? archivedWorkspaces : activeWorkspaces;
   const active = getActiveWorkspace();
 
-  const treeRows = buildWorkspaceTreeRows(visibleWorkspaces);
-
   const q = query.trim().toLowerCase();
+  const treeRows = buildWorkspaceTreeRows(
+    visibleWorkspaces,
+    q ? undefined : collapsedParentIds
+  );
+
   const filtered: TreeRow[] = q
     ? treeRows
         .filter(({ workspace }) =>
@@ -117,6 +137,15 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     : treeRows;
   const activeHighlight = Math.min(highlight, Math.max(filtered.length - 1, 0));
 
+  function toggleParentCollapse(id: string) {
+    setCollapsedParentIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
   function closeAll() {
     setSwitcherOpen(false);
     setAddOpen(false);
@@ -126,6 +155,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     setNewName("");
     setNewParentId("");
     setNewTemplateId("");
+    setCreateError(null);
     setQuery("");
     setHighlight(0);
   }
@@ -134,6 +164,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     const refresh = () => bump((n) => n + 1);
     const onOpenWorkspaces = (e: Event) => {
       const manage = Boolean((e as CustomEvent<{ manage?: boolean }>).detail?.manage);
+      window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
       setAddOpen(false);
       setShowArchived(false);
       setManaging(manage);
@@ -142,13 +173,20 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
         searchInputRef.current?.focus();
       }, 20);
     };
+    const onCloseOverlays = (e: Event) => {
+      const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+      if (except === "workspace") return;
+      closeAll();
+    };
     window.addEventListener("panga-data-updated", refresh);
     window.addEventListener("panga-workspace-switched", refresh);
     window.addEventListener("panga-open-workspaces", onOpenWorkspaces);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
     return () => {
       window.removeEventListener("panga-data-updated", refresh);
       window.removeEventListener("panga-workspace-switched", refresh);
       window.removeEventListener("panga-open-workspaces", onOpenWorkspaces);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
     };
   }, []);
 
@@ -187,6 +225,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     e.preventDefault();
     const clean = newName.trim();
     if (!clean || creating) return;
+    setCreateError(null);
     setCreating(true);
     try {
       await createWorkspace(clean, {
@@ -197,7 +236,9 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
       closeAll();
       showToast(`Created workspace "${clean}".`, "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not create workspace.", "error");
+      const msg = err instanceof Error ? err.message : "Could not create workspace.";
+      setCreateError(msg);
+      showToast(msg, "error");
     } finally {
       setCreating(false);
     }
@@ -359,16 +400,27 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     }
   }
 
-  function handleRename(id: string, name: string) {
-    renameWorkspace(id, name);
-    bump((n) => n + 1);
-    if (id === active.id) onChanged();
+  function handleRename(id: string, name: string): boolean {
+    try {
+      renameWorkspace(id, name);
+      bump((n) => n + 1);
+      if (id === active.id) onChanged();
+      return true;
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not rename workspace.", "error");
+      return false;
+    }
   }
 
   function handleParentChange(id: string, parentId: string) {
-    setWorkspaceParent(id, parentId || null);
-    bump((n) => n + 1);
-    onChanged();
+    try {
+      setWorkspaceParent(id, parentId || null);
+      bump((n) => n + 1);
+      onChanged();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not move workspace under that parent.", "error");
+      bump((n) => n + 1);
+    }
   }
 
   async function handleShareWorkspace() {
@@ -439,6 +491,9 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
           aria-haspopup="menu"
           aria-expanded={switcherOpen}
           onClick={() => {
+            if (!switcherOpen) {
+              window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
+            }
             setAddOpen(false);
             setSwitcherOpen((o) => !o);
           }}
@@ -455,10 +510,14 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
           aria-haspopup="dialog"
           aria-expanded={addOpen}
           onClick={() => {
+            if (!addOpen) {
+              window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
+            }
             setSwitcherOpen(false);
             setManaging(false);
             setShowArchived(false);
             setNewParentId("");
+            setCreateError(null);
             setAddOpen((o) => !o);
           }}
         >
@@ -613,11 +672,28 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                 </p>
               </li>
             )}
-            {filtered.map(({ workspace: w, depth }, i) => (
+            {filtered.map(({ workspace: w, depth, hasChildren, childCount }, i) => {
+              const isCollapsed = !q && collapsedParentIds.has(w.id);
+              return (
               <li key={`${showArchived ? "arch" : "act"}-${w.id}`} className="workspace-row" data-depth={depth}>
                 {managing ? (
                   <div className="workspace-manage-item">
                     <div className="workspace-manage-top">
+                      {hasChildren && !q && (
+                        <button
+                          type="button"
+                          className="workspace-collapse-btn clickable"
+                          aria-expanded={!isCollapsed}
+                          aria-label={
+                            isCollapsed
+                              ? `Expand subworkspaces of ${w.name}`
+                              : `Collapse subworkspaces of ${w.name}`
+                          }
+                          onClick={() => toggleParentCollapse(w.id)}
+                        >
+                          <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
+                        </button>
+                      )}
                       {w.id !== DEFAULT_WORKSPACE_ID && (
                         <input
                           type="checkbox"
@@ -628,14 +704,20 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                         />
                       )}
                       <input
+                        key={`rename-${w.id}-${w.name}`}
                         className="workspace-rename"
                         defaultValue={w.name}
                         aria-label={`Rename ${w.name}`}
                         maxLength={60}
                         onBlur={(e) => {
                           const next = e.target.value.trim();
-                          if (next && next !== w.name) handleRename(w.id, next);
-                          else e.target.value = w.name;
+                          if (next && next !== w.name) {
+                            if (!handleRename(w.id, next)) {
+                              e.target.value = w.name;
+                            }
+                          } else {
+                            e.target.value = w.name;
+                          }
                         }}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
@@ -694,6 +776,21 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                   </div>
                 ) : showArchived ? (
                   <div className="workspace-archived-row">
+                    {hasChildren && !q && (
+                      <button
+                        type="button"
+                        className="workspace-collapse-btn clickable"
+                        aria-expanded={!isCollapsed}
+                        aria-label={
+                          isCollapsed
+                            ? `Expand subworkspaces of ${w.name}`
+                            : `Collapse subworkspaces of ${w.name}`
+                        }
+                        onClick={() => toggleParentCollapse(w.id)}
+                      >
+                        <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
+                      </button>
+                    )}
                     <span className={`workspace-archived-name workspace-depth-${Math.min(depth, 4)}`}>
                       {depth > 0 ? `↳ ${w.name}` : formatWorkspaceLabel(w, allWorkspaces)}
                     </span>
@@ -707,18 +804,44 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                     </button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    className={`workspace-item workspace-depth-${Math.min(depth, 4)} clickable${w.id === active.id ? " workspace-item-active" : ""}${q && i === activeHighlight ? " workspace-item-hl" : ""}`}
-                    role="menuitemradio"
-                    aria-checked={w.id === active.id}
-                    onClick={() => void handleSwitch(w.id)}
-                  >
-                    {w.id === DEFAULT_WORKSPACE_ID ? `${w.name} (Global)` : depth > 0 ? `↳ ${w.name}` : w.name}
-                  </button>
+                  <div className="workspace-tree-item">
+                    {hasChildren && !q && (
+                      <button
+                        type="button"
+                        className="workspace-collapse-btn clickable"
+                        aria-expanded={!isCollapsed}
+                        aria-label={
+                          isCollapsed
+                            ? `Expand subworkspaces of ${w.name}`
+                            : `Collapse subworkspaces of ${w.name}`
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          toggleParentCollapse(w.id);
+                        }}
+                      >
+                        <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className={`workspace-item workspace-depth-${Math.min(depth, 4)} clickable${w.id === active.id ? " workspace-item-active" : ""}${q && i === activeHighlight ? " workspace-item-hl" : ""}`}
+                      role="menuitemradio"
+                      aria-checked={w.id === active.id}
+                      onClick={() => void handleSwitch(w.id)}
+                    >
+                      <span>
+                        {w.id === DEFAULT_WORKSPACE_ID ? `${w.name} (Global)` : depth > 0 ? `↳ ${w.name}` : w.name}
+                      </span>
+                      {hasChildren && isCollapsed && (
+                        <span className="workspace-collapsed-count">+{childCount}</span>
+                      )}
+                    </button>
+                  </div>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
           <div className="panel-foot-row">
             <button type="button" className="btn-secondary btn-small clickable" onClick={closeAll}>
@@ -748,7 +871,10 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                 autoFocus
                 type="text"
                 value={newName}
-                onChange={(e) => setNewName(e.target.value)}
+                onChange={(e) => {
+                  setNewName(e.target.value);
+                  if (createError) setCreateError(null);
+                }}
                 placeholder="e.g. Client app, Fitness, Study"
                 aria-label="New workspace name"
                 maxLength={60}
@@ -759,7 +885,10 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
               <select
                 aria-label="Parent workspace"
                 value={newParentId}
-                onChange={(e) => setNewParentId(e.target.value)}
+                onChange={(e) => {
+                  setNewParentId(e.target.value);
+                  if (createError) setCreateError(null);
+                }}
               >
                 <option value="">Top-level workspace</option>
                 {nonMainActiveWorkspaces.map((w) => (
@@ -784,6 +913,11 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                 ))}
               </select>
             </label>
+            {createError && (
+              <p className="form-error" role="alert" style={{ margin: 0 }}>
+                {createError}
+              </p>
+            )}
             <div className="panel-foot-row" style={{ flexWrap: "wrap", gap: 8 }}>
               <button
                 type="button"

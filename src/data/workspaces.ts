@@ -29,6 +29,8 @@ import Dexie from "dexie";
 
 export type { WorkspaceInfo, WorkspaceTemplateId };
 export {
+  assertUniqueSiblingWorkspaceName,
+  findDuplicateSiblingWorkspace,
   formatWorkspaceLabel,
   getActiveWorkspace,
   getActiveWorkspaceId,

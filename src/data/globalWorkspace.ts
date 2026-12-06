@@ -16,15 +16,27 @@ import {
   readWorkspaceTablesForSearch,
   runInWorkspaceDb,
   toggleTaskCompletionInWorkspace,
+  type ActivityLog,
   type Link,
   type MediaItem,
   type Note,
   type PangaDB,
   type Resource,
+  type SavedList,
+  type SavedListItem,
   type Task,
+  type ThoughtEntry,
   type WorkspaceSearchTables,
 } from "./db";
 import { createLink, deleteLink, updateLink } from "./links";
+import {
+  addSavedListItem,
+  createSavedList,
+  deleteSavedList,
+  deleteSavedListItem,
+  renameSavedList,
+  updateSavedListItem,
+} from "./lists";
 import { createNote, deleteNote, updateNote } from "./notes";
 import { isReminderOpen, listReminders, viewOf } from "./reminders";
 import { deleteTaskList, renameTaskList } from "./taskLists";
@@ -36,6 +48,7 @@ import {
   updateTask,
   type TaskNode,
 } from "./tasks";
+import { addThought, deleteThought, updateThought } from "./thoughts";
 import { newId, now } from "./utils";
 import {
   DEFAULT_WORKSPACE_ID,
@@ -520,40 +533,68 @@ async function readBlobFromConn(conn: PangaDB, id: string): Promise<Blob | null>
 
 async function cacheBlobInConn(conn: PangaDB, id: string, blob: Blob, mimeType?: string): Promise<void> {
   const resolvedMime = mimeType || blob.type || "application/octet-stream";
-  let bytes: Uint8Array | undefined;
+  const readBytes = async (): Promise<Uint8Array | undefined> => {
+    try {
+      if (typeof blob.arrayBuffer === "function") {
+        return new Uint8Array(await blob.arrayBuffer());
+      }
+      if (typeof FileReader !== "undefined") {
+        const buf = await new Promise<ArrayBuffer>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as ArrayBuffer);
+          reader.onerror = () => reject(reader.error ?? new Error("Could not read blob bytes."));
+          reader.readAsArrayBuffer(blob);
+        });
+        return new Uint8Array(buf);
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  };
+  let initialBytes: Uint8Array | undefined;
   try {
     if (typeof structuredClone !== "function" || typeof Blob === "undefined") {
-      bytes = new Uint8Array(await blob.arrayBuffer());
+      initialBytes = await readBytes();
     } else {
       const cloned = structuredClone(new Blob(["ok"], { type: "text/plain" }));
       if (!(cloned instanceof Blob) || typeof cloned.slice !== "function") {
-        bytes = new Uint8Array(await blob.arrayBuffer());
+        initialBytes = await readBytes();
       }
     }
   } catch {
-    try {
-      bytes = new Uint8Array(await blob.arrayBuffer());
-    } catch {
-      bytes = undefined;
-    }
+    initialBytes = await readBytes();
   }
-  await conn.mediaBlobs.put({
-    id,
-    mimeType: resolvedMime,
-    size: blob.size,
-    blob,
-    ...(bytes ? { bytes } : {}),
-    updatedAt: now(),
-  });
+  const timestamp = now();
+  try {
+    await conn.mediaBlobs.put({
+      id,
+      mimeType: resolvedMime,
+      size: blob.size,
+      blob,
+      ...(initialBytes ? { bytes: initialBytes } : {}),
+      updatedAt: timestamp,
+    });
+  } catch (err) {
+    const fallbackBytes = initialBytes ?? (await readBytes());
+    if (!fallbackBytes) throw err;
+    await conn.mediaBlobs.put({
+      id,
+      mimeType: resolvedMime,
+      size: fallbackBytes.byteLength || blob.size,
+      bytes: fallbackBytes,
+      updatedAt: timestamp,
+    });
+  }
   const entries = await conn.mediaBlobs.orderBy("updatedAt").toArray();
-  let totalBytes = entries.reduce((sum, e) => sum + (e.size || e.blob?.size || 0), 0);
+  let totalBytes = entries.reduce((sum, e) => sum + (e.size || e.blob?.size || e.bytes?.byteLength || 0), 0);
   let remaining = entries.length;
   const toDelete: string[] = [];
   for (const entry of entries) {
     if (remaining <= MAX_CACHED_MEDIA_BLOBS && totalBytes <= MAX_CACHED_MEDIA_BYTES) break;
     toDelete.push(entry.id);
     remaining -= 1;
-    totalBytes -= entry.size || entry.blob?.size || 0;
+    totalBytes -= entry.size || entry.blob?.size || entry.bytes?.byteLength || 0;
   }
   if (toDelete.length > 0) {
     await conn.mediaBlobs.bulkDelete(toDelete);
@@ -716,7 +757,7 @@ export async function uploadPendingMediaToDriveAcrossWorkspaces(
       const withCache: MediaItem[] = [];
       for (const it of items) {
         const blob = await conn.mediaBlobs.get(it.id);
-        if (blob?.blob) withCache.push(it);
+        if (blob?.blob || blob?.bytes) withCache.push(it);
       }
       return withCache;
     });
@@ -731,6 +772,314 @@ export async function uploadPendingMediaToDriveAcrossWorkspaces(
     }
   }
   return { uploaded, failed };
+}
+
+export interface GlobalThoughtEntry {
+  thought: ThoughtEntry;
+  workspaceId: string;
+  workspaceLabel: string;
+  isMain: boolean;
+}
+
+export interface GlobalSavedListGroup {
+  workspace: WorkspaceInfo;
+  label: string;
+  isMain: boolean;
+  lists: SavedList[];
+  items: SavedListItem[];
+}
+
+export interface GlobalActivityEntry {
+  entry: ActivityLog;
+  workspaceId: string;
+  workspaceLabel: string;
+  isMain: boolean;
+}
+
+export async function collectGlobalThoughts(limit = 160): Promise<GlobalThoughtEntry[]> {
+  const allWorkspaces = listActiveWorkspaces();
+  const perWorkspace = await Promise.all(
+    allWorkspaces.map(async (ws) => {
+      const rows = await runInWorkspaceDb(ws.id, (conn) =>
+        conn.trainOfThought.orderBy("createdAt").reverse().limit(limit).toArray()
+      );
+      const label = formatWorkspaceLabel(ws, allWorkspaces);
+      return (rows ?? []).map((thought) => ({
+        thought,
+        workspaceId: ws.id,
+        workspaceLabel: label,
+        isMain: ws.id === DEFAULT_WORKSPACE_ID,
+      }));
+    })
+  );
+  return perWorkspace
+    .flat()
+    .sort((a, b) => b.thought.createdAt - a.thought.createdAt)
+    .slice(0, limit);
+}
+
+export async function addThoughtInWorkspace(
+  workspaceId: string,
+  text: string,
+  projectContext: string | null = null
+): Promise<ThoughtEntry | null> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    return addThought(text, projectContext);
+  }
+  const clean = text.trim();
+  if (!clean) return null;
+  return runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const t = Date.now();
+      const entry: ThoughtEntry = {
+        id: newId(),
+        text: clean,
+        projectContext,
+        createdAt: t,
+        updatedAt: t,
+      };
+      await conn.trainOfThought.add(entry);
+      return entry;
+    },
+    { mutate: true, ensureExists: true }
+  );
+}
+
+export async function updateThoughtInWorkspace(
+  workspaceId: string,
+  thoughtId: string,
+  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId">>
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await updateThought(thoughtId, changes);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const next: Partial<ThoughtEntry> & { updatedAt: number } = {
+        ...changes,
+        updatedAt: Date.now(),
+      };
+      if (changes.text !== undefined) {
+        const trimmed = changes.text.trim();
+        if (!trimmed) return;
+        next.text = trimmed;
+      }
+      await conn.trainOfThought.update(thoughtId, next);
+    },
+    { mutate: true }
+  );
+}
+
+export async function deleteThoughtInWorkspace(workspaceId: string, thoughtId: string): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await deleteThought(thoughtId);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      await conn.trainOfThought.delete(thoughtId);
+    },
+    { mutate: true }
+  );
+}
+
+export async function collectGlobalSavedLists(): Promise<GlobalSavedListGroup[]> {
+  const allWorkspaces = listActiveWorkspaces();
+  const groups = await Promise.all(
+    allWorkspaces.map(async (ws) => {
+      const tables = await readWorkspaceTablesForSearch(ws.id);
+      const lists = [...tables.lists].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+      const items = [...tables.listItems].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+      return {
+        workspace: ws,
+        label: formatWorkspaceLabel(ws, allWorkspaces),
+        isMain: ws.id === DEFAULT_WORKSPACE_ID,
+        lists,
+        items,
+      };
+    })
+  );
+  return groups;
+}
+
+export async function createSavedListInWorkspace(
+  workspaceId: string,
+  input: { title: string; order?: number }
+): Promise<SavedList | null> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    return createSavedList(input);
+  }
+  const clean = input.title.trim();
+  if (!clean) throw new Error("List title cannot be empty.");
+  return runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const t = now();
+      const existing = await conn.lists.toArray();
+      const order = input.order ?? (existing.length ? Math.max(...existing.map((l) => l.order)) + 1 : 0);
+      const list: SavedList = {
+        id: newId(),
+        title: clean,
+        order,
+        createdAt: t,
+        updatedAt: t,
+        syncStatus: "pending",
+      };
+      await conn.lists.add(list);
+      return list;
+    },
+    { mutate: true, ensureExists: true }
+  );
+}
+
+export async function renameSavedListInWorkspace(
+  workspaceId: string,
+  listId: string,
+  title: string
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await renameSavedList(listId, title);
+    return;
+  }
+  const clean = title.trim();
+  if (!clean) return;
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      await conn.lists.update(listId, { title: clean, updatedAt: now(), syncStatus: "pending" });
+    },
+    { mutate: true }
+  );
+}
+
+export async function deleteSavedListInWorkspace(workspaceId: string, listId: string): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await deleteSavedList(listId);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const items = await conn.listItems.where("listId").equals(listId).toArray();
+      await conn.transaction("rw", [conn.lists, conn.listItems], async () => {
+        for (const item of items) await conn.listItems.delete(item.id);
+        await conn.lists.delete(listId);
+      });
+    },
+    { mutate: true }
+  );
+}
+
+export async function addSavedListItemInWorkspace(
+  workspaceId: string,
+  input: { listId: string; text: string; title?: string; order?: number }
+): Promise<SavedListItem | null> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    return addSavedListItem(input);
+  }
+  const clean = input.text.trim();
+  if (!clean) throw new Error("List item cannot be empty.");
+  const cleanTitle = input.title?.trim();
+  return runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const t = now();
+      const siblings = await conn.listItems.where("listId").equals(input.listId).toArray();
+      const order = input.order ?? (siblings.length ? Math.max(...siblings.map((i) => i.order)) + 1 : 0);
+      const item: SavedListItem = {
+        id: newId(),
+        listId: input.listId,
+        ...(cleanTitle ? { title: cleanTitle } : {}),
+        text: clean,
+        order,
+        createdAt: t,
+        updatedAt: t,
+        syncStatus: "pending",
+      };
+      await conn.listItems.add(item);
+      return item;
+    },
+    { mutate: true, ensureExists: true }
+  );
+}
+
+export async function updateSavedListItemInWorkspace(
+  workspaceId: string,
+  itemId: string,
+  changes: Partial<Pick<SavedListItem, "text" | "title" | "order">>
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await updateSavedListItem(itemId, changes);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const next: Partial<SavedListItem> = {
+        ...(changes.order !== undefined ? { order: changes.order } : {}),
+        updatedAt: now(),
+        syncStatus: "pending",
+      };
+      if (changes.text !== undefined) {
+        const cleanText = changes.text.trim();
+        if (!cleanText) throw new Error("List item cannot be empty.");
+        next.text = cleanText;
+      }
+      if (changes.title !== undefined) {
+        const cleanTitle = changes.title.trim();
+        next.title = cleanTitle || undefined;
+      }
+      await conn.listItems.update(itemId, next);
+    },
+    { mutate: true }
+  );
+}
+
+export async function deleteSavedListItemInWorkspace(workspaceId: string, itemId: string): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await deleteSavedListItem(itemId);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      await conn.listItems.delete(itemId);
+    },
+    { mutate: true }
+  );
+}
+
+export async function collectGlobalActivityLog(
+  limit = 100,
+  workspaceFilterId?: string
+): Promise<GlobalActivityEntry[]> {
+  const allWorkspaces = listActiveWorkspaces();
+  const targetWorkspaces =
+    workspaceFilterId && workspaceFilterId !== "__all__"
+      ? allWorkspaces.filter((w) => w.id === workspaceFilterId)
+      : allWorkspaces;
+  const rowsPerWs = await Promise.all(
+    targetWorkspaces.map(async (ws) => {
+      const logs = await runInWorkspaceDb(ws.id, (conn) =>
+        conn.activityLog.orderBy("timestamp").reverse().limit(limit).toArray()
+      );
+      const label = formatWorkspaceLabel(ws, allWorkspaces);
+      return (logs ?? []).map((entry) => ({
+        entry,
+        workspaceId: ws.id,
+        workspaceLabel: label,
+        isMain: ws.id === DEFAULT_WORKSPACE_ID,
+      }));
+    })
+  );
+  return rowsPerWs
+    .flat()
+    .sort((a, b) => b.entry.timestamp - a.entry.timestamp)
+    .slice(0, limit);
 }
 
 export { CLIPBOARD_CATEGORY, getMediaItem };

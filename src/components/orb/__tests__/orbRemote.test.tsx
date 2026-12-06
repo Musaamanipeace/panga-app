@@ -283,4 +283,95 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     window.removeEventListener("panga-voice-start", startVoice);
     window.removeEventListener("panga-voice-stop", stopVoice);
   });
+
+  it("provides Back button to return to Orb remote ring on This screen, Go to, and Quick links while Close × closes all, and closes other collapsibles on tool switch", async () => {
+    const closeOverlayEvents: Array<string | undefined> = [];
+    const onCloseEvt = (e: Event) => {
+      closeOverlayEvents.push((e as CustomEvent<{ except?: string }>).detail?.except);
+    };
+    window.addEventListener("panga-close-overlays", onCloseEvt);
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <Routes>
+            <Route path="*" element={<RouteSpy />} />
+          </Routes>
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+
+    const openRing = async () => {
+      await act(async () => {
+        orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+        orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+      });
+    };
+
+    // 1. This screen -> Back returns to Orb remote ring; re-open -> Close × closes everything
+    await openRing();
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
+    });
+    expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("this_screen");
+
+    const thisScreenBack = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb remote"]')!;
+    expect(thisScreenBack).not.toBeNull();
+    await act(async () => {
+      thisScreenBack.click();
+    });
+    expect(document.body.querySelector('[aria-label="Orb remote"]')).not.toBeNull();
+    expect(document.body.querySelector('[aria-label="This screen actions"]')).toBeNull();
+
+    // Close × closes all Orb options without reopening ring
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
+    });
+    const thisScreenClose = document.body.querySelector<HTMLButtonElement>('button[aria-label="Close This screen"]')!;
+    await act(async () => {
+      thisScreenClose.click();
+    });
+    expect(document.body.querySelector('[aria-label="Orb remote"]')).toBeNull();
+    expect(document.body.querySelector('[aria-label="This screen actions"]')).toBeNull();
+
+    // 2. Go to -> Back returns to Orb remote ring
+    await openRing();
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Go to section or workspace"]')!.click();
+    });
+    expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("go_to");
+    const goBack = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb remote"]')!;
+    expect(goBack).not.toBeNull();
+    await act(async () => {
+      goBack.click();
+    });
+    expect(document.body.querySelector('[aria-label="Orb remote"]')).not.toBeNull();
+
+    // 3. Quick links -> Back returns to Orb remote ring, then selecting Chat closes other collapsibles except chat
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Open Quick links"]')!.click();
+    });
+    expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("quick_links");
+    const qlBack = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb remote"]')!;
+    expect(qlBack).not.toBeNull();
+    await act(async () => {
+      qlBack.click();
+    });
+    expect(document.body.querySelector('[aria-label="Orb remote"]')).not.toBeNull();
+
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Open Assistant chat"]')!.click();
+    });
+    expect(closeOverlayEvents[closeOverlayEvents.length - 1]).toBe("chat");
+
+    window.removeEventListener("panga-close-overlays", onCloseEvt);
+  });
 });

@@ -4,18 +4,16 @@
 // - Every write action (including copy/paste writes) requires user confirmation
 //   and returns an Undo callback.
 
-import { db, type Link, type Note, type Reminder, type Resource, type SavedList, type SavedListItem, type Task, type TaskList, type ThoughtEntry } from "../data/db";
-import { createTask, deleteTask, getTask, listAllTasks, moveTask, restoreTask, toggleTaskCompleted, updateTask } from "../data/tasks";
-import { createTaskList, deleteTaskList, getTaskList, listTaskLists, updateTaskList } from "../data/taskLists";
-import { addSavedListItem, createSavedList, deleteSavedList, deleteSavedListItem, getSavedList, listAllSavedListItems, listSavedLists, renameSavedList, updateSavedListItem } from "../data/lists";
-import { createTaskListFolder, deleteTaskListFolder, getTaskListFolder, listTaskListFolders, updateTaskListFolder } from "../data/taskListFolders";
-import { createNote, deleteNote, getNote, listAllNotes, searchNotes, updateNote } from "../data/notes";
-import { createNoteFolder, deleteNoteFolder, getNoteFolder, listNoteFolders, updateNoteFolder } from "../data/noteFolders";
-import { createLink, deleteLink, getLink, listAllLinks, updateLink } from "../data/links";
-import { createLinkFolder, deleteLinkFolder, getLinkFolder, listLinkFolders, updateLinkFolder } from "../data/linkFolders";
+import { db, runInWorkspaceDb, type Link, type LinkFolder, type Note, type NoteFolder, type PangaDB, type Reminder, type Resource, type SavedList, type Task, type TaskList, type TaskListFolder } from "../data/db";
+import { listAllTasks, moveTask, restoreTask, updateTask } from "../data/tasks";
+import { createTaskList, listTaskLists, updateTaskList } from "../data/taskLists";
+import { listSavedLists } from "../data/lists";
+import { createTaskListFolder, deleteTaskListFolder, listTaskListFolders, updateTaskListFolder } from "../data/taskListFolders";
+import { createNote } from "../data/notes";
+import { createNoteFolder, deleteNoteFolder, listNoteFolders, updateNoteFolder } from "../data/noteFolders";
+import { createLinkFolder, deleteLinkFolder, listLinkFolders, updateLinkFolder } from "../data/linkFolders";
 import { createReminder, deleteReminder, dismissReminder, getReminder, listReminders, putReminder, updateReminder, viewOf } from "../data/reminders";
 import { createReminderFolder, deleteReminderFolder, getReminderFolder, listReminderFolders, putReminderFolder, updateReminderFolder } from "../data/reminderFolders";
-import { getMediaItem } from "../data/media";
 import { buildHomeReferenceRoute } from "../data/referenceRoutes";
 import { accountDb } from "../data/accountDb";
 import {
@@ -26,11 +24,36 @@ import {
   setOsNotificationsEnabled,
   setReminderSoundEnabled,
 } from "../data/accountSettings";
-import { addClip, clearClips, listClips, removeClip } from "../data/clips";
-import { addThought, deleteThought, listThoughts, updateThought } from "../data/thoughts";
+import { addClip, clearClips, clipTitle, CLIPBOARD_CATEGORY, listClips } from "../data/clips";
+import {
+  addSavedListItemInWorkspace,
+  addThoughtInWorkspace,
+  collectGlobalWorkspaceSnapshot,
+  createLinkInWorkspace,
+  createSavedListInWorkspace,
+  createTaskInWorkspace,
+  deleteLinkInWorkspace,
+  deleteNoteInWorkspace,
+  deleteSavedListInWorkspace,
+  deleteSavedListItemInWorkspace,
+  deleteTaskInWorkspace,
+  deleteTaskListInWorkspace,
+  deleteThoughtInWorkspace,
+  removeClipInWorkspace,
+  renameSavedListInWorkspace,
+  toggleTaskCompletionInWorkspace,
+  updateLinkInWorkspace,
+  updateNoteInWorkspace,
+  updateSavedListItemInWorkspace,
+  updateTaskInWorkspace,
+  updateThoughtInWorkspace,
+} from "../data/globalWorkspace";
+import { newId, now } from "../data/utils";
+import { DEFAULT_WORKSPACE_ID } from "../data/workspaceState";
 import {
   formatWorkspaceLabel,
   getActiveWorkspaceId,
+  listActiveWorkspaces,
   listWorkspaces,
   switchWorkspace,
 } from "../data/workspaces";
@@ -155,6 +178,8 @@ export interface ReadCall {
   id?: string;
   folderId?: string | null;
   listId?: string | null;
+  workspaceId?: string | null;
+  workspaceName?: string | null;
 }
 
 export interface UiCall {
@@ -210,111 +235,118 @@ export function isDestructiveAction(type: AgentActionType): boolean {
 }
 
 export async function buildAgentSystemInstruction(currentRoute = "/home"): Promise<string> {
-  const [
-    taskListFolders,
-    taskLists,
-    tasks,
-    savedLists,
-    savedListItems,
-    noteFolders,
-    notes,
-    linkFolders,
-    links,
-    reminderFolders,
-    reminders,
-    clips,
-    thoughts,
-  ] = await Promise.all([
-    listTaskListFolders(),
-    listTaskLists(),
-    listAllTasks(),
-    listSavedLists(),
-    listAllSavedListItems(),
-    listNoteFolders(),
-    listAllNotes(),
-    listLinkFolders(),
-    listAllLinks(),
+  const [snap, reminderFolders, reminders] = await Promise.all([
+    collectGlobalWorkspaceSnapshot(),
     listReminderFolders(),
     listReminders(),
-    listClips(),
-    listThoughts(20),
   ]);
 
   const nowDate = new Date();
-  const listById = new Map(taskLists.map((l) => [l.id, l.title]));
-  const savedListById = new Map(savedLists.map((l) => [l.id, l.title]));
-  const noteFolderById = new Map(noteFolders.map((f) => [f.id, f.title]));
-  const linkFolderById = new Map(linkFolders.map((f) => [f.id, f.title]));
   const remFolderById = new Map(reminderFolders.map((f) => [f.id, f.title]));
-  const taskListFolderById = new Map(taskListFolders.map((f) => [f.id, f.title]));
+  const workspaces = listActiveWorkspaces();
+  const activeWorkspaceId = getActiveWorkspaceId();
 
-  const folderSummary = [
-    ...taskListFolders.map((f) => `- TaskListFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`),
-    ...noteFolders.map((f) => `- NoteFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`),
-    ...linkFolders.map((f) => `- LinkFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`),
-    ...reminderFolders.map((f) => `- ReminderFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`),
-  ].join("\n");
+  const folderLines: string[] = [];
+  const taskListLines: string[] = [];
+  const taskRows: Array<{ createdAt: number; line: string }> = [];
+  const savedListLines: string[] = [];
+  const savedListItemRows: Array<{ createdAt: number; line: string }> = [];
+  const noteRows: Array<{ updatedAt: number; line: string }> = [];
+  const linkRows: Array<{ updatedAt: number; line: string }> = [];
+  const clipRows: Array<{ createdAt: number; line: string }> = [];
+  const thoughtRows: Array<{ createdAt: number; line: string }> = [];
 
-  const listSummary = taskLists
-    .map((l) => `- TaskList id=${l.id} title="${l.title}" folder="${l.folderId ? taskListFolderById.get(l.folderId) ?? l.folderId : "root"}"`)
-    .join("\n");
+  for (const g of snap.groups) {
+    const wsTag = `[ws:${g.workspace.id}|${g.label}]`;
+    const listById = new Map(g.tables.taskLists.map((l) => [l.id, l.title]));
+    const savedListById = new Map(g.tables.lists.map((l) => [l.id, l.title]));
+    const noteFolderById = new Map(g.tables.noteFolders.map((f) => [f.id, f.title]));
+    const linkFolderById = new Map(g.tables.linkFolders.map((f) => [f.id, f.title]));
+    const taskListFolderById = new Map(g.tables.taskListFolders.map((f) => [f.id, f.title]));
 
-  const taskSummary = tasks
-    .slice(0, 60)
-    .map(
-      (t) =>
-        `- Task id=${t.id} list="${t.listId ? listById.get(t.listId) ?? t.listId : "unsorted"}"${t.parentId ? ` parent=${t.parentId}` : ""} [${t.completed ? "done" : "active"}] "${t.title}"${t.dueDate ? ` due=${new Date(t.dueDate).toISOString().slice(0, 10)}` : ""}`
-    )
-    .join("\n");
+    for (const f of g.tables.taskListFolders) {
+      folderLines.push(`- ${wsTag} TaskListFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`);
+    }
+    for (const f of g.tables.noteFolders) {
+      folderLines.push(`- ${wsTag} NoteFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`);
+    }
+    for (const f of g.tables.linkFolders) {
+      folderLines.push(`- ${wsTag} LinkFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`);
+    }
+    for (const l of g.tables.taskLists) {
+      taskListLines.push(
+        `- ${wsTag} TaskList id=${l.id} title="${l.title}" folder="${l.folderId ? taskListFolderById.get(l.folderId) ?? l.folderId : "root"}"`
+      );
+    }
+    for (const t of g.tables.tasks) {
+      taskRows.push({
+        createdAt: t.createdAt,
+        line: `- ${wsTag} Task id=${t.id} list="${t.listId ? listById.get(t.listId) ?? t.listId : "unsorted"}"${t.parentId ? ` parent=${t.parentId}` : ""} [${t.completed ? "done" : "active"}] "${t.title}"${t.dueDate ? ` due=${new Date(t.dueDate).toISOString().slice(0, 10)}` : ""}`,
+      });
+    }
+    for (const l of g.tables.lists) {
+      savedListLines.push(`- ${wsTag} List id=${l.id} title="${l.title}"`);
+    }
+    for (const item of g.tables.listItems) {
+      savedListItemRows.push({
+        createdAt: item.createdAt,
+        line: `- ${wsTag} ListItem id=${item.id} list="${savedListById.get(item.listId) ?? item.listId}"${item.title ? ` title="${item.title}"` : ""} "${item.text}"`,
+      });
+    }
+    for (const n of g.tables.notes) {
+      noteRows.push({
+        updatedAt: n.updatedAt,
+        line: `- ${wsTag} Note id=${n.id} folder="${n.folderId ? noteFolderById.get(n.folderId) ?? n.folderId : "root"}" title="${n.title}" preview="${n.body.replace(/\s+/g, " ").slice(0, 90)}"`,
+      });
+    }
+    for (const l of g.tables.links) {
+      linkRows.push({
+        updatedAt: l.updatedAt,
+        line: `- ${wsTag} Link id=${l.id} folder="${l.folderId ? linkFolderById.get(l.folderId) ?? l.folderId : "root"}" title="${l.title}" url=${l.url}`,
+      });
+    }
+    for (const c of g.tables.clips) {
+      clipRows.push({
+        createdAt: c.createdAt,
+        line: `- ${wsTag} Clip id=${c.id} title="${c.title}" preview="${(c.body ?? "").replace(/\s+/g, " ").slice(0, 80)}"`,
+      });
+    }
+    for (const th of g.tables.thoughts) {
+      thoughtRows.push({
+        createdAt: th.createdAt,
+        line: `- ${wsTag} Thought id=${th.id}${th.taskId ? " [promoted]" : ""} "${th.text.replace(/\s+/g, " ").slice(0, 120)}"`,
+      });
+    }
+  }
 
-  const savedListsSummary = savedLists
-    .map((l) => `- List id=${l.id} title="${l.title}"`)
-    .join("\n");
+  for (const f of reminderFolders) {
+    folderLines.push(`- [account] ReminderFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`);
+  }
 
-  const savedListItemsSummary = savedListItems
-    .slice(0, 60)
-    .map((item) => `- ListItem id=${item.id} list="${savedListById.get(item.listId) ?? item.listId}"${item.title ? ` title="${item.title}"` : ""} "${item.text}"`)
-    .join("\n");
-
-  const noteSummary = notes
-    .slice(0, 40)
-    .map(
-      (n) =>
-        `- Note id=${n.id} folder="${n.folderId ? noteFolderById.get(n.folderId) ?? n.folderId : "root"}" title="${n.title}" preview="${n.body.replace(/\s+/g, " ").slice(0, 90)}"`
-    )
-    .join("\n");
-
-  const linkSummary = links
-    .slice(0, 40)
-    .map(
-      (l) =>
-        `- Link id=${l.id} folder="${l.folderId ? linkFolderById.get(l.folderId) ?? l.folderId : "root"}" title="${l.title}" url=${l.url}`
-    )
-    .join("\n");
+  const folderSummary = folderLines.join("\n");
+  const listSummary = taskListLines.join("\n");
+  const taskSummary = taskRows.sort((a, b) => b.createdAt - a.createdAt).slice(0, 80).map((r) => r.line).join("\n");
+  const savedListsSummary = savedListLines.join("\n");
+  const savedListItemsSummary = savedListItemRows.sort((a, b) => b.createdAt - a.createdAt).slice(0, 80).map((r) => r.line).join("\n");
+  const noteSummary = noteRows.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 60).map((r) => r.line).join("\n");
+  const linkSummary = linkRows.sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 60).map((r) => r.line).join("\n");
+  const clipSummary = clipRows.sort((a, b) => b.createdAt - a.createdAt).slice(0, 30).map((r) => r.line).join("\n");
+  const thoughtSummary = thoughtRows.sort((a, b) => b.createdAt - a.createdAt).slice(0, 35).map((r) => r.line).join("\n");
 
   const reminderSummary = reminders
     .filter((r) => r.status === "pending")
-    .slice(0, 30)
+    .slice(0, 40)
     .map(
       (r) =>
-        `- Reminder id=${r.id} folder="${r.folderId ? remFolderById.get(r.folderId) ?? r.folderId : "root"}" at="${new Date(r.triggerAt).toLocaleString()}" msg="${r.message}"`
+        `- [ws:${r.workspaceId ?? DEFAULT_WORKSPACE_ID}] Reminder id=${r.id} folder="${r.folderId ? remFolderById.get(r.folderId) ?? r.folderId : "root"}" at="${new Date(r.triggerAt).toLocaleString()}" msg="${r.message}"`
     )
     .join("\n");
 
-  const clipSummary = clips
-    .slice(0, 20)
-    .map((c) => `- Clip id=${c.id} title="${c.title}" preview="${(c.body ?? "").replace(/\s+/g, " ").slice(0, 80)}"`)
-    .join("\n");
-
-  const thoughtSummary = thoughts
-    .slice(0, 20)
-    .map((t) => `- Thought id=${t.id}${t.taskId ? " [promoted]" : ""} "${t.text.replace(/\s+/g, " ").slice(0, 120)}"`)
-    .join("\n");
-
-  const workspaces = listWorkspaces();
-  const activeWorkspaceId = getActiveWorkspaceId();
   const workspaceSummary = workspaces
-    .map((w) => `- Workspace id=${w.id} name="${formatWorkspaceLabel(w)}"${w.id === activeWorkspaceId ? " [active]" : ""}`)
+    .map(
+      (w) =>
+        `- Workspace id=${w.id} name="${formatWorkspaceLabel(w, workspaces)}"${w.id === DEFAULT_WORKSPACE_ID ? " [global default]" : ""}${w.id === activeWorkspaceId ? " [viewing]" : ""}`
+    )
     .join("\n");
   const currentTone = getAccountSetting<string>("defaultReminderTone") ?? "default";
   const settingsSummary = `theme=${getTheme()}, orbSize=${getOrbPrefs().size}, reminderSoundEnabled=${getReminderSoundEnabled()}, osNotificationsEnabled=${getOsNotificationsEnabled()}, notificationTone=${currentTone}`;
@@ -324,13 +356,17 @@ Panga is an offline-first personal organizer with: Task lists, Lists (plain reus
 CRITICAL: Panga has NO projects, NO milestones, and NO resources tab. Never mention, assume, or pretend to create projects, milestones, or a resources tab.
 CRITICAL: NEVER write "Approved", "Approved and executed", or pretend any write already happened in your reply text. Every write must be proposed as an ACTION: line and only runs after the user clicks Approve.
 
+Scope: GLOBAL across Main (Global) and all active subworkspaces.
+- You can read, search, open, update, and move items across EVERY workspace below (each item is tagged \`[ws:<id>|<name>]\`).
+- Default destination for new items: Always save newly created tasks, task lists, lists, notes, links, reminders, thoughts, and clips to Main (\`workspaceId: "main"\`) unless the user explicitly names another workspace via \`workspaceId\` or \`workspaceName\`. All items remain movable between workspaces at any time via \`move_item_to_workspace\`.
+
 Current local time: ${nowDate.toLocaleString()} (ISO date: ${nowDate.toISOString().slice(0, 10)}, ${nowDate.toLocaleDateString("en", { weekday: "long" })}).
 Current route: ${currentRoute}
 Current device settings: ${settingsSummary}
 
 You can perform anything a human does in Panga using three line-based directives at the end of your reply (each directive MUST be a single line starting with READ:, UI:, or ACTION: followed by valid JSON):
 
-1. READ tools (auto-run silently right away; use whenever you need to search or inspect full note/clip/list content before answering or editing):
+1. READ tools (auto-run silently across ALL workspaces; use whenever you need to search or inspect full note/clip/list content before answering or editing):
 READ:{"tool":"search","query":"tax"}
 READ:{"tool":"get_note","id":"<note id>"}
 READ:{"tool":"list_notes","folderId":null}
@@ -349,57 +385,57 @@ UI:{"tool":"open_search","query":"..."}
 UI:{"tool":"read_aloud","text":"..."}
 UI:{"tool":"stop_read_aloud"}
 
-3. ACTION proposals (every write/edit/delete/copy/paste requires user confirmation — explain briefly in prose what you are proposing, then append one ACTION: line per write, ordered parent-first: folders before lists/items inside them, task lists before tasks inside them, plain lists before list items inside them, parent tasks before subtasks):
+3. ACTION proposals (every write/edit/delete/copy/paste requires user confirmation — explain briefly in prose what you are proposing, then append one ACTION: line per write, ordered parent-first; optional "workspaceId"/"workspaceName" routes new items to a named workspace, otherwise defaults to Main):
 Task lists & folders:
-ACTION:{"type":"create_task_list_folder","description":"Create task list folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null}}
+ACTION:{"type":"create_task_list_folder","description":"Create task list folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null,"workspaceId":"main"}}
 ACTION:{"type":"update_task_list_folder","description":"Rename/move task list folder '...'","data":{"id":"...","title":"..."}}
 ACTION:{"type":"delete_task_list_folder","description":"Delete task list folder '...'","data":{"id":"..."}}
-ACTION:{"type":"create_task_list","description":"Create task list '...'","data":{"title":"...","folderId":null,"folderName":null}}
+ACTION:{"type":"create_task_list","description":"Create task list '...'","data":{"title":"...","folderId":null,"folderName":null,"workspaceId":"main"}}
 ACTION:{"type":"update_task_list","description":"Update task list '...'","data":{"id":"...","title":"...","folderId":null,"folderName":null}}
 ACTION:{"type":"delete_task_list","description":"Delete task list '...'","data":{"id":"..."}}
 Tasks & subtasks:
-ACTION:{"type":"create_task","description":"Add task '...'","data":{"listId":null,"listName":null,"parentId":null,"parentTaskTitle":null,"title":"...","notes":"","dueDate":null,"tags":[]}}
+ACTION:{"type":"create_task","description":"Add task '...'","data":{"listId":null,"listName":null,"parentId":null,"parentTaskTitle":null,"title":"...","notes":"","dueDate":null,"tags":[],"workspaceId":"main"}}
 ACTION:{"type":"update_task","description":"Update task '...'","data":{"id":"...","title":"...","notes":"...","completed":false,"dueDate":null,"listId":"...","listName":null}}
 ACTION:{"type":"toggle_task","description":"Toggle completion of '...'","data":{"id":"..."}}
 ACTION:{"type":"delete_task","description":"Delete task '...'","data":{"id":"..."}}
 Plain Lists & items:
-ACTION:{"type":"create_list","description":"Create list '...'","data":{"title":"..."}}
+ACTION:{"type":"create_list","description":"Create list '...'","data":{"title":"...","workspaceId":"main"}}
 ACTION:{"type":"update_list","description":"Rename list '...'","data":{"id":"...","title":"..."}}
 ACTION:{"type":"delete_list","description":"Delete list '...'","data":{"id":"..."}}
 ACTION:{"type":"add_list_item","description":"Add item '...'","data":{"listId":null,"listName":null,"title":"","text":"..."}}
 ACTION:{"type":"update_list_item","description":"Update item '...'","data":{"id":"...","title":"...","text":"..."}}
 ACTION:{"type":"delete_list_item","description":"Delete item '...'","data":{"id":"..."}}
 Notes & folders:
-ACTION:{"type":"create_note_folder","description":"Create note folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null}}
+ACTION:{"type":"create_note_folder","description":"Create note folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null,"workspaceId":"main"}}
 ACTION:{"type":"update_note_folder","description":"Rename/move note folder '...'","data":{"id":"...","title":"..."}}
 ACTION:{"type":"delete_note_folder","description":"Delete note folder '...'","data":{"id":"..."}}
-ACTION:{"type":"create_note","description":"Create note '...'","data":{"title":"...","body":"...","folderId":null,"folderName":null,"tags":[]}}
+ACTION:{"type":"create_note","description":"Create note '...'","data":{"title":"...","body":"...","folderId":null,"folderName":null,"tags":[],"workspaceId":"main"}}
 ACTION:{"type":"update_note","description":"Update note '...'","data":{"id":"...","title":"...","body":"...","appendBody":"...","folderId":null,"folderName":null,"tags":[]}}
 ACTION:{"type":"delete_note","description":"Delete note '...'","data":{"id":"..."}}
 Links & folders:
-ACTION:{"type":"create_link_folder","description":"Create link folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null}}
+ACTION:{"type":"create_link_folder","description":"Create link folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null,"workspaceId":"main"}}
 ACTION:{"type":"update_link_folder","description":"Rename/move link folder '...'","data":{"id":"...","title":"..."}}
 ACTION:{"type":"delete_link_folder","description":"Delete link folder '...'","data":{"id":"..."}}
-ACTION:{"type":"create_link","description":"Save link '...'","data":{"title":"...","url":"https://...","notes":"","folderId":null,"folderName":null,"tags":[]}}
+ACTION:{"type":"create_link","description":"Save link '...'","data":{"title":"...","url":"https://...","notes":"","folderId":null,"folderName":null,"tags":[],"workspaceId":"main"}}
 ACTION:{"type":"update_link","description":"Update link '...'","data":{"id":"...","title":"...","url":"...","notes":"...","folderId":null,"folderName":null}}
 ACTION:{"type":"delete_link","description":"Delete link '...'","data":{"id":"..."}}
 Reminders & folders:
 ACTION:{"type":"create_reminder_folder","description":"Create reminder folder '...'","data":{"title":"...","parentFolderId":null,"parentFolderName":null}}
 ACTION:{"type":"update_reminder_folder","description":"Rename/move reminder folder '...'","data":{"id":"...","title":"..."}}
 ACTION:{"type":"delete_reminder_folder","description":"Delete reminder folder '...'","data":{"id":"..."}}
-ACTION:{"type":"create_reminder","description":"Set reminder '...'","data":{"message":"...","triggerAt":"2026-11-24T09:00:00","toneId":"default"|"chime"|"soft"|"urgent","folderId":null,"folderName":null}}
+ACTION:{"type":"create_reminder","description":"Set reminder '...'","data":{"message":"...","triggerAt":"2026-11-24T09:00:00","toneId":"default"|"chime"|"soft"|"urgent","folderId":null,"folderName":null,"workspaceId":"main"}}
 ACTION:{"type":"update_reminder","description":"Update reminder '...'","data":{"id":"...","message":"...","triggerAt":"...","toneId":"default"|"chime"|"soft"|"urgent","folderId":null,"folderName":null}}
 ACTION:{"type":"dismiss_reminder","description":"Dismiss reminder '...'","data":{"id":"..."}}
 ACTION:{"type":"delete_reminder","description":"Delete reminder '...'","data":{"id":"..."}}
 Clipboard (copy & paste):
-ACTION:{"type":"copy_text","description":"Copy '...' to clipboard","data":{"text":"...","saveToClipboardTab":true}}
-ACTION:{"type":"paste_from_system_clipboard","description":"Paste system clipboard into Panga","data":{"target":"clipboard"|"note"|"task"|"link","folderId":null,"folderName":null,"listId":null,"listName":null,"title":""}}
-ACTION:{"type":"save_clip","description":"Save clip to Clipboard tab","data":{"text":"..."}}
+ACTION:{"type":"copy_text","description":"Copy '...' to clipboard","data":{"text":"...","saveToClipboardTab":true,"workspaceId":"main"}}
+ACTION:{"type":"paste_from_system_clipboard","description":"Paste system clipboard into Panga","data":{"target":"clipboard"|"note"|"task"|"link","folderId":null,"folderName":null,"listId":null,"listName":null,"title":"","workspaceId":"main"}}
+ACTION:{"type":"save_clip","description":"Save clip to Clipboard tab","data":{"text":"...","workspaceId":"main"}}
 ACTION:{"type":"delete_clip","description":"Delete clip '...'","data":{"id":"..."}}
 ACTION:{"type":"clear_clips","description":"Clear all saved clips","data":{}}
 ACTION:{"type":"paste_clip_to_item","description":"Paste clip into note/task/link","data":{"clipId":"...","target":"note"|"task"|"link","folderId":null,"folderName":null,"listId":null,"listName":null,"title":""}}
 Thoughts:
-ACTION:{"type":"create_thought","description":"Save thought '...'","data":{"text":"..."}}
+ACTION:{"type":"create_thought","description":"Save thought '...'","data":{"text":"...","workspaceId":"main"}}
 ACTION:{"type":"update_thought","description":"Edit thought '...'","data":{"id":"...","text":"..."}}
 ACTION:{"type":"delete_thought","description":"Delete thought '...'","data":{"id":"..."}}
 ACTION:{"type":"promote_thought_to_task","description":"Turn thought into task","data":{"thoughtId":"...","listId":null,"listName":null}}
@@ -408,13 +444,13 @@ ACTION:{"type":"update_settings","description":"Update theme/notifications/Orb s
 ACTION:{"type":"switch_workspace","description":"Switch workspace to '...'","data":{"workspaceId":"...","workspaceName":"..."}}
 ACTION:{"type":"export_backup","description":"Export JSON backup","data":{}}
 ACTION:{"type":"open_item","description":"Open note, task list, task, list, reminder, link, or media '...'","data":{"kind":"note"|"task_list"|"task"|"list"|"reminder"|"link"|"media","id":"..."}}
-ACTION:{"type":"move_item_to_workspace","description":"Move thought/note/link/list to '...'","data":{"kind":"thought"|"note"|"link"|"list","id":"...","targetWorkspaceId":"...","targetWorkspaceName":"..."}}
+ACTION:{"type":"move_item_to_workspace","description":"Move any item to '...'","data":{"kind":"task"|"reminder"|"taskList"|"list"|"note"|"link"|"thought"|"clip"|"media","id":"...","targetWorkspaceId":"...","targetWorkspaceName":"..."}}
 
 If a request is genuinely ambiguous, ask via:
 CLARIFY: Question text || Option 1 || Option 2 || Option 3
 
 Rules:
-- Only use real IDs from the workspace state or READ tool results; never invent IDs. When chaining newly proposed items in one reply (e.g., creating a folder, a task list inside it, and tasks inside that list), reference the new parent by "folderName", "parentFolderName", "listName", or "parentTaskTitle".
+- Only use real IDs from the global workspace state or READ tool results; never invent IDs. When chaining newly proposed items in one reply (e.g., creating a folder, a task list inside it, and tasks inside that list), reference the new parent by "folderName", "parentFolderName", "listName", or "parentTaskTitle".
 - Order ACTION: lines parent-first: folders -> task lists / lists -> tasks/list items/notes/links/reminders -> subtasks.
 - For updates, only include fields being changed (for appending to a note without overwriting, use "appendBody" or read the full note with get_note first!).
 - When referencing specific existing items in your reply prose, cite their exact title (or write \`[[ref:<type>:<id>|<Title>]]\`, e.g. \`[[ref:task:id|Buy milk]]\`) so the user can click straight to them.
@@ -423,7 +459,7 @@ Rules:
 Workspaces:
 ${workspaceSummary || "(none)"}
 
-Current workspace state:
+Global workspace state (all workspaces — Main + subworkspaces):
 Folders:
 ${folderSummary || "(none)"}
 
@@ -698,9 +734,23 @@ export async function runAgentTurn(
 
 export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
   const sections: string[] = [];
+  const snap = await collectGlobalWorkspaceSnapshot();
+
+  const filterGroups = (call: ReadCall) => {
+    if (!call.workspaceId && !call.workspaceName) return snap.groups;
+    const idStr = call.workspaceId?.trim();
+    const nameStr = call.workspaceName?.trim().toLowerCase();
+    const filtered = snap.groups.filter(
+      (g) =>
+        (idStr && g.workspace.id === idStr) ||
+        (nameStr && (g.workspace.name.trim().toLowerCase() === nameStr || g.label.trim().toLowerCase() === nameStr))
+    );
+    return filtered.length > 0 ? filtered : snap.groups;
+  };
 
   for (const call of reads) {
     try {
+      const groups = filterGroups(call);
       switch (call.tool) {
         case "search": {
           const q = String(call.query ?? "").trim().toLowerCase();
@@ -708,52 +758,98 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
             sections.push(`search(""): empty query`);
             break;
           }
-          const [notes, links, tasks, taskLists, savedLists, savedListItems, reminders, clips, thoughts, noteFolders, linkFolders, taskListFolders, remFolders] =
-            await Promise.all([
-              searchNotes(q),
-              listAllLinks().then((xs) =>
-                xs.filter(
-                  (l) =>
-                    l.title.toLowerCase().includes(q) ||
-                    l.url.toLowerCase().includes(q) ||
-                    (l.notes ?? "").toLowerCase().includes(q) ||
-                    l.tags.some((t) => t.toLowerCase().includes(q))
-                )
-              ),
-              listAllTasks().then((xs) =>
-                xs.filter((t) => t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q))
-              ),
-              listTaskLists().then((xs) => xs.filter((l) => l.title.toLowerCase().includes(q))),
-              listSavedLists().then((xs) => xs.filter((l) => l.title.toLowerCase().includes(q))),
-              listAllSavedListItems().then((xs) => xs.filter((i) => i.text.toLowerCase().includes(q) || (i.title ?? "").toLowerCase().includes(q))),
-              listReminders().then((xs) => xs.filter((r) => r.message.toLowerCase().includes(q))),
-              listClips().then((xs) =>
-                xs.filter((c) => c.title.toLowerCase().includes(q) || (c.body ?? "").toLowerCase().includes(q))
-              ),
-              listThoughts(80).then((xs) => xs.filter((t) => t.text.toLowerCase().includes(q))),
-              listNoteFolders().then((xs) => xs.filter((f) => f.title.toLowerCase().includes(q))),
-              listLinkFolders().then((xs) => xs.filter((f) => f.title.toLowerCase().includes(q))),
-              listTaskListFolders().then((xs) => xs.filter((f) => f.title.toLowerCase().includes(q))),
-              listReminderFolders().then((xs) => xs.filter((f) => f.title.toLowerCase().includes(q))),
-            ]);
+          const [reminders, remFolders] = await Promise.all([listReminders(), listReminderFolders()]);
+          const notes: Array<{ id: string; title: string; folderId: string | null; body: string; workspaceId: string; workspaceName: string }> = [];
+          const links: Array<{ id: string; title: string; url: string; folderId: string | null; workspaceId: string; workspaceName: string }> = [];
+          const tasks: Array<{ id: string; title: string; listId: string | null; completed: boolean; workspaceId: string; workspaceName: string }> = [];
+          const taskLists: Array<{ id: string; title: string; folderId: string | null; workspaceId: string; workspaceName: string }> = [];
+          const savedLists: Array<{ id: string; title: string; workspaceId: string; workspaceName: string }> = [];
+          const savedListItems: Array<{ id: string; listId: string; title?: string; text: string; workspaceId: string; workspaceName: string }> = [];
+          const clips: Array<{ id: string; title: string; body: string; workspaceId: string; workspaceName: string }> = [];
+          const thoughts: Array<{ id: string; text: string; workspaceId: string; workspaceName: string }> = [];
+          const noteFolders: Array<{ id: string; title: string; workspaceId: string; workspaceName: string }> = [];
+          const linkFolders: Array<{ id: string; title: string; workspaceId: string; workspaceName: string }> = [];
+          const taskListFolders: Array<{ id: string; title: string; workspaceId: string; workspaceName: string }> = [];
+
+          for (const g of groups) {
+            const wsMeta = { workspaceId: g.workspace.id, workspaceName: g.label };
+            for (const n of g.tables.notes) {
+              if (n.title.toLowerCase().includes(q) || n.body.toLowerCase().includes(q) || n.tags.some((t) => t.toLowerCase().includes(q))) {
+                notes.push({ id: n.id, title: n.title, folderId: n.folderId, body: n.body.slice(0, 240), ...wsMeta });
+              }
+            }
+            for (const l of g.tables.links) {
+              if (
+                l.title.toLowerCase().includes(q) ||
+                l.url.toLowerCase().includes(q) ||
+                (l.notes ?? "").toLowerCase().includes(q) ||
+                l.tags.some((t) => t.toLowerCase().includes(q))
+              ) {
+                links.push({ id: l.id, title: l.title, url: l.url, folderId: l.folderId, ...wsMeta });
+              }
+            }
+            for (const t of g.tables.tasks) {
+              if (t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q)) {
+                tasks.push({ id: t.id, title: t.title, listId: t.listId, completed: t.completed, ...wsMeta });
+              }
+            }
+            for (const l of g.tables.taskLists) {
+              if (l.title.toLowerCase().includes(q)) taskLists.push({ id: l.id, title: l.title, folderId: l.folderId, ...wsMeta });
+            }
+            for (const l of g.tables.lists) {
+              if (l.title.toLowerCase().includes(q)) savedLists.push({ id: l.id, title: l.title, ...wsMeta });
+            }
+            for (const i of g.tables.listItems) {
+              if (i.text.toLowerCase().includes(q) || (i.title ?? "").toLowerCase().includes(q)) {
+                savedListItems.push({ id: i.id, listId: i.listId, ...(i.title ? { title: i.title } : {}), text: i.text, ...wsMeta });
+              }
+            }
+            for (const c of g.tables.clips) {
+              if (c.title.toLowerCase().includes(q) || (c.body ?? "").toLowerCase().includes(q)) {
+                clips.push({ id: c.id, title: c.title, body: (c.body ?? "").slice(0, 240), ...wsMeta });
+              }
+            }
+            for (const th of g.tables.thoughts) {
+              if (th.text.toLowerCase().includes(q)) thoughts.push({ id: th.id, text: th.text, ...wsMeta });
+            }
+            for (const f of g.tables.noteFolders) {
+              if (f.title.toLowerCase().includes(q)) noteFolders.push({ id: f.id, title: f.title, ...wsMeta });
+            }
+            for (const f of g.tables.linkFolders) {
+              if (f.title.toLowerCase().includes(q)) linkFolders.push({ id: f.id, title: f.title, ...wsMeta });
+            }
+            for (const f of g.tables.taskListFolders) {
+              if (f.title.toLowerCase().includes(q)) taskListFolders.push({ id: f.id, title: f.title, ...wsMeta });
+            }
+          }
+
+          const matchedReminders = reminders.filter((r) => r.message.toLowerCase().includes(q));
+          const matchedRemFolders = remFolders.filter((f) => f.title.toLowerCase().includes(q));
+
           sections.push(
             `search("${q}"):\n` +
               JSON.stringify(
                 {
-                  notes: notes.slice(0, 15).map((n) => ({ id: n.id, title: n.title, folderId: n.folderId, body: n.body.slice(0, 240) })),
-                  links: links.slice(0, 15).map((l) => ({ id: l.id, title: l.title, url: l.url, folderId: l.folderId })),
-                  tasks: tasks.slice(0, 20).map((t) => ({ id: t.id, title: t.title, listId: t.listId, completed: t.completed })),
-                  taskLists: taskLists.map((l) => ({ id: l.id, title: l.title, folderId: l.folderId })),
-                  lists: savedLists.map((l) => ({ id: l.id, title: l.title })),
-                  listItems: savedListItems.slice(0, 20).map((i) => ({ id: i.id, listId: i.listId, ...(i.title ? { title: i.title } : {}), text: i.text })),
-                  reminders: reminders.slice(0, 15).map((r) => ({ id: r.id, message: r.message, triggerAt: new Date(r.triggerAt).toLocaleString(), status: r.status })),
-                  clips: clips.slice(0, 15).map((c) => ({ id: c.id, title: c.title, body: (c.body ?? "").slice(0, 240) })),
-                  thoughts: thoughts.slice(0, 15).map((t) => ({ id: t.id, text: t.text })),
+                  notes: notes.slice(0, 20),
+                  links: links.slice(0, 20),
+                  tasks: tasks.slice(0, 25),
+                  taskLists,
+                  lists: savedLists,
+                  listItems: savedListItems.slice(0, 25),
+                  reminders: matchedReminders.slice(0, 15).map((r) => ({
+                    id: r.id,
+                    message: r.message,
+                    triggerAt: new Date(r.triggerAt).toLocaleString(),
+                    status: r.status,
+                    workspaceId: r.workspaceId ?? DEFAULT_WORKSPACE_ID,
+                  })),
+                  clips: clips.slice(0, 15),
+                  thoughts: thoughts.slice(0, 20),
                   folders: {
-                    noteFolders: noteFolders.map((f) => ({ id: f.id, title: f.title })),
-                    linkFolders: linkFolders.map((f) => ({ id: f.id, title: f.title })),
-                    taskListFolders: taskListFolders.map((f) => ({ id: f.id, title: f.title })),
-                    reminderFolders: remFolders.map((f) => ({ id: f.id, title: f.title })),
+                    noteFolders,
+                    linkFolders,
+                    taskListFolders,
+                    reminderFolders: matchedRemFolders.map((f) => ({ id: f.id, title: f.title })),
                   },
                 },
                 null,
@@ -763,34 +859,48 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
           break;
         }
         case "get_note": {
-          const note = call.id ? await getNote(call.id) : undefined;
-          sections.push(note ? `get_note(${call.id}):\n${JSON.stringify(note)}` : `get_note(${call.id}): not found`);
+          let found: (Note & { workspaceId: string; workspaceName: string }) | undefined;
+          if (call.id) {
+            for (const g of snap.groups) {
+              const match = g.tables.notes.find((n) => n.id === call.id);
+              if (match) {
+                found = { ...match, workspaceId: g.workspace.id, workspaceName: g.label };
+                break;
+              }
+            }
+          }
+          sections.push(found ? `get_note(${call.id}):\n${JSON.stringify(found)}` : `get_note(${call.id}): not found`);
           break;
         }
         case "list_notes": {
-          const [folders, all] = await Promise.all([listNoteFolders(), listAllNotes()]);
+          const folders = groups.flatMap((g) => g.tables.noteFolders.map((f) => ({ ...f, workspaceId: g.workspace.id, workspaceName: g.label })));
+          const all = groups.flatMap((g) => g.tables.notes.map((n) => ({ ...n, workspaceId: g.workspace.id, workspaceName: g.label })));
           const filtered = call.folderId !== undefined ? all.filter((n) => n.folderId === call.folderId) : all;
-          sections.push(`list_notes:\n${JSON.stringify({ folders, notes: filtered.slice(0, 50) })}`);
+          sections.push(`list_notes:\n${JSON.stringify({ folders, notes: filtered.slice(0, 60) })}`);
           break;
         }
         case "list_links": {
-          const [folders, all] = await Promise.all([listLinkFolders(), listAllLinks()]);
+          const folders = groups.flatMap((g) => g.tables.linkFolders.map((f) => ({ ...f, workspaceId: g.workspace.id, workspaceName: g.label })));
+          const all = groups.flatMap((g) => g.tables.links.map((l) => ({ ...l, workspaceId: g.workspace.id, workspaceName: g.label })));
           const filtered = call.folderId !== undefined ? all.filter((l) => l.folderId === call.folderId) : all;
-          sections.push(`list_links:\n${JSON.stringify({ folders, links: filtered.slice(0, 50) })}`);
+          sections.push(`list_links:\n${JSON.stringify({ folders, links: filtered.slice(0, 60) })}`);
           break;
         }
         case "list_tasks": {
-          const [folders, lists, all] = await Promise.all([listTaskListFolders(), listTaskLists(), listAllTasks()]);
+          const folders = groups.flatMap((g) => g.tables.taskListFolders.map((f) => ({ ...f, workspaceId: g.workspace.id, workspaceName: g.label })));
+          const lists = groups.flatMap((g) => g.tables.taskLists.map((l) => ({ ...l, workspaceId: g.workspace.id, workspaceName: g.label })));
+          const all = groups.flatMap((g) => g.tables.tasks.map((t) => ({ ...t, workspaceId: g.workspace.id, workspaceName: g.label })));
           const filtered = call.listId !== undefined ? all.filter((t) => t.listId === call.listId) : all;
-          sections.push(`list_tasks:\n${JSON.stringify({ folders, lists, tasks: filtered.slice(0, 80) })}`);
+          sections.push(`list_tasks:\n${JSON.stringify({ folders, lists, tasks: filtered.slice(0, 100) })}`);
           break;
         }
         case "list_lists": {
-          const [lists, all] = await Promise.all([listSavedLists(), listAllSavedListItems()]);
+          const lists = groups.flatMap((g) => g.tables.lists.map((l) => ({ ...l, workspaceId: g.workspace.id, workspaceName: g.label })));
+          const all = groups.flatMap((g) => g.tables.listItems.map((i) => ({ ...i, workspaceId: g.workspace.id, workspaceName: g.label })));
           const filtered = call.listId !== undefined && call.listId !== null
             ? all.filter((i) => i.listId === call.listId)
             : all;
-          sections.push(`list_lists:\n${JSON.stringify({ lists, items: filtered.slice(0, 80) })}`);
+          sections.push(`list_lists:\n${JSON.stringify({ lists, items: filtered.slice(0, 100) })}`);
           break;
         }
         case "list_reminders": {
@@ -800,12 +910,30 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
           break;
         }
         case "list_clips": {
-          const clips = await listClips();
-          sections.push(`list_clips:\n${JSON.stringify(clips.slice(0, 30).map((c) => ({ id: c.id, title: c.title, body: c.body, createdAt: c.createdAt })))}`);
+          const clips = groups.flatMap((g) =>
+            g.tables.clips.map((c) => ({
+              id: c.id,
+              title: c.title,
+              body: c.body,
+              createdAt: c.createdAt,
+              workspaceId: g.workspace.id,
+              workspaceName: g.label,
+            }))
+          );
+          sections.push(`list_clips:\n${JSON.stringify(clips.sort((a, b) => b.createdAt - a.createdAt).slice(0, 40))}`);
           break;
         }
         case "list_thoughts": {
-          const thoughts = await listThoughts(40);
+          const thoughts = groups
+            .flatMap((g) =>
+              g.tables.thoughts.map((th) => ({
+                ...th,
+                workspaceId: g.workspace.id,
+                workspaceName: g.label,
+              }))
+            )
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, 60);
           sections.push(`list_thoughts:\n${JSON.stringify(thoughts)}`);
           break;
         }
@@ -907,18 +1035,20 @@ export function executeUiCalls(
   return summaries;
 }
 
-async function collectTaskSubtree(id: string): Promise<Task[]> {
-  if (!db.isOpen()) await db.open();
-  const collected: Task[] = [];
-  const queue = [id];
-  while (queue.length) {
-    const cur = queue.shift()!;
-    const t = await db.tasks.get(cur);
-    if (t) collected.push(t);
-    const children = await db.tasks.where("parentId").equals(cur).toArray();
-    for (const c of children) queue.push(c.id);
-  }
-  return collected;
+async function collectTaskSubtree(id: string, workspaceId = getActiveWorkspaceId()): Promise<Task[]> {
+  const rows = await runInWorkspaceDb(workspaceId, async (conn) => {
+    const collected: Task[] = [];
+    const queue = [id];
+    while (queue.length) {
+      const cur = queue.shift()!;
+      const t = await conn.tasks.get(cur);
+      if (t) collected.push(t);
+      const children = await conn.tasks.where("parentId").equals(cur).toArray();
+      for (const c of children) queue.push(c.id);
+    }
+    return collected;
+  });
+  return rows ?? [];
 }
 
 function resolveFolderId(
@@ -1026,6 +1156,158 @@ function resolveWorkspace(
   throw new Error(`Workspace "${nameStr || idStr}" not found.`);
 }
 
+function resolveTargetWorkspaceId(d: Record<string, any>, fallbackWsId = DEFAULT_WORKSPACE_ID): string {
+  if (d.workspaceId || d.workspaceName) {
+    return resolveWorkspace(d.workspaceId, d.workspaceName).id;
+  }
+  return fallbackWsId;
+}
+
+async function locateInWorkspaces<T>(
+  getter: (conn: PangaDB) => Promise<T | undefined>,
+  preferredWsId?: string
+): Promise<{ workspaceId: string; item: T } | null> {
+  const candidates = Array.from(
+    new Set([
+      ...(preferredWsId ? [preferredWsId] : []),
+      getActiveWorkspaceId(),
+      DEFAULT_WORKSPACE_ID,
+      ...listActiveWorkspaces().map((w) => w.id),
+    ])
+  );
+  for (const wsId of candidates) {
+    const item = await runInWorkspaceDb(wsId, getter);
+    if (item != null) {
+      return { workspaceId: wsId, item };
+    }
+  }
+  return null;
+}
+
+async function resolveCreationWorkspaceId(
+  d: Record<string, any>,
+  parentLookup?: (conn: PangaDB) => Promise<unknown | undefined>
+): Promise<string> {
+  if (d.workspaceId || d.workspaceName) {
+    return resolveWorkspace(d.workspaceId, d.workspaceName).id;
+  }
+  if (parentLookup) {
+    const located = await locateInWorkspaces(parentLookup);
+    if (located) return located.workspaceId;
+  }
+  return DEFAULT_WORKSPACE_ID;
+}
+
+async function listTaskListFoldersInWs(wsId: string): Promise<TaskListFolder[]> {
+  if (wsId === getActiveWorkspaceId()) return listTaskListFolders();
+  return (await runInWorkspaceDb(wsId, (conn) => conn.taskListFolders.orderBy("order").toArray())) ?? [];
+}
+
+async function listTaskListsInWs(wsId: string): Promise<TaskList[]> {
+  if (wsId === getActiveWorkspaceId()) return listTaskLists();
+  return (await runInWorkspaceDb(wsId, (conn) => conn.taskLists.orderBy("order").toArray())) ?? [];
+}
+
+async function listAllTasksInWs(wsId: string): Promise<Task[]> {
+  if (wsId === getActiveWorkspaceId()) return listAllTasks();
+  return (await runInWorkspaceDb(wsId, (conn) => conn.tasks.toArray())) ?? [];
+}
+
+async function listSavedListsInWs(wsId: string): Promise<SavedList[]> {
+  if (wsId === getActiveWorkspaceId()) return listSavedLists();
+  return (await runInWorkspaceDb(wsId, (conn) => conn.lists.orderBy("order").toArray())) ?? [];
+}
+
+async function listNoteFoldersInWs(wsId: string): Promise<NoteFolder[]> {
+  if (wsId === getActiveWorkspaceId()) return listNoteFolders();
+  return (await runInWorkspaceDb(wsId, (conn) => conn.noteFolders.orderBy("order").toArray())) ?? [];
+}
+
+async function listLinkFoldersInWs(wsId: string): Promise<LinkFolder[]> {
+  if (wsId === getActiveWorkspaceId()) return listLinkFolders();
+  return (await runInWorkspaceDb(wsId, (conn) => conn.linkFolders.orderBy("order").toArray())) ?? [];
+}
+
+async function listClipsInWs(wsId: string): Promise<Resource[]> {
+  if (wsId === getActiveWorkspaceId()) return listClips();
+  const rows = await runInWorkspaceDb(wsId, (conn) =>
+    conn.resources.where("category").equals(CLIPBOARD_CATEGORY).toArray()
+  );
+  return (rows ?? []).sort((a, b) => b.createdAt - a.createdAt);
+}
+
+async function createNoteInWs(
+  wsId: string,
+  input: { folderId: string | null; title: string; body: string; tags?: string[] }
+): Promise<Note> {
+  if (wsId === getActiveWorkspaceId()) return createNote(input);
+  const created = await runInWorkspaceDb(
+    wsId,
+    async (conn) => {
+      const t = now();
+      const note: Note = {
+        id: newId(),
+        folderId: input.folderId ?? null,
+        title: input.title.trim(),
+        body: input.body,
+        tags: input.tags ?? [],
+        createdAt: t,
+        updatedAt: t,
+        syncStatus: "pending",
+      };
+      await conn.notes.add(note);
+      return note;
+    },
+    { mutate: true, ensureExists: true }
+  );
+  if (!created) throw new Error("Could not create note.");
+  return created;
+}
+
+async function addClipInWs(wsId: string, text: string): Promise<{ status: "saved" | "empty" | "duplicate"; createdId: string | null }> {
+  if (wsId === getActiveWorkspaceId()) {
+    const before = await listClips();
+    const status = await addClip(text);
+    const after = status === "saved" ? await listClips() : [];
+    const created = status === "saved" ? after.find((c) => !before.some((b) => b.id === c.id)) : undefined;
+    return { status, createdId: created?.id ?? null };
+  }
+  const clean = text.trim();
+  if (!clean) return { status: "empty", createdId: null };
+  const result = await runInWorkspaceDb(
+    wsId,
+    async (conn) => {
+      const existing = (await conn.resources.where("category").equals(CLIPBOARD_CATEGORY).toArray()).sort(
+        (a, b) => b.createdAt - a.createdAt
+      );
+      if (existing[0]?.body === clean) return { status: "duplicate" as const, createdId: null };
+      const t = now();
+      const created: Resource = {
+        id: newId(),
+        projectId: null,
+        category: CLIPBOARD_CATEGORY,
+        title: clipTitle(clean),
+        tags: ["clip"],
+        url: null,
+        provider: null,
+        body: clean,
+        listItems: [],
+        customFields: {},
+        images: [],
+        files: [],
+        createdAt: t,
+        updatedAt: t,
+        syncStatus: "pending",
+      };
+      await conn.resources.add(created);
+      for (const old of existing.slice(199)) await conn.resources.delete(old.id);
+      return { status: "saved" as const, createdId: created.id };
+    },
+    { mutate: true, ensureExists: true, extraEvent: "panga-clips-updated" }
+  );
+  return result ?? { status: "empty", createdId: null };
+}
+
 export async function executeAgentAction(
   act: AgentAction,
   opts?: { navigate?: (to: string) => void }
@@ -1039,56 +1321,146 @@ export async function executeAgentAction(
     case "create_task_list_folder": {
       const title = String(d.title ?? d.name ?? "").trim();
       if (!title) throw new Error("Folder title is required.");
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.parentFolderId === "string" && d.parentFolderId.trim()
+          ? (conn) => conn.taskListFolders.get(d.parentFolderId.trim())
+          : undefined
+      );
       const parentFolderId = resolveFolderId(
-        await listTaskListFolders(),
+        await listTaskListFoldersInWs(targetWsId),
         d.parentFolderId,
         d.parentFolderName,
         "Task list folder"
       );
-      const folder = await createTaskListFolder({ title, parentFolderId });
+      const folder =
+        targetWsId === getActiveWorkspaceId()
+          ? await createTaskListFolder({ title, parentFolderId })
+          : await runInWorkspaceDb(
+              targetWsId,
+              async (conn) => {
+                const t = now();
+                const all = await conn.taskListFolders.toArray();
+                const created: TaskListFolder = {
+                  id: newId(),
+                  parentFolderId,
+                  title,
+                  order: all.length ? Math.max(...all.map((f) => f.order)) + 1 : 0,
+                  createdAt: t,
+                  updatedAt: t,
+                  syncStatus: "pending",
+                };
+                await conn.taskListFolders.add(created);
+                return created;
+              },
+              { mutate: true, ensureExists: true }
+            );
+      if (!folder) throw new Error("Could not create task list folder.");
       res = {
         summary: `Created task list folder "${folder.title}"`,
         undo: async () => {
-          await deleteTaskListFolder(folder.id);
+          await runInWorkspaceDb(
+            targetWsId,
+            async (conn) => {
+              const sf = await conn.taskListFolders.where("parentFolderId").equals(folder.id).toArray();
+              const ls = await conn.taskLists.where("folderId").equals(folder.id).toArray();
+              for (const c of sf) await conn.taskListFolders.update(c.id, { parentFolderId: folder.parentFolderId });
+              for (const l of ls) await conn.taskLists.update(l.id, { folderId: folder.parentFolderId });
+              await conn.taskListFolders.delete(folder.id);
+            },
+            { mutate: true }
+          );
         },
       };
       break;
     }
     case "update_task_list_folder": {
-      const prev = await getTaskListFolder(String(d.id ?? ""));
-      if (!prev) throw new Error("Task list folder not found.");
+      const found = await locateInWorkspaces((conn) => conn.taskListFolders.get(String(d.id ?? "")));
+      if (!found) throw new Error("Task list folder not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: Partial<Pick<typeof prev, "title" | "parentFolderId">> = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
       if ("parentFolderId" in d || "parentFolderName" in d) {
         changes.parentFolderId = resolveFolderId(
-          await listTaskListFolders(),
+          await listTaskListFoldersInWs(ownerWsId),
           d.parentFolderId,
           d.parentFolderName,
           "Task list folder"
         );
       }
-      await updateTaskListFolder(prev.id, changes);
+      if (ownerWsId === getActiveWorkspaceId()) {
+        await updateTaskListFolder(prev.id, changes);
+      } else {
+        await runInWorkspaceDb(
+          ownerWsId,
+          async (conn) => {
+            await conn.taskListFolders.update(prev.id, { ...changes, updatedAt: now(), syncStatus: "pending" });
+          },
+          { mutate: true }
+        );
+      }
       res = {
         summary: `Updated task list folder "${changes.title ?? prev.title}"`,
         undo: async () => {
-          await updateTaskListFolder(prev.id, { title: prev.title, parentFolderId: prev.parentFolderId });
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.taskListFolders.update(prev.id, {
+                title: prev.title,
+                parentFolderId: prev.parentFolderId,
+                updatedAt: now(),
+                syncStatus: "pending",
+              });
+            },
+            { mutate: true }
+          );
         },
       };
       break;
     }
     case "delete_task_list_folder": {
-      const prev = await getTaskListFolder(String(d.id ?? ""));
-      if (!prev) throw new Error("Task list folder not found.");
-      const childFolders = await db.taskListFolders.where("parentFolderId").equals(prev.id).toArray();
-      const childLists = await db.taskLists.where("folderId").equals(prev.id).toArray();
-      await deleteTaskListFolder(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.taskListFolders.get(String(d.id ?? "")));
+      if (!found) throw new Error("Task list folder not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      const childrenSnap = await runInWorkspaceDb(ownerWsId, async (conn) => ({
+        childFolders: await conn.taskListFolders.where("parentFolderId").equals(prev.id).toArray(),
+        childLists: await conn.taskLists.where("folderId").equals(prev.id).toArray(),
+      }));
+      if (ownerWsId === getActiveWorkspaceId()) {
+        await deleteTaskListFolder(prev.id);
+      } else {
+        await runInWorkspaceDb(
+          ownerWsId,
+          async (conn) => {
+            const parentId = prev.parentFolderId ?? null;
+            for (const sf of childrenSnap?.childFolders ?? []) {
+              await conn.taskListFolders.update(sf.id, { parentFolderId: parentId, updatedAt: now(), syncStatus: "pending" });
+            }
+            for (const l of childrenSnap?.childLists ?? []) {
+              await conn.taskLists.update(l.id, { folderId: parentId, updatedAt: now(), syncStatus: "pending" });
+            }
+            await conn.taskListFolders.delete(prev.id);
+          },
+          { mutate: true }
+        );
+      }
       res = {
         summary: `Deleted task list folder "${prev.title}"`,
         undo: async () => {
-          await db.taskListFolders.put(prev);
-          for (const sf of childFolders) await updateTaskListFolder(sf.id, { parentFolderId: prev.id });
-          for (const l of childLists) await updateTaskList(l.id, { folderId: prev.id });
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.taskListFolders.put(prev);
+              for (const sf of childrenSnap?.childFolders ?? []) {
+                await conn.taskListFolders.update(sf.id, { parentFolderId: prev.id });
+              }
+              for (const l of childrenSnap?.childLists ?? []) {
+                await conn.taskLists.update(l.id, { folderId: prev.id });
+              }
+            },
+            { mutate: true }
+          );
         },
       };
       break;
@@ -1098,59 +1470,118 @@ export async function executeAgentAction(
     case "create_task_list": {
       const title = String(d.title ?? d.name ?? "").trim();
       if (!title) throw new Error("Task list title is required.");
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.folderId === "string" && d.folderId.trim()
+          ? (conn) => conn.taskListFolders.get(d.folderId.trim())
+          : undefined
+      );
       const folderId = resolveFolderId(
-        await listTaskListFolders(),
+        await listTaskListFoldersInWs(targetWsId),
         d.folderId,
         d.folderName,
         "Task list folder"
       );
-      const list = await createTaskList({
-        title,
-        description: typeof d.description === "string" ? d.description : undefined,
-        folderId,
-      });
+      const list =
+        targetWsId === getActiveWorkspaceId()
+          ? await createTaskList({
+              title,
+              description: typeof d.description === "string" ? d.description : undefined,
+              folderId,
+            })
+          : await runInWorkspaceDb(
+              targetWsId,
+              async (conn) => {
+                const t = now();
+                const all = await conn.taskLists.toArray();
+                const created: TaskList = {
+                  id: newId(),
+                  folderId,
+                  title,
+                  description: typeof d.description === "string" ? d.description : undefined,
+                  order: all.length ? Math.max(...all.map((l) => l.order)) + 1 : 0,
+                  createdAt: t,
+                  updatedAt: t,
+                  syncStatus: "pending",
+                };
+                await conn.taskLists.add(created);
+                return created;
+              },
+              { mutate: true, ensureExists: true }
+            );
+      if (!list) throw new Error("Could not create task list.");
       res = {
         summary: `Created task list "${list.title}"`,
         undo: async () => {
-          await deleteTaskList(list.id);
+          await deleteTaskListInWorkspace(targetWsId, list.id);
         },
       };
       break;
     }
     case "update_task_list": {
-      const prev = await getTaskList(String(d.id ?? ""));
-      if (!prev) throw new Error("Task list not found.");
+      const found = await locateInWorkspaces((conn) => conn.taskLists.get(String(d.id ?? "")));
+      if (!found) throw new Error("Task list not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: Partial<Pick<TaskList, "title" | "description" | "folderId">> = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
       if ("description" in d) changes.description = typeof d.description === "string" ? d.description : undefined;
       if ("folderId" in d || "folderName" in d) {
         changes.folderId = resolveFolderId(
-          await listTaskListFolders(),
+          await listTaskListFoldersInWs(ownerWsId),
           d.folderId,
           d.folderName,
           "Task list folder"
         );
       }
-      await updateTaskList(prev.id, changes);
+      if (ownerWsId === getActiveWorkspaceId()) {
+        await updateTaskList(prev.id, changes);
+      } else {
+        await runInWorkspaceDb(
+          ownerWsId,
+          async (conn) => {
+            await conn.taskLists.update(prev.id, { ...changes, updatedAt: now(), syncStatus: "pending" });
+          },
+          { mutate: true }
+        );
+      }
       res = {
         summary: `Updated task list "${changes.title ?? prev.title}"`,
         undo: async () => {
-          await updateTaskList(prev.id, { title: prev.title, description: prev.description, folderId: prev.folderId });
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.taskLists.update(prev.id, {
+                title: prev.title,
+                description: prev.description,
+                folderId: prev.folderId,
+                updatedAt: now(),
+                syncStatus: "pending",
+              });
+            },
+            { mutate: true }
+          );
         },
       };
       break;
     }
     case "delete_task_list": {
-      const prev = await getTaskList(String(d.id ?? ""));
-      if (!prev) throw new Error("Task list not found.");
-      const prevTasks = await db.tasks.where("listId").equals(prev.id).toArray();
-      await deleteTaskList(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.taskLists.get(String(d.id ?? "")));
+      if (!found) throw new Error("Task list not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      const prevTasks = (await runInWorkspaceDb(ownerWsId, (conn) => conn.tasks.where("listId").equals(prev.id).toArray())) ?? [];
+      await deleteTaskListInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `Deleted task list "${prev.title}"`,
         undo: async () => {
-          await db.taskLists.put(prev);
-          if (prevTasks.length) await db.tasks.bulkPut(prevTasks);
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.taskLists.put(prev);
+              if (prevTasks.length) await conn.tasks.bulkPut(prevTasks);
+            },
+            { mutate: true }
+          );
         },
       };
       break;
@@ -1161,17 +1592,25 @@ export async function executeAgentAction(
       const title = String(d.title ?? d.name ?? "").trim();
       if (!title) throw new Error("Task title is required.");
       const hasParentRef = Boolean(d.parentId || d.parentTaskTitle);
-      const lists = await listTaskLists();
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.parentId === "string" && d.parentId.trim()
+          ? (conn) => conn.tasks.get(d.parentId.trim())
+          : typeof d.listId === "string" && d.listId.trim()
+            ? (conn) => conn.taskLists.get(d.listId.trim())
+            : undefined
+      );
+      const lists = await listTaskListsInWs(targetWsId);
       let listId = resolveTaskListId(lists, d.listId, d.listName, !hasParentRef);
       let parentId: string | null = null;
       if (hasParentRef) {
-        const parentTask = resolveParentTask(await listAllTasks(), listId, d.parentId, d.parentTaskTitle);
+        const parentTask = resolveParentTask(await listAllTasksInWs(targetWsId), listId, d.parentId, d.parentTaskTitle);
         if (parentTask) {
           parentId = parentTask.id;
           if (!listId) listId = parentTask.listId ?? null;
         }
       }
-      const created = await createTask({
+      const created = await createTaskInWorkspace(targetWsId, {
         title,
         listId,
         parentId,
@@ -1179,17 +1618,19 @@ export async function executeAgentAction(
         dueDate: parseWhen(d.dueDate),
         tags: Array.isArray(d.tags) ? d.tags.map(String) : [],
       });
+      if (!created) throw new Error("Could not create task.");
       res = {
         summary: `Added task "${created.title}"`,
         undo: async () => {
-          await deleteTask(created.id);
+          await deleteTaskInWorkspace(targetWsId, created.id);
         },
       };
       break;
     }
     case "update_task": {
-      const prev = await getTask(String(d.id ?? ""));
-      if (!prev) throw new Error("Task not found.");
+      const found = await locateInWorkspaces((conn) => conn.tasks.get(String(d.id ?? "")));
+      if (!found) throw new Error("Task not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: Parameters<typeof updateTask>[1] = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
@@ -1198,50 +1639,85 @@ export async function executeAgentAction(
       if (d.status === "active" || d.status === "inactive" || d.status === "completed") changes.status = d.status;
       if ("dueDate" in d) changes.dueDate = parseWhen(d.dueDate);
       if (Array.isArray(d.tags)) changes.tags = d.tags.map(String);
-      await updateTask(prev.id, changes);
+      await updateTaskInWorkspace(ownerWsId, prev.id, changes);
       if ("listId" in d || "listName" in d || "parentId" in d || "parentTaskTitle" in d) {
         const nextListId =
           "listId" in d || "listName" in d
-            ? resolveTaskListId(await listTaskLists(), d.listId, d.listName, false)
+            ? resolveTaskListId(await listTaskListsInWs(ownerWsId), d.listId, d.listName, false)
             : prev.listId;
         const nextParent =
           "parentId" in d || "parentTaskTitle" in d
-            ? resolveParentTask(await listAllTasks(), nextListId, d.parentId, d.parentTaskTitle)
+            ? resolveParentTask(await listAllTasksInWs(ownerWsId), nextListId, d.parentId, d.parentTaskTitle)
             : undefined;
-        await moveTask(prev.id, {
-          ...("listId" in d || "listName" in d ? { listId: nextListId } : {}),
-          ...(nextParent !== undefined ? { parentId: nextParent?.id ?? null } : {}),
-        });
+        if (ownerWsId === getActiveWorkspaceId()) {
+          await moveTask(prev.id, {
+            ...("listId" in d || "listName" in d ? { listId: nextListId } : {}),
+            ...(nextParent !== undefined ? { parentId: nextParent?.id ?? null } : {}),
+          });
+        } else {
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.tasks.update(prev.id, {
+                ...("listId" in d || "listName" in d ? { listId: nextListId } : {}),
+                ...(nextParent !== undefined ? { parentId: nextParent?.id ?? null } : {}),
+                updatedAt: now(),
+                syncStatus: "pending",
+              });
+            },
+            { mutate: true }
+          );
+        }
       }
       res = {
         summary: `Updated task "${changes.title ?? prev.title}"`,
         undo: async () => {
-          await restoreTask(prev);
+          if (ownerWsId === getActiveWorkspaceId()) {
+            await restoreTask(prev);
+          } else {
+            await runInWorkspaceDb(ownerWsId, async (conn) => {
+              await conn.tasks.put(prev);
+            }, { mutate: true });
+          }
         },
       };
       break;
     }
     case "toggle_task": {
-      const prev = await getTask(String(d.id ?? ""));
-      if (!prev) throw new Error("Task not found.");
-      await toggleTaskCompleted(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.tasks.get(String(d.id ?? "")));
+      if (!found) throw new Error("Task not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      await toggleTaskCompletionInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `${!prev.completed ? "Completed" : "Reopened"} "${prev.title}"`,
         undo: async () => {
-          await restoreTask(prev);
+          if (ownerWsId === getActiveWorkspaceId()) {
+            await restoreTask(prev);
+          } else {
+            await runInWorkspaceDb(ownerWsId, async (conn) => {
+              await conn.tasks.put(prev);
+            }, { mutate: true });
+          }
         },
       };
       break;
     }
     case "delete_task": {
-      const prev = await getTask(String(d.id ?? ""));
-      if (!prev) throw new Error("Task not found.");
-      const subtree = await collectTaskSubtree(prev.id);
-      await deleteTask(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.tasks.get(String(d.id ?? "")));
+      if (!found) throw new Error("Task not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      const subtree = await collectTaskSubtree(prev.id, ownerWsId);
+      await deleteTaskInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `Deleted task "${prev.title}"`,
         undo: async () => {
-          await db.tasks.bulkPut(subtree);
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.tasks.bulkPut(subtree);
+            },
+            { mutate: true }
+          );
         },
       };
       break;
@@ -1251,39 +1727,49 @@ export async function executeAgentAction(
     case "create_list": {
       const title = String(d.title ?? d.name ?? "").trim();
       if (!title) throw new Error("List title is required.");
-      const list = await createSavedList({ title });
+      const targetWsId = resolveTargetWorkspaceId(d);
+      const list = await createSavedListInWorkspace(targetWsId, { title });
+      if (!list) throw new Error("Could not create list.");
       res = {
         summary: `Created list "${list.title}"`,
         undo: async () => {
-          await deleteSavedList(list.id);
+          await deleteSavedListInWorkspace(targetWsId, list.id);
         },
       };
       break;
     }
     case "update_list": {
-      const prev = await getSavedList(String(d.id ?? ""));
-      if (!prev) throw new Error("List not found.");
+      const found = await locateInWorkspaces((conn) => conn.lists.get(String(d.id ?? "")));
+      if (!found) throw new Error("List not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const nextTitle = String(d.title ?? d.name ?? "").trim();
       if (!nextTitle) throw new Error("List title is required.");
-      await renameSavedList(prev.id, nextTitle);
+      await renameSavedListInWorkspace(ownerWsId, prev.id, nextTitle);
       res = {
         summary: `Renamed list to "${nextTitle}"`,
         undo: async () => {
-          await renameSavedList(prev.id, prev.title);
+          await renameSavedListInWorkspace(ownerWsId, prev.id, prev.title);
         },
       };
       break;
     }
     case "delete_list": {
-      const prev = await getSavedList(String(d.id ?? ""));
-      if (!prev) throw new Error("List not found.");
-      const prevItems = await db.listItems.where("listId").equals(prev.id).toArray();
-      await deleteSavedList(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.lists.get(String(d.id ?? "")));
+      if (!found) throw new Error("List not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      const prevItems = (await runInWorkspaceDb(ownerWsId, (conn) => conn.listItems.where("listId").equals(prev.id).toArray())) ?? [];
+      await deleteSavedListInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `Deleted list "${prev.title}"`,
         undo: async () => {
-          await db.lists.put(prev);
-          if (prevItems.length) await db.listItems.bulkPut(prevItems);
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.lists.put(prev);
+              if (prevItems.length) await conn.listItems.bulkPut(prevItems);
+            },
+            { mutate: true }
+          );
         },
       };
       break;
@@ -1294,19 +1780,27 @@ export async function executeAgentAction(
       const text = rawText || rawTitle;
       const title = rawText && rawTitle ? rawTitle : undefined;
       if (!text) throw new Error("List item text is required.");
-      const listId = resolveSavedListId(await listSavedLists(), d.listId, d.listName);
-      const item = await addSavedListItem({ listId, text, title });
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.listId === "string" && d.listId.trim()
+          ? (conn) => conn.lists.get(d.listId.trim())
+          : undefined
+      );
+      const listId = resolveSavedListId(await listSavedListsInWs(targetWsId), d.listId, d.listName);
+      const item = await addSavedListItemInWorkspace(targetWsId, { listId, text, title });
+      if (!item) throw new Error("Could not add list item.");
       res = {
         summary: `Added list item "${item.title ?? item.text}"`,
         undo: async () => {
-          await deleteSavedListItem(item.id);
+          await deleteSavedListItemInWorkspace(targetWsId, item.id);
         },
       };
       break;
     }
     case "update_list_item": {
-      const prev = (await db.listItems.get(String(d.id ?? ""))) as SavedListItem | undefined;
-      if (!prev) throw new Error("List item not found.");
+      const found = await locateInWorkspaces((conn) => conn.listItems.get(String(d.id ?? "")));
+      if (!found) throw new Error("List item not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: { text?: string; title?: string } = {};
       const nextText = typeof d.text === "string" ? d.text.trim() : typeof d.body === "string" ? d.body.trim() : "";
       if (nextText) changes.text = nextText;
@@ -1316,23 +1810,26 @@ export async function executeAgentAction(
       if (changes.text === undefined && changes.title === undefined) {
         throw new Error("List item text or title is required.");
       }
-      await updateSavedListItem(prev.id, changes);
+      await updateSavedListItemInWorkspace(ownerWsId, prev.id, changes);
       res = {
         summary: `Updated list item "${changes.title || prev.title || changes.text || prev.text}"`,
         undo: async () => {
-          await updateSavedListItem(prev.id, { text: prev.text, title: prev.title ?? "" });
+          await updateSavedListItemInWorkspace(ownerWsId, prev.id, { text: prev.text, title: prev.title ?? "" });
         },
       };
       break;
     }
     case "delete_list_item": {
-      const prev = (await db.listItems.get(String(d.id ?? ""))) as SavedListItem | undefined;
-      if (!prev) throw new Error("List item not found.");
-      await deleteSavedListItem(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.listItems.get(String(d.id ?? "")));
+      if (!found) throw new Error("List item not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      await deleteSavedListItemInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `Deleted list item "${prev.text}"`,
         undo: async () => {
-          await db.listItems.put(prev);
+          await runInWorkspaceDb(ownerWsId, async (conn) => {
+            await conn.listItems.put(prev);
+          }, { mutate: true });
         },
       };
       break;
@@ -1342,56 +1839,146 @@ export async function executeAgentAction(
     case "create_note_folder": {
       const title = String(d.title ?? d.name ?? "").trim();
       if (!title) throw new Error("Folder title is required.");
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.parentFolderId === "string" && d.parentFolderId.trim()
+          ? (conn) => conn.noteFolders.get(d.parentFolderId.trim())
+          : undefined
+      );
       const parentFolderId = resolveFolderId(
-        await listNoteFolders(),
+        await listNoteFoldersInWs(targetWsId),
         d.parentFolderId,
         d.parentFolderName,
         "Note folder"
       );
-      const folder = await createNoteFolder({ title, parentFolderId });
+      const folder =
+        targetWsId === getActiveWorkspaceId()
+          ? await createNoteFolder({ title, parentFolderId })
+          : await runInWorkspaceDb(
+              targetWsId,
+              async (conn) => {
+                const t = now();
+                const all = await conn.noteFolders.toArray();
+                const created: NoteFolder = {
+                  id: newId(),
+                  parentFolderId,
+                  title,
+                  order: all.length ? Math.max(...all.map((f) => f.order)) + 1 : 0,
+                  createdAt: t,
+                  updatedAt: t,
+                  syncStatus: "pending",
+                };
+                await conn.noteFolders.add(created);
+                return created;
+              },
+              { mutate: true, ensureExists: true }
+            );
+      if (!folder) throw new Error("Could not create note folder.");
       res = {
         summary: `Created note folder "${folder.title}"`,
         undo: async () => {
-          await deleteNoteFolder(folder.id);
+          await runInWorkspaceDb(
+            targetWsId,
+            async (conn) => {
+              const sf = await conn.noteFolders.where("parentFolderId").equals(folder.id).toArray();
+              const ns = await conn.notes.where("folderId").equals(folder.id).toArray();
+              for (const c of sf) await conn.noteFolders.update(c.id, { parentFolderId: folder.parentFolderId });
+              for (const n of ns) await conn.notes.update(n.id, { folderId: folder.parentFolderId });
+              await conn.noteFolders.delete(folder.id);
+            },
+            { mutate: true }
+          );
         },
       };
       break;
     }
     case "update_note_folder": {
-      const prev = await getNoteFolder(String(d.id ?? ""));
-      if (!prev) throw new Error("Note folder not found.");
+      const found = await locateInWorkspaces((conn) => conn.noteFolders.get(String(d.id ?? "")));
+      if (!found) throw new Error("Note folder not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: Partial<Pick<typeof prev, "title" | "parentFolderId">> = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
       if ("parentFolderId" in d || "parentFolderName" in d) {
         changes.parentFolderId = resolveFolderId(
-          await listNoteFolders(),
+          await listNoteFoldersInWs(ownerWsId),
           d.parentFolderId,
           d.parentFolderName,
           "Note folder"
         );
       }
-      await updateNoteFolder(prev.id, changes);
+      if (ownerWsId === getActiveWorkspaceId()) {
+        await updateNoteFolder(prev.id, changes);
+      } else {
+        await runInWorkspaceDb(
+          ownerWsId,
+          async (conn) => {
+            await conn.noteFolders.update(prev.id, { ...changes, updatedAt: now(), syncStatus: "pending" });
+          },
+          { mutate: true }
+        );
+      }
       res = {
         summary: `Updated note folder "${changes.title ?? prev.title}"`,
         undo: async () => {
-          await updateNoteFolder(prev.id, { title: prev.title, parentFolderId: prev.parentFolderId });
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.noteFolders.update(prev.id, {
+                title: prev.title,
+                parentFolderId: prev.parentFolderId,
+                updatedAt: now(),
+                syncStatus: "pending",
+              });
+            },
+            { mutate: true }
+          );
         },
       };
       break;
     }
     case "delete_note_folder": {
-      const prev = await getNoteFolder(String(d.id ?? ""));
-      if (!prev) throw new Error("Note folder not found.");
-      const childFolders = await db.noteFolders.where("parentFolderId").equals(prev.id).toArray();
-      const childNotes = await db.notes.where("folderId").equals(prev.id).toArray();
-      await deleteNoteFolder(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.noteFolders.get(String(d.id ?? "")));
+      if (!found) throw new Error("Note folder not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      const childrenSnap = await runInWorkspaceDb(ownerWsId, async (conn) => ({
+        childFolders: await conn.noteFolders.where("parentFolderId").equals(prev.id).toArray(),
+        childNotes: await conn.notes.where("folderId").equals(prev.id).toArray(),
+      }));
+      if (ownerWsId === getActiveWorkspaceId()) {
+        await deleteNoteFolder(prev.id);
+      } else {
+        await runInWorkspaceDb(
+          ownerWsId,
+          async (conn) => {
+            const parentId = prev.parentFolderId ?? null;
+            for (const sf of childrenSnap?.childFolders ?? []) {
+              await conn.noteFolders.update(sf.id, { parentFolderId: parentId, updatedAt: now(), syncStatus: "pending" });
+            }
+            for (const n of childrenSnap?.childNotes ?? []) {
+              await conn.notes.update(n.id, { folderId: parentId, updatedAt: now(), syncStatus: "pending" });
+            }
+            await conn.noteFolders.delete(prev.id);
+          },
+          { mutate: true }
+        );
+      }
       res = {
         summary: `Deleted note folder "${prev.title}"`,
         undo: async () => {
-          await db.noteFolders.put(prev);
-          for (const sf of childFolders) await updateNoteFolder(sf.id, { parentFolderId: prev.id });
-          for (const n of childNotes) await updateNote(n.id, { folderId: prev.id });
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.noteFolders.put(prev);
+              for (const sf of childrenSnap?.childFolders ?? []) {
+                await conn.noteFolders.update(sf.id, { parentFolderId: prev.id });
+              }
+              for (const n of childrenSnap?.childNotes ?? []) {
+                await conn.notes.update(n.id, { folderId: prev.id });
+              }
+            },
+            { mutate: true }
+          );
         },
       };
       break;
@@ -1401,8 +1988,14 @@ export async function executeAgentAction(
     case "create_note": {
       const body = String(d.body ?? "");
       const title = String(d.title ?? d.name ?? "").trim() || body.trim().split(/\r?\n/)[0]?.slice(0, 60) || "Untitled note";
-      const folderId = resolveFolderId(await listNoteFolders(), d.folderId, d.folderName, "Note folder");
-      const note = await createNote({
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.folderId === "string" && d.folderId.trim()
+          ? (conn) => conn.noteFolders.get(d.folderId.trim())
+          : undefined
+      );
+      const folderId = resolveFolderId(await listNoteFoldersInWs(targetWsId), d.folderId, d.folderName, "Note folder");
+      const note = await createNoteInWs(targetWsId, {
         folderId,
         title,
         body,
@@ -1411,14 +2004,15 @@ export async function executeAgentAction(
       res = {
         summary: `Created note "${note.title}"`,
         undo: async () => {
-          await deleteNote(note.id);
+          await deleteNoteInWorkspace(targetWsId, note.id);
         },
       };
       break;
     }
     case "update_note": {
-      const prev = await getNote(String(d.id ?? ""));
-      if (!prev) throw new Error("Note not found.");
+      const found = await locateInWorkspaces((conn) => conn.notes.get(String(d.id ?? "")));
+      if (!found) throw new Error("Note not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: Partial<Pick<Note, "title" | "body" | "tags" | "folderId">> = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
@@ -1427,26 +2021,34 @@ export async function executeAgentAction(
         changes.body = prev.body ? `${prev.body}\n${d.appendBody}` : d.appendBody;
       }
       if ("folderId" in d || "folderName" in d) {
-        changes.folderId = resolveFolderId(await listNoteFolders(), d.folderId, d.folderName, "Note folder");
+        changes.folderId = resolveFolderId(await listNoteFoldersInWs(ownerWsId), d.folderId, d.folderName, "Note folder");
       }
       if (Array.isArray(d.tags)) changes.tags = d.tags.map(String);
-      await updateNote(prev.id, changes);
+      await updateNoteInWorkspace(ownerWsId, prev.id, changes);
       res = {
         summary: `Updated note "${changes.title ?? prev.title}"`,
         undo: async () => {
-          await updateNote(prev.id, { title: prev.title, body: prev.body, tags: prev.tags, folderId: prev.folderId });
+          await updateNoteInWorkspace(ownerWsId, prev.id, {
+            title: prev.title,
+            body: prev.body,
+            tags: prev.tags,
+            folderId: prev.folderId,
+          });
         },
       };
       break;
     }
     case "delete_note": {
-      const prev = await getNote(String(d.id ?? ""));
-      if (!prev) throw new Error("Note not found.");
-      await deleteNote(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.notes.get(String(d.id ?? "")));
+      if (!found) throw new Error("Note not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      await deleteNoteInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `Deleted note "${prev.title}"`,
         undo: async () => {
-          await db.notes.put(prev);
+          await runInWorkspaceDb(ownerWsId, async (conn) => {
+            await conn.notes.put(prev);
+          }, { mutate: true });
         },
       };
       break;
@@ -1456,56 +2058,146 @@ export async function executeAgentAction(
     case "create_link_folder": {
       const title = String(d.title ?? d.name ?? "").trim();
       if (!title) throw new Error("Folder title is required.");
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.parentFolderId === "string" && d.parentFolderId.trim()
+          ? (conn) => conn.linkFolders.get(d.parentFolderId.trim())
+          : undefined
+      );
       const parentFolderId = resolveFolderId(
-        await listLinkFolders(),
+        await listLinkFoldersInWs(targetWsId),
         d.parentFolderId,
         d.parentFolderName,
         "Link folder"
       );
-      const folder = await createLinkFolder({ title, parentFolderId });
+      const folder =
+        targetWsId === getActiveWorkspaceId()
+          ? await createLinkFolder({ title, parentFolderId })
+          : await runInWorkspaceDb(
+              targetWsId,
+              async (conn) => {
+                const t = now();
+                const all = await conn.linkFolders.toArray();
+                const created: LinkFolder = {
+                  id: newId(),
+                  parentFolderId,
+                  title,
+                  order: all.length ? Math.max(...all.map((f) => f.order)) + 1 : 0,
+                  createdAt: t,
+                  updatedAt: t,
+                  syncStatus: "pending",
+                };
+                await conn.linkFolders.add(created);
+                return created;
+              },
+              { mutate: true, ensureExists: true }
+            );
+      if (!folder) throw new Error("Could not create link folder.");
       res = {
         summary: `Created link folder "${folder.title}"`,
         undo: async () => {
-          await deleteLinkFolder(folder.id);
+          await runInWorkspaceDb(
+            targetWsId,
+            async (conn) => {
+              const sf = await conn.linkFolders.where("parentFolderId").equals(folder.id).toArray();
+              const ls = await conn.links.where("folderId").equals(folder.id).toArray();
+              for (const c of sf) await conn.linkFolders.update(c.id, { parentFolderId: folder.parentFolderId });
+              for (const l of ls) await conn.links.update(l.id, { folderId: folder.parentFolderId });
+              await conn.linkFolders.delete(folder.id);
+            },
+            { mutate: true }
+          );
         },
       };
       break;
     }
     case "update_link_folder": {
-      const prev = await getLinkFolder(String(d.id ?? ""));
-      if (!prev) throw new Error("Link folder not found.");
+      const found = await locateInWorkspaces((conn) => conn.linkFolders.get(String(d.id ?? "")));
+      if (!found) throw new Error("Link folder not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: Partial<Pick<typeof prev, "title" | "parentFolderId">> = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
       if ("parentFolderId" in d || "parentFolderName" in d) {
         changes.parentFolderId = resolveFolderId(
-          await listLinkFolders(),
+          await listLinkFoldersInWs(ownerWsId),
           d.parentFolderId,
           d.parentFolderName,
           "Link folder"
         );
       }
-      await updateLinkFolder(prev.id, changes);
+      if (ownerWsId === getActiveWorkspaceId()) {
+        await updateLinkFolder(prev.id, changes);
+      } else {
+        await runInWorkspaceDb(
+          ownerWsId,
+          async (conn) => {
+            await conn.linkFolders.update(prev.id, { ...changes, updatedAt: now(), syncStatus: "pending" });
+          },
+          { mutate: true }
+        );
+      }
       res = {
         summary: `Updated link folder "${changes.title ?? prev.title}"`,
         undo: async () => {
-          await updateLinkFolder(prev.id, { title: prev.title, parentFolderId: prev.parentFolderId });
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.linkFolders.update(prev.id, {
+                title: prev.title,
+                parentFolderId: prev.parentFolderId,
+                updatedAt: now(),
+                syncStatus: "pending",
+              });
+            },
+            { mutate: true }
+          );
         },
       };
       break;
     }
     case "delete_link_folder": {
-      const prev = await getLinkFolder(String(d.id ?? ""));
-      if (!prev) throw new Error("Link folder not found.");
-      const childFolders = await db.linkFolders.where("parentFolderId").equals(prev.id).toArray();
-      const childLinks = await db.links.where("folderId").equals(prev.id).toArray();
-      await deleteLinkFolder(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.linkFolders.get(String(d.id ?? "")));
+      if (!found) throw new Error("Link folder not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      const childrenSnap = await runInWorkspaceDb(ownerWsId, async (conn) => ({
+        childFolders: await conn.linkFolders.where("parentFolderId").equals(prev.id).toArray(),
+        childLinks: await conn.links.where("folderId").equals(prev.id).toArray(),
+      }));
+      if (ownerWsId === getActiveWorkspaceId()) {
+        await deleteLinkFolder(prev.id);
+      } else {
+        await runInWorkspaceDb(
+          ownerWsId,
+          async (conn) => {
+            const parentId = prev.parentFolderId ?? null;
+            for (const sf of childrenSnap?.childFolders ?? []) {
+              await conn.linkFolders.update(sf.id, { parentFolderId: parentId, updatedAt: now(), syncStatus: "pending" });
+            }
+            for (const l of childrenSnap?.childLinks ?? []) {
+              await conn.links.update(l.id, { folderId: parentId, updatedAt: now(), syncStatus: "pending" });
+            }
+            await conn.linkFolders.delete(prev.id);
+          },
+          { mutate: true }
+        );
+      }
       res = {
         summary: `Deleted link folder "${prev.title}"`,
         undo: async () => {
-          await db.linkFolders.put(prev);
-          for (const sf of childFolders) await updateLinkFolder(sf.id, { parentFolderId: prev.id });
-          for (const l of childLinks) await updateLink(l.id, { folderId: prev.id });
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.linkFolders.put(prev);
+              for (const sf of childrenSnap?.childFolders ?? []) {
+                await conn.linkFolders.update(sf.id, { parentFolderId: prev.id });
+              }
+              for (const l of childrenSnap?.childLinks ?? []) {
+                await conn.links.update(l.id, { folderId: prev.id });
+              }
+            },
+            { mutate: true }
+          );
         },
       };
       break;
@@ -1516,39 +2208,47 @@ export async function executeAgentAction(
       const url = normalizeUrl(String(d.url ?? ""));
       if (!url) throw new Error("Link URL is required.");
       const title = String(d.title ?? d.name ?? "").trim() || titleFromUrl(url);
-      const folderId = resolveFolderId(await listLinkFolders(), d.folderId, d.folderName, "Link folder");
-      const link = await createLink({
+      const targetWsId = await resolveCreationWorkspaceId(
+        d,
+        typeof d.folderId === "string" && d.folderId.trim()
+          ? (conn) => conn.linkFolders.get(d.folderId.trim())
+          : undefined
+      );
+      const folderId = resolveFolderId(await listLinkFoldersInWs(targetWsId), d.folderId, d.folderName, "Link folder");
+      const link = await createLinkInWorkspace(targetWsId, {
         folderId,
         title,
         url,
         notes: typeof d.notes === "string" ? d.notes : undefined,
         tags: Array.isArray(d.tags) ? d.tags.map(String) : [],
       });
+      if (!link) throw new Error("Could not create link.");
       res = {
         summary: `Saved link "${link.title}"`,
         undo: async () => {
-          await deleteLink(link.id);
+          await deleteLinkInWorkspace(targetWsId, link.id);
         },
       };
       break;
     }
     case "update_link": {
-      const prev = await getLink(String(d.id ?? ""));
-      if (!prev) throw new Error("Link not found.");
+      const found = await locateInWorkspaces((conn) => conn.links.get(String(d.id ?? "")));
+      if (!found) throw new Error("Link not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const changes: Partial<Pick<Link, "title" | "url" | "notes" | "tags" | "folderId">> = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
       if (typeof d.url === "string" && d.url.trim()) changes.url = normalizeUrl(d.url);
       if ("notes" in d) changes.notes = typeof d.notes === "string" ? d.notes : undefined;
       if ("folderId" in d || "folderName" in d) {
-        changes.folderId = resolveFolderId(await listLinkFolders(), d.folderId, d.folderName, "Link folder");
+        changes.folderId = resolveFolderId(await listLinkFoldersInWs(ownerWsId), d.folderId, d.folderName, "Link folder");
       }
       if (Array.isArray(d.tags)) changes.tags = d.tags.map(String);
-      await updateLink(prev.id, changes);
+      await updateLinkInWorkspace(ownerWsId, prev.id, changes);
       res = {
         summary: `Updated link "${changes.title ?? prev.title}"`,
         undo: async () => {
-          await updateLink(prev.id, {
+          await updateLinkInWorkspace(ownerWsId, prev.id, {
             title: prev.title,
             url: prev.url,
             notes: prev.notes,
@@ -1560,13 +2260,16 @@ export async function executeAgentAction(
       break;
     }
     case "delete_link": {
-      const prev = await getLink(String(d.id ?? ""));
-      if (!prev) throw new Error("Link not found.");
-      await deleteLink(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.links.get(String(d.id ?? "")));
+      if (!found) throw new Error("Link not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      await deleteLinkInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `Deleted link "${prev.title}"`,
         undo: async () => {
-          await db.links.put(prev);
+          await runInWorkspaceDb(ownerWsId, async (conn) => {
+            await conn.links.put(prev);
+          }, { mutate: true });
         },
       };
       break;
@@ -1637,6 +2340,7 @@ export async function executeAgentAction(
       if (!message) throw new Error("Reminder message is required.");
       const triggerAt = parseWhen(d.triggerAt) ?? Date.now() + 3600_000;
       const folderId = resolveFolderId(await listReminderFolders(), d.folderId, d.folderName, "Reminder folder");
+      const targetWsId = resolveTargetWorkspaceId(d);
       const reminder = await createReminder({
         message,
         triggerAt,
@@ -1647,6 +2351,7 @@ export async function executeAgentAction(
         linkedEntityType: null,
         linkedEntityId: null,
         folderId,
+        workspaceId: targetWsId,
       });
       res = {
         summary: `Set reminder "${reminder.message}"`,
@@ -1659,7 +2364,7 @@ export async function executeAgentAction(
     case "update_reminder": {
       const prev = await getReminder(String(d.id ?? ""));
       if (!prev) throw new Error("Reminder not found.");
-      const changes: Partial<Pick<Reminder, "message" | "triggerAt" | "toneId" | "status" | "folderId">> = {};
+      const changes: Partial<Pick<Reminder, "message" | "triggerAt" | "toneId" | "status" | "folderId" | "workspaceId">> = {};
       const nextMessage = typeof d.message === "string" ? d.message : typeof d.title === "string" ? d.title : typeof d.text === "string" ? d.text : "";
       if (nextMessage.trim()) changes.message = nextMessage.trim();
       if ("triggerAt" in d) {
@@ -1670,6 +2375,9 @@ export async function executeAgentAction(
       if (d.status === "pending" || d.status === "fired" || d.status === "dismissed") changes.status = d.status;
       if ("folderId" in d || "folderName" in d) {
         changes.folderId = resolveFolderId(await listReminderFolders(), d.folderId, d.folderName, "Reminder folder");
+      }
+      if (d.workspaceId || d.workspaceName) {
+        changes.workspaceId = resolveWorkspace(d.workspaceId, d.workspaceName).id;
       }
       await updateReminder(prev.id, changes);
       res = {
@@ -1712,20 +2420,16 @@ export async function executeAgentAction(
       const ok = await copyToClipboard(textToCopy);
       if (!ok) throw new Error("Browser blocked clipboard access.");
       let addedClipId: string | null = null;
+      const targetWsId = resolveTargetWorkspaceId(d);
       if (d.saveToClipboardTab) {
-        const before = await listClips();
-        const status = await addClip(textToCopy);
-        if (status === "saved") {
-          const after = await listClips();
-          const created = after.find((c) => !before.some((b) => b.id === c.id));
-          addedClipId = created?.id ?? null;
-        }
+        const saved = await addClipInWs(targetWsId, textToCopy);
+        addedClipId = saved.createdId;
       }
       res = {
         summary: "Copied text to clipboard",
         undo: addedClipId
           ? async () => {
-              await removeClip(addedClipId!);
+              await removeClipInWorkspace(targetWsId, addedClipId!);
             }
           : undefined,
       };
@@ -1738,9 +2442,10 @@ export async function executeAgentAction(
       const clipText = (await navigator.clipboard.readText()).trim();
       if (!clipText) throw new Error("Your system clipboard is empty.");
       const target = String(d.target ?? "clipboard");
+      const targetWsId = resolveTargetWorkspaceId(d);
       if (target === "note") {
-        const folderId = resolveFolderId(await listNoteFolders(), d.folderId, d.folderName, "Note folder");
-        const note = await createNote({
+        const folderId = resolveFolderId(await listNoteFoldersInWs(targetWsId), d.folderId, d.folderName, "Note folder");
+        const note = await createNoteInWs(targetWsId, {
           folderId,
           title: String(d.title ?? "").trim() || clipText.split(/\r?\n/)[0].slice(0, 60),
           body: clipText,
@@ -1748,49 +2453,48 @@ export async function executeAgentAction(
         res = {
           summary: `Pasted clipboard into note "${note.title}"`,
           undo: async () => {
-            await deleteNote(note.id);
+            await deleteNoteInWorkspace(targetWsId, note.id);
           },
         };
       } else if (target === "task") {
-        const listId = resolveTaskListId(await listTaskLists(), d.listId, d.listName, true);
-        const task = await createTask({
+        const listId = resolveTaskListId(await listTaskListsInWs(targetWsId), d.listId, d.listName, true);
+        const task = await createTaskInWorkspace(targetWsId, {
           listId,
           title: String(d.title ?? "").trim() || clipText.split(/\r?\n/)[0].slice(0, 120),
           notes: clipText.includes("\n") ? clipText : "",
         });
+        if (!task) throw new Error("Could not create task.");
         res = {
           summary: `Pasted clipboard as task "${task.title}"`,
           undo: async () => {
-            await deleteTask(task.id);
+            await deleteTaskInWorkspace(targetWsId, task.id);
           },
         };
       } else if (target === "link") {
-        const folderId = resolveFolderId(await listLinkFolders(), d.folderId, d.folderName, "Link folder");
+        const folderId = resolveFolderId(await listLinkFoldersInWs(targetWsId), d.folderId, d.folderName, "Link folder");
         const url = normalizeUrl(clipText);
-        const link = await createLink({
+        const link = await createLinkInWorkspace(targetWsId, {
           folderId,
           title: String(d.title ?? "").trim() || titleFromUrl(url),
           url,
         });
+        if (!link) throw new Error("Could not create link.");
         res = {
           summary: `Pasted clipboard as link "${link.title}"`,
           undo: async () => {
-            await deleteLink(link.id);
+            await deleteLinkInWorkspace(targetWsId, link.id);
           },
         };
       } else {
-        const before = await listClips();
-        const status = await addClip(clipText);
-        if (status === "duplicate") {
+        const saved = await addClipInWs(targetWsId, clipText);
+        if (saved.status === "duplicate") {
           res = { summary: "Clipboard text is already saved in Clipboard" };
         } else {
-          const after = await listClips();
-          const created = after.find((c) => !before.some((b) => b.id === c.id));
           res = {
             summary: "Pasted system clipboard to Clipboard tab",
-            undo: created
+            undo: saved.createdId
               ? async () => {
-                  await removeClip(created.id);
+                  await removeClipInWorkspace(targetWsId, saved.createdId!);
                 }
               : undefined,
           };
@@ -1801,77 +2505,107 @@ export async function executeAgentAction(
     case "save_clip": {
       const clipText = String(d.text ?? "").trim();
       if (!clipText) throw new Error("Clip text is empty.");
-      const before = await listClips();
-      const status = await addClip(clipText);
-      const after = await listClips();
-      const created = status === "saved" ? after.find((c) => !before.some((b) => b.id === c.id)) : undefined;
+      const targetWsId = resolveTargetWorkspaceId(d);
+      const saved = await addClipInWs(targetWsId, clipText);
       res = {
-        summary: status === "duplicate" ? "Clip already at top of Clipboard" : "Saved clip to Clipboard",
-        undo: created
+        summary: saved.status === "duplicate" ? "Clip already at top of Clipboard" : "Saved clip to Clipboard",
+        undo: saved.createdId
           ? async () => {
-              await removeClip(created.id);
+              await removeClipInWorkspace(targetWsId, saved.createdId!);
             }
           : undefined,
       };
       break;
     }
     case "delete_clip": {
-      const prev = (await listClips()).find((c) => c.id === String(d.id ?? ""));
-      if (!prev) throw new Error("Clip not found.");
-      await removeClip(prev.id);
+      const clipId = String(d.id ?? "");
+      const found = await locateInWorkspaces((conn) => conn.resources.get(clipId));
+      if (!found || found.item.category !== CLIPBOARD_CATEGORY) throw new Error("Clip not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      await removeClipInWorkspace(ownerWsId, prev.id);
       res = {
         summary: `Deleted clip "${prev.title}"`,
         undo: async () => {
-          await db.resources.put(prev as Resource);
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.resources.put(prev as Resource);
+            },
+            { mutate: true, extraEvent: "panga-clips-updated" }
+          );
         },
       };
       break;
     }
     case "clear_clips": {
-      const prevClips = await listClips();
-      await clearClips();
+      const targetWsId = resolveTargetWorkspaceId(d);
+      const prevClips = await listClipsInWs(targetWsId);
+      if (targetWsId === getActiveWorkspaceId()) {
+        await clearClips();
+      } else {
+        await runInWorkspaceDb(
+          targetWsId,
+          async (conn) => {
+            const rows = await conn.resources.where("category").equals(CLIPBOARD_CATEGORY).toArray();
+            for (const c of rows) await conn.resources.delete(c.id);
+          },
+          { mutate: true, extraEvent: "panga-clips-updated" }
+        );
+      }
       res = {
         summary: `Cleared ${prevClips.length} clipboard item(s)`,
         undo: async () => {
-          if (prevClips.length) await db.resources.bulkPut(prevClips);
+          if (prevClips.length) {
+            await runInWorkspaceDb(
+              targetWsId,
+              async (conn) => {
+                await conn.resources.bulkPut(prevClips);
+              },
+              { mutate: true, extraEvent: "panga-clips-updated" }
+            );
+          }
         },
       };
       break;
     }
     case "paste_clip_to_item": {
-      const clip = (await listClips()).find((c) => c.id === String(d.clipId ?? ""));
-      if (!clip || !clip.body) throw new Error("Clip not found.");
+      const clipFound = await locateInWorkspaces((conn) => conn.resources.get(String(d.clipId ?? "")));
+      const clip = clipFound?.item;
+      if (!clip || clip.category !== CLIPBOARD_CATEGORY || !clip.body) throw new Error("Clip not found.");
+      const targetWsId = resolveTargetWorkspaceId(d, clipFound.workspaceId);
       const target = String(d.target ?? "note");
       if (target === "task") {
-        const listId = resolveTaskListId(await listTaskLists(), d.listId, d.listName, true);
-        const task = await createTask({
+        const listId = resolveTaskListId(await listTaskListsInWs(targetWsId), d.listId, d.listName, true);
+        const task = await createTaskInWorkspace(targetWsId, {
           listId,
           title: String(d.title ?? "").trim() || clip.title,
           notes: clip.body,
         });
+        if (!task) throw new Error("Could not create task.");
         res = {
           summary: `Pasted clip into task "${task.title}"`,
           undo: async () => {
-            await deleteTask(task.id);
+            await deleteTaskInWorkspace(targetWsId, task.id);
           },
         };
       } else if (target === "link") {
-        const folderId = resolveFolderId(await listLinkFolders(), d.folderId, d.folderName, "Link folder");
+        const folderId = resolveFolderId(await listLinkFoldersInWs(targetWsId), d.folderId, d.folderName, "Link folder");
         const url = normalizeUrl(clip.body);
-        const link = await createLink({
+        const link = await createLinkInWorkspace(targetWsId, {
           folderId,
           title: String(d.title ?? "").trim() || titleFromUrl(url),
           url,
         });
+        if (!link) throw new Error("Could not create link.");
         res = {
           summary: `Pasted clip into link "${link.title}"`,
           undo: async () => {
-            await deleteLink(link.id);
+            await deleteLinkInWorkspace(targetWsId, link.id);
           },
         };
       } else {
-        const folderId = resolveFolderId(await listNoteFolders(), d.folderId, d.folderName, "Note folder");
-        const note = await createNote({
+        const folderId = resolveFolderId(await listNoteFoldersInWs(targetWsId), d.folderId, d.folderName, "Note folder");
+        const note = await createNoteInWs(targetWsId, {
           folderId,
           title: String(d.title ?? "").trim() || clip.title,
           body: clip.body,
@@ -1879,7 +2613,7 @@ export async function executeAgentAction(
         res = {
           summary: `Pasted clip into note "${note.title}"`,
           undo: async () => {
-            await deleteNote(note.id);
+            await deleteNoteInWorkspace(targetWsId, note.id);
           },
         };
       }
@@ -1890,52 +2624,65 @@ export async function executeAgentAction(
     case "create_thought": {
       const thoughtText = String(d.text ?? "").trim();
       if (!thoughtText) throw new Error("Thought text is required.");
-      const entry = await addThought(thoughtText);
+      const targetWsId = resolveTargetWorkspaceId(d);
+      const entry = await addThoughtInWorkspace(targetWsId, thoughtText);
+      if (!entry) throw new Error("Could not save thought.");
       res = {
         summary: `Saved thought "${entry.text.slice(0, 40)}"`,
         undo: async () => {
-          await deleteThought(entry.id);
+          await deleteThoughtInWorkspace(targetWsId, entry.id);
         },
       };
       break;
     }
     case "update_thought": {
-      const prev = await db.trainOfThought.get(String(d.id ?? "")) as ThoughtEntry | undefined;
-      if (!prev) throw new Error("Thought not found.");
+      const found = await locateInWorkspaces((conn) => conn.trainOfThought.get(String(d.id ?? "")));
+      if (!found) throw new Error("Thought not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
       const nextText = String(d.text ?? "").trim();
       if (!nextText) throw new Error("Thought text is required.");
-      await updateThought(prev.id, { text: nextText });
+      await updateThoughtInWorkspace(ownerWsId, prev.id, { text: nextText });
       res = {
         summary: "Updated thought",
         undo: async () => {
-          await updateThought(prev.id, { text: prev.text });
+          await updateThoughtInWorkspace(ownerWsId, prev.id, { text: prev.text });
         },
       };
       break;
     }
     case "delete_thought": {
-      const prev = await db.trainOfThought.get(String(d.id ?? "")) as ThoughtEntry | undefined;
-      if (!prev) throw new Error("Thought not found.");
-      await deleteThought(prev.id);
+      const found = await locateInWorkspaces((conn) => conn.trainOfThought.get(String(d.id ?? "")));
+      if (!found) throw new Error("Thought not found.");
+      const { workspaceId: ownerWsId, item: prev } = found;
+      await deleteThoughtInWorkspace(ownerWsId, prev.id);
       res = {
         summary: "Deleted thought",
         undo: async () => {
-          await db.trainOfThought.put(prev);
+          await runInWorkspaceDb(ownerWsId, async (conn) => {
+            await conn.trainOfThought.put(prev);
+          }, { mutate: true });
         },
       };
       break;
     }
     case "promote_thought_to_task": {
-      const prev = await db.trainOfThought.get(String(d.thoughtId ?? "")) as ThoughtEntry | undefined;
-      if (!prev) throw new Error("Thought not found.");
-      const listId = resolveTaskListId(await listTaskLists(), d.listId, d.listName, true);
-      const task = await createTask({ listId, title: prev.text });
-      await updateThought(prev.id, { taskId: task.id });
+      const found = await locateInWorkspaces((conn) => conn.trainOfThought.get(String(d.thoughtId ?? "")));
+      if (!found) throw new Error("Thought not found.");
+      const { workspaceId: thoughtWsId, item: prev } = found;
+      const targetWsId = resolveTargetWorkspaceId(d, thoughtWsId);
+      const listId = resolveTaskListId(await listTaskListsInWs(targetWsId), d.listId, d.listName, true);
+      const task = await createTaskInWorkspace(targetWsId, { listId, title: prev.text });
+      if (!task) throw new Error("Could not create task.");
+      if (targetWsId === thoughtWsId) {
+        await updateThoughtInWorkspace(thoughtWsId, prev.id, { taskId: task.id });
+      }
       res = {
         summary: `Turned thought into task "${task.title}"`,
         undo: async () => {
-          await deleteTask(task.id);
-          await updateThought(prev.id, { taskId: prev.taskId });
+          await deleteTaskInWorkspace(targetWsId, task.id);
+          if (targetWsId === thoughtWsId) {
+            await updateThoughtInWorkspace(thoughtWsId, prev.id, { taskId: prev.taskId });
+          }
         },
       };
       break;
@@ -2037,47 +2784,56 @@ export async function executeAgentAction(
       if (!id) throw new Error("Item ID is required.");
       const prevRoute =
         typeof window !== "undefined" ? `${window.location.pathname}${window.location.search}` : null;
+      const prevWorkspaceId = getActiveWorkspaceId();
 
       let to = "";
       let summary = "";
+      let ownerWsId = prevWorkspaceId;
+      let openThoughtsDrawer = false;
 
       if (kind === "note") {
-        const note = await getNote(id);
-        if (!note) throw new Error("Note not found.");
+        const found = await locateInWorkspaces((conn) => conn.notes.get(id));
+        if (!found) throw new Error("Note not found.");
+        ownerWsId = found.workspaceId;
         to = buildHomeReferenceRoute({
           targetTab: "Notes",
-          folderId: note.folderId,
-          noteId: note.id,
+          folderId: found.item.folderId,
+          noteId: found.item.id,
         });
-        summary = `Opened note "${note.title}"`;
+        summary = `Opened note "${found.item.title}"`;
       } else if (kind === "list") {
-        const saved = await getSavedList(id);
-        if (saved) {
-          to = buildHomeReferenceRoute({ targetTab: "Lists", listId: saved.id });
-          summary = `Opened list "${saved.title}"`;
+        const foundSaved = await locateInWorkspaces((conn) => conn.lists.get(id));
+        if (foundSaved) {
+          ownerWsId = foundSaved.workspaceId;
+          to = buildHomeReferenceRoute({ targetTab: "Lists", listId: foundSaved.item.id });
+          summary = `Opened list "${foundSaved.item.title}"`;
         } else {
-          const taskList = await getTaskList(id);
-          if (!taskList) throw new Error("List not found.");
-          to = buildHomeReferenceRoute({ targetTab: "Task lists", listId: taskList.id });
-          summary = `Opened task list "${taskList.title}"`;
+          const foundTaskList = await locateInWorkspaces((conn) => conn.taskLists.get(id));
+          if (!foundTaskList) throw new Error("List not found.");
+          ownerWsId = foundTaskList.workspaceId;
+          to = buildHomeReferenceRoute({ targetTab: "Task lists", listId: foundTaskList.item.id });
+          summary = `Opened task list "${foundTaskList.item.title}"`;
         }
       } else if (kind === "task_list" || kind === "tasklist") {
-        const list = await getTaskList(id);
-        if (!list) throw new Error("Task list not found.");
-        to = buildHomeReferenceRoute({ targetTab: "Task lists", listId: list.id });
-        summary = `Opened task list "${list.title}"`;
+        const found = await locateInWorkspaces((conn) => conn.taskLists.get(id));
+        if (!found) throw new Error("Task list not found.");
+        ownerWsId = found.workspaceId;
+        to = buildHomeReferenceRoute({ targetTab: "Task lists", listId: found.item.id });
+        summary = `Opened task list "${found.item.title}"`;
       } else if (kind === "task") {
-        const task = await getTask(id);
-        if (!task) throw new Error("Task not found.");
+        const found = await locateInWorkspaces((conn) => conn.tasks.get(id));
+        if (!found) throw new Error("Task not found.");
+        ownerWsId = found.workspaceId;
         to = buildHomeReferenceRoute({
           targetTab: "Task lists",
-          listId: task.listId,
-          taskId: task.id,
+          listId: found.item.listId,
+          taskId: found.item.id,
         });
-        summary = `Opened task "${task.title}"`;
+        summary = `Opened task "${found.item.title}"`;
       } else if (kind === "reminder") {
         const rem = await getReminder(id);
         if (!rem) throw new Error("Reminder not found.");
+        ownerWsId = rem.workspaceId ?? prevWorkspaceId;
         const view = rem.status !== "pending" ? "all" : viewOf(rem);
         to = buildHomeReferenceRoute({
           targetTab: "Reminders",
@@ -2087,19 +2843,27 @@ export async function executeAgentAction(
         });
         summary = `Opened reminder "${rem.message}"`;
       } else if (kind === "link") {
-        const link = await getLink(id);
-        if (!link) throw new Error("Link not found.");
+        const found = await locateInWorkspaces((conn) => conn.links.get(id));
+        if (!found) throw new Error("Link not found.");
+        ownerWsId = found.workspaceId;
         to = buildHomeReferenceRoute({
           targetTab: "Links",
-          folderId: link.folderId,
-          linkId: link.id,
+          folderId: found.item.folderId,
+          linkId: found.item.id,
         });
-        summary = `Opened link "${link.title}"`;
+        summary = `Opened link "${found.item.title}"`;
       } else if (kind === "media") {
-        const media = await getMediaItem(id);
-        if (!media) throw new Error("Media item not found.");
-        to = buildHomeReferenceRoute({ targetTab: "Media", mediaId: media.id });
-        summary = `Opened media "${media.title}"`;
+        const found = await locateInWorkspaces((conn) => conn.mediaItems.get(id));
+        if (!found) throw new Error("Media item not found.");
+        ownerWsId = found.workspaceId;
+        to = buildHomeReferenceRoute({ targetTab: "Media", mediaId: found.item.id });
+        summary = `Opened media "${found.item.title}"`;
+      } else if (kind === "thought") {
+        const found = await locateInWorkspaces((conn) => conn.trainOfThought.get(id));
+        if (!found) throw new Error("Thought not found.");
+        ownerWsId = found.workspaceId;
+        openThoughtsDrawer = true;
+        summary = `Opened thought "${found.item.text.slice(0, 40)}"`;
       } else {
         throw new Error('open_item requires kind "note", "task_list", "task", "list", "reminder", "link", or "media".');
       }
@@ -2112,13 +2876,26 @@ export async function executeAgentAction(
         }
       };
 
-      go(to);
+      if (ownerWsId !== prevWorkspaceId) {
+        await switchWorkspace(ownerWsId);
+      }
+      if (openThoughtsDrawer) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new CustomEvent("panga-open-thoughts"));
+        }
+      } else {
+        go(to);
+      }
       res = {
         summary,
         undo:
-          prevRoute && prevRoute !== to
+          prevRoute && (prevRoute !== to || ownerWsId !== prevWorkspaceId)
             ? async () => {
-                go(prevRoute);
+                if (ownerWsId !== prevWorkspaceId) {
+                  await switchWorkspace(prevWorkspaceId);
+                  notifyWorkspaceUpdated();
+                }
+                if (!openThoughtsDrawer) go(prevRoute);
               }
             : undefined,
       };
@@ -2127,44 +2904,107 @@ export async function executeAgentAction(
 
     case "move_item_to_workspace": {
       const rawKind = String(d.kind ?? "").trim().toLowerCase();
-      if (rawKind !== "thought" && rawKind !== "note" && rawKind !== "link" && rawKind !== "list") {
-        throw new Error('move_item_to_workspace supports "thought", "note", "link", or "list".');
+      const normalizedKind: MovableItemKind | null =
+        rawKind === "task"
+          ? "task"
+          : rawKind === "reminder"
+            ? "reminder"
+            : rawKind === "tasklist" || rawKind === "task_list"
+              ? "taskList"
+              : rawKind === "list" || rawKind === "saved_list"
+                ? "list"
+                : rawKind === "note"
+                  ? "note"
+                  : rawKind === "link"
+                    ? "link"
+                    : rawKind === "thought"
+                      ? "thought"
+                      : rawKind === "clip"
+                        ? "clip"
+                        : rawKind === "media"
+                          ? "media"
+                          : null;
+      if (!normalizedKind) {
+        throw new Error(
+          'move_item_to_workspace supports "task", "reminder", "taskList", "list", "note", "link", "thought", "clip", or "media".'
+        );
       }
-      const kind = rawKind as Extract<MovableItemKind, "thought" | "note" | "link" | "list">;
+      const kind = normalizedKind;
       const id = String(d.id ?? "").trim();
       if (!id) throw new Error("Item ID is required.");
 
-      const sourceWorkspaceId = getActiveWorkspaceId();
+      const explicitSourceId =
+        d.sourceWorkspaceId || d.sourceWorkspaceName
+          ? resolveWorkspace(d.sourceWorkspaceId, d.sourceWorkspaceName).id
+          : undefined;
       const target = resolveWorkspace(d.targetWorkspaceId, d.targetWorkspaceName);
-      if (target.id === sourceWorkspaceId) {
-        throw new Error(`Item is already in "${formatWorkspaceLabel(target)}".`);
-      }
 
+      let sourceWorkspaceId = explicitSourceId ?? getActiveWorkspaceId();
       let label: string = kind;
       let prevThoughtLinks: { taskId: string | null; noteId: string | null } | null = null;
       let prevFolderId: string | null = null;
+      let prevTaskListId: string | null = null;
+      let prevTaskParentId: string | null = null;
+      let prevReminderSnapshot: Reminder | null = null;
 
       if (kind === "thought") {
-        const thought = (await db.trainOfThought.get(id)) as ThoughtEntry | undefined;
-        if (!thought) throw new Error("Thought not found.");
-        label = `"${thought.text.slice(0, 40)}"`;
-        if (thought.taskId || thought.noteId) {
-          prevThoughtLinks = { taskId: thought.taskId ?? null, noteId: thought.noteId ?? null };
+        const found = await locateInWorkspaces((conn) => conn.trainOfThought.get(id), explicitSourceId);
+        if (!found) throw new Error("Thought not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `"${found.item.text.slice(0, 40)}"`;
+        if (found.item.taskId || found.item.noteId) {
+          prevThoughtLinks = { taskId: found.item.taskId ?? null, noteId: found.item.noteId ?? null };
         }
       } else if (kind === "note") {
-        const note = await getNote(id);
-        if (!note) throw new Error("Note not found.");
-        label = `note "${note.title}"`;
-        prevFolderId = note.folderId;
+        const found = await locateInWorkspaces((conn) => conn.notes.get(id), explicitSourceId);
+        if (!found) throw new Error("Note not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `note "${found.item.title}"`;
+        prevFolderId = found.item.folderId;
       } else if (kind === "link") {
-        const link = await getLink(id);
-        if (!link) throw new Error("Link not found.");
-        label = `link "${link.title}"`;
-        prevFolderId = link.folderId;
-      } else {
-        const list = await getSavedList(id);
-        if (!list) throw new Error("List not found.");
-        label = `list "${list.title}"`;
+        const found = await locateInWorkspaces((conn) => conn.links.get(id), explicitSourceId);
+        if (!found) throw new Error("Link not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `link "${found.item.title}"`;
+        prevFolderId = found.item.folderId;
+      } else if (kind === "list") {
+        const found = await locateInWorkspaces((conn) => conn.lists.get(id), explicitSourceId);
+        if (!found) throw new Error("List not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `list "${found.item.title}"`;
+      } else if (kind === "task") {
+        const found = await locateInWorkspaces((conn) => conn.tasks.get(id), explicitSourceId);
+        if (!found) throw new Error("Task not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `task "${found.item.title}"`;
+        prevTaskListId = found.item.listId;
+        prevTaskParentId = found.item.parentId;
+      } else if (kind === "taskList") {
+        const found = await locateInWorkspaces((conn) => conn.taskLists.get(id), explicitSourceId);
+        if (!found) throw new Error("Task list not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `task list "${found.item.title}"`;
+        prevFolderId = found.item.folderId;
+      } else if (kind === "clip") {
+        const found = await locateInWorkspaces((conn) => conn.resources.get(id), explicitSourceId);
+        if (!found) throw new Error("Clip not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `clip "${found.item.title}"`;
+      } else if (kind === "media") {
+        const found = await locateInWorkspaces((conn) => conn.mediaItems.get(id), explicitSourceId);
+        if (!found) throw new Error("Media item not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `media "${found.item.title}"`;
+      } else if (kind === "reminder") {
+        const rem = await getReminder(id);
+        if (!rem) throw new Error("Reminder not found.");
+        sourceWorkspaceId = rem.workspaceId ?? DEFAULT_WORKSPACE_ID;
+        prevReminderSnapshot = rem;
+        label = `reminder "${rem.message}"`;
+      }
+
+      if (target.id === sourceWorkspaceId) {
+        throw new Error(`Item is already in "${formatWorkspaceLabel(target)}".`);
       }
 
       const moved = await moveItemToWorkspace({
@@ -2173,6 +3013,7 @@ export async function executeAgentAction(
         targetWorkspaceId: target.id,
         sourceWorkspaceId,
         clearThoughtLinks: Boolean(prevThoughtLinks),
+        ...(typeof d.targetListId === "string" && d.targetListId.trim() ? { targetListId: d.targetListId.trim() } : {}),
       });
       if (!moved) {
         throw new Error(`Could not move ${label} to "${formatWorkspaceLabel(target)}".`);
@@ -2181,18 +3022,40 @@ export async function executeAgentAction(
       res = {
         summary: `Moved ${label} to "${formatWorkspaceLabel(target)}"`,
         undo: async () => {
+          if (kind === "reminder" && prevReminderSnapshot) {
+            await putReminder(prevReminderSnapshot);
+            notifyWorkspaceUpdated();
+            return;
+          }
           await moveItemToWorkspace({
             kind,
             id,
             targetWorkspaceId: sourceWorkspaceId,
             sourceWorkspaceId: target.id,
+            ...(kind === "task" && prevTaskListId ? { targetListId: prevTaskListId } : {}),
           });
-          if (kind === "thought" && prevThoughtLinks && getActiveWorkspaceId() === sourceWorkspaceId) {
-            await updateThought(id, prevThoughtLinks);
-          } else if (kind === "note" && prevFolderId && getActiveWorkspaceId() === sourceWorkspaceId) {
-            await updateNote(id, { folderId: prevFolderId });
-          } else if (kind === "link" && prevFolderId && getActiveWorkspaceId() === sourceWorkspaceId) {
-            await updateLink(id, { folderId: prevFolderId });
+          if (kind === "thought" && prevThoughtLinks) {
+            await updateThoughtInWorkspace(sourceWorkspaceId, id, prevThoughtLinks);
+          } else if (kind === "note" && prevFolderId) {
+            await updateNoteInWorkspace(sourceWorkspaceId, id, { folderId: prevFolderId });
+          } else if (kind === "link" && prevFolderId) {
+            await updateLinkInWorkspace(sourceWorkspaceId, id, { folderId: prevFolderId });
+          } else if (kind === "taskList" && prevFolderId) {
+            await runInWorkspaceDb(
+              sourceWorkspaceId,
+              async (conn) => {
+                await conn.taskLists.update(id, { folderId: prevFolderId, updatedAt: now(), syncStatus: "pending" });
+              },
+              { mutate: true }
+            );
+          } else if (kind === "task" && prevTaskParentId) {
+            await runInWorkspaceDb(
+              sourceWorkspaceId,
+              async (conn) => {
+                await conn.tasks.update(id, { parentId: prevTaskParentId, updatedAt: now(), syncStatus: "pending" });
+              },
+              { mutate: true }
+            );
           }
         },
       };

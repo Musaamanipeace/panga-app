@@ -1,5 +1,5 @@
 import express from "express";
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import path from "path";
 import { fileURLToPath } from "url";
 
@@ -180,7 +180,7 @@ app.post("/api/ai/models", rateLimit, async (req, res) => {
 
     const upstream = await fetch(url, {
       headers,
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(10_000),
     });
     if (!upstream.ok) {
       const detail = await upstream.text();
@@ -265,12 +265,15 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
         }));
       const body: Record<string, unknown> = { contents };
       if (system) body.system_instruction = { parts: [{ text: String(system) }] };
+      if (/^gemini-(3|4)/i.test(model)) {
+        body.generationConfig = { thinkingConfig: { thinkingLevel: "LOW" } };
+      }
       const url = `${cfg.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
       const upstream = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(60_000),
+        signal: AbortSignal.timeout(20_000),
       });
       if (!upstream.ok) {
         const detail = await upstream.text();
@@ -321,6 +324,10 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
         .map((m: any) => ({ role: m.role, content: String(m.content ?? "") })),
     ];
     const originHeader = req.get("origin") || `${req.protocol}://${req.get("host") || "panga.app"}`;
+    const upstreamBody: Record<string, unknown> = { model, messages: oaiMessages };
+    if (provider === "openrouter") {
+      upstreamBody.provider = { sort: "latency", allow_fallbacks: true };
+    }
     const upstream = await fetch(`${cfg.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
@@ -330,8 +337,8 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
           ? { "HTTP-Referer": originHeader, "X-Title": "Panga" }
           : {}),
       },
-      body: JSON.stringify({ model, messages: oaiMessages }),
-      signal: AbortSignal.timeout(60_000),
+      body: JSON.stringify(upstreamBody),
+      signal: AbortSignal.timeout(20_000),
     });
     if (!upstream.ok) {
       const detail = await upstream.text();
@@ -375,10 +382,11 @@ app.post("/api/assistant/chat", rateLimit, async (req, res) => {
     }
 
     const response = await ai.models.generateContent({
-      model: "gemini-2.5-flash",
+      model: "gemini-3.1-flash-lite",
       contents,
       config: {
         systemInstruction,
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         tools: tools.length > 0 ? tools : undefined,
       },
     });
@@ -422,6 +430,7 @@ app.post("/api/insights/daily", rateLimit, async (req, res) => {
       model: "gemini-4-hydrogen",
       contents: `Analyze this cross-workspace user data digest and generate today's 10:00 AM Daily Insights.\n\n${JSON.stringify(digest)}`,
       config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         systemInstruction:
           "You are Panga's cross-workspace daily briefing analyst. Produce strictly factual, concise key takeaways across all the user's workspaces and concrete suggestions for what to do right now. Only reference real workspaces, tasks, lists, reminders, notes, or thoughts provided in the digest. Never invent items or metrics. Use exact workspaceId, workspaceName, listId, folderId, and itemId from the digest when targeting a workspace or item, and targetTab must be one of: 'Task lists', 'Lists', 'Reminders', 'Notes', 'Links', 'Clipboard', 'Media'. Urgency must be 'now', 'today', or 'soon'. Keep headline to 1 sentence, 3-5 keyTakeaways, and 3-5 doRightNow suggestions.",
         responseMimeType: "application/json",
@@ -511,6 +520,7 @@ app.post("/api/insights/track-record", rateLimit, async (req, res) => {
       model: "gemini-4-hydrogen",
       contents: `Check the user's execution track record against their completed tasks, open backlog, and daily suggestions.\n\n${JSON.stringify(summary)}`,
       config: {
+        thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         systemInstruction:
           "You are Panga's Track Record reviewer. Evaluate follow-through strictly against the user's real completed tasks, overdue/open tasks, and daily insight actions in the payload. Never invent numbers or tasks. Provide a brief 1-2 sentence verdict, up to 3 concrete wins backed by completed tasks, up to 3 gaps/uncompleted items to address, and 1 specific next move.",
         responseMimeType: "application/json",

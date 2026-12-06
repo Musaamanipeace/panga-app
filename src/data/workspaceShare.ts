@@ -277,9 +277,25 @@ export function parseWorkspaceBundle(rawText: string): WorkspaceShareBundle {
   };
 }
 
+function pickUniqueTopLevelWorkspaceName(desiredName: string): string {
+  const existingTopLevel = new Set(
+    listWorkspaces()
+      .filter((w) => !w.parentWorkspaceId)
+      .map((w) => w.name.trim().toLowerCase())
+  );
+  const base = desiredName.trim().slice(0, 60) || "Imported Workspace";
+  if (!existingTopLevel.has(base.toLowerCase())) return base;
+  for (let i = 1; i <= 99; i++) {
+    const suffix = i === 1 ? " (imported)" : ` (imported ${i})`;
+    const candidate = `${base.slice(0, 60 - suffix.length)}${suffix}`;
+    if (!existingTopLevel.has(candidate.toLowerCase())) return candidate;
+  }
+  return `${base.slice(0, 48)} (${Date.now().toString(36)})`;
+}
+
 export async function importWorkspaceBundle(rawText: string): Promise<WorkspaceInfo> {
   const bundle = parseWorkspaceBundle(rawText);
-  const created = await createWorkspace(bundle.workspace.name, {
+  const created = await createWorkspace(pickUniqueTopLevelWorkspaceName(bundle.workspace.name), {
     parentWorkspaceId: null,
   });
 

@@ -110,16 +110,63 @@ function newWorkspaceId(): string {
   return "w" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 }
 
+function normalizeWorkspaceParentId(parentWorkspaceId?: string | null): string | null {
+  if (!parentWorkspaceId || parentWorkspaceId === DEFAULT_WORKSPACE_ID) return null;
+  return parentWorkspaceId;
+}
+
+export function findDuplicateSiblingWorkspace(
+  name: string,
+  parentWorkspaceId?: string | null,
+  excludeId?: string
+): WorkspaceInfo | undefined {
+  const cleanLower = name.trim().toLowerCase();
+  if (!cleanLower) return undefined;
+  const targetParent = normalizeWorkspaceParentId(parentWorkspaceId);
+  return readList().find(
+    (w) =>
+      w.id !== excludeId &&
+      normalizeWorkspaceParentId(w.parentWorkspaceId) === targetParent &&
+      w.name.trim().toLowerCase() === cleanLower
+  );
+}
+
+export function assertUniqueSiblingWorkspaceName(
+  name: string,
+  parentWorkspaceId?: string | null,
+  excludeId?: string
+): string {
+  const clean = name.trim();
+  if (!clean) {
+    throw new Error("Workspace name cannot be empty.");
+  }
+  const targetParent = normalizeWorkspaceParentId(parentWorkspaceId);
+  const dup = findDuplicateSiblingWorkspace(clean, targetParent, excludeId);
+  if (dup) {
+    const parentName = targetParent
+      ? readList().find((w) => w.id === targetParent)?.name ?? "that parent workspace"
+      : null;
+    throw new Error(
+      parentName
+        ? `A workspace named "${dup.name}" already exists under "${parentName}".`
+        : `A top-level workspace named "${dup.name}" already exists.`
+    );
+  }
+  return clean;
+}
+
 export function addWorkspaceEntry(
   name: string,
   options?: { parentWorkspaceId?: string | null; templateId?: WorkspaceTemplateId; id?: string }
 ): WorkspaceInfo {
+  const targetParent = normalizeWorkspaceParentId(options?.parentWorkspaceId);
+  const cleanName = assertUniqueSiblingWorkspaceName(name, targetParent, options?.id);
   const info: WorkspaceInfo = {
     id: options?.id ?? newWorkspaceId(),
-    name: name.trim() || "Untitled workspace",
+    name: cleanName,
   };
-  if (options?.parentWorkspaceId && options.parentWorkspaceId !== DEFAULT_WORKSPACE_ID) {
-    info.parentWorkspaceId = options.parentWorkspaceId;
+  if (targetParent) {
+    info.parentWorkspaceId = targetParent;
   }
   if (options?.templateId) {
     info.templateId = options.templateId;
@@ -129,21 +176,27 @@ export function addWorkspaceEntry(
 }
 
 export function renameWorkspaceEntry(id: string, name: string): void {
-  const clean = name.trim();
-  if (!clean) return;
-  writeList(readList().map((w) => (w.id === id ? { ...w, name: clean } : w)));
+  const items = readList();
+  const existing = items.find((w) => w.id === id);
+  if (!existing) return;
+  const clean = assertUniqueSiblingWorkspaceName(name, existing.parentWorkspaceId ?? null, id);
+  writeList(items.map((w) => (w.id === id ? { ...w, name: clean } : w)));
 }
 
 export function setWorkspaceParentEntry(id: string, parentWorkspaceId: string | null): void {
   if (id === DEFAULT_WORKSPACE_ID) return;
   const items = readList();
+  const existing = items.find((w) => w.id === id);
+  if (!existing) return;
+  const targetParent = normalizeWorkspaceParentId(parentWorkspaceId);
   // Prevent cycles: walk ancestors from proposed parent
-  let cursor = parentWorkspaceId;
+  let cursor = targetParent;
   let guard = 0;
   while (cursor && guard++ < 25) {
     if (cursor === id) return;
     cursor = items.find((w) => w.id === cursor)?.parentWorkspaceId ?? null;
   }
+  assertUniqueSiblingWorkspaceName(existing.name, targetParent, id);
   writeList(
     items.map((w) => {
       if (w.id !== id) return w;
@@ -153,8 +206,8 @@ export function setWorkspaceParentEntry(id: string, parentWorkspaceId: string | 
         ...(w.templateId ? { templateId: w.templateId } : {}),
         ...(w.archived ? { archived: true } : {}),
       };
-      if (parentWorkspaceId && parentWorkspaceId !== DEFAULT_WORKSPACE_ID) {
-        next.parentWorkspaceId = parentWorkspaceId;
+      if (targetParent) {
+        next.parentWorkspaceId = targetParent;
       }
       return next;
     })

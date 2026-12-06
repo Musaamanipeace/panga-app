@@ -310,7 +310,9 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       if (detail?.domain !== "assistant" || !detail.action) return;
       contextActionRef.current(detail.action);
     };
-    const onCloseOverlays = () => {
+    const onCloseOverlays = (e: Event) => {
+      const except = (e as CustomEvent<{ except?: string }>).detail?.except;
+      if (except === "chat" || except === "assistant" || except === "this_screen") return;
       if (open) closeSheet();
     };
     window.addEventListener("panga-context-action", onContextAction);
@@ -611,8 +613,11 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
         <header className="drawer-header assistant-header">
           <div className="assistant-header-left">
             <h2 className="assistant-header-title">Assistant</h2>
-            <span className="assistant-workspace-chip" title={`Active workspace: ${workspaceLabel}`}>
-              {workspaceLabel}
+            <span
+              className="assistant-workspace-chip"
+              title={`Reads all workspaces. New items save to Main unless you name another workspace (viewing: ${workspaceLabel})`}
+            >
+              All workspaces · Default: Main
             </span>
           </div>
           <div className="btn-row assistant-header-actions">

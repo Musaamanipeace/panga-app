@@ -198,4 +198,42 @@ describe("chatCompletion with API key only", () => {
     await expect(chatCompletion([{ role: "user", content: "Hi" }])).rejects.toThrow(/401/);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+
+  it("reuses persisted localStorage free OpenRouter model without refetching /api/ai/models and defaults Gemini to gemini-3.1-flash-lite", async () => {
+    await setAIProvider("openrouter");
+    await setAIApiKey("openrouter", "sk-or-fast");
+
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ data: [{ id: "openrouter/free", name: "Free Router" }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "Turn 1" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      )
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({ choices: [{ message: { content: "Turn 2" } }] }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      );
+
+    await chatCompletion([{ role: "user", content: "Hi" }]);
+    // Simulate a fresh page reload by clearing only in-memory cache while preserving localStorage
+    clearResolvedModelCache({ keepPersisted: true });
+    // Next call must read from localStorage cache instead of fetching /api/ai/models again
+    const { resolveDefaultModel } = await import("../providers");
+    const cachedModel = await resolveDefaultModel("openrouter", "sk-or-fast");
+    expect(cachedModel).toBe("openrouter/free");
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const gemModel = await resolveDefaultModel("gemini", "AIzaFake");
+    expect(gemModel).toBe("gemini-3.1-flash-lite");
+  });
 });

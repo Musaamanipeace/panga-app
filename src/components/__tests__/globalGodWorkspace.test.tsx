@@ -13,9 +13,14 @@ import { createNote, listAllNotes } from "../../data/notes";
 import { createReminder } from "../../data/reminders";
 import { createTaskList } from "../../data/taskLists";
 import { createTask, listAllTasks } from "../../data/tasks";
+import { addThought } from "../../data/thoughts";
+import { moveItemToWorkspace } from "../../data/workspaceMove";
+import { createSavedList } from "../../data/lists";
 import { archiveWorkspace, createWorkspace, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import PangaHome from "../../pages/PangaHome";
+import ThoughtTrain from "../ThoughtTrain";
+import WorkspaceSwitcher from "../WorkspaceSwitcher";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -357,5 +362,121 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(latestLocation).toContain("view=overdue");
       expect(host.textContent).toContain("Overdue renewal check");
     });
+  });
+
+  it("blocks duplicate sibling workspace names, allows same name under different parents, and collapses parent subtrees in WorkspaceSwitcher", async () => {
+    const work = await createWorkspace("Work");
+    const home = await createWorkspace("Home");
+    await createWorkspace("Notes", { parentWorkspaceId: work.id });
+    await createWorkspace("Notes", { parentWorkspaceId: home.id });
+
+    // Duplicate under same parent or top-level must reject
+    await expect(createWorkspace("Work")).rejects.toThrow(/already exists/i);
+    await expect(createWorkspace("notes", { parentWorkspaceId: work.id })).rejects.toThrow(/already exists/i);
+
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(<WorkspaceSwitcher onChanged={() => {}} />);
+    });
+
+    const trigger = host.querySelector<HTMLButtonElement>("button.workspace-trigger")!;
+    await act(async () => trigger.click());
+
+    expect(host.textContent).toContain("Work");
+    expect(host.textContent).toContain("Notes");
+
+    const collapseWorkBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Collapse subworkspaces of Work"]');
+    expect(collapseWorkBtn).not.toBeNull();
+    await act(async () => collapseWorkBtn!.click());
+
+    // Work's child "Notes" is hidden while Work shows +1 collapsed count; Home's "Notes" stays visible
+    expect(host.querySelector('button[aria-label="Expand subworkspaces of Work"]')).not.toBeNull();
+    expect(host.textContent).toContain("+1");
+  });
+
+  it("aggregates all active workspaces thoughts in Main ThoughtTrain, opens Expand full editor on create, and inserts/clicks hypertext links in Notes Preview", async () => {
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+    await addThought("Global main thought");
+    const alphaWs = await createWorkspace("Client Alpha");
+    await switchWorkspace(alphaWs.id);
+    await addThought("Alpha isolated thought");
+    const alphaList = await createSavedList({ title: "Release Checklist" });
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <LocationTracker />
+          <Routes>
+            <Route path="/home" element={<PangaHome />} />
+          </Routes>
+          <ThoughtTrain open={true} onClose={() => {}} />
+        </MemoryRouter>
+      );
+    });
+
+    // Main Thought train shows both Main & Client Alpha thoughts with workspace badge
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("Global main thought");
+      expect(host.textContent).toContain("Alpha isolated thought");
+      expect(host.textContent).toContain("Client Alpha");
+    });
+
+    // Click Expand button next to Add -> opens full-screen Thought editor in create mode
+    const draftBox = host.querySelector<HTMLTextAreaElement>('textarea[placeholder="What just crossed your mind?"]')!;
+    const taSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      taSetter.call(draftBox, "Draft before expand");
+      draftBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const expandBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Expand thought editor"]')!;
+    expect(expandBtn).not.toBeNull();
+    await act(async () => expandBtn.click());
+
+    const fullEditor = document.body.querySelector('[aria-label="New thought"] textarea') as HTMLTextAreaElement | null;
+    expect(fullEditor).not.toBeNull();
+    expect(fullEditor!.value).toContain("Draft before expand");
+
+    // Insert hypertext link token in Notes composer and verify clickable Preview navigation to Release Checklist
+    const noteBody = host.querySelector<HTMLTextAreaElement>(".notes-body-input")!;
+    await act(async () => {
+      taSetter.call(noteBody, `Review [[ref:list:${alphaList.id}|release checklist]] soon`);
+      noteBody.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const previewTab = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')].find(
+      (b) => b.textContent?.trim() === "Preview"
+    )!;
+    expect(previewTab).toBeDefined();
+    await act(async () => previewTab.click());
+
+    const previewLink = await vi.waitFor(() => {
+      const btn = [...host.querySelectorAll<HTMLButtonElement>(".ref-inline-link")].find(
+        (b) => b.textContent?.trim() === "release checklist"
+      );
+      expect(btn).toBeDefined();
+      return btn!;
+    });
+    await act(async () => previewLink.click());
+
+    await vi.waitFor(() => {
+      expect(getActiveWorkspaceId()).toBe(alphaWs.id);
+      expect(latestLocation).toContain("tab=Lists");
+      expect(latestLocation).toContain(`list=${alphaList.id}`);
+    });
+
+    // Verify cross-workspace move of saved list works cleanly
+    const movedBack = await moveItemToWorkspace({
+      kind: "list",
+      id: alphaList.id,
+      targetWorkspaceId: DEFAULT_WORKSPACE_ID,
+      sourceWorkspaceId: alphaWs.id,
+    });
+    expect(movedBack).toBe(true);
   });
 });

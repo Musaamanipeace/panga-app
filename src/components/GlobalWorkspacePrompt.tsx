@@ -12,6 +12,8 @@ import {
 import { showToast } from "./ui";
 
 const KIND_LABELS: Record<GlobalPromptPayload["kind"], string> = {
+  task: "task",
+  reminder: "reminder",
   note: "note",
   taskList: "task list",
   list: "list",

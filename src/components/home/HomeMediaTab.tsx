@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   collectGlobalWorkspaceSnapshot,
   deleteMediaItemInWorkspace,
@@ -21,6 +21,7 @@ import {
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { getDriveAccessToken, googleSignIn, subscribeGoogleAuth, type GoogleAuthState } from "../../sync/googleAuth";
+import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
 import { CopyButton, confirmDelete, showToast } from "../ui";
 
 interface ScopedMediaEntry {
@@ -56,6 +57,7 @@ export default function HomeMediaTab({
   const [editTitle, setEditTitle] = useState("");
   const [editNotes, setEditNotes] = useState("");
   const [auth, setAuth] = useState<GoogleAuthState | null>(null);
+  const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const urlsRef = useRef<Record<string, string>>({});
   const loadedTextIdsRef = useRef<Set<string>>(new Set());
@@ -204,14 +206,16 @@ export default function HomeMediaTab({
     return () => window.removeEventListener("keydown", onKey);
   }, [lightboxEntry]);
 
-  async function handleFiles(fileList: FileList | null) {
-    if (!fileList || fileList.length === 0) return;
+  async function handleFiles(fileList: FileList | File[] | null) {
+    // Snapshot into a static array synchronously before any await or input reset clears the live FileList.
+    const files = fileList ? Array.from(fileList) : [];
+    if (files.length === 0) return;
     setUploading(true);
     let savedCount = 0;
     let uploadedCount = 0;
     try {
       const token = await getDriveAccessToken();
-      for (const file of Array.from(fileList)) {
+      for (const file of files) {
         try {
           const item = await createMediaFromFile(file, { token });
           savedCount++;
@@ -511,6 +515,13 @@ export default function HomeMediaTab({
               Upload
             </button>
           )}
+          <MoveToWorkspaceButton
+            kind="media"
+            id={item.id}
+            itemLabel={item.title}
+            sourceWorkspaceId={entry.workspaceId}
+            onMoved={() => reload()}
+          />
           <button
             type="button"
             className="btn-secondary btn-small clickable"
@@ -554,27 +565,39 @@ export default function HomeMediaTab({
               {auth?.hasAccessToken ? `Upload pending (${pendingCount})` : `Connect Drive & upload (${pendingCount})`}
             </button>
           )}
-          <button
-            type="button"
-            className="btn-primary btn-small clickable"
-            disabled={uploading}
-            onClick={() => fileInputRef.current?.click()}
+          <label
+            htmlFor={uploading ? undefined : fileInputId}
+            role="button"
+            tabIndex={uploading ? -1 : 0}
+            aria-disabled={uploading}
+            className={`btn-primary btn-small clickable${uploading ? " disabled" : ""}`}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && !uploading) {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
           >
             {uploading ? "Uploading…" : "+ Add file"}
-          </button>
+          </label>
         </div>
       </header>
 
       <input
         ref={fileInputRef}
+        id={fileInputId}
         type="file"
         accept={MEDIA_FILE_ACCEPT}
         multiple
+        disabled={uploading}
         aria-label="Add image, audio, or text files"
-        style={{ display: "none" }}
+        className="sr-only"
         onChange={(e) => {
-          void handleFiles(e.target.files);
+          const picked = Array.from(e.target.files ?? []);
           e.target.value = "";
+          if (picked.length > 0) {
+            void handleFiles(picked);
+          }
         }}
       />
 
@@ -588,7 +611,10 @@ export default function HomeMediaTab({
         onDrop={(e) => {
           e.preventDefault();
           setDragActive(false);
-          void handleFiles(e.dataTransfer.files);
+          const dropped = Array.from(e.dataTransfer?.files ?? []);
+          if (dropped.length > 0) {
+            void handleFiles(dropped);
+          }
         }}
       >
         <span>

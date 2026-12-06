@@ -1,10 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   collectGlobalWorkspaceSnapshot,
   deleteNoteInWorkspace,
   isGodWorkspaceMode,
   updateNoteInWorkspace,
 } from "../../data/globalWorkspace";
+import {
+  extractExplicitHypertextSegments,
+  loadReferenceIndex,
+  navigateToReference,
+  resolveExplicitTargetOnDemand,
+  type ReferenceIndex,
+} from "../../data/referenceRoutes";
 import {
   createNote,
   listAllNotes,
@@ -21,7 +29,9 @@ import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import { getSessionUserId } from "../../auth/sessionUserId";
 import { confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
+import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
 import ReadAloudButton from "../ReadAloudButton";
+import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
 import { ProofreadTrigger } from "../Proofread";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import {
@@ -158,6 +168,15 @@ function folderDepth(folders: NoteFolder[], f: NoteFolder): number {
   return depth;
 }
 
+function useSafeNavigate(): (to: string) => void {
+  const inRouter = useInRouterContext();
+  if (!inRouter) {
+    return () => {};
+  }
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useNavigate();
+}
+
 export default function NotesPanel({
   initialFolderId,
   initialNoteId,
@@ -167,6 +186,7 @@ export default function NotesPanel({
   initialNoteId?: string | null;
   initialBrowse?: boolean;
 }) {
+  const navigate = useSafeNavigate();
   const initialSaved = useMemo(() => readLocalNotesState(), []);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [groups, setGroups] = useState<WorkspaceNoteGroup[]>([]);
@@ -196,6 +216,14 @@ export default function NotesPanel({
           : null;
     return emptyDraft(initFolder);
   });
+  const [noteMode, setNoteMode] = useState<"edit" | "preview">("edit");
+  const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
+  const [linkPickerOpen, setLinkPickerOpen] = useState(false);
+  const [linkSelection, setLinkSelection] = useState<{
+    start: number;
+    end: number;
+    selectedText: string;
+  }>({ start: 0, end: 0, selectedText: "" });
   const [folderMenuOpen, setFolderMenuOpen] = useState(false);
   const [addingFolder, setAddingFolder] = useState(false);
   const [folderName, setFolderName] = useState("");
@@ -221,6 +249,18 @@ export default function NotesPanel({
   useEffect(() => {
     return subscribeGoogleAuth(setDriveAuth);
   }, []);
+
+  const hasRefTokens = Boolean(draft?.body && draft.body.includes("[[ref:"));
+  useEffect(() => {
+    if (noteMode !== "preview" && !hasRefTokens) return;
+    let cancelled = false;
+    void loadReferenceIndex().then((idx) => {
+      if (!cancelled) setRefIndex(idx);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [noteMode, hasRefTokens, draft?.body]);
 
   const reload = useCallback(async () => {
     if (isGodWorkspaceMode()) {
@@ -373,13 +413,16 @@ export default function NotesPanel({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") setFolderMenuOpen(false);
     }
+    const onCloseOverlays = () => setFolderMenuOpen(false);
     document.addEventListener("mousedown", onPointerDown);
     document.addEventListener("touchstart", onPointerDown);
     window.addEventListener("keydown", onKey);
+    window.addEventListener("panga-close-overlays", onCloseOverlays);
     return () => {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("touchstart", onPointerDown);
       window.removeEventListener("keydown", onKey);
+      window.removeEventListener("panga-close-overlays", onCloseOverlays);
     };
   }, [folderMenuOpen]);
 
@@ -475,6 +518,7 @@ export default function NotesPanel({
 
   function startNew() {
     setError(null);
+    setNoteMode("edit");
     const folderId =
       view === ALL || view === UNFILED || view.startsWith(WS_PREFIX) ? null : view;
     setDraft(emptyDraft(folderId));
@@ -941,13 +985,51 @@ export default function NotesPanel({
             </header>
 
             <div className="notes-toolbar" role="toolbar" aria-label="Text formatting">
-              <button type="button" className={toolbarBtn} onClick={() => wrap("**")} aria-label="Bold"><b>B</b></button>
-              <button type="button" className={toolbarBtn} onClick={() => wrap("*")} aria-label="Italic"><i>I</i></button>
-              <button type="button" className={toolbarBtn} onClick={() => line("heading")}>Heading</button>
-              <button type="button" className={toolbarBtn} onClick={() => line("bullet")}>Bullets</button>
-              <button type="button" className={toolbarBtn} onClick={() => line("numbered")}>Numbered</button>
-              <button type="button" className={toolbarBtn} onClick={() => line("checklist")}>Checklist</button>
-              <button type="button" className={toolbarBtn} onClick={() => line("quote")}>Quote</button>
+              <button type="button" className={toolbarBtn} onClick={() => { setNoteMode("edit"); wrap("**"); }} aria-label="Bold"><b>B</b></button>
+              <button type="button" className={toolbarBtn} onClick={() => { setNoteMode("edit"); wrap("*"); }} aria-label="Italic"><i>I</i></button>
+              <button type="button" className={toolbarBtn} onClick={() => { setNoteMode("edit"); line("heading"); }}>Heading</button>
+              <button type="button" className={toolbarBtn} onClick={() => { setNoteMode("edit"); line("bullet"); }}>Bullets</button>
+              <button type="button" className={toolbarBtn} onClick={() => { setNoteMode("edit"); line("numbered"); }}>Numbered</button>
+              <button type="button" className={toolbarBtn} onClick={() => { setNoteMode("edit"); line("checklist"); }}>Checklist</button>
+              <button type="button" className={toolbarBtn} onClick={() => { setNoteMode("edit"); line("quote"); }}>Quote</button>
+              <button
+                type="button"
+                className={toolbarBtn}
+                aria-label="Insert link"
+                onClick={() => {
+                  const el = bodyRef.current;
+                  const start = noteMode === "edit" && el ? (el.selectionStart ?? draft.body.length) : draft.body.length;
+                  const end = noteMode === "edit" && el ? (el.selectionEnd ?? start) : start;
+                  setLinkSelection({
+                    start,
+                    end,
+                    selectedText: draft.body.slice(start, end),
+                  });
+                  setLinkPickerOpen(true);
+                }}
+              >
+                Link
+              </button>
+              <div className="notes-mode-switch" role="tablist" aria-label="Note view mode">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={noteMode === "edit"}
+                  className={`notes-tool clickable${noteMode === "edit" ? " chip-active" : ""}`}
+                  onClick={() => setNoteMode("edit")}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={noteMode === "preview"}
+                  className={`notes-tool clickable${noteMode === "preview" ? " chip-active" : ""}`}
+                  onClick={() => setNoteMode("preview")}
+                >
+                  Preview
+                </button>
+              </div>
               <button
                 type="button"
                 className={`btn-secondary btn-small clickable${spellCheckEnabled ? " chip-active" : ""}`}
@@ -960,22 +1042,55 @@ export default function NotesPanel({
               <ProofreadTrigger value={draft.body} onApply={(next) => setDraft((d) => (d ? { ...d, body: next } : d))} />
             </div>
 
-            <textarea
-              ref={bodyRef}
-              className="notes-body-input"
-              placeholder="Write your note"
-              aria-label="Note text"
-              value={draft.body}
-              onFocus={(e) => publishComposeTarget(e.currentTarget, "Note")}
-              onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-              {...spellInput}
-            />
+            {noteMode === "preview" ? (
+              <NoteMarkdownPreview
+                body={draft.body}
+                refIndex={refIndex}
+                onOpenTarget={(target) => {
+                  void resolveExplicitTargetOnDemand(target).then((resolved) => {
+                    if (resolved.missingItemLabel) {
+                      showToast("Opening parent section — the referenced item was moved or removed.", "info");
+                    }
+                    return navigateToReference(resolved, navigate);
+                  });
+                }}
+              />
+            ) : (
+              <textarea
+                ref={bodyRef}
+                className="notes-body-input"
+                placeholder="Write your note"
+                aria-label="Note text"
+                value={draft.body}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Note")}
+                onChange={(e) => setDraft({ ...draft, body: e.target.value })}
+                {...spellInput}
+              />
+            )}
 
             {error && <p className="form-error">{error}</p>}
 
             <div className="notes-editor-actions">
               <button type="button" className="btn-secondary btn-small clickable" onClick={() => void copyToClipboard(draft.body || draft.title)}>Copy</button>
               <ReadAloudButton text={() => `${draft.title}. ${stripMarkdown(draft.body)}`} label="Read" />
+              {draft.id && (
+                <MoveToWorkspaceButton
+                  kind="note"
+                  id={draft.id}
+                  itemLabel={draft.title || clipTitle(draft.body)}
+                  sourceWorkspaceId={draft.workspaceId ?? getActiveWorkspaceId()}
+                  onMoved={async (targetWsId) => {
+                    await reload();
+                    if (godMode) {
+                      setDraft((cur) =>
+                        cur ? { ...cur, workspaceId: targetWsId, folderId: null } : null
+                      );
+                    } else {
+                      startNew();
+                    }
+                  }}
+                />
+              )}
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
@@ -991,6 +1106,27 @@ export default function NotesPanel({
                 {saving ? "Saving…" : !draft.id ? "Save note" : dirty ? "Save changes" : "Saved"}
               </button>
             </div>
+
+            <ResourceLinkPickerModal
+              open={linkPickerOpen}
+              initialLabel={linkSelection.selectedText}
+              onClose={() => setLinkPickerOpen(false)}
+              onInsert={(tokenText) => {
+                if (!draft) return;
+                const { start, end } = linkSelection;
+                const before = draft.body.slice(0, start);
+                const after = draft.body.slice(end);
+                const padBefore = before && !/[\s(\n]$/.test(before) ? " " : "";
+                const padAfter = after && !/^[\s.,;:!?\n)]/.test(after) ? " " : "";
+                const insertion = `${padBefore}${tokenText}${padAfter}`;
+                const nextBody = `${before}${insertion}${after}`;
+                const nextCaret = before.length + insertion.length;
+                pendingSelection.current = { start: nextCaret, end: nextCaret };
+                setNoteMode("edit");
+                setDraft((cur) => (cur ? { ...cur, body: nextBody } : cur));
+                setLinkPickerOpen(false);
+              }}
+            />
           </form>
         )}
       </section>
@@ -1164,6 +1300,144 @@ export default function NotesPanel({
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+function renderInlineFormatted(
+  text: string,
+  refIndex: ReferenceIndex | null,
+  onOpenTarget: (target: import("../../data/referenceRoutes").ReferenceRouteTarget) => void
+) {
+  const segments = extractExplicitHypertextSegments(text, refIndex);
+  return segments.map((seg, sIdx) => {
+    if (seg.kind === "ref") {
+      return (
+        <button
+          key={`r-${sIdx}`}
+          type="button"
+          className="ref-inline-link clickable"
+          title={
+            seg.target.workspaceName
+              ? `Open in ${seg.target.workspaceName}`
+              : `Open ${seg.target.targetTab ?? "resource"}`
+          }
+          onClick={() => onOpenTarget(seg.target)}
+        >
+          {seg.label}
+        </button>
+      );
+    }
+    if (seg.kind === "url") {
+      return (
+        <a
+          key={`u-${sIdx}`}
+          href={seg.url}
+          target="_blank"
+          rel="noreferrer noopener"
+          className="ref-inline-link clickable"
+        >
+          {seg.label}
+        </a>
+      );
+    }
+    // Lightweight inline **bold**, *italic*, `code` inside plain text runs
+    const inlineParts = seg.text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
+    return (
+      <Fragment key={`t-${sIdx}`}>
+        {inlineParts.map((part, pIdx) => {
+          if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+            return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
+          }
+          if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
+            return <em key={pIdx}>{part.slice(1, -1)}</em>;
+          }
+          if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
+            return <code key={pIdx}>{part.slice(1, -1)}</code>;
+          }
+          return <Fragment key={pIdx}>{part}</Fragment>;
+        })}
+      </Fragment>
+    );
+  });
+}
+
+function NoteMarkdownPreview({
+  body,
+  refIndex,
+  onOpenTarget,
+}: {
+  body: string;
+  refIndex: ReferenceIndex | null;
+  onOpenTarget: (target: import("../../data/referenceRoutes").ReferenceRouteTarget) => void;
+}) {
+  if (!body.trim()) {
+    return (
+      <div className="notes-preview-pane" aria-label="Note preview">
+        <p className="tl-empty">Nothing written yet.</p>
+      </div>
+    );
+  }
+  const lines = body.split("\n");
+  return (
+    <div className="notes-preview-pane" aria-label="Note preview">
+      {lines.map((line, i) => {
+        if (!line.trim()) {
+          return <div key={i} className="notes-preview-spacer" />;
+        }
+        const hMatch = /^(#{1,3})\s+(.*)$/.exec(line);
+        if (hMatch) {
+          const level = hMatch[1].length;
+          const Tag = level === 1 ? "h3" : level === 2 ? "h4" : "h5";
+          return (
+            <Tag key={i} className="notes-preview-heading">
+              {renderInlineFormatted(hMatch[2], refIndex, onOpenTarget)}
+            </Tag>
+          );
+        }
+        if (line.startsWith("> ")) {
+          return (
+            <blockquote key={i} className="notes-preview-quote">
+              {renderInlineFormatted(line.slice(2), refIndex, onOpenTarget)}
+            </blockquote>
+          );
+        }
+        const checkMatch = /^- \[([ xX])\]\s+(.*)$/.exec(line);
+        if (checkMatch) {
+          const checked = checkMatch[1].toLowerCase() === "x";
+          return (
+            <div key={i} className="notes-preview-list-line">
+              <span aria-hidden="true">{checked ? "☑" : "☐"}</span>{" "}
+              <span style={checked ? { textDecoration: "line-through", opacity: 0.7 } : undefined}>
+                {renderInlineFormatted(checkMatch[2], refIndex, onOpenTarget)}
+              </span>
+            </div>
+          );
+        }
+        const bulletMatch = /^[-*]\s+(.*)$/.exec(line);
+        if (bulletMatch) {
+          return (
+            <div key={i} className="notes-preview-list-line">
+              <span aria-hidden="true">•</span>{" "}
+              {renderInlineFormatted(bulletMatch[1], refIndex, onOpenTarget)}
+            </div>
+          );
+        }
+        const numMatch = /^(\d+\.)\s+(.*)$/.exec(line);
+        if (numMatch) {
+          return (
+            <div key={i} className="notes-preview-list-line">
+              <span>{numMatch[1]}</span>{" "}
+              {renderInlineFormatted(numMatch[2], refIndex, onOpenTarget)}
+            </div>
+          );
+        }
+        return (
+          <p key={i} className="notes-preview-para">
+            {renderInlineFormatted(line, refIndex, onOpenTarget)}
+          </p>
+        );
+      })}
     </div>
   );
 }

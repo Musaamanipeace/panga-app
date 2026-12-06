@@ -353,7 +353,9 @@ export default function Orb() {
       return;
     }
     if (hasError) {
+      setActiveSheet(null);
       setRingOpen(false);
+      window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "chat" } }));
       window.dispatchEvent(new Event("panga-open-assistant"));
       window.dispatchEvent(new Event("panga-assistant-retry"));
       return;
@@ -367,25 +369,35 @@ export default function Orb() {
     triggerHaptic(8);
     switch (id) {
       case "chat":
+        setActiveSheet(null);
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "chat" } }));
         window.dispatchEvent(new Event("panga-open-assistant"));
         break;
       case "search":
+        setActiveSheet(null);
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "search" } }));
         window.dispatchEvent(new Event("panga-open-search"));
         break;
       case "quick_links":
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "quick_links" } }));
         setActiveSheet("quick_links");
         break;
       case "thought":
+        setActiveSheet(null);
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
         window.dispatchEvent(new Event("panga-open-thoughts"));
         break;
       case "go_to":
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "go_to" } }));
         setActiveSheet("go_to");
         break;
       case "this_screen":
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "this_screen" } }));
         setActiveSheet("this_screen");
         window.dispatchEvent(new CustomEvent("panga-orb-context-open", { detail: { side: savedPos.side } }));
         break;
       case "voice": {
+        setActiveSheet(null);
         const targetEl = composeTarget?.el?.isConnected ? composeTarget.el : null;
         if (!voiceState.listening && !voiceState.hasTarget && !targetEl) {
           showToast("Open a text box (Thought, Note, or Task) to start dictating.", "info");
@@ -397,9 +409,12 @@ export default function Orb() {
         break;
       }
       case "paste":
+        setActiveSheet(null);
         void pasteWithFeedback();
         break;
       case "settings":
+        setActiveSheet(null);
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "settings" } }));
         if (routerNavRef.current) routerNavRef.current("/settings");
         else window.location.assign("/settings");
         break;
@@ -762,19 +777,34 @@ export default function Orb() {
         open={activeSheet === "quick_links"}
         side={savedPos.side}
         onClose={() => setActiveSheet(null)}
+        onBack={() => {
+          setActiveSheet(null);
+          setRingOpen(true);
+        }}
       />
 
       <OrbGoToSheet
         open={activeSheet === "go_to"}
         side={savedPos.side}
         onClose={() => setActiveSheet(null)}
+        onBack={() => {
+          setActiveSheet(null);
+          setRingOpen(true);
+        }}
       />
 
       <OrbContextSheet
         open={activeSheet === "this_screen"}
         side={savedPos.side}
         onClose={() => setActiveSheet(null)}
-        onOpenChat={() => window.dispatchEvent(new Event("panga-open-assistant"))}
+        onBack={() => {
+          setActiveSheet(null);
+          setRingOpen(true);
+        }}
+        onOpenChat={() => {
+          window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "chat" } }));
+          window.dispatchEvent(new Event("panga-open-assistant"));
+        }}
         onOpenGoTo={() => setActiveSheet("go_to")}
       />
     </div>

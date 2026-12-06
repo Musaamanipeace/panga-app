@@ -503,4 +503,76 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
     );
     expect(openNav).toHaveBeenLastCalledWith("/home?tab=Media&media=media-demo");
   });
+
+  it("operates globally across all workspaces and defaults new creations to Main even when another workspace is active", async () => {
+    const clientWs = await createWorkspace("Client X");
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+
+    try {
+      // Seed an item in Main and an item in Client X
+      const { createNote: createNoteRaw } = await import("../../data/notes");
+      const { createTaskList: createTaskListRaw } = await import("../../data/taskLists");
+      const { runInWorkspaceDb } = await import("../../data/db");
+
+      const mainNote = await createNoteRaw({ folderId: null, title: "Main Master Plan", body: "Global overview" });
+
+      await switchWorkspace(clientWs.id);
+      const clientList = await createTaskListRaw({ title: "Client X Sprint" });
+      expect(getActiveWorkspaceId()).toBe(clientWs.id);
+
+      // System instruction sees both Main and Client X globally
+      const prompt = await buildAgentSystemInstruction("/home");
+      expect(prompt).toContain("[global default]");
+      expect(prompt).toContain('workspaceId: "main"');
+      expect(prompt).toContain("Main Master Plan");
+      expect(prompt).toContain("Client X Sprint");
+
+      // READ tool sees items across both Main and Client X even while Client X is active
+      const listTasksOut = await executeReadCalls([{ tool: "list_tasks" }, { tool: "list_notes" }]);
+      expect(listTasksOut).toContain("Client X Sprint");
+      expect(listTasksOut).toContain("Main Master Plan");
+
+      // Creating a note WITHOUT explicit workspace saves in Main (Global), NOT Client X
+      const createdInMain = await executeAgentAction({
+        type: "create_note",
+        description: "Save global inbox note",
+        data: { title: "Default Global Note", body: "Created from Client X session" },
+      });
+      expect(createdInMain.summary).toContain("Default Global Note");
+
+      const clientNotes = await runInWorkspaceDb(clientWs.id, (conn) => conn.notes.toArray());
+      const mainNotes = await runInWorkspaceDb(DEFAULT_WORKSPACE_ID, (conn) => conn.notes.toArray());
+      expect(clientNotes?.some((n) => n.title === "Default Global Note")).toBe(false);
+      expect(mainNotes?.some((n) => n.title === "Default Global Note")).toBe(true);
+
+      // Explicit workspaceName targets Client X when requested
+      await executeAgentAction({
+        type: "create_note",
+        description: "Save Client X note",
+        data: { title: "Scoped Client Note", body: "Inside Client X", workspaceName: "Client X" },
+      });
+      const clientNotesAfter = await runInWorkspaceDb(clientWs.id, (conn) => conn.notes.toArray());
+      expect(clientNotesAfter?.some((n) => n.title === "Scoped Client Note")).toBe(true);
+
+      // Opening Main's note from Client X switches workspace to Main and navigates to the note
+      const openNav = vi.fn();
+      await executeAgentAction(
+        { type: "open_item", description: "Open Main Master Plan", data: { kind: "note", id: mainNote.id } },
+        { navigate: openNav }
+      );
+      expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+      expect(openNav).toHaveBeenCalledWith(`/home?tab=Notes&note=${mainNote.id}`);
+
+      // Verify Client X's sprint list can be referenced globally too
+      await executeAgentAction(
+        { type: "open_item", description: "Open Client X Sprint", data: { kind: "task_list", id: clientList.id } },
+        { navigate: openNav }
+      );
+      expect(getActiveWorkspaceId()).toBe(clientWs.id);
+      expect(openNav).toHaveBeenLastCalledWith(`/home?tab=Task+lists&list=${clientList.id}`);
+    } finally {
+      await switchWorkspace(DEFAULT_WORKSPACE_ID);
+      await deleteWorkspace(clientWs.id);
+    }
+  });
 });

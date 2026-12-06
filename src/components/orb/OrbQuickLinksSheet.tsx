@@ -7,6 +7,7 @@ interface Props {
   open: boolean;
   side: OrbSide;
   onClose: () => void;
+  onBack?: () => void;
 }
 
 function shortcutKindLabel(kind: QuickShortcut["kind"]): string {
@@ -50,12 +51,13 @@ function QuickLinksRouter({ onRoute }: { onRoute: (route: string) => void }) {
   return null;
 }
 
-export default function OrbQuickLinksSheet({ open, side, onClose }: Props) {
+export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Props) {
   const inRouter = useInRouterContext();
   const [shortcuts, setShortcuts] = useState<QuickShortcut[]>([]);
   const [loading, setLoading] = useState(false);
   const sheetRef = useRef<HTMLDivElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const skipRestoreFocusRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
@@ -82,11 +84,15 @@ export default function OrbQuickLinksSheet({ open, side, onClose }: Props) {
 
   useEffect(() => {
     if (!open) {
-      const prev = lastFocusedRef.current;
-      if (prev && prev.isConnected) prev.focus();
+      if (!skipRestoreFocusRef.current) {
+        const prev = lastFocusedRef.current;
+        if (prev && prev.isConnected) prev.focus();
+      }
+      skipRestoreFocusRef.current = false;
       lastFocusedRef.current = null;
       return;
     }
+    skipRestoreFocusRef.current = false;
     lastFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusTimer = window.setTimeout(() => {
       sheetRef.current?.focus();
@@ -122,6 +128,8 @@ export default function OrbQuickLinksSheet({ open, side, onClose }: Props) {
   if (!open) return null;
 
   function openInternalRoute(route: string) {
+    skipRestoreFocusRef.current = true;
+    window.dispatchEvent(new CustomEvent("panga-close-overlays"));
     const navFn = (window as unknown as Record<string, unknown>).__pangaOrbNav as ((r: string) => void) | undefined;
     if (navFn) {
       navFn(route);
@@ -129,6 +137,11 @@ export default function OrbQuickLinksSheet({ open, side, onClose }: Props) {
       window.location.assign(route);
     }
     onClose();
+  }
+
+  function handleBack() {
+    skipRestoreFocusRef.current = true;
+    onBack?.();
   }
 
   return (
@@ -139,9 +152,26 @@ export default function OrbQuickLinksSheet({ open, side, onClose }: Props) {
       aria-label="Quick links"
       onClick={onClose}
     >
-      {inRouter && <QuickLinksRouter onRoute={() => onClose()} />}
+      {inRouter && (
+        <QuickLinksRouter
+          onRoute={() => {
+            skipRestoreFocusRef.current = true;
+            onClose();
+          }}
+        />
+      )}
       <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
+          {onBack && (
+            <button
+              type="button"
+              className="orb-sheet-back btn-secondary btn-small clickable"
+              aria-label="Back to Orb remote"
+              onClick={handleBack}
+            >
+              ← Back
+            </button>
+          )}
           <h2>Quick links</h2>
           <button
             type="button"

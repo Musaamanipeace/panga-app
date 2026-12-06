@@ -8,6 +8,7 @@ import {
   type ReferenceIndex,
   type ReferenceRouteTarget,
 } from "../../data/referenceRoutes";
+import { collectGlobalActivityLog, type GlobalActivityEntry } from "../../data/globalWorkspace";
 import {
   buildTrackRecord,
   runTrackRecordAiCheck,
@@ -39,6 +40,7 @@ export default function HomeTrackRecordTab() {
   const [period, setPeriod] = useState<TrackRecordPeriod>("all");
   const [search, setSearch] = useState("");
   const [report, setReport] = useState<TrackRecordReport | null>(null);
+  const [activityLog, setActivityLog] = useState<GlobalActivityEntry[]>([]);
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
   const [loading, setLoading] = useState(true);
   const [busyTaskId, setBusyTaskId] = useState<string | null>(null);
@@ -55,16 +57,18 @@ export default function HomeTrackRecordTab() {
   const reload = useCallback(async () => {
     setWorkspaces(listWorkspaces());
     try {
-      const [next, index] = await Promise.all([
+      const [next, index, history] = await Promise.all([
         buildTrackRecord({
           workspaceId: workspaceFilter,
           period,
           query: search,
         }),
         loadReferenceIndex(),
+        collectGlobalActivityLog(100, workspaceFilter),
       ]);
       setReport(next);
       setRefIndex(index);
+      setActivityLog(history);
     } finally {
       setLoading(false);
     }
@@ -609,6 +613,59 @@ export default function HomeTrackRecordTab() {
                 ))}
               </ul>
             )}
+          </section>
+
+          <section className="insights-section" aria-label="Workspace history">
+            <h3 className="insights-section-title">Workspace history</h3>
+            {(() => {
+              const q = search.trim().toLowerCase();
+              const filteredHistory = activityLog.filter(({ entry, workspaceLabel }) => {
+                if (!q) return true;
+                return (
+                  entry.description.toLowerCase().includes(q) ||
+                  entry.entityType.toLowerCase().includes(q) ||
+                  workspaceLabel.toLowerCase().includes(q)
+                );
+              });
+              if (filteredHistory.length === 0) {
+                return (
+                  <p className="tl-empty">
+                    No activity recorded for this workspace filter yet.
+                  </p>
+                );
+              }
+              return (
+                <ul className="insights-list">
+                  {filteredHistory.slice(0, 60).map(({ entry, workspaceId: wsId, workspaceLabel }) => (
+                    <li key={`${wsId}:${entry.id}`} className="insights-row insights-action-row">
+                      <div className="insights-row-main">
+                        <strong className="insights-row-title">{entry.description}</strong>
+                        <p className="insights-row-detail tr-nums">
+                          {workspaceLabel} · {entry.entityType} · {new Date(entry.timestamp).toLocaleString()}
+                        </p>
+                      </div>
+                      <div className="insights-row-actions">
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          onClick={() => {
+                            const resolved = resolveReferenceTargetFromIndex(refIndex, {
+                              workspaceId: wsId,
+                              workspaceName: workspaceLabel,
+                              itemId: entry.entityId ?? null,
+                              text: entry.description,
+                            });
+                            void openReference(resolved);
+                          }}
+                        >
+                          Open
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()}
           </section>
         </>
       )}

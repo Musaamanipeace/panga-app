@@ -15,6 +15,7 @@ interface Props {
   open: boolean;
   side: OrbSide;
   onClose: () => void;
+  onBack?: () => void;
 }
 
 function GoToRouterBridge({
@@ -142,18 +143,23 @@ function GoToContent({
   );
 }
 
-export default function OrbGoToSheet({ open, side, onClose }: Props) {
+export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
   const inRouter = useInRouterContext();
   const sheetRef = useRef<HTMLDivElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
+  const skipRestoreFocusRef = useRef(false);
 
   useEffect(() => {
     if (!open) {
-      const prev = lastFocusedRef.current;
-      if (prev && prev.isConnected) prev.focus();
+      if (!skipRestoreFocusRef.current) {
+        const prev = lastFocusedRef.current;
+        if (prev && prev.isConnected) prev.focus();
+      }
+      skipRestoreFocusRef.current = false;
       lastFocusedRef.current = null;
       return;
     }
+    skipRestoreFocusRef.current = false;
     lastFocusedRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const focusTimer = window.setTimeout(() => {
       sheetRef.current?.focus();
@@ -188,6 +194,11 @@ export default function OrbGoToSheet({ open, side, onClose }: Props) {
 
   if (!open) return null;
 
+  function handleBack() {
+    skipRestoreFocusRef.current = true;
+    onBack?.();
+  }
+
   return (
     <div
       className={`pg-orb-sheet-backdrop pg-orb-sheet-side-${side}`}
@@ -198,6 +209,16 @@ export default function OrbGoToSheet({ open, side, onClose }: Props) {
     >
       <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
+          {onBack && (
+            <button
+              type="button"
+              className="orb-sheet-back btn-secondary btn-small clickable"
+              aria-label="Back to Orb remote"
+              onClick={handleBack}
+            >
+              ← Back
+            </button>
+          )}
           <h2>Go to</h2>
           <button
             type="button"
@@ -209,7 +230,12 @@ export default function OrbGoToSheet({ open, side, onClose }: Props) {
           </button>
         </header>
         {inRouter ? (
-          <GoToRouterBridge onSelectRoute={onClose} />
+          <GoToRouterBridge
+            onSelectRoute={() => {
+              skipRestoreFocusRef.current = true;
+              onClose();
+            }}
+          />
         ) : (
           <GoToContent
             activeRoute="/home"

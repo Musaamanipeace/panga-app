@@ -11,6 +11,7 @@ import { type Resource } from "../../data/resources";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { confirmAction, copyToClipboard, showToast } from "../ui";
+import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
 import { pasteWithFeedback } from "../quickPaste";
 import { publishComposeTarget } from "../orb/orbCompose";
@@ -178,6 +179,13 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
           >
             Save as task
           </button>
+          <MoveToWorkspaceButton
+            kind="clip"
+            id={c.id}
+            itemLabel={(c.body ?? "").slice(0, 40) || "Clip"}
+            sourceWorkspaceId={workspaceId}
+            onMoved={() => reload()}
+          />
           <button
             type="button"
             className="btn-secondary btn-small"

@@ -17,8 +17,42 @@ export type { MediaItem, MediaKind };
 export const MAX_CACHED_MEDIA_BLOBS = 40;
 export const MAX_CACHED_MEDIA_BYTES = 50 * 1024 * 1024; // 50 MB on-device cache ceiling
 
-const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp", "ico"]);
-const AUDIO_EXTS = new Set(["mp3", "wav", "ogg", "m4a", "aac", "flac", "webm", "opus", "weba"]);
+const IMAGE_EXTS = new Set([
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "svg",
+  "avif",
+  "bmp",
+  "ico",
+  "heic",
+  "heif",
+  "heics",
+  "avci",
+  "dng",
+  "tif",
+  "tiff",
+]);
+const AUDIO_EXTS = new Set([
+  "mp3",
+  "wav",
+  "ogg",
+  "m4a",
+  "aac",
+  "flac",
+  "webm",
+  "opus",
+  "weba",
+  "3gp",
+  "3gpp",
+  "amr",
+  "caf",
+  "aiff",
+  "aif",
+  "wma",
+]);
 export const TEXT_EXTS = new Set([
   "txt",
   "md",
@@ -122,9 +156,56 @@ const TEXT_MIME_BY_EXT: Record<string, string> = {
   patch: "text/x-diff",
 };
 
+const MEDIA_MIME_BY_EXT: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  svg: "image/svg+xml",
+  avif: "image/avif",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+  heic: "image/heic",
+  heics: "image/heic",
+  heif: "image/heif",
+  avci: "image/avci",
+  dng: "image/x-adobe-dng",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  mp3: "audio/mpeg",
+  wav: "audio/wav",
+  ogg: "audio/ogg",
+  m4a: "audio/mp4",
+  aac: "audio/aac",
+  flac: "audio/flac",
+  webm: "audio/webm",
+  opus: "audio/opus",
+  weba: "audio/webm",
+  "3gp": "audio/3gpp",
+  "3gpp": "audio/3gpp",
+  amr: "audio/amr",
+  caf: "audio/x-caf",
+  aiff: "audio/aiff",
+  aif: "audio/aiff",
+  wma: "audio/x-ms-wma",
+};
+
 export const MEDIA_FILE_ACCEPT = [
   "image/*",
   "audio/*",
+  ".heic",
+  ".heif",
+  ".heics",
+  ".avci",
+  ".dng",
+  ".m4a",
+  ".3gp",
+  ".3gpp",
+  ".amr",
+  ".caf",
+  ".aiff",
+  ".aif",
   "text/*",
   ...Array.from(TEXT_EXTS, (ext) => `.${ext}`),
 ].join(",");
@@ -138,11 +219,15 @@ export function inferTextMimeType(fileName: string): string {
 
 export function inferMediaKind(file: { type?: string | null; name?: string | null }): MediaKind | null {
   const mime = (file.type || "").toLowerCase().split(";")[0].trim();
+  const fileName = (file.name || "").trim();
+  const ext = fileName.includes(".") ? fileName.split(".").pop()?.toLowerCase() ?? "" : "";
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("audio/")) return "audio";
   if (mime.startsWith("text/") || TEXT_MIME_TYPES.has(mime)) return "text";
-  const fileName = (file.name || "").trim();
-  const ext = fileName.includes(".") ? fileName.split(".").pop()?.toLowerCase() ?? "" : "";
+  // Mobile browsers often tag voice memos as video/3gpp or omit MIME completely on Android/iOS pickers.
+  if (mime === "video/3gpp" || mime === "video/3gp") {
+    if (AUDIO_EXTS.has(ext) || !ext) return "audio";
+  }
   if (IMAGE_EXTS.has(ext)) return "image";
   if (AUDIO_EXTS.has(ext)) return "audio";
   if (TEXT_EXTS.has(ext)) return "text";
@@ -225,7 +310,7 @@ async function readAudioDuration(blob: Blob): Promise<number | null> {
 export async function pruneMediaBlobCache(): Promise<void> {
   if (!db.isOpen()) await db.open();
   const entries = await db.mediaBlobs.orderBy("updatedAt").toArray(); // oldest first
-  let totalBytes = entries.reduce((sum, e) => sum + (e.size || e.blob?.size || 0), 0);
+  let totalBytes = entries.reduce((sum, e) => sum + (e.size || e.blob?.size || e.bytes?.byteLength || 0), 0);
   let remaining = entries.length;
   const toDelete: string[] = [];
 
@@ -233,7 +318,7 @@ export async function pruneMediaBlobCache(): Promise<void> {
     if (remaining <= MAX_CACHED_MEDIA_BLOBS && totalBytes <= MAX_CACHED_MEDIA_BYTES) break;
     toDelete.push(entry.id);
     remaining -= 1;
-    totalBytes -= entry.size || entry.blob?.size || 0;
+    totalBytes -= entry.size || entry.blob?.size || entry.bytes?.byteLength || 0;
   }
 
   if (toDelete.length > 0) {
@@ -280,15 +365,29 @@ async function readBlobBytes(blob: Blob): Promise<Uint8Array | undefined> {
 export async function cacheMediaBlob(id: string, blob: Blob, mimeType?: string): Promise<void> {
   if (!db.isOpen()) await db.open();
   const resolvedMime = mimeType || blob.type || "application/octet-stream";
-  const bytes = supportsBlobStructuredClone() ? undefined : await readBlobBytes(blob);
-  await db.mediaBlobs.put({
-    id,
-    mimeType: resolvedMime,
-    size: blob.size,
-    blob,
-    ...(bytes ? { bytes } : {}),
-    updatedAt: now(),
-  });
+  const initialBytes = supportsBlobStructuredClone() ? undefined : await readBlobBytes(blob);
+  const timestamp = now();
+  try {
+    await db.mediaBlobs.put({
+      id,
+      mimeType: resolvedMime,
+      size: blob.size,
+      blob,
+      ...(initialBytes ? { bytes: initialBytes } : {}),
+      updatedAt: timestamp,
+    });
+  } catch (err) {
+    // WebKit / mobile IDB sometimes rejects cloning a File/Blob (DataCloneError); persist pure Uint8Array bytes.
+    const fallbackBytes = initialBytes ?? (await readBlobBytes(blob));
+    if (!fallbackBytes) throw err;
+    await db.mediaBlobs.put({
+      id,
+      mimeType: resolvedMime,
+      size: fallbackBytes.byteLength || blob.size,
+      bytes: fallbackBytes,
+      updatedAt: timestamp,
+    });
+  }
   await pruneMediaBlobCache();
 }
 
@@ -375,14 +474,15 @@ export async function createMediaFromFile(
 
   const blob = file instanceof Blob ? file : file.blob;
   const fileName = file.name?.trim() || `${kind}-${Date.now()}`;
-  const rawMime = file.type || blob.type || "";
+  const rawMime = (file.type || blob.type || "").split(";")[0].trim().toLowerCase();
+  const ext = fileName.includes(".") ? fileName.split(".").pop()?.toLowerCase() ?? "" : "";
   const mimeType =
     rawMime && rawMime !== "application/octet-stream"
       ? rawMime
       : kind === "image"
-        ? "image/png"
+        ? MEDIA_MIME_BY_EXT[ext] ?? "image/png"
         : kind === "audio"
-          ? "audio/mpeg"
+          ? MEDIA_MIME_BY_EXT[ext] ?? "audio/mpeg"
           : inferTextMimeType(fileName);
   const baseTitle = fileName.replace(/\.[^/.]+$/, "");
   const title = opts?.title?.trim() || baseTitle || fileName;
@@ -442,7 +542,7 @@ export async function uploadPendingMediaToDrive(explicitToken?: string | null): 
   let failed = 0;
   for (const item of pending) {
     const cached = await db.mediaBlobs.get(item.id);
-    if (!cached?.blob) continue;
+    if (!cached?.blob && !cached?.bytes) continue;
     try {
       await uploadMediaItemToDrive(item.id, token);
       uploaded++;

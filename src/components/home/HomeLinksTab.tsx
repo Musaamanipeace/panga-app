@@ -20,6 +20,7 @@ import {
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { copyToClipboard, confirmDelete } from "../../components/ui";
+import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../../components/Proofread";
 import FolderTree from "./FolderTree";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
@@ -378,6 +379,13 @@ export default function HomeLinksTab({
         </div>
         <div style={sx.linkActions}>
           <button type="button" className="btn-secondary btn-small clickable" onClick={() => copyToClipboard(link.url)} data-tip="Copy link URL">Copy</button>
+          <MoveToWorkspaceButton
+            kind="link"
+            id={link.id}
+            itemLabel={link.title || link.url}
+            sourceWorkspaceId={workspaceId}
+            onMoved={() => reload()}
+          />
           <button type="button" className="btn-secondary btn-small clickable" onClick={() => startEdit(link, workspaceId)} data-tip="Edit link">Edit</button>
           <button type="button" className="btn-secondary btn-small clickable" onClick={() => void handleDeleteLink(link.id, link.title, workspaceId)} data-tip="Delete link" data-tip-align="right" style={{ color: "var(--color-accent-issue)" }}>Delete</button>
         </div>
