@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   ALL_REMOTE_ITEM_IDS,
@@ -6,24 +6,29 @@ import {
   DEFAULT_REMOTE_PAGE_1,
   DEFAULT_REMOTE_PAGE_2,
   DEFAULT_TYPING_ASSISTANT_ITEMS,
-  ORB_DIAMETERS,
   resetOrbPosition,
-  setOrbLeftHanded,
-  setOrbSize,
   updateOrbPrefs,
   useOrbPrefs,
   type OrbRemoteItemId,
-  type OrbSize,
   type TypingAssistantItemId,
 } from "../components/orb/orbPrefs";
+import { getMiddleFocusIndex } from "../components/orb/OrbRemoteRing";
 import { REMOTE_ITEM_DEFS, TYPING_ITEM_DEFS } from "../components/orb/remoteItems";
-import { confirmAction, showToast } from "../components/ui";
+import { showToast } from "../components/ui";
 
-const SIZES: Array<{ id: OrbSize; label: string }> = [
-  { id: "M", label: `M (${ORB_DIAMETERS.M}px)` },
-  { id: "L", label: `L (${ORB_DIAMETERS.L}px)` },
-  { id: "XL", label: `XL (${ORB_DIAMETERS.XL}px)` },
-];
+type RingContainerId = "page1" | "page2";
+type DropContainerId = RingContainerId | "typing";
+
+interface DragState {
+  kind: "ring" | "typing";
+  id: string;
+  sourceContainer: DropContainerId;
+}
+
+interface DropPreview {
+  container: DropContainerId;
+  index: number;
+}
 
 function useSafeNavigate(): (to: string | number) => void {
   const inRouter = useInRouterContext();
@@ -40,70 +45,186 @@ function useSafeNavigate(): (to: string | number) => void {
   };
 }
 
+function DragGripIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+      <circle cx="5.5" cy="3.5" r="1.3" />
+      <circle cx="10.5" cy="3.5" r="1.3" />
+      <circle cx="5.5" cy="8" r="1.3" />
+      <circle cx="10.5" cy="8" r="1.3" />
+      <circle cx="5.5" cy="12.5" r="1.3" />
+      <circle cx="10.5" cy="12.5" r="1.3" />
+    </svg>
+  );
+}
+
 export default function OrbCustomize() {
   const prefs = useOrbPrefs();
   const navigate = useSafeNavigate();
 
-  function setSlotItem(page: 1 | 2, index: number, nextId: OrbRemoteItemId) {
-    const p1 = [...prefs.remoteItems];
-    const p2 = [...prefs.remotePage2Items];
-    const currentId = page === 1 ? p1[index] : p2[index];
-    if (!currentId || currentId === nextId) return;
+  const [dragState, setDragState] = useState<DragState | null>(null);
+  const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
 
-    // Swap if nextId already sits somewhere on page 1 or page 2 so no duplicates occur.
-    const idx1 = p1.indexOf(nextId);
-    const idx2 = p2.indexOf(nextId);
+  const prefsRef = useRef(prefs);
+  prefsRef.current = prefs;
+  const dragRef = useRef<DragState | null>(null);
+  const dropPreviewRef = useRef<DropPreview | null>(null);
 
-    if (page === 1) {
-      p1[index] = nextId;
-      if (idx1 !== -1 && idx1 !== index) p1[idx1] = currentId;
-      else if (idx2 !== -1) p2[idx2] = currentId;
-    } else {
-      p2[index] = nextId;
-      if (idx2 !== -1 && idx2 !== index) p2[idx2] = currentId;
-      else if (idx1 !== -1) p1[idx1] = currentId;
+  const applyRingDrop = useCallback(
+    (id: OrbRemoteItemId, targetPage: RingContainerId, rawIndex: number) => {
+      const cur = prefsRef.current;
+      const p1 = cur.remoteItems.filter((x) => x !== id);
+      const p2 = cur.remotePage2Items.filter((x) => x !== id);
+
+      if (targetPage === "page2" && cur.remoteItems.includes(id) && cur.remoteItems.length <= 1) {
+        showToast("Page 1 must keep at least 1 action.", "info");
+        return;
+      }
+
+      if (targetPage === "page1") {
+        const wasOnP1 = cur.remoteItems.indexOf(id);
+        let insertAt = Math.max(0, Math.min(rawIndex, p1.length));
+        if (wasOnP1 !== -1 && wasOnP1 < rawIndex) {
+          insertAt = Math.max(0, Math.min(rawIndex - 1, p1.length));
+        }
+        p1.splice(insertAt, 0, id);
+        updateOrbPrefs({ remoteItems: p1, remotePage2Items: p2 });
+      } else {
+        const wasOnP2 = cur.remotePage2Items.indexOf(id);
+        let insertAt = Math.max(0, Math.min(rawIndex, p2.length));
+        if (wasOnP2 !== -1 && wasOnP2 < rawIndex) {
+          insertAt = Math.max(0, Math.min(rawIndex - 1, p2.length));
+        }
+        p2.splice(insertAt, 0, id);
+        updateOrbPrefs({ remoteItems: p1, remotePage2Items: p2 });
+      }
+    },
+    [],
+  );
+
+  const applyTypingDrop = useCallback((id: TypingAssistantItemId, rawIndex: number) => {
+    const cur = prefsRef.current.typingAssistantItems;
+    const oldIdx = cur.indexOf(id);
+    const next = cur.filter((x) => x !== id);
+    let insertAt = Math.max(0, Math.min(rawIndex, next.length));
+    if (oldIdx !== -1 && oldIdx < rawIndex) {
+      insertAt = Math.max(0, Math.min(rawIndex - 1, next.length));
     }
+    next.splice(insertAt, 0, id);
+    updateOrbPrefs({ typingAssistantItems: next });
+  }, []);
 
-    updateOrbPrefs({ remoteItems: p1, remotePage2Items: p2 });
-  }
-
-  function moveInPage(page: 1 | 2, index: number, delta: -1 | 1) {
-    const list = page === 1 ? [...prefs.remoteItems] : [...prefs.remotePage2Items];
-    const target = index + delta;
-    if (target < 0 || target >= list.length) return;
-    [list[index], list[target]] = [list[target], list[index]];
-    updateOrbPrefs(page === 1 ? { remoteItems: list } : { remotePage2Items: list });
-  }
-
-  function assignPage(id: OrbRemoteItemId, nextPage: 1 | 2) {
+  const addRingAction = (id: OrbRemoteItemId, page: RingContainerId) => {
     const p1 = prefs.remoteItems.filter((x) => x !== id);
     const p2 = prefs.remotePage2Items.filter((x) => x !== id);
-    if (nextPage === 1) {
+    if (page === "page1") {
       updateOrbPrefs({ remoteItems: [...p1, id], remotePage2Items: p2 });
     } else {
-      updateOrbPrefs({
-        remoteItems: p1.length > 0 ? p1 : [id],
-        remotePage2Items: p1.length > 0 ? [...p2, id] : p2,
-      });
+      updateOrbPrefs({ remoteItems: p1, remotePage2Items: [...p2, id] });
     }
-  }
+  };
 
-  function toggleTypingTool(id: TypingAssistantItemId) {
-    const has = prefs.typingAssistantItems.includes(id);
-    const next = has
-      ? prefs.typingAssistantItems.filter((x) => x !== id)
-      : [...prefs.typingAssistantItems, id];
-    updateOrbPrefs({ typingAssistantItems: next });
-  }
+  const removeRingAction = (id: OrbRemoteItemId, page: RingContainerId) => {
+    if (page === "page1") {
+      if (prefs.remoteItems.length <= 1) return;
+      updateOrbPrefs({ remoteItems: prefs.remoteItems.filter((x) => x !== id) });
+    } else {
+      updateOrbPrefs({ remotePage2Items: prefs.remotePage2Items.filter((x) => x !== id) });
+    }
+  };
 
-  function moveTypingTool(id: TypingAssistantItemId, delta: -1 | 1) {
-    const list = [...prefs.typingAssistantItems];
-    const idx = list.indexOf(id);
-    const target = idx + delta;
-    if (idx === -1 || target < 0 || target >= list.length) return;
-    [list[idx], list[target]] = [list[target], list[idx]];
-    updateOrbPrefs({ typingAssistantItems: list });
-  }
+  const addTypingTool = (id: TypingAssistantItemId) => {
+    if (prefs.typingAssistantItems.includes(id)) return;
+    updateOrbPrefs({ typingAssistantItems: [...prefs.typingAssistantItems, id] });
+  };
+
+  const removeTypingTool = (id: TypingAssistantItemId) => {
+    updateOrbPrefs({
+      typingAssistantItems: prefs.typingAssistantItems.filter((x) => x !== id),
+    });
+  };
+
+  const computeDropTarget = useCallback(
+    (kind: "ring" | "typing", clientX: number, clientY: number): DropPreview | null => {
+      const containerIds: DropContainerId[] =
+        kind === "ring" ? ["page1", "page2"] : ["typing"];
+
+      let bestContainer: DropContainerId | null = null;
+      let bestDist = Infinity;
+
+      for (const cid of containerIds) {
+        const el = document.querySelector<HTMLElement>(`[data-drop-container="${cid}"]`);
+        if (!el) continue;
+        const rect = el.getBoundingClientRect();
+        if (
+          clientX >= rect.left - 16 &&
+          clientX <= rect.right + 16 &&
+          clientY >= rect.top - 16 &&
+          clientY <= rect.bottom + 16
+        ) {
+          bestContainer = cid;
+          break;
+        }
+        const dy = clientY < rect.top ? rect.top - clientY : clientY > rect.bottom ? clientY - rect.bottom : 0;
+        const dx = clientX < rect.left ? rect.left - clientX : clientX > rect.right ? clientX - rect.right : 0;
+        const dist = Math.hypot(dx, dy);
+        if (dist < bestDist && dist < 80) {
+          bestDist = dist;
+          bestContainer = cid;
+        }
+      }
+
+      if (!bestContainer) return null;
+      const containerEl = document.querySelector<HTMLElement>(
+        `[data-drop-container="${bestContainer}"]`,
+      );
+      if (!containerEl) return null;
+      const slots = [...containerEl.querySelectorAll<HTMLElement>("[data-drop-slot]")];
+      let insertIndex = slots.length;
+      for (let i = 0; i < slots.length; i++) {
+        const r = slots[i].getBoundingClientRect();
+        if (clientY < r.top + r.height / 2) {
+          insertIndex = i;
+          break;
+        }
+      }
+      return { container: bestContainer, index: insertIndex };
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!dragState) return;
+    const onMove = (e: PointerEvent) => {
+      const active = dragRef.current;
+      if (!active) return;
+      const next = computeDropTarget(active.kind, e.clientX, e.clientY);
+      dropPreviewRef.current = next;
+      setDropPreview(next);
+    };
+    const finish = () => {
+      const active = dragRef.current;
+      const target = dropPreviewRef.current;
+      dragRef.current = null;
+      dropPreviewRef.current = null;
+      setDragState(null);
+      setDropPreview(null);
+      if (!active || !target) return;
+      if (active.kind === "ring" && (target.container === "page1" || target.container === "page2")) {
+        applyRingDrop(active.id as OrbRemoteItemId, target.container, target.index);
+      } else if (active.kind === "typing" && target.container === "typing") {
+        applyTypingDrop(active.id as TypingAssistantItemId, target.index);
+      }
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, [dragState, computeDropTarget, applyRingDrop, applyTypingDrop]);
 
   useEffect(() => {
     const onAction = (e: Event) => {
@@ -129,13 +250,88 @@ export default function OrbCustomize() {
     return () => window.removeEventListener("panga-context-action", onAction);
   }, [navigate]);
 
+  const startDrag = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    kind: "ring" | "typing",
+    id: string,
+    sourceContainer: DropContainerId,
+  ) => {
+    if (e.button !== 0 && e.pointerType === "mouse") return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture?.(e.pointerId);
+    } catch {
+      /* ignore synthetic pointer capture errors */
+    }
+    const nextDrag: DragState = { kind, id, sourceContainer };
+    dragRef.current = nextDrag;
+    const initialTarget: DropPreview = {
+      container: sourceContainer,
+      index:
+        sourceContainer === "page1"
+          ? prefs.remoteItems.indexOf(id as OrbRemoteItemId)
+          : sourceContainer === "page2"
+            ? prefs.remotePage2Items.indexOf(id as OrbRemoteItemId)
+            : prefs.typingAssistantItems.indexOf(id as TypingAssistantItemId),
+    };
+    dropPreviewRef.current = initialTarget;
+    setDragState(nextDrag);
+    setDropPreview(initialTarget);
+  };
+
+  const handleRingKeyReorder = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    page: RingContainerId,
+    index: number,
+    id: OrbRemoteItemId,
+  ) => {
+    const list = page === "page1" ? prefs.remoteItems : prefs.remotePage2Items;
+    if (e.key === "ArrowUp" && index > 0) {
+      e.preventDefault();
+      applyRingDrop(id, page, index - 1);
+    } else if (e.key === "ArrowDown" && index < list.length - 1) {
+      e.preventDefault();
+      applyRingDrop(id, page, index + 2);
+    } else if (e.key === "ArrowRight" && page === "page1") {
+      e.preventDefault();
+      applyRingDrop(id, "page2", prefs.remotePage2Items.length);
+    } else if (e.key === "ArrowLeft" && page === "page2") {
+      e.preventDefault();
+      applyRingDrop(id, "page1", prefs.remoteItems.length);
+    }
+  };
+
+  const handleTypingKeyReorder = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    index: number,
+    id: TypingAssistantItemId,
+  ) => {
+    if (e.key === "ArrowUp" && index > 0) {
+      e.preventDefault();
+      applyTypingDrop(id, index - 1);
+    } else if (e.key === "ArrowDown" && index < prefs.typingAssistantItems.length - 1) {
+      e.preventDefault();
+      applyTypingDrop(id, index + 2);
+    }
+  };
+
+  const availableRingActions = ALL_REMOTE_ITEM_IDS.filter(
+    (id) => !prefs.remoteItems.includes(id) && !prefs.remotePage2Items.includes(id),
+  );
+  const availableTypingTools = ALL_TYPING_ASSISTANT_IDS.filter(
+    (id) => !prefs.typingAssistantItems.includes(id),
+  );
+
+  const p1FocusIdx = getMiddleFocusIndex(prefs.remoteItems.length);
+  const p2FocusIdx = getMiddleFocusIndex(prefs.remotePage2Items.length);
+
   return (
     <div className="page pg-home" style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <header className="pa-top-header">
         <div className="pa-title-block">
           <h1>Customize Orb</h1>
           <p>
-            Choose what sits where on the Orb remote ring, configure surrounding typing assistant tools, and tune size & handedness.
+            Drag handles to reorder actions or move them between Page 1 and Page 2, and pick which typing tools appear around the Orb.
           </p>
         </div>
         <button
@@ -152,7 +348,7 @@ export default function OrbCustomize() {
           <div>
             <h2 style={{ margin: 0, fontSize: 16 }}>Remote ring slots</h2>
             <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--color-text-muted)" }}>
-              Pick which action sits at each slot around the Orb, or move items between Page 1 and Page 2.
+              Drag items across Page 1 and Page 2, or use Add / Remove. The middle slot receives thumb focus by default.
             </p>
           </div>
           <button
@@ -170,115 +366,162 @@ export default function OrbCustomize() {
           </button>
         </div>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div>
+        <div className="pg-customize-columns">
+          <div className="pg-customize-group">
             <strong style={{ display: "block", fontSize: 13, marginBottom: 6 }}>
               Page 1 ({prefs.remoteItems.length})
             </strong>
-            <ul className="pg-orb-settings-list">
-              {prefs.remoteItems.map((id, idx) => (
-                <li key={`p1-${id}`} className="pg-orb-settings-row">
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span className="pa-state-label">Slot {idx + 1}</span>
-                    <select
-                      aria-label={`Page 1 slot ${idx + 1} item`}
-                      value={id}
-                      onChange={(e) => setSlotItem(1, idx, e.target.value as OrbRemoteItemId)}
-                    >
-                      {ALL_REMOTE_ITEM_IDS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {REMOTE_ITEM_DEFS[opt].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="btn-row">
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      disabled={idx === 0}
-                      aria-label={`Move ${REMOTE_ITEM_DEFS[id].label} earlier`}
-                      onClick={() => moveInPage(1, idx, -1)}
-                    >
-                      Up
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      disabled={idx === prefs.remoteItems.length - 1}
-                      aria-label={`Move ${REMOTE_ITEM_DEFS[id].label} later`}
-                      onClick={() => moveInPage(1, idx, 1)}
-                    >
-                      Down
-                    </button>
+            <ul
+              className={`pg-orb-settings-list pg-customize-dropzone${
+                dropPreview?.container === "page1" ? " pg-customize-dropzone-active" : ""
+              }`}
+              data-drop-container="page1"
+              aria-label="Page 1 remote ring slots"
+            >
+              {prefs.remoteItems.map((id, idx) => {
+                const isDragging = dragState?.kind === "ring" && dragState.id === id;
+                const isMiddle = idx === p1FocusIdx;
+                const showIndicatorBefore =
+                  dropPreview?.container === "page1" && dropPreview.index === idx;
+                return (
+                  <li
+                    key={`p1-${id}`}
+                    data-drop-slot={id}
+                    className={`pg-orb-settings-row pg-customize-slot-row${
+                      isDragging ? " pg-customize-slot-dragging" : ""
+                    }${showIndicatorBefore ? " pg-customize-drop-before" : ""}`}
+                  >
+                    <div className="pg-customize-slot-main">
+                      <button
+                        type="button"
+                        className="pg-customize-drag-handle clickable"
+                        aria-label={`Drag ${REMOTE_ITEM_DEFS[id].label} on Page 1`}
+                        title="Drag to reorder or move between pages (or press Arrow keys)"
+                        onPointerDown={(e) => startDrag(e, "ring", id, "page1")}
+                        onKeyDown={(e) => handleRingKeyReorder(e, "page1", idx, id)}
+                      >
+                        <DragGripIcon />
+                      </button>
+                      <span className="pa-state-label">Slot {idx + 1}</span>
+                      <span className="pg-customize-slot-label">{REMOTE_ITEM_DEFS[id].label}</span>
+                      {isMiddle && <span className="pg-customize-focus-tag">Middle focus</span>}
+                    </div>
                     <button
                       type="button"
                       className="btn-secondary btn-small clickable"
                       disabled={prefs.remoteItems.length <= 1}
-                      aria-label={`Send ${REMOTE_ITEM_DEFS[id].label} to Page 2`}
-                      onClick={() => assignPage(id, 2)}
+                      aria-label={`Remove ${REMOTE_ITEM_DEFS[id].label} from Page 1`}
+                      onClick={() => removeRingAction(id, "page1")}
                     >
-                      To page 2
+                      − Remove
                     </button>
-                  </div>
-                </li>
-              ))}
+                  </li>
+                );
+              })}
+              {dropPreview?.container === "page1" && dropPreview.index >= prefs.remoteItems.length && (
+                <li className="pg-customize-drop-end" aria-hidden="true" />
+              )}
             </ul>
           </div>
 
-          <div>
+          <div className="pg-customize-group">
             <strong style={{ display: "block", fontSize: 13, marginBottom: 6 }}>
               Page 2 ({prefs.remotePage2Items.length})
             </strong>
-            <ul className="pg-orb-settings-list">
-              {prefs.remotePage2Items.map((id, idx) => (
-                <li key={`p2-${id}`} className="pg-orb-settings-row">
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                    <span className="pa-state-label">Slot {idx + 1}</span>
-                    <select
-                      aria-label={`Page 2 slot ${idx + 1} item`}
-                      value={id}
-                      onChange={(e) => setSlotItem(2, idx, e.target.value as OrbRemoteItemId)}
+            <ul
+              className={`pg-orb-settings-list pg-customize-dropzone${
+                dropPreview?.container === "page2" ? " pg-customize-dropzone-active" : ""
+              }`}
+              data-drop-container="page2"
+              aria-label="Page 2 remote ring slots"
+            >
+              {prefs.remotePage2Items.map((id, idx) => {
+                const isDragging = dragState?.kind === "ring" && dragState.id === id;
+                const isMiddle = idx === p2FocusIdx;
+                const showIndicatorBefore =
+                  dropPreview?.container === "page2" && dropPreview.index === idx;
+                return (
+                  <li
+                    key={`p2-${id}`}
+                    data-drop-slot={id}
+                    className={`pg-orb-settings-row pg-customize-slot-row${
+                      isDragging ? " pg-customize-slot-dragging" : ""
+                    }${showIndicatorBefore ? " pg-customize-drop-before" : ""}`}
+                  >
+                    <div className="pg-customize-slot-main">
+                      <button
+                        type="button"
+                        className="pg-customize-drag-handle clickable"
+                        aria-label={`Drag ${REMOTE_ITEM_DEFS[id].label} on Page 2`}
+                        title="Drag to reorder or move between pages (or press Arrow keys)"
+                        onPointerDown={(e) => startDrag(e, "ring", id, "page2")}
+                        onKeyDown={(e) => handleRingKeyReorder(e, "page2", idx, id)}
+                      >
+                        <DragGripIcon />
+                      </button>
+                      <span className="pa-state-label">Slot {idx + 1}</span>
+                      <span className="pg-customize-slot-label">{REMOTE_ITEM_DEFS[id].label}</span>
+                      {isMiddle && <span className="pg-customize-focus-tag">Middle focus</span>}
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      aria-label={`Remove ${REMOTE_ITEM_DEFS[id].label} from Page 2`}
+                      onClick={() => removeRingAction(id, "page2")}
                     >
-                      {ALL_REMOTE_ITEM_IDS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {REMOTE_ITEM_DEFS[opt].label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      − Remove
+                    </button>
+                  </li>
+                );
+              })}
+              {prefs.remotePage2Items.length === 0 && (
+                <li className="pg-customize-empty-drop">
+                  No actions on Page 2. Drag an action here or add from the available pool below.
+                </li>
+              )}
+              {dropPreview?.container === "page2" &&
+                dropPreview.index >= prefs.remotePage2Items.length && (
+                  <li className="pg-customize-drop-end" aria-hidden="true" />
+                )}
+            </ul>
+          </div>
+        </div>
+
+        <div className="pg-customize-pool">
+          <strong style={{ display: "block", fontSize: 13, marginBottom: 6 }}>
+            Available actions ({availableRingActions.length})
+          </strong>
+          {availableRingActions.length === 0 ? (
+            <p style={{ margin: 0, fontSize: 12.5, color: "var(--color-text-muted)" }}>
+              All ring actions are currently placed on Page 1 or Page 2. Remove an action above to move it into the pool.
+            </p>
+          ) : (
+            <ul className="pg-orb-settings-list" aria-label="Available ring actions">
+              {availableRingActions.map((id) => (
+                <li key={`pool-${id}`} className="pg-orb-settings-row">
+                  <span className="pg-customize-slot-label">{REMOTE_ITEM_DEFS[id].label}</span>
                   <div className="btn-row">
                     <button
                       type="button"
                       className="btn-secondary btn-small clickable"
-                      disabled={idx === 0}
-                      aria-label={`Move ${REMOTE_ITEM_DEFS[id].label} earlier`}
-                      onClick={() => moveInPage(2, idx, -1)}
+                      aria-label={`Add ${REMOTE_ITEM_DEFS[id].label} to Page 1`}
+                      onClick={() => addRingAction(id, "page1")}
                     >
-                      Up
+                      + Page 1
                     </button>
                     <button
                       type="button"
                       className="btn-secondary btn-small clickable"
-                      disabled={idx === prefs.remotePage2Items.length - 1}
-                      aria-label={`Move ${REMOTE_ITEM_DEFS[id].label} later`}
-                      onClick={() => moveInPage(2, idx, 1)}
+                      aria-label={`Add ${REMOTE_ITEM_DEFS[id].label} to Page 2`}
+                      onClick={() => addRingAction(id, "page2")}
                     >
-                      Down
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      aria-label={`Send ${REMOTE_ITEM_DEFS[id].label} to Page 1`}
-                      onClick={() => assignPage(id, 1)}
-                    >
-                      To page 1
+                      + Page 2
                     </button>
                   </div>
                 </li>
               ))}
             </ul>
-          </div>
+          )}
         </div>
       </section>
 
@@ -287,7 +530,7 @@ export default function OrbCustomize() {
           <div>
             <h2 style={{ margin: 0, fontSize: 16 }}>Typing assistant circular tools</h2>
             <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--color-text-muted)" }}>
-              Save, Close, Type, and Mic sit in the core ring around the Orb while typing (Mic hides automatically when the on-screen keyboard is open). Choose which cursor and editing tools sit beside them:
+              Mic, Type, Save, and Close form the core typing ring (Mic hides when the keyboard is open). Drag to reorder cursor and edit tools below:
             </p>
           </div>
           <button
@@ -302,146 +545,93 @@ export default function OrbCustomize() {
           </button>
         </div>
 
-        <ul className="pg-orb-settings-list">
-          {prefs.typingAssistantItems.map((id, idx) => (
-            <li key={`active-typing-${id}`} className="pg-orb-settings-row">
-              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={true}
-                  onChange={() => toggleTypingTool(id)}
-                />
-                <span>
-                  <strong>{TYPING_ITEM_DEFS[id].label}</strong>{" "}
-                  <span style={{ color: "var(--color-text-muted)" }}>({TYPING_ITEM_DEFS[id].shortLabel})</span>
-                </span>
-              </label>
-              <div className="btn-row">
-                <button
-                  type="button"
-                  className="btn-secondary btn-small clickable"
-                  disabled={idx === 0}
-                  aria-label={`Move ${TYPING_ITEM_DEFS[id].label} earlier`}
-                  onClick={() => moveTypingTool(id, -1)}
-                >
-                  Up
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-small clickable"
-                  disabled={idx === prefs.typingAssistantItems.length - 1}
-                  aria-label={`Move ${TYPING_ITEM_DEFS[id].label} later`}
-                  onClick={() => moveTypingTool(id, 1)}
-                >
-                  Down
-                </button>
-              </div>
-            </li>
-          ))}
-          {ALL_TYPING_ASSISTANT_IDS.filter((id) => !prefs.typingAssistantItems.includes(id)).map((id) => (
-            <li key={`off-typing-${id}`} className="pg-orb-settings-row" style={{ opacity: 0.72 }}>
-              <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
-                <input
-                  type="checkbox"
-                  checked={false}
-                  onChange={() => toggleTypingTool(id)}
-                />
-                <span>
-                  {TYPING_ITEM_DEFS[id].label}{" "}
-                  <span style={{ color: "var(--color-text-muted)" }}>({TYPING_ITEM_DEFS[id].shortLabel})</span>
-                </span>
-              </label>
-            </li>
-          ))}
-        </ul>
-      </section>
-
-      <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <h2 style={{ margin: 0, fontSize: 16 }}>Size, handedness & layout</h2>
-        <div>
-          <strong style={{ display: "block", fontSize: 13.5, marginBottom: 8 }}>Orb size</strong>
-          <div className="btn-row" role="radiogroup" aria-label="Orb size">
-            {SIZES.map((s) => {
-              const active = prefs.size === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  className={`chip clickable${active ? " chip-active" : ""}`}
-                  onClick={() => setOrbSize(s.id)}
-                >
-                  {s.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={prefs.leftHanded}
-            onChange={(e) => setOrbLeftHanded(e.target.checked)}
-          />
-          <span>Left-hand mode (default Orb side to left edge)</span>
-        </label>
-
-        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={prefs.largeControls}
-            onChange={(e) => updateOrbPrefs({ largeControls: e.target.checked })}
-          />
-          <span>Large controls (larger 48–64px tap targets)</span>
-        </label>
-
-        <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, cursor: "pointer" }}>
-          <input
-            type="checkbox"
-            checked={prefs.remoteOnlyMode}
-            onChange={async (e) => {
-              const next = e.target.checked;
-              if (next) {
-                const ok = await confirmAction({
-                  title: "Hide the bottom tab bar?",
-                  message:
-                    "Remote-only mode hides the bottom tab bar so you navigate with Orb -> Go to.",
-                  confirmLabel: "Enable Remote-only mode",
-                  cancelLabel: "Keep tab bar",
-                });
-                if (!ok) return;
-              }
-              updateOrbPrefs({ remoteOnlyMode: next });
-            }}
-          />
-          <span>Remote-only mode (hide bottom tab bar)</span>
-        </label>
-
-        <div>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => {
-              resetOrbPosition();
-              showToast("Orb position reset.", "info");
-            }}
-          >
-            Reset position
-          </button>
-        </div>
-      </section>
-
-      <div className="panel-foot-row">
-        <button
-          type="button"
-          className="btn-secondary btn-small clickable"
-          onClick={() => navigate("/home")}
+        <ul
+          className={`pg-orb-settings-list pg-customize-dropzone${
+            dropPreview?.container === "typing" ? " pg-customize-dropzone-active" : ""
+          }`}
+          data-drop-container="typing"
+          aria-label="Active typing assistant tools"
         >
-          Close
-        </button>
-      </div>
+          {prefs.typingAssistantItems.map((id, idx) => {
+            const isDragging = dragState?.kind === "typing" && dragState.id === id;
+            const showIndicatorBefore =
+              dropPreview?.container === "typing" && dropPreview.index === idx;
+            return (
+              <li
+                key={`active-typing-${id}`}
+                data-drop-slot={id}
+                className={`pg-orb-settings-row pg-customize-slot-row${
+                  isDragging ? " pg-customize-slot-dragging" : ""
+                }${showIndicatorBefore ? " pg-customize-drop-before" : ""}`}
+              >
+                <div className="pg-customize-slot-main">
+                  <button
+                    type="button"
+                    className="pg-customize-drag-handle clickable"
+                    aria-label={`Drag ${TYPING_ITEM_DEFS[id].label}`}
+                    title="Drag to reorder (or press Arrow Up / Arrow Down)"
+                    onPointerDown={(e) => startDrag(e, "typing", id, "typing")}
+                    onKeyDown={(e) => handleTypingKeyReorder(e, idx, id)}
+                  >
+                    <DragGripIcon />
+                  </button>
+                  <span className="pg-customize-slot-label">
+                    <strong>{TYPING_ITEM_DEFS[id].label}</strong>{" "}
+                    <span style={{ color: "var(--color-text-muted)" }}>
+                      ({TYPING_ITEM_DEFS[id].shortLabel})
+                    </span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  aria-label={`Remove ${TYPING_ITEM_DEFS[id].label}`}
+                  onClick={() => removeTypingTool(id)}
+                >
+                  − Remove
+                </button>
+              </li>
+            );
+          })}
+          {prefs.typingAssistantItems.length === 0 && (
+            <li className="pg-customize-empty-drop">
+              No extra typing tools active. Add any tool below.
+            </li>
+          )}
+          {dropPreview?.container === "typing" &&
+            dropPreview.index >= prefs.typingAssistantItems.length && (
+              <li className="pg-customize-drop-end" aria-hidden="true" />
+            )}
+        </ul>
+
+        {availableTypingTools.length > 0 && (
+          <div className="pg-customize-pool">
+            <strong style={{ display: "block", fontSize: 13, marginBottom: 6 }}>
+              Available typing tools ({availableTypingTools.length})
+            </strong>
+            <ul className="pg-orb-settings-list" aria-label="Available typing assistant tools">
+              {availableTypingTools.map((id) => (
+                <li key={`off-typing-${id}`} className="pg-orb-settings-row">
+                  <span className="pg-customize-slot-label">
+                    {TYPING_ITEM_DEFS[id].label}{" "}
+                    <span style={{ color: "var(--color-text-muted)" }}>
+                      ({TYPING_ITEM_DEFS[id].shortLabel})
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    aria-label={`Add ${TYPING_ITEM_DEFS[id].label}`}
+                    onClick={() => addTypingTool(id)}
+                  >
+                    + Add
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
     </div>
   );
 }

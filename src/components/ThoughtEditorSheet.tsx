@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThoughtEntry } from "../data/thoughts";
-import { confirmAction, showToast } from "./ui";
-import { nextWordOffset, prevWordOffset, wordBoundsAt } from "./thoughtTokens";
+import { confirmAction } from "./ui";
+import { nextWordOffset, prevWordOffset } from "./thoughtTokens";
 import {
+  clearComposeTarget,
   publishComposeTarget,
+  recordComposeSnapshot,
   registerComposeHandlers,
   setOverlayOpen,
+  unregisterComposeHandlers,
 } from "./orb/orbCompose";
-import { correctWordAtCaretOffline } from "../data/spellCorrector";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import ResourceLinkPickerModal from "./ResourceLinkPickerModal";
 
@@ -16,11 +18,6 @@ const DEFAULT_FONT_SIZE = 18;
 const MIN_FONT_SIZE = 14;
 const MAX_FONT_SIZE = 26;
 const DRAFT_PREFIX = "panga_thought_draft_";
-
-interface SnapshotEntry {
-  text: string;
-  caret: number;
-}
 
 interface Props {
   open: boolean;
@@ -147,7 +144,7 @@ export default function ThoughtEditorSheet({
 }: Props) {
   const isCreateMode = mode === "create";
   const hasTarget = open && (isCreateMode || Boolean(thought));
-  const { enabled: spellCheckEnabled, toggle: toggleSpellCheck } = useSpellCheckEnabled();
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [draft, setDraft] = useState("");
   const [restoredFromDraft, setRestoredFromDraft] = useState(false);
@@ -166,42 +163,13 @@ export default function ThoughtEditorSheet({
     selectedText: string;
   }>({ start: 0, end: 0, selectedText: "" });
 
-  const historyRef = useRef<SnapshotEntry[]>([]);
-  const historyIdxRef = useRef(0);
-  const [canUndo, setCanUndo] = useState(false);
-  const [canRedo, setCanRedo] = useState(false);
-
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const holdTimerRef = useRef<number | null>(null);
-  const holdIntervalRef = useRef<number | null>(null);
-  const didPointerStepRef = useRef(false);
   const pendingInitialCaretRef = useRef<number | null>(null);
   const expectedTextRef = useRef<string | null>(null);
   const initializedSessionRef = useRef<string>("");
   const scrollRafRef = useRef<number | null>(null);
 
-  const syncHistoryFlags = useCallback(() => {
-    setCanUndo(historyIdxRef.current > 0);
-    setCanRedo(historyIdxRef.current < historyRef.current.length - 1);
-  }, []);
-
-  const pushHistory = useCallback(
-    (nextText: string, nextCaret: number) => {
-      const current = historyRef.current[historyIdxRef.current];
-      if (current && current.text === nextText) return;
-      const sliced = historyRef.current.slice(0, historyIdxRef.current + 1);
-      sliced.push({ text: nextText, caret: nextCaret });
-      if (sliced.length > 80) sliced.shift();
-      historyRef.current = sliced;
-      historyIdxRef.current = sliced.length - 1;
-      syncHistoryFlags();
-    },
-    [syncHistoryFlags],
-  );
-
   // Initialize editor state & restore draft ONLY once when a session opens or thought switches.
-  // Keeping initialDraftText/initialCaretOffset changes out of re-init prevents the cursor from
-  // jumping back after typing one character in create mode.
   const sessionKey = hasTarget ? (isCreateMode ? "__create__" : thought!.id) : "";
   useLayoutEffect(() => {
     if (!hasTarget) {
@@ -228,13 +196,9 @@ export default function ThoughtEditorSheet({
     setRestoredFromDraft(restored);
     setSaveError(null);
     setCaret(clampedCaret);
-    historyRef.current = [{ text: initialText, caret: clampedCaret }];
-    historyIdxRef.current = 0;
-    syncHistoryFlags();
-  }, [hasTarget, sessionKey, isCreateMode, thought, initialDraftText, initialCaretOffset, syncHistoryFlags]);
+  }, [hasTarget, sessionKey, isCreateMode, thought, initialDraftText, initialCaretOffset]);
 
-  // Position caret WITHOUT calling el.focus() on mount so opening a thought from the selector or
-  // reading view never auto-pops the mobile keyboard; pressing Type on the Orb focuses at targetPos.
+  // Position caret WITHOUT calling el.focus() on mount so opening a thought never auto-pops mobile keyboard.
   useLayoutEffect(() => {
     if (!hasTarget) return;
     const targetCaret = pendingInitialCaretRef.current;
@@ -252,6 +216,7 @@ export default function ThoughtEditorSheet({
     }
     setCaret(targetPos);
     registerComposeHandlers(el, { preferredCaret: targetPos });
+    recordComposeSnapshot(el, expectedText, targetPos);
     const lineTop = scrollCaretIntoView(el, targetPos, fontSize);
     setActiveLineTop((prev) => (prev === lineTop ? prev : lineTop));
     setScrollOffset((prev) => (prev === el.scrollTop ? prev : el.scrollTop));
@@ -291,24 +256,14 @@ export default function ThoughtEditorSheet({
     return () => window.removeEventListener("panga-voice-state", onVoiceState);
   }, [open]);
 
-  const stopHoldRepeat = useCallback(() => {
-    if (holdTimerRef.current !== null) {
-      window.clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    if (holdIntervalRef.current !== null) {
-      window.clearInterval(holdIntervalRef.current);
-      holdIntervalRef.current = null;
-    }
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
   }, []);
-
-  useEffect(() => () => {
-    stopHoldRepeat();
-    if (scrollRafRef.current !== null) {
-      cancelAnimationFrame(scrollRafRef.current);
-      scrollRafRef.current = null;
-    }
-  }, [stopHoldRepeat]);
 
   const scheduleCaretHighlight = useCallback(
     (el: HTMLTextAreaElement, pos: number) => {
@@ -356,20 +311,6 @@ export default function ThoughtEditorSheet({
     if (!el) return;
     const next = nextWordOffset(el.value, el.selectionEnd ?? caret);
     setCaretWithRange(next, next);
-  }, [caret, setCaretWithRange]);
-
-  const stepCharBack = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const pos = Math.max(0, (el.selectionStart ?? caret) - 1);
-    setCaretWithRange(pos, pos);
-  }, [caret, setCaretWithRange]);
-
-  const stepCharForward = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    const pos = Math.min(el.value.length, (el.selectionEnd ?? caret) + 1);
-    setCaretWithRange(pos, pos);
   }, [caret, setCaretWithRange]);
 
   const handleSave = useCallback(async () => {
@@ -425,42 +366,57 @@ export default function ThoughtEditorSheet({
     onClose();
   }, [hasTarget, isCreateMode, thought, saving, draft, voiceListening, onCreateDraftChange, onClose]);
 
-  // Listen to remote context commands ("This screen": Dictate, Word back/forward, Save, Close)
-  // and register Save/Close/AddLink handlers with the global Orb compose bar.
+  const handlersRef = useRef({
+    handleSave,
+    handleCancel,
+    stepWordBack,
+    stepWordForward,
+    openAddLink: () => {},
+  });
+  handlersRef.current = {
+    handleSave,
+    handleCancel,
+    stepWordBack,
+    stepWordForward,
+    openAddLink: () => {
+      const el = textareaRef.current;
+      const start = el?.selectionStart ?? caret;
+      const end = el?.selectionEnd ?? start;
+      setLinkSelection({
+        start,
+        end,
+        selectedText: (el?.value ?? draft).slice(start, end),
+      });
+      setLinkPickerOpen(true);
+    },
+  };
+
+  // Publish target to Orb Typing Assistant and listen to context commands cleanly without dropping on keystrokes.
   useEffect(() => {
     window.dispatchEvent(new CustomEvent("panga-thought-editor-state", { detail: { open: hasTarget } }));
     setOverlayOpen("thoughtEditor", hasTarget);
-    if (hasTarget && textareaRef.current) {
-      publishComposeTarget(textareaRef.current, isCreateMode ? "New thought" : "Edit thought", {
-        onSave: handleSave,
-        onClose: handleCancel,
-        onAddLink: () => {
-          const el = textareaRef.current;
-          const start = el?.selectionStart ?? caret;
-          const end = el?.selectionEnd ?? start;
-          setLinkSelection({
-            start,
-            end,
-            selectedText: (el?.value ?? draft).slice(start, end),
-          });
-          setLinkPickerOpen(true);
-        },
+    if (!hasTarget) return;
+    const el = textareaRef.current;
+    if (el) {
+      publishComposeTarget(el, isCreateMode ? "New thought" : "Edit thought", {
+        onSave: () => handlersRef.current.handleSave(),
+        onClose: () => handlersRef.current.handleCancel(),
+        onAddLink: () => handlersRef.current.openAddLink(),
       });
     }
-    if (!hasTarget) return;
     const onCmd = (e: Event) => {
       const cmd = (e as CustomEvent<{ action?: string }>).detail?.action;
-      if (cmd === "word_back") stepWordBack();
-      else if (cmd === "word_forward") stepWordForward();
-      else if (cmd === "save") void handleSave();
-      else if (cmd === "close") void handleCancel();
+      if (cmd === "word_back") handlersRef.current.stepWordBack();
+      else if (cmd === "word_forward") handlersRef.current.stepWordForward();
+      else if (cmd === "save") void handlersRef.current.handleSave();
+      else if (cmd === "close") void handlersRef.current.handleCancel();
       else if (cmd === "dictate") {
-        const el = textareaRef.current;
-        if (el) {
-          el.focus();
-          publishComposeTarget(el, isCreateMode ? "New thought" : "Edit thought");
+        const curEl = textareaRef.current;
+        if (curEl) {
+          curEl.focus();
+          publishComposeTarget(curEl, isCreateMode ? "New thought" : "Edit thought");
         }
-        window.dispatchEvent(new CustomEvent("panga-voice-toggle", { detail: { target: el } }));
+        window.dispatchEvent(new CustomEvent("panga-voice-toggle", { detail: { target: curEl } }));
       }
     };
     window.addEventListener("panga-thought-editor-command", onCmd);
@@ -468,8 +424,12 @@ export default function ThoughtEditorSheet({
       window.removeEventListener("panga-thought-editor-command", onCmd);
       window.dispatchEvent(new CustomEvent("panga-thought-editor-state", { detail: { open: false } }));
       setOverlayOpen("thoughtEditor", false);
+      if (el) {
+        unregisterComposeHandlers(el);
+        clearComposeTarget(el);
+      }
     };
-  }, [hasTarget, isCreateMode, stepWordBack, stepWordForward, handleSave, handleCancel, caret, draft]);
+  }, [hasTarget, isCreateMode]);
 
   // Escape cancels edit without closing the parent drawer.
   useEffect(() => {
@@ -487,7 +447,7 @@ export default function ThoughtEditorSheet({
 
   if (!hasTarget) return null;
 
-  function applyDraftChange(nextValue: string, nextCaret: number, recordHistory = true) {
+  function applyDraftChange(nextValue: string, nextCaret: number) {
     setDraft(nextValue);
     setCaret(nextCaret);
     if (isCreateMode) {
@@ -499,27 +459,6 @@ export default function ThoughtEditorSheet({
         saveThoughtDraft(thought.id, nextValue);
       }
     }
-    if (recordHistory) {
-      pushHistory(nextValue, nextCaret);
-    }
-  }
-
-  function handleUndo() {
-    if (historyIdxRef.current <= 0) return;
-    historyIdxRef.current -= 1;
-    const entry = historyRef.current[historyIdxRef.current];
-    syncHistoryFlags();
-    applyDraftChange(entry.text, entry.caret, false);
-    requestAnimationFrame(() => setCaretWithRange(entry.caret, entry.caret));
-  }
-
-  function handleRedo() {
-    if (historyIdxRef.current >= historyRef.current.length - 1) return;
-    historyIdxRef.current += 1;
-    const entry = historyRef.current[historyIdxRef.current];
-    syncHistoryFlags();
-    applyDraftChange(entry.text, entry.caret, false);
-    requestAnimationFrame(() => setCaretWithRange(entry.caret, entry.caret));
   }
 
   function adjustFont(delta: number) {
@@ -528,38 +467,6 @@ export default function ThoughtEditorSheet({
       writeStoredFontSize(next);
       return next;
     });
-  }
-
-  function makeHoldProps(stepFn: () => void, label: string, display: string) {
-    return {
-      type: "button" as const,
-      className: "thought-caret-btn clickable",
-      "aria-label": label,
-      title: label,
-      onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-        e.preventDefault();
-        didPointerStepRef.current = true;
-        stepFn();
-        stopHoldRepeat();
-        holdTimerRef.current = window.setTimeout(() => {
-          holdIntervalRef.current = window.setInterval(stepFn, 95);
-        }, 360);
-      },
-      onMouseDown: (e: React.MouseEvent<HTMLButtonElement>) => {
-        e.preventDefault();
-      },
-      onPointerUp: () => stopHoldRepeat(),
-      onPointerCancel: () => stopHoldRepeat(),
-      onPointerLeave: () => stopHoldRepeat(),
-      onClick: () => {
-        if (didPointerStepRef.current) {
-          didPointerStepRef.current = false;
-          return;
-        }
-        stepFn();
-      },
-      children: display,
-    };
   }
 
   const preventFocusLoss = (e: { preventDefault(): void }) => e.preventDefault();
@@ -593,11 +500,35 @@ export default function ThoughtEditorSheet({
           <div className="thought-editor-header-actions">
             <button
               type="button"
+              className="btn-secondary btn-small clickable thought-font-btn"
+              aria-label="Decrease font size"
+              title="Smaller text"
+              disabled={fontSize <= MIN_FONT_SIZE}
+              onPointerDown={preventFocusLoss}
+              onMouseDown={preventFocusLoss}
+              onClick={() => adjustFont(-2)}
+            >
+              A-
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable thought-font-btn"
+              aria-label="Increase font size"
+              title="Larger text"
+              disabled={fontSize >= MAX_FONT_SIZE}
+              onPointerDown={preventFocusLoss}
+              onMouseDown={preventFocusLoss}
+              onClick={() => adjustFont(2)}
+            >
+              A+
+            </button>
+            <button
+              type="button"
               className="btn-secondary btn-small clickable"
               disabled={saving}
               onClick={() => void handleCancel()}
             >
-              Cancel
+              Close
             </button>
             <button
               type="button"
@@ -638,7 +569,8 @@ export default function ThoughtEditorSheet({
               onChange={(e) => {
                 const el = e.currentTarget;
                 const pos = el.selectionEnd ?? el.value.length;
-                applyDraftChange(el.value, pos, true);
+                recordComposeSnapshot(el, el.value, pos);
+                applyDraftChange(el.value, pos);
                 scheduleCaretHighlight(el, pos);
               }}
               onSelect={(e) => {
@@ -666,182 +598,6 @@ export default function ThoughtEditorSheet({
           </div>
         </div>
 
-        <div
-          className="thought-caret-toolbar"
-          role="toolbar"
-          aria-label="Caret and editing tools"
-        >
-          <button {...makeHoldProps(stepWordBack, "Word back", "← Word")} />
-          <button {...makeHoldProps(stepWordForward, "Word forward", "Word →")} />
-          <button {...makeHoldProps(stepCharBack, "Character back", "‹")} />
-          <button {...makeHoldProps(stepCharForward, "Character forward", "›")} />
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Start of text"
-            title="Start of text"
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => setCaretWithRange(0, 0)}
-          >
-            Start
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="End of text"
-            title="End of text"
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => setCaretWithRange(draft.length, draft.length)}
-          >
-            End
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Select word"
-            title="Select word"
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => {
-              const el = textareaRef.current;
-              const bounds = wordBoundsAt(draft, el?.selectionStart ?? caret);
-              setCaretWithRange(bounds.start, bounds.end);
-            }}
-          >
-            Select word
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Undo edit"
-            title="Undo"
-            disabled={!canUndo}
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={handleUndo}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Redo edit"
-            title="Redo"
-            disabled={!canRedo}
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={handleRedo}
-          >
-            Redo
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Decrease font size"
-            title="Smaller text"
-            disabled={fontSize <= MIN_FONT_SIZE}
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => adjustFont(-2)}
-          >
-            A-
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Increase font size"
-            title="Larger text"
-            disabled={fontSize >= MAX_FONT_SIZE}
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => adjustFont(2)}
-          >
-            A+
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Add link"
-            title="Insert link to a Panga resource or URL"
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => {
-              const el = textareaRef.current;
-              const start = el?.selectionStart ?? caret;
-              const end = el?.selectionEnd ?? start;
-              setLinkSelection({
-                start,
-                end,
-                selectedText: draft.slice(start, end),
-              });
-              setLinkPickerOpen(true);
-            }}
-          >
-            Add link
-          </button>
-          <button
-            type="button"
-            className="thought-caret-btn clickable"
-            aria-label="Fix spelling offline"
-            title="Fix misspelled word at cursor offline"
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => {
-              const el = textareaRef.current;
-              const startPos = el?.selectionStart ?? caret;
-              const endPos = el?.selectionEnd ?? startPos;
-              const fix = correctWordAtCaretOffline(draft, startPos, endPos);
-              if (fix.corrected.length > 0 && fix.nextText !== draft) {
-                applyDraftChange(fix.nextText, fix.nextStart, true);
-                requestAnimationFrame(() => setCaretWithRange(fix.nextStart, fix.nextEnd));
-                const first = fix.corrected[0];
-                const msg =
-                  fix.corrected.length === 1
-                    ? `Fixed "${first.from}" → "${first.to}"`
-                    : `Fixed ${fix.corrected.length} words offline`;
-                showToast(msg, "success");
-                return;
-              }
-              showToast("No offline spelling fixes needed", "info");
-            }}
-          >
-            Spell fix
-          </button>
-          <button
-            type="button"
-            className={`thought-caret-btn clickable${spellCheckEnabled ? " thought-caret-btn-active" : ""}`}
-            aria-label={`Spellcheck: ${spellCheckEnabled ? "On" : "Off"}`}
-            aria-pressed={spellCheckEnabled}
-            title="Toggle inline browser spellcheck"
-            onPointerDown={preventFocusLoss}
-            onMouseDown={preventFocusLoss}
-            onClick={() => toggleSpellCheck()}
-          >
-            {spellCheckEnabled ? "Spell: On" : "Spell: Off"}
-          </button>
-        </div>
-
-        <div className="panel-foot-row" style={{ padding: "8px 16px" }}>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            disabled={saving}
-            onClick={() => void handleCancel()}
-          >
-            Close
-          </button>
-          <button
-            type="button"
-            className="btn-primary btn-small clickable"
-            disabled={saving || !draft.trim()}
-            onClick={() => void handleSave()}
-          >
-            {saving ? (isCreateMode ? "Adding…" : "Saving…") : isCreateMode ? "Add thought" : "Save"}
-          </button>
-        </div>
-
         <ResourceLinkPickerModal
           open={linkPickerOpen}
           initialLabel={linkSelection.selectedText}
@@ -855,7 +611,9 @@ export default function ThoughtEditorSheet({
             const insertion = `${padBefore}${tokenText}${padAfter}`;
             const nextValue = `${before}${insertion}${after}`;
             const nextCaret = before.length + insertion.length;
-            applyDraftChange(nextValue, nextCaret, true);
+            const el = textareaRef.current;
+            if (el) recordComposeSnapshot(el, nextValue, nextCaret);
+            applyDraftChange(nextValue, nextCaret);
             setLinkPickerOpen(false);
             requestAnimationFrame(() => setCaretWithRange(nextCaret, nextCaret));
           }}

@@ -116,13 +116,22 @@ function normalizePosition(raw: unknown, defaultSide: OrbSide): OrbPosition {
   };
 }
 
-function normalizeRemoteList(raw: unknown, fallback: OrbRemoteItemId[]): OrbRemoteItemId[] {
+function normalizeRemoteList(
+  raw: unknown,
+  fallback: OrbRemoteItemId[],
+  allowEmpty = false,
+): OrbRemoteItemId[] {
   if (!Array.isArray(raw)) return [...fallback];
-  const valid = raw.filter(
-    (id): id is OrbRemoteItemId =>
-      typeof id === "string" && (ALL_REMOTE_ITEM_IDS as string[]).includes(id),
+  const valid = Array.from(
+    new Set(
+      raw.filter(
+        (id): id is OrbRemoteItemId =>
+          typeof id === "string" && (ALL_REMOTE_ITEM_IDS as string[]).includes(id),
+      ),
+    ),
   );
-  return valid.length > 0 ? Array.from(new Set(valid)) : [...fallback];
+  if (allowEmpty) return valid;
+  return valid.length > 0 ? valid : [...fallback];
 }
 
 function normalizeTypingList(raw: unknown): TypingAssistantItemId[] {
@@ -185,8 +194,8 @@ export function getOrbPrefs(): OrbPrefs {
         portrait: normalizePosition(posObj.portrait, defaultSide),
         landscape: normalizePosition(posObj.landscape, defaultSide),
       },
-      remoteItems: normalizeRemoteList(parsed.remoteItems, DEFAULT_REMOTE_PAGE_1),
-      remotePage2Items: normalizeRemoteList(parsed.remotePage2Items, DEFAULT_REMOTE_PAGE_2),
+      remoteItems: normalizeRemoteList(parsed.remoteItems, DEFAULT_REMOTE_PAGE_1, false),
+      remotePage2Items: normalizeRemoteList(parsed.remotePage2Items, DEFAULT_REMOTE_PAGE_2, true),
       typingAssistantItems: normalizeTypingList(parsed.typingAssistantItems),
       largeControls: Boolean(parsed.largeControls),
       remoteOnlyMode: Boolean(parsed.remoteOnlyMode),

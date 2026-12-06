@@ -7,6 +7,7 @@ import {
   switchWorkspace,
 } from "../../data/workspaces";
 import type { WorkspaceInfo } from "../../data/workspaceState";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { notifyWorkspaceUpdated } from "../../ai/agent";
 import { showToast } from "../ui";
 import type { OrbSide } from "./orbPrefs";
@@ -24,6 +25,17 @@ const PANGA_APP_ROUTES: ReadonlyArray<{ id: string; label: string; sub: string; 
   { id: "vocabulary", label: "Vocabulary & Dictionary", sub: "Daily terms & offline dictionary", route: "/apps?app=vocabulary" },
   { id: "offended", label: "Offended", sub: "Log who offended you & what happened", route: "/apps?app=offended" },
 ];
+
+interface FlatDestination {
+  key: string;
+  kind: "Home" | "Workspace" | "Tab" | "App" | "Preferences";
+  title: string;
+  breadcrumb?: string;
+  sub: string;
+  active: boolean;
+  searchText: string;
+  onSelect: () => void;
+}
 
 function buildChildMap(workspaces: WorkspaceInfo[]): Map<string, WorkspaceInfo[]> {
   const map = new Map<string, WorkspaceInfo[]>();
@@ -49,9 +61,27 @@ function countDescendants(id: string, childMap: Map<string, WorkspaceInfo[]>, vi
   return count;
 }
 
+function buildParentBreadcrumb(ws: WorkspaceInfo, wsById: Map<string, WorkspaceInfo>): string {
+  const parts: string[] = [];
+  const visited = new Set<string>([ws.id]);
+  let curParentId = ws.parentWorkspaceId;
+  while (curParentId && !visited.has(curParentId)) {
+    visited.add(curParentId);
+    const parent = wsById.get(curParentId);
+    if (!parent) break;
+    parts.unshift(parent.name);
+    curParentId = parent.parentWorkspaceId;
+  }
+  return parts.join(" › ");
+}
+
 function GoToRouterBridge({
+  query,
+  onQueryChange,
   onSelectRoute,
 }: {
+  query: string;
+  onQueryChange: (next: string) => void;
   onSelectRoute: (route: string) => void;
 }) {
   const navigate = useNavigate();
@@ -82,6 +112,8 @@ function GoToRouterBridge({
       activeRoute={activeRoute}
       workspaces={workspaces}
       activeWorkspaceId={activeWorkspaceId}
+      query={query}
+      onQueryChange={onQueryChange}
       onNavigate={(route) => {
         window.dispatchEvent(new CustomEvent("panga-close-overlays"));
         navigate(route);
@@ -95,13 +127,19 @@ function GoToContent({
   activeRoute,
   workspaces,
   activeWorkspaceId,
+  query,
+  onQueryChange,
   onNavigate,
 }: {
   activeRoute: string;
   workspaces: WorkspaceInfo[];
   activeWorkspaceId: string;
+  query: string;
+  onQueryChange: (next: string) => void;
   onNavigate: (route: string) => void;
 }) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [busyWsId, setBusyWsId] = useState<string | null>(null);
   // Keep Workspaces and Tabs expanded initially so every section/workspace is accessible immediately,
   // while supporting full collapse/expand and forward/back sub-navigation.
@@ -134,6 +172,89 @@ function GoToContent({
       setBusyWsId(null);
     }
   }
+
+  const trimmedQuery = query.trim();
+  const searchMatches = useMemo<FlatDestination[]>(() => {
+    if (!trimmedQuery) return [];
+    const tokens = trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean);
+    const items: FlatDestination[] = [
+      {
+        key: "home",
+        kind: "Home",
+        title: "Home",
+        sub: "Workspace home & tabs",
+        active: activeRoute === "/home",
+        searchText: "home workspace tabs overview",
+        onSelect: () => onNavigate("/home"),
+      },
+      ...workspaces.map((ws) => {
+        const parentTrail = buildParentBreadcrumb(ws, wsById);
+        const active = ws.id === activeWorkspaceId;
+        return {
+          key: `ws-${ws.id}`,
+          kind: "Workspace" as const,
+          title: ws.name,
+          breadcrumb: parentTrail || undefined,
+          sub: active ? "Workspace · Active" : "Workspace",
+          active,
+          searchText: `${ws.name} ${parentTrail} workspace`.toLowerCase(),
+          onSelect: () => void selectWorkspace(ws),
+        };
+      }),
+      ...HOME_TABS.map((tab) => {
+        const route = homeTabRoute(tab.id);
+        return {
+          key: `tab-${tab.id}`,
+          kind: "Tab" as const,
+          title: tab.id,
+          sub: `Tab · ${tab.shortcut}`,
+          active: activeRoute === route,
+          searchText: `${tab.id} tab ${tab.shortcut}`.toLowerCase(),
+          onSelect: () => onNavigate(route),
+        };
+      }),
+      {
+        key: "apps-root",
+        kind: "App",
+        title: "Panga apps",
+        sub: "Greengo, Sus, Vocab & Offended",
+        active: activeRoute.startsWith("/apps"),
+        searchText: "panga apps greengo sus vocab dictionary offended",
+        onSelect: () => onNavigate("/apps"),
+      },
+      ...PANGA_APP_ROUTES.map((app) => ({
+        key: `app-${app.id}`,
+        kind: "App" as const,
+        title: app.label,
+        breadcrumb: "Panga apps",
+        sub: app.sub,
+        active: activeRoute === app.route,
+        searchText: `${app.label} ${app.sub} panga apps`.toLowerCase(),
+        onSelect: () => onNavigate(app.route),
+      })),
+      {
+        key: "pref-settings",
+        kind: "Preferences",
+        title: "Settings",
+        sub: "AI, Orb, Sync & Voice",
+        active: activeRoute === "/settings",
+        searchText: "settings preferences ai orb sync voice theme",
+        onSelect: () => onNavigate("/settings"),
+      },
+      {
+        key: "pref-customize",
+        kind: "Preferences",
+        title: "Customize Orb",
+        sub: "Arrange ring slots & typing tools",
+        active: activeRoute === "/customize",
+        searchText: "customize orb ring slots typing tools",
+        onSelect: () => onNavigate("/customize"),
+      },
+    ];
+
+    return items.filter((item) => tokens.every((t) => item.searchText.includes(t)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [trimmedQuery, activeRoute, workspaces, wsById, activeWorkspaceId]);
 
   function toggleInlineWorkspaceCollapse(id: string) {
     setCollapsedWsIds((prev) => {
@@ -211,200 +332,261 @@ function GoToContent({
 
   return (
     <div className="pg-orb-sheet-body">
-      {/* 1. Home */}
-      <div className="pg-orb-sheet-section">
-        <ul className="pg-orb-sheet-list">
-          <li>
-            <button
-              type="button"
-              className={`pg-orb-sheet-row clickable${activeRoute === "/home" ? " pg-orb-sheet-row-active" : ""}`}
-              aria-current={activeRoute === "/home" ? "page" : undefined}
-              onClick={() => onNavigate("/home")}
-            >
-              <span className="pg-orb-sheet-row-title">Home</span>
-              <span className="pg-orb-sheet-row-sub">Workspace home &amp; tabs</span>
-            </button>
-          </li>
-        </ul>
-      </div>
-
-      {/* 2. Workspaces (collapsible + sub-workspace counts + forward/back drill-down) */}
-      <div className="pg-orb-sheet-section">
-        <button
-          type="button"
-          className="pg-orb-section-toggle clickable"
-          aria-expanded={wsOpen}
-          onClick={() => setWsOpen((v) => !v)}
-        >
-          <strong className="pg-orb-sheet-section-title" style={{ margin: 0 }}>
-            Workspaces ({workspaces.length})
-          </strong>
-          <span aria-hidden="true">{wsOpen ? "▾" : "▸"}</span>
-        </button>
-
-        {wsOpen && (
-          <div style={{ marginTop: 6 }}>
-            {currentDrillParent ? (
-              <>
-                <div className="pg-orb-drill-bar">
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    aria-label={`Back from ${currentDrillParent.name}`}
-                    onClick={() => setWsDrillStack((stack) => stack.slice(0, -1))}
-                  >
-                    ← Back
-                  </button>
-                  <strong className="pg-orb-drill-title">{currentDrillParent.name}</strong>
-                </div>
-                <ul className="pg-orb-sheet-list">
-                  {renderWorkspaceTree(currentDrillParent.id, 0)}
-                </ul>
-              </>
-            ) : (
-              <ul className="pg-orb-sheet-list">
-                {renderWorkspaceTree("__root__", 0)}
-              </ul>
-            )}
-          </div>
+      <div className="pg-orb-goto-search-row">
+        <input
+          type="search"
+          className="pg-orb-goto-search-input"
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+          placeholder="Search workspaces, tabs, apps…"
+          aria-label="Search Go to destinations"
+          {...spellInput}
+        />
+        {query.length > 0 && (
+          <button
+            type="button"
+            className="pg-orb-goto-clear-btn btn-secondary btn-small clickable"
+            aria-label="Clear Go to search"
+            onClick={() => onQueryChange("")}
+          >
+            ×
+          </button>
         )}
       </div>
 
-      {/* 3. Tabs (collapsible + forward/back into Panga Apps) */}
-      <div className="pg-orb-sheet-section">
-        <button
-          type="button"
-          className="pg-orb-section-toggle clickable"
-          aria-expanded={tabsOpen}
-          onClick={() => setTabsOpen((v) => !v)}
-        >
-          <strong className="pg-orb-sheet-section-title" style={{ margin: 0 }}>
-            Tabs
-          </strong>
-          <span aria-hidden="true">{tabsOpen ? "▾" : "▸"}</span>
-        </button>
-
-        {tabsOpen && (
-          <div style={{ marginTop: 6 }}>
-            {tabsView === "apps" ? (
-              <>
-                <div className="pg-orb-drill-bar">
+      {trimmedQuery ? (
+        <div className="pg-orb-sheet-section">
+          {searchMatches.length > 0 ? (
+            <ul className="pg-orb-sheet-list" aria-label="Go to search results">
+              {searchMatches.map((item) => (
+                <li key={item.key}>
                   <button
                     type="button"
-                    className="btn-secondary btn-small clickable"
-                    onClick={() => setTabsView("root")}
+                    className={`pg-orb-sheet-row clickable${item.active ? " pg-orb-sheet-row-active" : ""}`}
+                    disabled={busyWsId !== null}
+                    aria-current={item.active && item.kind !== "Workspace" ? "page" : undefined}
+                    aria-pressed={item.kind === "Workspace" ? item.active : undefined}
+                    onClick={item.onSelect}
                   >
-                    ← Back to tabs
+                    <span className="pg-orb-sheet-row-main">
+                      <span className="pg-orb-sheet-row-title">{item.title}</span>
+                      {item.breadcrumb && (
+                        <span className="pg-orb-sheet-row-path">{item.breadcrumb}</span>
+                      )}
+                    </span>
+                    <span className="pg-orb-sheet-row-sub">{item.sub}</span>
                   </button>
-                  <strong className="pg-orb-drill-title">Panga apps</strong>
-                </div>
-                <ul className="pg-orb-sheet-list">
-                  {PANGA_APP_ROUTES.map((app) => {
-                    const active = activeRoute === app.route;
-                    return (
-                      <li key={app.id}>
-                        <button
-                          type="button"
-                          className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
-                          aria-current={active ? "page" : undefined}
-                          onClick={() => onNavigate(app.route)}
-                        >
-                          <span className="pg-orb-sheet-row-title">{app.label}</span>
-                          <span className="pg-orb-sheet-row-sub">{app.sub}</span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </>
-            ) : (
-              <ul className="pg-orb-sheet-list">
-                {HOME_TABS.map((tab) => {
-                  const route = homeTabRoute(tab.id);
-                  const active = activeRoute === route;
-                  return (
-                    <li key={tab.id}>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="pg-muted" role="status" style={{ margin: "6px 2px", fontSize: 13 }}>
+              No destinations match &ldquo;{trimmedQuery}&rdquo;.
+            </p>
+          )}
+        </div>
+      ) : (
+        <>
+          {/* 1. Home */}
+          <div className="pg-orb-sheet-section">
+            <ul className="pg-orb-sheet-list">
+              <li>
+                <button
+                  type="button"
+                  className={`pg-orb-sheet-row clickable${activeRoute === "/home" ? " pg-orb-sheet-row-active" : ""}`}
+                  aria-current={activeRoute === "/home" ? "page" : undefined}
+                  onClick={() => onNavigate("/home")}
+                >
+                  <span className="pg-orb-sheet-row-title">Home</span>
+                  <span className="pg-orb-sheet-row-sub">Workspace home &amp; tabs</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          {/* 2. Workspaces (collapsible + sub-workspace counts + forward/back drill-down) */}
+          <div className="pg-orb-sheet-section">
+            <button
+              type="button"
+              className="pg-orb-section-toggle clickable"
+              aria-expanded={wsOpen}
+              onClick={() => setWsOpen((v) => !v)}
+            >
+              <strong className="pg-orb-sheet-section-title" style={{ margin: 0 }}>
+                Workspaces ({workspaces.length})
+              </strong>
+              <span aria-hidden="true">{wsOpen ? "▾" : "▸"}</span>
+            </button>
+
+            {wsOpen && (
+              <div style={{ marginTop: 6 }}>
+                {currentDrillParent ? (
+                  <>
+                    <div className="pg-orb-drill-bar">
                       <button
                         type="button"
-                        className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
-                        aria-current={active ? "page" : undefined}
-                        onClick={() => onNavigate(route)}
+                        className="btn-secondary btn-small clickable"
+                        aria-label={`Back from ${currentDrillParent.name}`}
+                        onClick={() => setWsDrillStack((stack) => stack.slice(0, -1))}
                       >
-                        <span className="pg-orb-sheet-row-title">{tab.id}</span>
-                        <span className="pg-orb-sheet-row-sub">{tab.shortcut}</span>
+                        ← Back
                       </button>
-                    </li>
-                  );
-                })}
-                <li>
-                  <div className="pg-orb-tree-row">
-                    <button
-                      type="button"
-                      className={`pg-orb-sheet-row clickable${activeRoute.startsWith("/apps") ? " pg-orb-sheet-row-active" : ""}`}
-                      style={{ flex: 1, minWidth: 0 }}
-                      aria-current={activeRoute.startsWith("/apps") ? "page" : undefined}
-                      onClick={() => onNavigate("/apps")}
-                    >
-                      <span className="pg-orb-sheet-row-title">Panga apps</span>
-                      <span className="pg-orb-sheet-row-sub">Greengo, Sus, Vocab &amp; Offended</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="pg-orb-tree-drill btn-secondary btn-small clickable"
-                      aria-label="Browse Panga apps"
-                      title="Open Panga apps list"
-                      onClick={() => setTabsView("apps")}
-                    >
-                      ›
-                    </button>
-                  </div>
-                </li>
-              </ul>
+                      <strong className="pg-orb-drill-title">{currentDrillParent.name}</strong>
+                    </div>
+                    <ul className="pg-orb-sheet-list">
+                      {renderWorkspaceTree(currentDrillParent.id, 0)}
+                    </ul>
+                  </>
+                ) : (
+                  <ul className="pg-orb-sheet-list">
+                    {renderWorkspaceTree("__root__", 0)}
+                  </ul>
+                )}
+              </div>
             )}
           </div>
-        )}
-      </div>
 
-      {/* 4. Settings & 5. Customize Orb */}
-      <div className="pg-orb-sheet-section">
-        <strong className="pg-orb-sheet-section-title">Preferences</strong>
-        <ul className="pg-orb-sheet-list">
-          <li>
+          {/* 3. Tabs (collapsible + forward/back into Panga Apps) */}
+          <div className="pg-orb-sheet-section">
             <button
               type="button"
-              className={`pg-orb-sheet-row clickable${activeRoute === "/settings" ? " pg-orb-sheet-row-active" : ""}`}
-              aria-current={activeRoute === "/settings" ? "page" : undefined}
-              onClick={() => onNavigate("/settings")}
+              className="pg-orb-section-toggle clickable"
+              aria-expanded={tabsOpen}
+              onClick={() => setTabsOpen((v) => !v)}
             >
-              <span className="pg-orb-sheet-row-title">Settings</span>
-              <span className="pg-orb-sheet-row-sub">AI, Orb, Sync &amp; Voice</span>
+              <strong className="pg-orb-sheet-section-title" style={{ margin: 0 }}>
+                Tabs
+              </strong>
+              <span aria-hidden="true">{tabsOpen ? "▾" : "▸"}</span>
             </button>
-          </li>
-          <li>
-            <button
-              type="button"
-              className={`pg-orb-sheet-row clickable${activeRoute === "/customize" ? " pg-orb-sheet-row-active" : ""}`}
-              aria-current={activeRoute === "/customize" ? "page" : undefined}
-              onClick={() => onNavigate("/customize")}
-            >
-              <span className="pg-orb-sheet-row-title">Customize Orb</span>
-              <span className="pg-orb-sheet-row-sub">Arrange ring slots &amp; typing tools</span>
-            </button>
-          </li>
-        </ul>
-      </div>
+
+            {tabsOpen && (
+              <div style={{ marginTop: 6 }}>
+                {tabsView === "apps" ? (
+                  <>
+                    <div className="pg-orb-drill-bar">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        onClick={() => setTabsView("root")}
+                      >
+                        ← Back to tabs
+                      </button>
+                      <strong className="pg-orb-drill-title">Panga apps</strong>
+                    </div>
+                    <ul className="pg-orb-sheet-list">
+                      {PANGA_APP_ROUTES.map((app) => {
+                        const active = activeRoute === app.route;
+                        return (
+                          <li key={app.id}>
+                            <button
+                              type="button"
+                              className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
+                              aria-current={active ? "page" : undefined}
+                              onClick={() => onNavigate(app.route)}
+                            >
+                              <span className="pg-orb-sheet-row-title">{app.label}</span>
+                              <span className="pg-orb-sheet-row-sub">{app.sub}</span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
+                ) : (
+                  <ul className="pg-orb-sheet-list">
+                    {HOME_TABS.map((tab) => {
+                      const route = homeTabRoute(tab.id);
+                      const active = activeRoute === route;
+                      return (
+                        <li key={tab.id}>
+                          <button
+                            type="button"
+                            className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
+                            aria-current={active ? "page" : undefined}
+                            onClick={() => onNavigate(route)}
+                          >
+                            <span className="pg-orb-sheet-row-title">{tab.id}</span>
+                            <span className="pg-orb-sheet-row-sub">{tab.shortcut}</span>
+                          </button>
+                        </li>
+                      );
+                    })}
+                    <li>
+                      <div className="pg-orb-tree-row">
+                        <button
+                          type="button"
+                          className={`pg-orb-sheet-row clickable${activeRoute.startsWith("/apps") ? " pg-orb-sheet-row-active" : ""}`}
+                          style={{ flex: 1, minWidth: 0 }}
+                          aria-current={activeRoute.startsWith("/apps") ? "page" : undefined}
+                          onClick={() => onNavigate("/apps")}
+                        >
+                          <span className="pg-orb-sheet-row-title">Panga apps</span>
+                          <span className="pg-orb-sheet-row-sub">Greengo, Sus, Vocab &amp; Offended</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="pg-orb-tree-drill btn-secondary btn-small clickable"
+                          aria-label="Browse Panga apps"
+                          title="Open Panga apps list"
+                          onClick={() => setTabsView("apps")}
+                        >
+                          ›
+                        </button>
+                      </div>
+                    </li>
+                  </ul>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* 4. Settings & 5. Customize Orb */}
+          <div className="pg-orb-sheet-section">
+            <strong className="pg-orb-sheet-section-title">Preferences</strong>
+            <ul className="pg-orb-sheet-list">
+              <li>
+                <button
+                  type="button"
+                  className={`pg-orb-sheet-row clickable${activeRoute === "/settings" ? " pg-orb-sheet-row-active" : ""}`}
+                  aria-current={activeRoute === "/settings" ? "page" : undefined}
+                  onClick={() => onNavigate("/settings")}
+                >
+                  <span className="pg-orb-sheet-row-title">Settings</span>
+                  <span className="pg-orb-sheet-row-sub">AI, Orb, Sync &amp; Voice</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  className={`pg-orb-sheet-row clickable${activeRoute === "/customize" ? " pg-orb-sheet-row-active" : ""}`}
+                  aria-current={activeRoute === "/customize" ? "page" : undefined}
+                  onClick={() => onNavigate("/customize")}
+                >
+                  <span className="pg-orb-sheet-row-title">Customize Orb</span>
+                  <span className="pg-orb-sheet-row-sub">Arrange ring slots &amp; typing tools</span>
+                </button>
+              </li>
+            </ul>
+          </div>
+        </>
+      )}
     </div>
   );
 }
 
 export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
   const inRouter = useInRouterContext();
+  const [query, setQuery] = useState("");
   const sheetRef = useRef<HTMLDivElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
   const skipRestoreFocusRef = useRef(false);
+  const queryRef = useRef(query);
+  queryRef.current = query;
 
   useEffect(() => {
     if (!open) {
+      setQuery("");
       if (!skipRestoreFocusRef.current) {
         const prev = lastFocusedRef.current;
         if (prev && prev.isConnected) prev.focus();
@@ -420,12 +602,18 @@ export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
     }, 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (queryRef.current.length > 0) {
+          e.preventDefault();
+          e.stopPropagation();
+          setQuery("");
+          return;
+        }
         onClose();
         return;
       }
       if (e.key === "Tab" && sheetRef.current) {
         const focusables = [...sheetRef.current.querySelectorAll<HTMLElement>(
-          'button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          'input:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )].filter((el) => el.offsetParent !== null || document.activeElement === el);
         if (focusables.length === 0) return;
         const first = focusables[0];
@@ -485,6 +673,8 @@ export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
         </header>
         {inRouter ? (
           <GoToRouterBridge
+            query={query}
+            onQueryChange={setQuery}
             onSelectRoute={() => {
               skipRestoreFocusRef.current = true;
               onClose();
@@ -495,6 +685,8 @@ export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
             activeRoute="/home"
             workspaces={listActiveWorkspaces()}
             activeWorkspaceId={getActiveWorkspaceId()}
+            query={query}
+            onQueryChange={setQuery}
             onNavigate={(route) => {
               window.dispatchEvent(new CustomEvent("panga-close-overlays"));
               window.location.assign(route);

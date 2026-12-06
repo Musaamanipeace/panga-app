@@ -5,8 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Orb from "../Orb";
 import OrbSettings from "../OrbSettings";
-import { computeRingArcPositions } from "../OrbRemoteRing";
-import { getOrbPrefs } from "../orbPrefs";
+import OrbCustomize from "../../../pages/OrbCustomize";
+import { computeRingArcPositions, computeRingControlAnchors } from "../OrbRemoteRing";
+import { getOrbPrefs, updateOrbPrefs } from "../orbPrefs";
 import { ConfirmDialogHost, ToastContainer } from "../../ui";
 import { addShortcut } from "../../../data/shortcuts";
 import { resetGuestSession } from "../../../auth/session";
@@ -81,6 +82,76 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
         expect(pt.left + 58).toBeLessThanOrEqual(390 - 8);
         expect(pt.top).toBeGreaterThanOrEqual(8);
         expect(pt.top + 58).toBeLessThanOrEqual(844 - 8);
+      }
+    }
+  });
+
+  it("keeps 3-item Page 2 arc clear of 1/2 pager, Rotate Focus, and Orb across 360/390/430 viewports", () => {
+    const viewports = [
+      { w: 360, h: 640 },
+      { w: 390, h: 844 },
+      { w: 430, h: 932 },
+    ];
+    for (const vp of viewports) {
+      for (const side of ["left", "right"] as const) {
+        for (const yFrac of [0.05, 0.5, 0.92]) {
+          const orbX = side === "left" ? 12 : vp.w - 56 - 12;
+          const orbY = Math.round(60 + yFrac * (vp.h - 140));
+          const btnSize = 58;
+          const pts = computeRingArcPositions({
+            count: 3,
+            side,
+            orbCenterX: orbX + 28,
+            orbCenterY: orbY + 28,
+            orbDiameter: 56,
+            viewportW: vp.w,
+            viewportH: vp.h,
+            buttonSize: btnSize,
+          });
+          const anchors = computeRingControlAnchors({
+            side,
+            orbX,
+            orbY,
+            orbDiameter: 56,
+            viewportW: vp.w,
+            viewportH: vp.h,
+          });
+          const pagerRect = {
+            left: anchors.pager.left,
+            top: anchors.pager.top,
+            right: anchors.pager.left + anchors.pager.width,
+            bottom: anchors.pager.top + anchors.pager.height,
+          };
+          const rotateRect = {
+            left: anchors.rotate.left,
+            top: anchors.rotate.top,
+            right: anchors.rotate.left + anchors.rotate.size,
+            bottom: anchors.rotate.top + anchors.rotate.size,
+          };
+          const orbRect = {
+            left: orbX,
+            top: orbY,
+            right: orbX + 56,
+            bottom: orbY + 56,
+          };
+
+          for (const pt of pts) {
+            const btnRect = {
+              left: pt.left,
+              top: pt.top,
+              right: pt.left + btnSize,
+              bottom: pt.top + btnSize,
+            };
+            for (const blocker of [pagerRect, rotateRect, orbRect]) {
+              const noOverlap =
+                btnRect.right + 8 <= blocker.left ||
+                btnRect.left >= blocker.right + 8 ||
+                btnRect.bottom + 8 <= blocker.top ||
+                btnRect.top >= blocker.bottom + 8;
+              expect(noOverlap).toBe(true);
+            }
+          }
+        }
       }
     }
   });
@@ -241,7 +312,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect(currentRoute).toBe("/home?tab=Reminders");
   });
 
-  it("supports long-press push-to-talk and Settings ring item ordering/page assignment", async () => {
+  it("supports long-press push-to-talk, Rotate Focus middle cycling without mutating saved order, and Settings vs Customize Orb separation", async () => {
     const startVoice = vi.fn();
     const stopVoice = vi.fn();
     window.addEventListener("panga-voice-start", startVoice);
@@ -254,6 +325,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       root!.render(
         <MemoryRouter>
           <OrbSettings />
+          <OrbCustomize />
           <Orb />
           <ToastContainer />
           <ConfirmDialogHost />
@@ -261,16 +333,63 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       );
     });
 
-    // Customize ring order in OrbSettings
-    const moveLaterChat = host.querySelector<HTMLButtonElement>('button[aria-label="Move Chat later"]')!;
+    // Settings stays focused on basic toggles and does NOT render inline ring ordering
+    const settingsSection = host.querySelector('[data-settings-section="orb"]')!;
+    expect(settingsSection.textContent).not.toContain("Orb remote items");
+    expect(settingsSection.textContent).toContain("Customize Orb ring");
+
+    // Customize Orb owns ring ordering via keyboard handle ArrowDown & Add/Remove
+    const chatDragHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat on Page 1"]')!;
     await act(async () => {
-      moveLaterChat.click();
+      chatDragHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     });
     expect(getOrbPrefs().remoteItems[1]).toBe("chat");
 
+    // Empty Page 2 persists [] rather than snapping back to defaults
+    for (const label of ["Dictate", "Paste", "Customize", "Settings"]) {
+      const rmBtn = host.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${label} from Page 2"]`)!;
+      await act(async () => {
+        rmBtn.click();
+      });
+    }
+    expect(getOrbPrefs().remotePage2Items).toEqual([]);
+
+    // Restore 3 Page 2 items from the pool for Rotate Focus + Page 2 check
+    for (const label of ["Dictate", "Paste", "Settings"]) {
+      const addP2 = host.querySelector<HTMLButtonElement>(`button[aria-label="Add ${label} to Page 2"]`)!;
+      await act(async () => {
+        addP2.click();
+      });
+    }
+    expect(getOrbPrefs().remotePage2Items).toEqual(["voice", "paste", "settings"]);
+
+    // Open ring -> Rotate Focus cycles middle-most focused slot without changing saved remoteItems
+    const savedBeforeRotate = [...getOrbPrefs().remoteItems];
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+
+    const middleBefore = document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent;
+    const rotateBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-rotate"]')!;
+    expect(rotateBtn).not.toBeNull();
+    await act(async () => {
+      rotateBtn.click();
+    });
+    const middleAfter = document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent;
+    expect(middleAfter).not.toBe(middleBefore);
+    expect(getOrbPrefs().remoteItems).toEqual(savedBeforeRotate);
+
+    // Close ring before long-press push-to-talk test
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    updateOrbPrefs({ remotePage2Items: ["voice", "paste", "customize", "settings"] });
+
     // Long-press on Orb (450ms) -> push-to-talk start, release -> stop
     vi.useFakeTimers();
-    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
       await vi.advanceTimersByTimeAsync(470);

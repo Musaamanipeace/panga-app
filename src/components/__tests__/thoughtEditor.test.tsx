@@ -10,6 +10,8 @@ import { db, switchWorkspaceDb } from "../../data/db";
 import * as thoughtsData from "../../data/thoughts";
 import { addThought, listThoughts } from "../../data/thoughts";
 import ThoughtTrain from "../ThoughtTrain";
+import Orb from "../orb/Orb";
+import { applyComposeAction, clearComposeTarget, closeTypingAssistant } from "../orb/orbCompose";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 import {
   caretOffsetAfterWord,
@@ -33,7 +35,7 @@ async function settle(ms = 40) {
   });
 }
 
-async function mountThoughtTrain(onClose = vi.fn()) {
+async function mountThoughtTrain(onClose = vi.fn(), withOrb = false) {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -41,6 +43,7 @@ async function mountThoughtTrain(onClose = vi.fn()) {
     root!.render(
       <MemoryRouter>
         <ThoughtTrain open={true} onClose={onClose} />
+        {withOrb && <Orb />}
         <ToastContainer />
         <ConfirmDialogHost />
       </MemoryRouter>,
@@ -110,6 +113,8 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
   });
 
   afterEach(async () => {
+    closeTypingAssistant();
+    clearComposeTarget();
     if (root) {
       await act(async () => root!.unmount());
     }
@@ -119,9 +124,9 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     vi.restoreAllMocks();
   });
 
-  it("opens full-height editor at tapped word end without word buttons, highlights tapped word, and supports toolbar navigation", async () => {
+  it("opens full-height editor at tapped word end without word buttons, keeps clean header-only actions, and supports Orb Typing Assistant navigation", async () => {
     await addThought("Plan market trip tomorrow");
-    await mountThoughtTrain();
+    await mountThoughtTrain(vi.fn(), true);
 
     const reading = host!.querySelector(".thought-reading-text")!;
     expect(reading.querySelectorAll("button")).toHaveLength(0);
@@ -137,51 +142,65 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     // Tapped word gets active highlight on reading view
     expect(marketSpan.classList.contains("thought-word-active")).toBe(true);
 
+    // Editor has NO bottom caret toolbar and NO duplicate bottom footer row
+    expect(host!.querySelector(".thought-caret-toolbar")).toBeNull();
+    expect(host!.querySelector(".thought-editor-sheet .panel-foot-row")).toBeNull();
+
+    // Only one Close and one Save button inside ThoughtEditorSheet
+    const editorSheet = host!.querySelector(".thought-editor-sheet")!;
+    const editorButtons = [...editorSheet.querySelectorAll("button")];
+    expect(editorButtons.filter((b) => b.textContent?.trim() === "Close")).toHaveLength(1);
+    expect(editorButtons.filter((b) => b.textContent?.trim() === "Save")).toHaveLength(1);
+
     // Editor opens with collapsed caret right after "market" ("Plan market" = 11)
     const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
     expect(textarea).not.toBeNull();
     expect(textarea.selectionStart).toBe(11);
     expect(textarea.selectionEnd).toBe(11);
 
-    // Caret toolbar actions: Word forward -> after "trip" (16), Char back -> 15, Select word -> "trip", Start -> 0, End -> len
-    const btn = (label: string) =>
-      host!.querySelector<HTMLButtonElement>(`button[aria-label="${label}"]`)!;
+    // Open Typing Assistant via Orb Keyboard button, then navigate caret via Orb tools
+    const kbBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
+    expect(kbBtn).not.toBeNull();
+    await act(async () => {
+      kbBtn.click();
+    });
+    expect(document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')).not.toBeNull();
 
     await act(async () => {
-      btn("Word forward").click();
+      applyComposeAction("word_forward");
     });
     expect(textarea.selectionStart).toBe(16);
 
     await act(async () => {
-      btn("Character back").click();
+      applyComposeAction("char_back");
     });
     expect(textarea.selectionStart).toBe(15);
 
     await act(async () => {
-      btn("Select word").click();
+      applyComposeAction("select_word");
     });
     expect(textarea.value.slice(textarea.selectionStart, textarea.selectionEnd)).toBe("trip");
 
     await act(async () => {
-      btn("Start of text").click();
+      applyComposeAction("to_start");
     });
     expect(textarea.selectionStart).toBe(0);
 
     await act(async () => {
-      btn("End of text").click();
+      applyComposeAction("to_end");
     });
     expect(textarea.selectionStart).toBe(textarea.value.length);
 
-    // A+ and A- persist font size
+    // A+ and A- persist font size inside header
     const beforeSize = Number.parseFloat(textarea.style.fontSize);
     await act(async () => {
-      btn("Increase font size").click();
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Increase font size"]')!.click();
     });
     expect(Number.parseFloat(textarea.style.fontSize)).toBe(beforeSize + 2);
     expect(localStorage.getItem("panga_thought_editor_font_size")).toBe(String(beforeSize + 2));
   });
 
-  it("places caret at end when tapping past last word, declutters Dictate, provides offline Spell fix & Close, and keeps create-mode cursor stable", async () => {
+  it("places caret at end when tapping past last word, preserves single Close, and keeps create-mode cursor stable", async () => {
     await addThought("Short thought");
     await mountThoughtTrain();
 
@@ -194,17 +213,16 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     expect(textarea.selectionStart).toBe("Short thought".length);
     // Does not auto-focus/pop keyboard when opening thought
     expect(document.activeElement).not.toBe(textarea);
-    // Dictate decluttered from toolbar
+    // Dictate & redundant bottom toolbar decluttered
     expect(host!.querySelector('button[aria-label="Dictate"]')).toBeNull();
-    // Bottom Close & offline Spell fix present
-    expect(host!.querySelector('button[aria-label="Fix spelling offline"]')).not.toBeNull();
-    const closeBtns = [...host!.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Close");
-    expect(closeBtns.length).toBeGreaterThan(0);
+    expect(host!.querySelector(".thought-caret-toolbar")).toBeNull();
 
-    // Close edit and test create-mode typing does not reset/jump cursor after 1 character
-    const cancelBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!;
+    const closeBtn = [...host!.querySelectorAll<HTMLButtonElement>(".thought-editor-sheet button")].find(
+      (b) => b.textContent?.trim() === "Close",
+    )!;
+    expect(closeBtn).toBeDefined();
     await act(async () => {
-      cancelBtn.click();
+      closeBtn.click();
     });
     await act(async () => {
       host!.querySelector<HTMLButtonElement>('button[aria-label="Expand thought editor"]')!.click();
@@ -225,9 +243,9 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     expect(createTa.selectionStart).toBe(2);
   });
 
-  it("supports Enter for newline, Ctrl/Cmd+Enter to save, Undo/Redo, Cancel confirm, and draft restore", async () => {
+  it("supports Enter for newline, Ctrl/Cmd+Enter to save, Orb Undo/Redo, Close confirm, and draft restore", async () => {
     const th = await addThought("Original text");
-    const onClose = await mountThoughtTrain();
+    const onClose = await mountThoughtTrain(vi.fn(), true);
 
     await act(async () => {
       host!.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]')!.click();
@@ -246,13 +264,13 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     });
     expect(localStorage.getItem(`panga_thought_draft_${th.id}`)).toContain("Draft updated text");
 
-    // Undo / Redo inside toolbar
+    // Undo / Redo via Orb Typing Assistant
     await act(async () => {
-      host!.querySelector<HTMLButtonElement>('button[aria-label="Undo edit"]')!.click();
+      applyComposeAction("undo");
     });
     expect(textarea.value).toBe("Original text");
     await act(async () => {
-      host!.querySelector<HTMLButtonElement>('button[aria-label="Redo edit"]')!.click();
+      applyComposeAction("redo");
     });
     expect(textarea.value).toBe("Draft updated text");
 
@@ -267,10 +285,12 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     expect(reopenedTextarea.value).toBe("Draft updated text");
     expect(host!.textContent).toContain("Draft restored");
 
-    // Cancel confirms before discarding unsaved edits
-    const cancelBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!;
+    // Close confirms before discarding unsaved edits
+    const closeBtn = [...host!.querySelectorAll<HTMLButtonElement>(".thought-editor-sheet button")].find(
+      (b) => b.textContent?.trim() === "Close",
+    )!;
     await act(async () => {
-      cancelBtn.click();
+      closeBtn.click();
     });
     const confirmDlg = host!.querySelector('[role="dialog"][aria-label="Discard edits?"]');
     expect(confirmDlg).not.toBeNull();

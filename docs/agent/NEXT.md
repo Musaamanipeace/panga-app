@@ -8,6 +8,7 @@
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
 ## Latest completed work (2026-12-06)
+- [x] **Thumb-First Orb Rotation, Unified Typing Assistant, Go To Instant Search, Drag-and-Drop Customize Orb & Thought Editor Cleanup**: Added non-mutating **Rotate Focus** (`↻`) cycling into the middle-most thumb slot (`OrbRemoteRing`, `Orb`), corner arc spacing & dynamic `1/2` pager placement clear of Page 2, compact keyboard icon collapsing seamlessly into the circular Typing Assistant (`Mic`/`Type`/`Save`/`Close` + non-overlapping tool strip), instant non-autofocus **Go to** search with nested workspace breadcrumbs (`OrbGoToSheet`), strict **Settings → Orb** vs. **Customize Orb** (`/customize`) separation with drag-and-drop handles and empty Page 2 persistence (`OrbSettings`, `OrbCustomize`, `orbPrefs`), and streamlined single-header `ThoughtEditorSheet` actions (`62/62` test files, `321/321` tests, `tsc -b`, `oxlint`, `npm run build` green).
 - [x] **Unique Sibling Workspaces & Collapsible Subtrees (`WorkspaceSwitcher`, `workspaceState`, `workspaceShare`)**: Same-parent sibling uniqueness on create/rename/reparent, top-level import deduplication, and `▸`/`▾` collapsible subtrees with `+N` counts.
 - [x] **God Workspace Coverage, Hypertext Links, Thought Expand & Mobile Media**: Added chronological `Main (Global)` Thought train feed, workspace-categorized Lists, universal `moveItemToWorkspace` (`MoveToWorkspaceButton`), `ResourceLinkPickerModal` (`[[ref:...]]` & URLs) + `NotesPanel` Preview mode + `ThoughtTrain` Expand full editor on create, and eager mobile `FileList` + HEIC/3GPP + `Uint8Array` IDB fallback.
 - [x] **Low-Latency Cross-Workspace AI & Orb Navigation/Stacking**: Added `gemini-3.1-flash-lite` + cached OpenRouter `:free` latency routing, cross-workspace global AI assistant defaulting writes to `Main`, `← Back` on Orb remote sub-sheets, exclusive `panga-close-overlays` handling, and fixed CSS z-index + portal stacking across `ChatSheet`, `ThoughtTrain`, `ResourceLinkPickerModal`, `MoveToWorkspaceButton`, and `ConfirmDialogHost`.
@@ -55,7 +56,7 @@
 
 ## Android Chrome Manual Checklist (Phase 1B Thought Editor)
 1. Open **💭 Thoughts**, save a multi-paragraph thought (with emoji or Swahili/mixed text), tap near a word in the middle -> editor opens with caret right after that word.
-2. Open the Android on-screen keyboard -> caret toolbar (`Word/Char`, `Start/End`, `Select word`, `Undo/Redo`, `Dictate`, `A-/A+`) stays docked above the keyboard and active line remains visible.
+2. Open the Android on-screen keyboard -> Orb **Typing Assistant** (`Mic`/`Type`/`Save`/`Close` + tool strip) and streamlined Thought Editor header (`A-`/`A+`, `Close`, `Save`) remain unobscured above the keyboard and active line stays visible.
 3. Tap `Enter` inside the editor -> inserts a newline cleanly; hold `← Word` / `→ Word` to verify continuous step repeat.
 4. Edit without saving, tap `×`/Cancel -> confirms discarding changes; reopen after closing sheet externally to verify draft restore.
 

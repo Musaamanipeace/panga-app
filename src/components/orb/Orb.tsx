@@ -18,7 +18,9 @@ import {
   isTypingAssistantOpen,
   openTypingAssistant,
   publishComposeTarget,
+  recordComposeSnapshot,
   setElementValueAndCaret,
+  setTypingAssistantOpen,
   type ComposeTargetInfo,
 } from "./orbCompose";
 import {
@@ -29,11 +31,16 @@ import {
   updateOrbPrefs,
   useOrbPrefs,
   yFromFraction,
-  type OrbRemoteItemId,
   type OrbSide,
 } from "./orbPrefs";
 import { TYPING_ITEM_DEFS } from "./remoteItems";
-import OrbRemoteRing, { computeRingArcPositions } from "./OrbRemoteRing";
+import OrbRemoteRing, {
+  computeRingArcPositions,
+  computeRingControlAnchors,
+  getMiddleFocusIndex,
+  rotateRingOptions,
+  type RingOptionId,
+} from "./OrbRemoteRing";
 import OrbQuickLinksSheet from "./OrbQuickLinksSheet";
 import OrbGoToSheet from "./OrbGoToSheet";
 import OrbContextSheet from "./OrbContextSheet";
@@ -247,6 +254,8 @@ export default function Orb() {
   const [hovered, setHovered] = useState(false);
 
   const [ringOpen, setRingOpen] = useState(false);
+  const [ringPage, setRingPage] = useState<0 | 1>(0);
+  const [ringRotationOffset, setRingRotationOffset] = useState(0);
   const [activeSheet, setActiveSheet] = useState<"quick_links" | "go_to" | "this_screen" | null>(null);
   const [typingOpen, setTypingOpen] = useState<boolean>(() => isTypingAssistantOpen());
   const [blockingRects, setBlockingRects] = useState<PanelRect[]>([]);
@@ -471,12 +480,32 @@ export default function Orb() {
     const onGlobalKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         setRingOpen(false);
+        setRingRotationOffset(0);
         orbBtnRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onGlobalKey);
     return () => window.removeEventListener("keydown", onGlobalKey);
   }, [ringOpen]);
+
+  // Keep compose target undo history in sync as the user types.
+  useEffect(() => {
+    const el = composeTarget?.el;
+    if (!el || !el.isConnected) return;
+    const onInput = () => {
+      recordComposeSnapshot(el, el.value, el.selectionEnd ?? el.value.length);
+    };
+    el.addEventListener("input", onInput);
+    return () => el.removeEventListener("input", onInput);
+  }, [composeTarget]);
+
+  // Clamp ring page back to Page 1 if Page 2 becomes empty.
+  useEffect(() => {
+    if (ringPage === 1 && prefs.remotePage2Items.length === 0) {
+      setRingPage(0);
+      setRingRotationOffset(0);
+    }
+  }, [ringPage, prefs.remotePage2Items.length]);
 
   const orientation = getOrbOrientation(viewport.w, viewport.h);
   const savedPos = prefs.positions[orientation];
@@ -586,18 +615,29 @@ export default function Orb() {
     if (hasError) {
       setActiveSheet(null);
       setRingOpen(false);
+      setRingRotationOffset(0);
       window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "chat" } }));
       window.dispatchEvent(new Event("panga-open-assistant"));
       window.dispatchEvent(new Event("panga-assistant-retry"));
       return;
     }
     setActiveSheet(null);
-    setRingOpen((v) => !v);
+    setRingOpen((v) => {
+      const next = !v;
+      if (!next) setRingRotationOffset(0);
+      return next;
+    });
   }, [wakeOrb, voiceState.listening, hasError]);
 
-  function handleSelectRemoteItem(id: OrbRemoteItemId) {
+  function handleSelectRemoteItem(id: RingOptionId) {
     setRingOpen(false);
+    setRingRotationOffset(0);
     triggerHaptic(8);
+    if (id === "__typing__") {
+      setActiveSheet(null);
+      openTypingAssistant();
+      return;
+    }
     switch (id) {
       case "chat":
         setActiveSheet(null);
@@ -802,6 +842,10 @@ export default function Orb() {
   const ariaLabel = statusParts.length > 0 ? `Panga Orb (${statusParts.join(", ")})` : "Panga Orb";
 
   const activeCompose = composeTarget && composeTarget.el.isConnected ? composeTarget : null;
+  const hasPage2 = prefs.remotePage2Items.length > 0;
+  const effectiveRingPage: 0 | 1 = ringPage === 1 && hasPage2 ? 1 : 0;
+  const ringViewportH = Math.min(viewport.h, bounds.maxBottom + 12);
+
   const showMicAbove =
     !keyboardOpen &&
     (voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose))));
@@ -812,11 +856,15 @@ export default function Orb() {
     activeSheet === null &&
     !showTypingSurrounding &&
     (showMicAbove || Boolean(activeCompose));
+  const showRotateFocus =
+    activeSheet === null && !dragging && (ringOpen || showTypingSurrounding);
 
   const composeBarTop =
     curY - bounds.minTop >= 48
       ? Math.max(8, curY - 44)
       : Math.min(bounds.maxBottom - 40, curY + diameter + 8);
+
+  const coreBtnSize = prefs.largeControls ? 54 : 48;
 
   // Compute circular surrounding positions for core ring (Mic when !keyboardOpen, Type, Save, Close)
   const coreSurroundingItems = useMemo(() => {
@@ -843,8 +891,8 @@ export default function Orb() {
       orbCenterY,
       orbDiameter: diameter,
       viewportW: viewport.w,
-      viewportH: Math.min(viewport.h, bounds.maxBottom + 16),
-      buttonSize: 48,
+      viewportH: ringViewportH,
+      buttonSize: coreBtnSize,
     });
     return items.map((item, i) => ({
       ...item,
@@ -861,19 +909,73 @@ export default function Orb() {
     diameter,
     effectiveSide,
     viewport.w,
-    viewport.h,
-    bounds.maxBottom,
+    ringViewportH,
+    coreBtnSize,
   ]);
 
-  // Typing assistant extra tools strip placed clear above or opposite side of Orb, within viewport & keyboard bounds
-  const preventFocusLoss = (e: { preventDefault(): void }) => e.preventDefault();
-  const typingToolsDockTop = Math.max(
-    bounds.minTop,
-    Math.min(
-      bounds.maxBottom - 46,
-      curY - bounds.minTop >= 92 ? curY - 46 : Math.min(bounds.maxBottom - 46, curY + diameter + 10),
-    ),
+  const anchors = useMemo(
+    () =>
+      computeRingControlAnchors({
+        side: effectiveSide,
+        orbX: curX,
+        orbY: curY,
+        orbDiameter: diameter,
+        viewportW: viewport.w,
+        viewportH: ringViewportH,
+      }),
+    [effectiveSide, curX, curY, diameter, viewport.w, ringViewportH],
   );
+
+  // Typing assistant extra tools strip placed completely clear of surrounding arc buttons, Orb, and Rotate Focus.
+  const preventFocusLoss = (e: { preventDefault(): void }) => e.preventDefault();
+  const arcMinTop = coreSurroundingItems.reduce((m, it) => Math.min(m, it.pos.top), curY);
+  const arcMaxBottom = coreSurroundingItems.reduce(
+    (m, it) => Math.max(m, it.pos.top + coreBtnSize),
+    curY + diameter,
+  );
+  const stripHeight = prefs.largeControls ? 54 : 46;
+  const aboveArcTop = arcMinTop - stripHeight - 8;
+  const belowArcTop = arcMaxBottom + 8;
+  const typingToolsDockTop =
+    aboveArcTop >= bounds.minTop
+      ? aboveArcTop
+      : belowArcTop + stripHeight <= bounds.maxBottom
+        ? belowArcTop
+        : Math.max(bounds.minTop, Math.min(bounds.maxBottom - stripHeight, bounds.minTop));
+
+  const handleRotateFocus = () => {
+    wakeOrb();
+    triggerHaptic(8);
+    const page1Base: RingOptionId[] = activeCompose
+      ? [...prefs.remoteItems, "__typing__"]
+      : [...prefs.remoteItems];
+
+    if (showTypingSurrounding) {
+      // Collapse Typing Assistant cleanly without stealing caret focus and rotate back into the ring.
+      setTypingAssistantOpen(false);
+      const n = Math.max(1, page1Base.length);
+      const mid = getMiddleFocusIndex(n);
+      const nextOffset = (n - mid) % n;
+      setRingPage(0);
+      setRingRotationOffset(nextOffset);
+      setRingOpen(true);
+      return;
+    }
+
+    const baseItems: RingOptionId[] =
+      effectiveRingPage === 0 ? page1Base : [...prefs.remotePage2Items];
+    const n = Math.max(1, baseItems.length);
+    const nextOffset = (ringRotationOffset + 1) % n;
+    const rotated = rotateRingOptions(baseItems, nextOffset);
+    const focusedOption = rotated[getMiddleFocusIndex(rotated.length)];
+    if (focusedOption === "__typing__") {
+      setRingOpen(false);
+      setRingRotationOffset(0);
+      openTypingAssistant();
+      return;
+    }
+    setRingRotationOffset(nextOffset);
+  };
 
   const orbNode = (
     <div className="pg-orb-layer" data-testid="panga-orb-layer" data-side={effectiveSide} data-orb-ui>
@@ -949,17 +1051,18 @@ export default function Orb() {
               type="button"
               data-orb-ui
               data-voice-ui
-              className="pg-orb-type-pill clickable"
+              className="pg-orb-type-pill pg-orb-keyboard-btn clickable"
               aria-label={`Open keyboard for ${activeCompose.label}`}
+              title={`Open typing assistant for ${activeCompose.label}`}
               onMouseDown={preventFocusLoss}
               onPointerDown={preventFocusLoss}
               onClick={() => focusComposerSync(activeCompose.el)}
             >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="2" y="5" width="20" height="14" rx="2" />
                 <path d="M6 9h.01M10 9h.01M14 9h.01M18 9h.01M8 13h.01M12 13h.01M16 13h.01M7 16h10" />
               </svg>
-              <span>Type</span>
+              <span className="sr-only">Type</span>
             </button>
           )}
         </div>
@@ -974,45 +1077,51 @@ export default function Orb() {
           aria-label="Orb typing assistant"
         >
           <div data-orb-ui data-voice-ui role="group" aria-label="Remote compose tools">
-            {coreSurroundingItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                data-orb-ui
-                data-voice-ui
-                className={`pg-orb-surrounding-btn clickable${
-                  item.id === "type"
-                    ? " pg-orb-type-pill"
-                    : item.id === "mic"
-                      ? ` pg-orb-voice-pill${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`
-                      : item.id === "save"
-                        ? " pg-orb-surrounding-save"
-                        : " pg-orb-surrounding-close"
-                }`}
-                style={{ left: item.pos.left, top: item.pos.top }}
-                aria-label={item.aria}
-                aria-pressed={item.id === "mic" ? voiceState.listening : undefined}
-                onMouseDown={preventFocusLoss}
-                onPointerDown={preventFocusLoss}
-                onClick={() => {
-                  if (item.id === "mic") {
-                    window.dispatchEvent(
-                      new CustomEvent("panga-voice-toggle", {
-                        detail: { target: activeCompose?.el ?? undefined },
-                      }),
-                    );
-                  } else if (item.id === "type") {
-                    focusComposerSync(activeCompose?.el);
-                  } else if (item.id === "save") {
-                    applyComposeAction("save");
-                  } else if (item.id === "close") {
-                    applyComposeAction("close");
-                  }
-                }}
-              >
-                <span>{item.label}</span>
-              </button>
-            ))}
+            {coreSurroundingItems.map((item, idx) => {
+              const isMiddle = idx === getMiddleFocusIndex(coreSurroundingItems.length);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  data-orb-ui
+                  data-voice-ui
+                  data-middle-focus={isMiddle ? "true" : "false"}
+                  className={`pg-orb-surrounding-btn clickable${
+                    isMiddle ? " pg-orb-ring-btn-focused" : ""
+                  }${
+                    item.id === "type"
+                      ? " pg-orb-type-pill"
+                      : item.id === "mic"
+                        ? ` pg-orb-voice-pill${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`
+                        : item.id === "save"
+                          ? " pg-orb-surrounding-save"
+                          : " pg-orb-surrounding-close"
+                  }`}
+                  style={{ left: item.pos.left, top: item.pos.top }}
+                  aria-label={item.aria}
+                  aria-pressed={item.id === "mic" ? voiceState.listening : undefined}
+                  onMouseDown={preventFocusLoss}
+                  onPointerDown={preventFocusLoss}
+                  onClick={() => {
+                    if (item.id === "mic") {
+                      window.dispatchEvent(
+                        new CustomEvent("panga-voice-toggle", {
+                          detail: { target: activeCompose?.el ?? undefined },
+                        }),
+                      );
+                    } else if (item.id === "type") {
+                      focusComposerSync(activeCompose?.el);
+                    } else if (item.id === "save") {
+                      applyComposeAction("save");
+                    } else if (item.id === "close") {
+                      applyComposeAction("close");
+                    }
+                  }}
+                >
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
           </div>
 
           {prefs.typingAssistantItems.length > 0 && (
@@ -1022,10 +1131,8 @@ export default function Orb() {
               data-voice-ui
               style={{
                 top: typingToolsDockTop,
-                ...(effectiveSide === "left"
-                  ? { left: Math.min(viewport.w - 200, curX + diameter + 12) }
-                  : { right: Math.min(viewport.w - 200, viewport.w - curX + 12) }),
-                maxWidth: Math.max(160, viewport.w - diameter - 32),
+                left: EDGE_MARGIN_PX,
+                maxWidth: Math.max(180, viewport.w - EDGE_MARGIN_PX * 2),
               }}
             >
               {prefs.typingAssistantItems.map((toolId) => {
@@ -1148,6 +1255,32 @@ export default function Orb() {
         </div>
       )}
 
+      {showRotateFocus && (
+        <button
+          type="button"
+          data-testid="panga-orb-rotate"
+          data-orb-ui
+          data-voice-ui
+          className="pg-orb-rotate-btn clickable"
+          style={{
+            left: anchors.rotate.left,
+            top: anchors.rotate.top,
+            width: anchors.rotate.size,
+            height: anchors.rotate.size,
+          }}
+          aria-label="Rotate Orb focus"
+          title="Rotate next option into thumb focus"
+          onMouseDown={preventFocusLoss}
+          onPointerDown={preventFocusLoss}
+          onClick={handleRotateFocus}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 12a9 9 0 1 1-3-6.7L21 8" />
+            <polyline points="21 3 21 8 16 8" />
+          </svg>
+        </button>
+      )}
+
       <OrbRemoteRing
         open={ringOpen}
         side={effectiveSide}
@@ -1155,12 +1288,22 @@ export default function Orb() {
         orbY={curY}
         orbDiameter={diameter}
         viewportW={viewport.w}
-        viewportH={viewport.h}
+        viewportH={ringViewportH}
         buttonSize={prefs.largeControls ? 64 : 58}
+        page={effectiveRingPage}
+        onPageChange={(nextPage) => {
+          setRingPage(nextPage);
+          setRingRotationOffset(0);
+        }}
+        rotationOffset={ringRotationOffset}
+        includeTypingOption={Boolean(activeCompose)}
         page1Items={prefs.remoteItems}
         page2Items={prefs.remotePage2Items}
         onSelectItem={handleSelectRemoteItem}
-        onClose={() => setRingOpen(false)}
+        onClose={() => {
+          setRingOpen(false);
+          setRingRotationOffset(0);
+        }}
       />
 
       <OrbQuickLinksSheet
