@@ -207,7 +207,7 @@ export default function DriveSyncReviewModal({
             disabled={busy}
             onClick={onClose}
           >
-            Cancel
+            Close
           </button>
         </div>
       </div>

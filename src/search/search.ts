@@ -3,7 +3,7 @@
 // Clicking a result switches into the item's workspace (when needed) and navigates directly to it.
 
 import { readWorkspaceTablesForSearch } from "../data/db";
-import { listGreengoProblems, listSusCases, listVocabEntries } from "../data/pangaApps";
+import { listGreengoProblems, listOffendedEntries, listSusCases, listVocabEntries } from "../data/pangaApps";
 import { formatReminderSummaryWhen, listReminders } from "../data/reminders";
 import {
   formatWorkspaceLabel,
@@ -45,7 +45,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     ...allWorkspaces.filter((w) => w.id !== activeWsId),
   ];
 
-  const [workspaceDatasets, reminders, greengoProblems, susCases, vocabEntries] = await Promise.all([
+  const [workspaceDatasets, reminders, greengoProblems, susCases, vocabEntries, offendedEntries] = await Promise.all([
     Promise.all(
       orderedWorkspaces.map(async (w) => ({
         workspace: w,
@@ -57,6 +57,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     listGreengoProblems(),
     listSusCases(),
     listVocabEntries(),
+    listOffendedEntries(),
   ]);
 
   const results: SearchResult[] = [];
@@ -306,6 +307,21 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceName: "Account · Panga apps",
         skipWorkspaceSwitch: true,
         route: `/apps?app=vocabulary`,
+      });
+    }
+  }
+
+  for (const o of offendedEntries) {
+    if (matches(q, o.person, o.relationship, o.whatHappened, o.impact, o.resolutionNotes)) {
+      results.push({
+        type: "file",
+        key: `offended-${o.id}`,
+        title: o.person,
+        subtitle: `Offended · ${o.whatHappened.slice(0, 80)}`,
+        workspaceId: activeWsId,
+        workspaceName: "Account · Panga apps",
+        skipWorkspaceSwitch: true,
+        route: `/apps?app=offended&id=${encodeURIComponent(o.id)}`,
       });
     }
   }

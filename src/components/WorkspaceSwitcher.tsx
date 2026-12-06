@@ -15,10 +15,8 @@ import {
   unarchiveWorkspace,
   unarchiveWorkspaces,
   type WorkspaceInfo,
-  type WorkspaceTemplateId,
 } from "../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../data/workspaceState";
-import { DEFAULT_TEMPLATE_DEFS, ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { importWorkspaceBundle, shareOrDownloadWorkspaceBundle } from "../data/workspaceShare";
 import { confirmAction, confirmDelete, showToast } from "./ui";
 
@@ -51,6 +49,18 @@ function buildWorkspaceTreeRows(
     }
   }
 
+  const countDescendants = (id: string, stack = new Set<string>()): number => {
+    if (stack.has(id)) return 0;
+    const nextStack = new Set(stack);
+    nextStack.add(id);
+    const children = childrenMap.get(id) ?? [];
+    let total = 0;
+    for (const child of children) {
+      total += 1 + countDescendants(child.id, nextStack);
+    }
+    return total;
+  };
+
   const rows: TreeRow[] = [];
   const visited = new Set<string>();
   const visit = (ws: WorkspaceInfo, depth: number) => {
@@ -61,7 +71,7 @@ function buildWorkspaceTreeRows(
       workspace: ws,
       depth,
       hasChildren: children.length > 0,
-      childCount: children.length,
+      childCount: countDescendants(ws.id),
     });
     if (collapsedIds?.has(ws.id)) return;
     for (const child of children) {
@@ -93,10 +103,8 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   const [showArchived, setShowArchived] = useState(false);
   const [newName, setNewName] = useState("");
   const [newParentId, setNewParentId] = useState("");
-  const [newTemplateId, setNewTemplateId] = useState<"" | WorkspaceTemplateId>("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [restoring, setRestoring] = useState(false);
   const [bulkBusy, setBulkBusy] = useState<"delete" | "archive" | "unarchive" | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
   const [collapsedParentIds, setCollapsedParentIds] = useState<Set<string>>(() => new Set());
@@ -154,7 +162,6 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     setSelectedIds(new Set());
     setNewName("");
     setNewParentId("");
-    setNewTemplateId("");
     setCreateError(null);
     setQuery("");
     setHighlight(0);
@@ -191,6 +198,9 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   }, []);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-ui-layout"));
+    }
     if (!switcherOpen && !addOpen) return;
     function onPointerDown(e: MouseEvent | TouchEvent) {
       const target = e.target as Node | null;
@@ -230,7 +240,6 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
     try {
       await createWorkspace(clean, {
         parentWorkspaceId: newParentId || null,
-        templateId: newTemplateId || null,
       });
       onChanged();
       closeAll();
@@ -364,24 +373,6 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
       }
     } finally {
       setBulkBusy(null);
-    }
-  }
-
-  async function handleRestoreTemplates() {
-    if (restoring) return;
-    setRestoring(true);
-    try {
-      const { restored } = await ensureDefaultWorkspaceTemplates({ forceRestore: true });
-      bump((n) => n + 1);
-      onChanged();
-      showToast(
-        restored.length > 0
-          ? `Restored templates: ${restored.join(", ")}`
-          : "All starter templates are already present.",
-        "info"
-      );
-    } finally {
-      setRestoring(false);
     }
   }
 
@@ -610,17 +601,6 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
               >
                 {managing ? "Done managing" : "Manage workspaces"}
               </button>
-              {managing && !showArchived && (
-                <button
-                  type="button"
-                  className="workspace-item clickable"
-                  role="menuitem"
-                  disabled={restoring}
-                  onClick={() => void handleRestoreTemplates()}
-                >
-                  {restoring ? "Restoring…" : "Restore default templates"}
-                </button>
-              )}
               {managing && deletableFiltered.length > 0 && (
                 <div className="workspace-bulk-bar">
                   <label className="workspace-select-all">
@@ -723,6 +703,9 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                           if (e.key === "Enter") (e.target as HTMLInputElement).blur();
                         }}
                       />
+                      {hasChildren && isCollapsed && (
+                        <span className="workspace-collapsed-count">+{childCount}</span>
+                      )}
                       <button
                         type="button"
                         className="btn-secondary btn-small clickable"
@@ -793,6 +776,12 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                     )}
                     <span className={`workspace-archived-name workspace-depth-${Math.min(depth, 4)}`}>
                       {depth > 0 ? `↳ ${w.name}` : formatWorkspaceLabel(w, allWorkspaces)}
+                      {hasChildren && isCollapsed && (
+                        <>
+                          {" "}
+                          <span className="workspace-collapsed-count">+{childCount}</span>
+                        </>
+                      )}
                     </span>
                     <button
                       type="button"
@@ -898,21 +887,6 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                 ))}
               </select>
             </label>
-            <label className="workspace-field">
-              <span>Starter template</span>
-              <select
-                aria-label="Starter template"
-                value={newTemplateId}
-                onChange={(e) => setNewTemplateId(e.target.value as "" | WorkspaceTemplateId)}
-              >
-                <option value="">Blank workspace</option>
-                {DEFAULT_TEMPLATE_DEFS.map((tpl) => (
-                  <option key={tpl.id} value={tpl.id}>
-                    {tpl.name} — {tpl.description}
-                  </option>
-                ))}
-              </select>
-            </label>
             {createError && (
               <p className="form-error" role="alert" style={{ margin: 0 }}>
                 {createError}
@@ -939,7 +913,7 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
                 }}
               />
               <button type="button" className="btn-secondary btn-small clickable" onClick={closeAll}>
-                Cancel
+                Close
               </button>
               <button
                 type="submit"

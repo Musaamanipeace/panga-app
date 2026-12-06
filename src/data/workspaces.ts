@@ -23,7 +23,6 @@ import {
   type WorkspaceInfo,
   type WorkspaceTemplateId,
 } from "./workspaceState";
-import { seedTemplateIntoCurrentDb } from "./workspaceTemplates";
 import { getSessionUserId } from "../auth/sessionUserId";
 import Dexie from "dexie";
 
@@ -80,12 +79,8 @@ export async function createWorkspace(
 ): Promise<WorkspaceInfo> {
   const info = addWorkspaceEntry(name, {
     parentWorkspaceId: options?.parentWorkspaceId ?? null,
-    templateId: options?.templateId ?? undefined,
   });
   await switchWorkspace(info.id);
-  if (options?.templateId) {
-    await seedTemplateIntoCurrentDb(options.templateId);
-  }
   return info;
 }
 

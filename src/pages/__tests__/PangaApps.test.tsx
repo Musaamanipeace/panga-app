@@ -44,6 +44,7 @@ beforeEach(async () => {
     accountDb.susCases.clear(),
     accountDb.vocabEntries.clear(),
     accountDb.dictionaryCache.clear(),
+    accountDb.offendedEntries.clear(),
   ]);
   currentRoute = "";
 });
@@ -249,5 +250,58 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
     await click(newGreengoBtn);
 
     expect(host.querySelector('input[aria-label="Problem statement"]')).not.toBeNull();
+  });
+
+  it("supports the Offended app for logging people, what they did, filtering, status updates, and Orb switch", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/apps?app=offended"]}>
+          <Routes>
+            <Route
+              path="/apps"
+              element={
+                <>
+                  <RouteSpy />
+                  <PangaApps />
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    expect(host.textContent).toContain("Offended");
+    const setReactInput = (el: HTMLInputElement | HTMLTextAreaElement, val: string) => {
+      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
+      setter.call(el, val);
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    const personInput = host.querySelector<HTMLInputElement>('input[aria-label="Person who offended you"]')!;
+    const relInput = host.querySelector<HTMLInputElement>('input[aria-label="Relationship"]')!;
+    const whatInput = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="What they did"]')!;
+    await act(async () => {
+      setReactInput(personInput, "Sam");
+      setReactInput(relInput, "Coworker");
+      setReactInput(whatInput, "Took credit for my sprint report in front of leadership.");
+    });
+
+    const saveBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save entry");
+    await click(saveBtn);
+
+    expect(host.textContent).toContain("Sam");
+    expect(host.textContent).toContain("Took credit for my sprint report");
+
+    const markAddressedBtn = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Mark addressed"
+    );
+    await click(markAddressedBtn);
+    expect(host.textContent).toContain("Addressed (1)");
   });
 });

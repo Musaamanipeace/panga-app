@@ -233,6 +233,13 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
             <button type="submit" className="btn-primary btn-small clickable" disabled={!newListTitle.trim()}>
               Add
             </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => setAdding(false)}
+            >
+              Close
+            </button>
           </form>
         )}
 
@@ -499,7 +506,7 @@ function PlainListItemRow({
             value={titleDraft}
             placeholder="Title (optional)"
             aria-label="List item title"
-            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item title")}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item title", { onSave: commitEdit })}
             onChange={(e) => setTitleDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {
@@ -520,7 +527,7 @@ function PlainListItemRow({
             value={draft}
             placeholder="Item content"
             aria-label="List item text"
-            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item")}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item", { onSave: commitEdit })}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === "Enter") {

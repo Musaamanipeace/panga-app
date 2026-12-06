@@ -181,12 +181,9 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     expect(localStorage.getItem("panga_thought_editor_font_size")).toBe(String(beforeSize + 2));
   });
 
-  it("places caret at end when tapping past last word or clicking Edit, and Dictate triggers voice toggle", async () => {
+  it("places caret at end when tapping past last word, declutters Dictate, provides offline Spell fix & Close, and keeps create-mode cursor stable", async () => {
     await addThought("Short thought");
     await mountThoughtTrain();
-
-    const voiceSpy = vi.fn();
-    window.addEventListener("panga-voice-toggle", voiceSpy);
 
     const reading = host!.querySelector<HTMLElement>(".thought-reading-text")!;
     await act(async () => {
@@ -195,12 +192,37 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
 
     const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
     expect(textarea.selectionStart).toBe("Short thought".length);
+    // Does not auto-focus/pop keyboard when opening thought
+    expect(document.activeElement).not.toBe(textarea);
+    // Dictate decluttered from toolbar
+    expect(host!.querySelector('button[aria-label="Dictate"]')).toBeNull();
+    // Bottom Close & offline Spell fix present
+    expect(host!.querySelector('button[aria-label="Fix spelling offline"]')).not.toBeNull();
+    const closeBtns = [...host!.querySelectorAll("button")].filter((b) => b.textContent?.trim() === "Close");
+    expect(closeBtns.length).toBeGreaterThan(0);
 
+    // Close edit and test create-mode typing does not reset/jump cursor after 1 character
+    const cancelBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Cancel")!;
     await act(async () => {
-      host!.querySelector<HTMLButtonElement>('button[aria-label="Dictate"]')!.click();
+      cancelBtn.click();
     });
-    expect(voiceSpy).toHaveBeenCalledTimes(1);
-    window.removeEventListener("panga-voice-toggle", voiceSpy);
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Expand thought editor"]')!.click();
+    });
+    const createTa = host!.querySelector<HTMLTextAreaElement>(
+      'section[aria-label="New thought"] textarea[aria-label="Edit thought text"]',
+    )!;
+    await act(async () => {
+      createTa.focus();
+      setNativeTextareaValue(createTa, "H");
+      createTa.setSelectionRange(1, 1);
+    });
+    await act(async () => {
+      setNativeTextareaValue(createTa, "He");
+      createTa.setSelectionRange(2, 2);
+    });
+    expect(createTa.value).toBe("He");
+    expect(createTa.selectionStart).toBe(2);
   });
 
   it("supports Enter for newline, Ctrl/Cmd+Enter to save, Undo/Redo, Cancel confirm, and draft restore", async () => {

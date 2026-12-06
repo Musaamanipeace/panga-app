@@ -6,11 +6,19 @@ import { addClip } from "../../data/clips";
 import { pasteWithFeedback } from "../quickPaste";
 import { copyToClipboard, showToast } from "../ui";
 import { isDictatable } from "../../voice/eligibility";
+import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
 import {
   COMPOSE_TARGET_EVENT,
+  GLOBAL_LINK_PICKER_EVENT,
+  TYPING_ASSISTANT_EVENT,
+  applyComposeAction,
   focusComposerSync,
   getComposeTarget,
+  inferComposeLabel,
+  isTypingAssistantOpen,
+  openTypingAssistant,
   publishComposeTarget,
+  setElementValueAndCaret,
   type ComposeTargetInfo,
 } from "./orbCompose";
 import {
@@ -24,7 +32,8 @@ import {
   type OrbRemoteItemId,
   type OrbSide,
 } from "./orbPrefs";
-import OrbRemoteRing from "./OrbRemoteRing";
+import { TYPING_ITEM_DEFS } from "./remoteItems";
+import OrbRemoteRing, { computeRingArcPositions } from "./OrbRemoteRing";
 import OrbQuickLinksSheet from "./OrbQuickLinksSheet";
 import OrbGoToSheet from "./OrbGoToSheet";
 import OrbContextSheet from "./OrbContextSheet";
@@ -54,7 +63,29 @@ interface SelectionDetail {
   y: number;
 }
 
-function measureOrbVerticalBounds(viewportW: number, viewportH: number): { minTop: number; maxBottom: number } {
+interface PanelRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+function isEditableField(el: Element | null): el is HTMLInputElement | HTMLTextAreaElement {
+  if (!el) return false;
+  if (isDictatable(el)) return true;
+  if (el instanceof HTMLTextAreaElement) return !el.readOnly && !el.disabled;
+  if (el instanceof HTMLInputElement) {
+    if (el.readOnly || el.disabled) return false;
+    const t = (el.type || "text").toLowerCase();
+    return ["text", "search", "url", "email", "tel", "number"].includes(t);
+  }
+  return false;
+}
+
+function measureOrbVerticalBounds(
+  viewportW: number,
+  viewportH: number,
+): { minTop: number; maxBottom: number; keyboardOpen: boolean } {
   let minTop = 12;
   const header = document.querySelector(".app-header");
   if (header) {
@@ -81,15 +112,100 @@ function measureOrbVerticalBounds(viewportW: number, viewportH: number): { minTo
     }
   }
 
-  const vv = window.visualViewport;
-  if (vv && vv.height < viewportH - 100) {
+  const vv = typeof window !== "undefined" ? window.visualViewport : null;
+  const keyboardOpen = Boolean(vv && vv.height < viewportH - 100);
+  if (vv && keyboardOpen) {
     maxBottom = Math.min(maxBottom, Math.floor(vv.offsetTop + vv.height) - 10);
   }
 
   if (maxBottom <= minTop + 48) {
     maxBottom = Math.max(minTop + 56, viewportH - 12);
   }
-  return { minTop, maxBottom };
+  return { minTop, maxBottom, keyboardOpen };
+}
+
+function measureBlockingPanelRects(): PanelRect[] {
+  if (typeof document === "undefined") return [];
+  const candidates = document.querySelectorAll<HTMLElement>(
+    '.workspace-menu, .header-popover, .notes-folders-panel[data-open="true"], .shortcuts-picker',
+  );
+  const out: PanelRect[] = [];
+  for (const el of candidates) {
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+      continue;
+    }
+    const r = el.getBoundingClientRect();
+    if (r.width > 12 && r.height > 12) {
+      out.push({
+        left: Math.round(r.left),
+        top: Math.round(r.top),
+        right: Math.round(r.right),
+        bottom: Math.round(r.bottom),
+      });
+    }
+  }
+  return out;
+}
+
+function rectsOverlap(a: PanelRect, b: PanelRect, pad = 8): boolean {
+  return !(
+    a.right + pad <= b.left ||
+    a.left >= b.right + pad ||
+    a.bottom + pad <= b.top ||
+    a.top >= b.bottom + pad
+  );
+}
+
+function resolveNonOverlappingCoords(
+  baseX: number,
+  baseY: number,
+  diameter: number,
+  bounds: { minTop: number; maxBottom: number },
+  viewportW: number,
+  blockers: PanelRect[],
+): { x: number; y: number; effectiveSide?: OrbSide } {
+  if (blockers.length === 0) return { x: baseX, y: baseY };
+  const orbBox = (x: number, y: number): PanelRect => ({
+    left: x,
+    top: y,
+    right: x + diameter,
+    bottom: y + diameter,
+  });
+
+  const hits = blockers.filter((b) => rectsOverlap(orbBox(baseX, baseY), b));
+  if (hits.length === 0) return { x: baseX, y: baseY };
+
+  const minY = Math.max(8, bounds.minTop);
+  const maxY = Math.max(minY, bounds.maxBottom - diameter);
+  const unionBottom = Math.max(...hits.map((h) => h.bottom));
+  const unionTop = Math.min(...hits.map((h) => h.top));
+
+  // 1. Try shifting below the expanding menu
+  const belowY = Math.min(maxY, Math.max(minY, unionBottom + 10));
+  if (!blockers.some((b) => rectsOverlap(orbBox(baseX, belowY), b))) {
+    return { x: baseX, y: belowY };
+  }
+
+  // 2. Try shifting above the expanding menu
+  const aboveY = Math.min(maxY, Math.max(minY, unionTop - diameter - 10));
+  if (!blockers.some((b) => rectsOverlap(orbBox(baseX, aboveY), b))) {
+    return { x: baseX, y: aboveY };
+  }
+
+  // 3. Shift to clear horizontal side
+  const altLeft = EDGE_MARGIN_PX;
+  const altRight = Math.max(EDGE_MARGIN_PX, viewportW - diameter - EDGE_MARGIN_PX);
+  const oppositeX = baseX < viewportW / 2 ? altRight : altLeft;
+  if (!blockers.some((b) => rectsOverlap(orbBox(oppositeX, baseY), b))) {
+    return {
+      x: oppositeX,
+      y: baseY,
+      effectiveSide: oppositeX < viewportW / 2 ? "left" : "right",
+    };
+  }
+
+  return { x: baseX, y: belowY };
 }
 
 function triggerHaptic(ms = 10) {
@@ -117,6 +233,12 @@ export default function Orb() {
   const [viewport, setViewport] = useState(() => ({
     w: typeof window !== "undefined" ? window.innerWidth : 390,
     h: typeof window !== "undefined" ? window.innerHeight : 844,
+    vvHeight:
+      typeof window !== "undefined"
+        ? (window.visualViewport?.height ?? window.innerHeight)
+        : 844,
+    vvOffsetTop:
+      typeof window !== "undefined" ? (window.visualViewport?.offsetTop ?? 0) : 0,
   }));
   const [dragging, setDragging] = useState(false);
   const [dragCoords, setDragCoords] = useState<{ x: number; y: number } | null>(null);
@@ -126,6 +248,8 @@ export default function Orb() {
 
   const [ringOpen, setRingOpen] = useState(false);
   const [activeSheet, setActiveSheet] = useState<"quick_links" | "go_to" | "this_screen" | null>(null);
+  const [typingOpen, setTypingOpen] = useState<boolean>(() => isTypingAssistantOpen());
+  const [blockingRects, setBlockingRects] = useState<PanelRect[]>([]);
 
   const [voiceState, setVoiceState] = useState<VoiceStatusDetail>({
     listening: false,
@@ -142,6 +266,12 @@ export default function Orb() {
   const [reminderAlertIds, setReminderAlertIds] = useState<string[]>([]);
   const [selectionCopy, setSelectionCopy] = useState<SelectionDetail | null>(null);
   const [composeTarget, setComposeTarget] = useState<ComposeTargetInfo | null>(() => getComposeTarget());
+  const [globalLinkReq, setGlobalLinkReq] = useState<{
+    el: HTMLInputElement | HTMLTextAreaElement;
+    start: number;
+    end: number;
+    selectedText: string;
+  } | null>(null);
 
   const dragRef = useRef<{
     pointerId: number;
@@ -167,24 +297,80 @@ export default function Orb() {
     };
   }, []);
 
-  // Track viewport / orientation / visualViewport keyboard changes.
+  // Track viewport / orientation / visualViewport keyboard changes & open expanding panels.
+  const refreshBlockingRects = useCallback(() => {
+    const next = measureBlockingPanelRects();
+    setBlockingRects((prev) => {
+      if (
+        prev.length === next.length &&
+        prev.every(
+          (p, idx) =>
+            p.left === next[idx].left &&
+            p.top === next[idx].top &&
+            p.right === next[idx].right &&
+            p.bottom === next[idx].bottom,
+        )
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, []);
+
   useEffect(() => {
     const onResize = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
+      setViewport({
+        w: window.innerWidth,
+        h: window.innerHeight,
+        vvHeight: window.visualViewport?.height ?? window.innerHeight,
+        vvOffsetTop: window.visualViewport?.offsetTop ?? 0,
+      });
+      refreshBlockingRects();
+    };
+    const onLayout = () => {
+      window.setTimeout(refreshBlockingRects, 0);
     };
     window.addEventListener("resize", onResize);
     window.addEventListener("orientationchange", onResize);
+    window.addEventListener("panga-ui-layout", onLayout);
+    window.addEventListener("panga-workspace-switched", onLayout);
     window.visualViewport?.addEventListener("resize", onResize);
     window.visualViewport?.addEventListener("scroll", onResize);
+    refreshBlockingRects();
+
+    // Also watch light DOM attribute/class mutations when dropdowns/menus open or close
+    let moTimer: number | null = null;
+    const mo =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(() => {
+            if (moTimer !== null) return;
+            moTimer = window.setTimeout(() => {
+              moTimer = null;
+              refreshBlockingRects();
+            }, 30);
+          })
+        : null;
+    const shell = document.querySelector(".pg-shell, .app-header, main");
+    mo?.observe(shell ?? document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["data-open", "aria-expanded"],
+    });
+
     return () => {
+      if (moTimer !== null) window.clearTimeout(moTimer);
+      mo?.disconnect();
       window.removeEventListener("resize", onResize);
       window.removeEventListener("orientationchange", onResize);
+      window.removeEventListener("panga-ui-layout", onLayout);
+      window.removeEventListener("panga-workspace-switched", onLayout);
       window.visualViewport?.removeEventListener("resize", onResize);
       window.visualViewport?.removeEventListener("scroll", onResize);
     };
-  }, []);
+  }, [refreshBlockingRects]);
 
-  // Subscribe to voice, assistant, reminder alerts, and selection copy events.
+  // Subscribe to voice, assistant, typing assistant, reminder alerts, and selection copy events.
   useEffect(() => {
     const onVoice = (e: Event) => {
       const detail = (e as CustomEvent<VoiceStatusDetail>).detail;
@@ -217,14 +403,36 @@ export default function Orb() {
       const detail = (e as CustomEvent<ComposeTargetInfo | null>).detail ?? getComposeTarget();
       setComposeTarget(detail && detail.el.isConnected ? detail : null);
     };
+    const onTypingState = (e: Event) => {
+      const open = (e as CustomEvent<{ open?: boolean }>).detail?.open;
+      setTypingOpen(typeof open === "boolean" ? open : isTypingAssistantOpen());
+    };
+    const onGlobalLinkPicker = (e: Event) => {
+      const detail = (
+        e as CustomEvent<{
+          el?: HTMLInputElement | HTMLTextAreaElement;
+          start?: number;
+          end?: number;
+          selectedText?: string;
+        }>
+      ).detail;
+      if (!detail?.el) return;
+      setGlobalLinkReq({
+        el: detail.el,
+        start: detail.start ?? detail.el.value.length,
+        end: detail.end ?? detail.el.value.length,
+        selectedText: detail.selectedText ?? "",
+      });
+    };
     const onFocusIn = (e: FocusEvent) => {
       const el = e.target as Element | null;
       if (el?.closest?.("[data-orb-ui]")) return;
-      if (isDictatable(el)) {
+      if (isEditableField(el)) {
         const existing = getComposeTarget();
-        if (existing?.el === el) return;
-        const label = el.getAttribute("aria-label") || el.getAttribute("placeholder") || "Text";
-        publishComposeTarget(el, label);
+        if (existing?.el !== el) {
+          publishComposeTarget(el, inferComposeLabel(el));
+        }
+        openTypingAssistant();
       }
     };
 
@@ -235,11 +443,14 @@ export default function Orb() {
     window.addEventListener("panga-selection-state", onSelectionState);
     window.addEventListener("panga-orb-context-open", onContextOpen);
     window.addEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
+    window.addEventListener(TYPING_ASSISTANT_EVENT, onTypingState);
+    window.addEventListener(GLOBAL_LINK_PICKER_EVENT, onGlobalLinkPicker);
     document.addEventListener("focusin", onFocusIn);
     const currentCompose = getComposeTarget();
     if (currentCompose && currentCompose.el.isConnected) {
       setComposeTarget(currentCompose);
     }
+    setTypingOpen(isTypingAssistantOpen());
     return () => {
       window.removeEventListener("panga-voice-state", onVoice);
       window.removeEventListener("panga-assistant-status", onAssistant);
@@ -248,6 +459,8 @@ export default function Orb() {
       window.removeEventListener("panga-selection-state", onSelectionState);
       window.removeEventListener("panga-orb-context-open", onContextOpen);
       window.removeEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
+      window.removeEventListener(TYPING_ASSISTANT_EVENT, onTypingState);
+      window.removeEventListener(GLOBAL_LINK_PICKER_EVENT, onGlobalLinkPicker);
       document.removeEventListener("focusin", onFocusIn);
     };
   }, []);
@@ -269,17 +482,31 @@ export default function Orb() {
   const savedPos = prefs.positions[orientation];
   const bounds = useMemo(
     () => measureOrbVerticalBounds(viewport.w, viewport.h),
-    [viewport.w, viewport.h]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [viewport.w, viewport.h, viewport.vvHeight, viewport.vvOffsetTop],
   );
+  const keyboardOpen = bounds.keyboardOpen;
 
   const restX =
     savedPos.side === "left"
       ? EDGE_MARGIN_PX
       : Math.max(EDGE_MARGIN_PX, viewport.w - diameter - EDGE_MARGIN_PX);
-  const restY = yFromFraction(savedPos.yFraction, diameter, bounds);
+  // Snap directly above the on-screen keyboard when keyboard is open.
+  const restY = keyboardOpen
+    ? Math.max(bounds.minTop, bounds.maxBottom - diameter)
+    : yFromFraction(savedPos.yFraction, diameter, bounds);
 
-  const curX = dragCoords ? dragCoords.x : restX;
-  const curY = dragCoords ? dragCoords.y : restY;
+  const resolvedRest = useMemo(
+    () =>
+      dragCoords
+        ? { x: dragCoords.x, y: dragCoords.y, effectiveSide: savedPos.side }
+        : resolveNonOverlappingCoords(restX, restY, diameter, bounds, viewport.w, blockingRects),
+    [dragCoords, restX, restY, diameter, bounds, viewport.w, blockingRects, savedPos.side],
+  );
+
+  const curX = resolvedRest.x;
+  const curY = resolvedRest.y;
+  const effectiveSide: OrbSide = resolvedRest.effectiveSide ?? savedPos.side;
 
   const clearLongPress = useCallback(() => {
     if (longPressTimerRef.current !== null) {
@@ -298,7 +525,7 @@ export default function Orb() {
     }
   }, []);
 
-  // Idle tuck timer (3s when idle and not listening/thinking/focused/hovered/dragging/ringOpen).
+  // Idle tuck timer (3s when idle and not listening/thinking/focused/hovered/dragging/ringOpen/typingOpen).
   useEffect(() => {
     if (idleTimerRef.current !== null) {
       window.clearTimeout(idleTimerRef.current);
@@ -308,6 +535,8 @@ export default function Orb() {
       dragging ||
       ringOpen ||
       activeSheet !== null ||
+      typingOpen ||
+      keyboardOpen ||
       focused ||
       hovered ||
       voiceState.listening ||
@@ -329,6 +558,8 @@ export default function Orb() {
     dragging,
     ringOpen,
     activeSheet,
+    typingOpen,
+    keyboardOpen,
     focused,
     hovered,
     voiceState.listening,
@@ -394,7 +625,7 @@ export default function Orb() {
       case "this_screen":
         window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "this_screen" } }));
         setActiveSheet("this_screen");
-        window.dispatchEvent(new CustomEvent("panga-orb-context-open", { detail: { side: savedPos.side } }));
+        window.dispatchEvent(new CustomEvent("panga-orb-context-open", { detail: { side: effectiveSide } }));
         break;
       case "voice": {
         setActiveSheet(null);
@@ -403,7 +634,7 @@ export default function Orb() {
           showToast("Open a text box (Thought, Note, or Task) to start dictating.", "info");
         } else {
           window.dispatchEvent(
-            new CustomEvent("panga-voice-toggle", { detail: { target: targetEl ?? undefined } })
+            new CustomEvent("panga-voice-toggle", { detail: { target: targetEl ?? undefined } }),
           );
         }
         break;
@@ -411,6 +642,12 @@ export default function Orb() {
       case "paste":
         setActiveSheet(null);
         void pasteWithFeedback();
+        break;
+      case "customize":
+        setActiveSheet(null);
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "customize" } }));
+        if (routerNavRef.current) routerNavRef.current("/customize");
+        else window.location.assign("/customize");
         break;
       case "settings":
         setActiveSheet(null);
@@ -464,7 +701,7 @@ export default function Orb() {
 
     const rawX = Math.min(
       Math.max(EDGE_MARGIN_PX, state.originX + dx),
-      Math.max(EDGE_MARGIN_PX, viewport.w - diameter - EDGE_MARGIN_PX)
+      Math.max(EDGE_MARGIN_PX, viewport.w - diameter - EDGE_MARGIN_PX),
     );
     const { y } = clampOrbY(state.originY + dy, diameter, bounds);
     setDragCoords({ x: rawX, y });
@@ -548,7 +785,7 @@ export default function Orb() {
 
   const tuckClass =
     tucked && !dragging
-      ? savedPos.side === "left"
+      ? effectiveSide === "left"
         ? " pg-orb-tucked-left"
         : " pg-orb-tucked-right"
       : "";
@@ -565,17 +802,81 @@ export default function Orb() {
   const ariaLabel = statusParts.length > 0 ? `Panga Orb (${statusParts.join(", ")})` : "Panga Orb";
 
   const activeCompose = composeTarget && composeTarget.el.isConnected ? composeTarget : null;
+  const showMicAbove =
+    !keyboardOpen &&
+    (voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose))));
+  const showTypingSurrounding =
+    !ringOpen && activeSheet === null && typingOpen && Boolean(activeCompose);
   const showComposeBar =
     !ringOpen &&
     activeSheet === null &&
-    (voiceState.listening || Boolean(activeCompose) || (voiceState.hasTarget && voiceState.available));
+    !showTypingSurrounding &&
+    (showMicAbove || Boolean(activeCompose));
+
   const composeBarTop =
     curY - bounds.minTop >= 48
       ? Math.max(8, curY - 44)
       : Math.min(bounds.maxBottom - 40, curY + diameter + 8);
 
+  // Compute circular surrounding positions for core ring (Mic when !keyboardOpen, Type, Save, Close)
+  const coreSurroundingItems = useMemo(() => {
+    if (!showTypingSurrounding || !activeCompose) return [];
+    const items: Array<{ id: "mic" | "type" | "save" | "close"; label: string; aria: string }> = [];
+    if (!keyboardOpen && (voiceState.listening || voiceState.available)) {
+      items.push({
+        id: "mic",
+        label: voiceState.listening ? "Stop" : "Mic",
+        aria: voiceState.listening ? "Stop voice dictation" : "Dictate into active field",
+      });
+    }
+    items.push(
+      { id: "type", label: "Type", aria: `Open keyboard for ${activeCompose.label}` },
+      { id: "save", label: "Save", aria: `Save ${activeCompose.label}` },
+      { id: "close", label: "Close", aria: "Close typing assistant" },
+    );
+    const orbCenterX = curX + diameter / 2;
+    const orbCenterY = curY + diameter / 2;
+    const positions = computeRingArcPositions({
+      count: items.length,
+      side: effectiveSide,
+      orbCenterX,
+      orbCenterY,
+      orbDiameter: diameter,
+      viewportW: viewport.w,
+      viewportH: Math.min(viewport.h, bounds.maxBottom + 16),
+      buttonSize: 48,
+    });
+    return items.map((item, i) => ({
+      ...item,
+      pos: positions[i] ?? { left: Math.max(8, curX - 56), top: curY },
+    }));
+  }, [
+    showTypingSurrounding,
+    activeCompose,
+    keyboardOpen,
+    voiceState.listening,
+    voiceState.available,
+    curX,
+    curY,
+    diameter,
+    effectiveSide,
+    viewport.w,
+    viewport.h,
+    bounds.maxBottom,
+  ]);
+
+  // Typing assistant extra tools strip placed clear above or opposite side of Orb, within viewport & keyboard bounds
+  const preventFocusLoss = (e: { preventDefault(): void }) => e.preventDefault();
+  const typingToolsDockTop = Math.max(
+    bounds.minTop,
+    Math.min(
+      bounds.maxBottom - 46,
+      curY - bounds.minTop >= 92 ? curY - 46 : Math.min(bounds.maxBottom - 46, curY + diameter + 10),
+    ),
+  );
+
   const orbNode = (
-    <div className="pg-orb-layer" data-testid="panga-orb-layer" data-side={savedPos.side} data-orb-ui>
+    <div className="pg-orb-layer" data-testid="panga-orb-layer" data-side={effectiveSide} data-orb-ui>
       {inRouter && (
         <OrbRouterNavListener
           onRegister={(fn) => {
@@ -590,8 +891,8 @@ export default function Orb() {
           className="pg-orb-copy-pill clickable"
           style={{ left: selectionCopy.x, top: selectionCopy.y }}
           aria-label="Copy selected text"
-          onMouseDown={(e) => e.preventDefault()}
-          onTouchStart={(e) => e.preventDefault()}
+          onMouseDown={preventFocusLoss}
+          onTouchStart={preventFocusLoss}
           onClick={async () => {
             await copyToClipboard(selectionCopy.text);
             void addClip(selectionCopy.text);
@@ -612,12 +913,12 @@ export default function Orb() {
           aria-label="Remote compose tools"
           style={{
             top: composeBarTop,
-            ...(savedPos.side === "left"
+            ...(effectiveSide === "left"
               ? { left: EDGE_MARGIN_PX }
               : { right: EDGE_MARGIN_PX }),
           }}
         >
-          {(voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose)))) && (
+          {showMicAbove && (
             <button
               type="button"
               data-voice-ui
@@ -625,13 +926,13 @@ export default function Orb() {
               className={`pg-orb-voice-pill clickable${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`}
               aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
               aria-pressed={voiceState.listening}
-              onMouseDown={(e) => e.preventDefault()}
-              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={preventFocusLoss}
+              onPointerDown={preventFocusLoss}
               onClick={() =>
                 window.dispatchEvent(
                   new CustomEvent("panga-voice-toggle", {
                     detail: { target: activeCompose?.el ?? undefined },
-                  })
+                  }),
                 )
               }
             >
@@ -650,7 +951,9 @@ export default function Orb() {
               data-voice-ui
               className="pg-orb-type-pill clickable"
               aria-label={`Open keyboard for ${activeCompose.label}`}
-              onClick={() => focusComposerSync(activeCompose.el, { caretToEnd: true })}
+              onMouseDown={preventFocusLoss}
+              onPointerDown={preventFocusLoss}
+              onClick={() => focusComposerSync(activeCompose.el)}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                 <rect x="2" y="5" width="20" height="14" rx="2" />
@@ -658,6 +961,93 @@ export default function Orb() {
               </svg>
               <span>Type</span>
             </button>
+          )}
+        </div>
+      )}
+
+      {showTypingSurrounding && (
+        <div
+          className="pg-orb-typing-assistant"
+          data-orb-ui
+          data-voice-ui
+          role="toolbar"
+          aria-label="Orb typing assistant"
+        >
+          <div data-orb-ui data-voice-ui role="group" aria-label="Remote compose tools">
+            {coreSurroundingItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                data-orb-ui
+                data-voice-ui
+                className={`pg-orb-surrounding-btn clickable${
+                  item.id === "type"
+                    ? " pg-orb-type-pill"
+                    : item.id === "mic"
+                      ? ` pg-orb-voice-pill${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`
+                      : item.id === "save"
+                        ? " pg-orb-surrounding-save"
+                        : " pg-orb-surrounding-close"
+                }`}
+                style={{ left: item.pos.left, top: item.pos.top }}
+                aria-label={item.aria}
+                aria-pressed={item.id === "mic" ? voiceState.listening : undefined}
+                onMouseDown={preventFocusLoss}
+                onPointerDown={preventFocusLoss}
+                onClick={() => {
+                  if (item.id === "mic") {
+                    window.dispatchEvent(
+                      new CustomEvent("panga-voice-toggle", {
+                        detail: { target: activeCompose?.el ?? undefined },
+                      }),
+                    );
+                  } else if (item.id === "type") {
+                    focusComposerSync(activeCompose?.el);
+                  } else if (item.id === "save") {
+                    applyComposeAction("save");
+                  } else if (item.id === "close") {
+                    applyComposeAction("close");
+                  }
+                }}
+              >
+                <span>{item.label}</span>
+              </button>
+            ))}
+          </div>
+
+          {prefs.typingAssistantItems.length > 0 && (
+            <div
+              className="pg-orb-typing-strip"
+              data-orb-ui
+              data-voice-ui
+              style={{
+                top: typingToolsDockTop,
+                ...(effectiveSide === "left"
+                  ? { left: Math.min(viewport.w - 200, curX + diameter + 12) }
+                  : { right: Math.min(viewport.w - 200, viewport.w - curX + 12) }),
+                maxWidth: Math.max(160, viewport.w - diameter - 32),
+              }}
+            >
+              {prefs.typingAssistantItems.map((toolId) => {
+                const def = TYPING_ITEM_DEFS[toolId];
+                return (
+                  <button
+                    key={toolId}
+                    type="button"
+                    data-orb-ui
+                    data-voice-ui
+                    className="pg-orb-tool-pill clickable"
+                    aria-label={def.ariaLabel}
+                    title={def.label}
+                    onMouseDown={preventFocusLoss}
+                    onPointerDown={preventFocusLoss}
+                    onClick={() => applyComposeAction(toolId)}
+                  >
+                    {def.shortLabel}
+                  </button>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
@@ -673,7 +1063,7 @@ export default function Orb() {
           left: curX,
           top: curY,
         }}
-        data-side={savedPos.side}
+        data-side={effectiveSide}
         data-size={prefs.size}
         data-tucked={tucked ? "true" : "false"}
         aria-label={ariaLabel}
@@ -731,7 +1121,7 @@ export default function Orb() {
         )}
       </button>
 
-      {!prefs.firstRunHintDismissed && !ringOpen && activeSheet === null && !dragging && !showComposeBar && (
+      {!prefs.firstRunHintDismissed && !ringOpen && activeSheet === null && !dragging && !showComposeBar && !showTypingSurrounding && (
         <div
           className="pg-orb-hint"
           role="region"
@@ -741,7 +1131,7 @@ export default function Orb() {
               curY - bounds.minTop >= 60
                 ? curY - 56
                 : Math.min(bounds.maxBottom - 44, curY + diameter + 8),
-            ...(savedPos.side === "left"
+            ...(effectiveSide === "left"
               ? { left: EDGE_MARGIN_PX }
               : { right: EDGE_MARGIN_PX }),
           }}
@@ -760,7 +1150,7 @@ export default function Orb() {
 
       <OrbRemoteRing
         open={ringOpen}
-        side={savedPos.side}
+        side={effectiveSide}
         orbX={curX}
         orbY={curY}
         orbDiameter={diameter}
@@ -775,7 +1165,7 @@ export default function Orb() {
 
       <OrbQuickLinksSheet
         open={activeSheet === "quick_links"}
-        side={savedPos.side}
+        side={effectiveSide}
         onClose={() => setActiveSheet(null)}
         onBack={() => {
           setActiveSheet(null);
@@ -785,7 +1175,7 @@ export default function Orb() {
 
       <OrbGoToSheet
         open={activeSheet === "go_to"}
-        side={savedPos.side}
+        side={effectiveSide}
         onClose={() => setActiveSheet(null)}
         onBack={() => {
           setActiveSheet(null);
@@ -795,7 +1185,7 @@ export default function Orb() {
 
       <OrbContextSheet
         open={activeSheet === "this_screen"}
-        side={savedPos.side}
+        side={effectiveSide}
         onClose={() => setActiveSheet(null)}
         onBack={() => {
           setActiveSheet(null);
@@ -806,6 +1196,28 @@ export default function Orb() {
           window.dispatchEvent(new Event("panga-open-assistant"));
         }}
         onOpenGoTo={() => setActiveSheet("go_to")}
+      />
+
+      <ResourceLinkPickerModal
+        open={Boolean(globalLinkReq)}
+        initialLabel={globalLinkReq?.selectedText ?? ""}
+        onClose={() => setGlobalLinkReq(null)}
+        onInsert={(tokenText) => {
+          if (!globalLinkReq) return;
+          const { el, start, end } = globalLinkReq;
+          const curVal = el.value;
+          const before = curVal.slice(0, start);
+          const after = curVal.slice(end);
+          const padBefore = before && !/[\s(\n]$/.test(before) ? " " : "";
+          const padAfter = after && !/^[\s.,;:!?\n)]/.test(after) ? " " : "";
+          const insertion = `${padBefore}${tokenText}${padAfter}`;
+          const nextValue = `${before}${insertion}${after}`;
+          const nextCaret = before.length + insertion.length;
+          setGlobalLinkReq(null);
+          if (el.isConnected) {
+            setElementValueAndCaret(el, nextValue, nextCaret, nextCaret);
+          }
+        }}
       />
     </div>
   );

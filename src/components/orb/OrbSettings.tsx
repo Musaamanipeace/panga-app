@@ -120,7 +120,7 @@ export default function OrbSettings() {
           </p>
         </div>
 
-        <div>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           <button
             type="button"
             className="btn-secondary btn-small clickable"
@@ -131,6 +131,9 @@ export default function OrbSettings() {
           >
             Reset position
           </button>
+          <a href="/customize" className="btn-primary btn-small clickable" style={{ textDecoration: "none" }}>
+            Open Customize Orb screen
+          </a>
         </div>
 
         <div style={{ borderTop: "1px solid var(--color-border)", paddingTop: 14 }}>

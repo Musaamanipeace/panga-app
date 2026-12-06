@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useInRouterContext, useLocation } from "react-router-dom";
+import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
 import { HOME_TABS } from "../../shortcuts";
 import type { OrbSide } from "./orbPrefs";
 import {
@@ -7,6 +7,12 @@ import {
   OVERLAY_STATE_EVENT,
   type OverlayState,
 } from "./orbCompose";
+import {
+  scanClosableOverlays,
+  scanExpandables,
+  type MappedClosable,
+  type MappedExpandable,
+} from "./orbScreenMap";
 
 interface Props {
   open: boolean;
@@ -33,13 +39,22 @@ function resolveHomeTab(pathname: string, search: string): string | null {
 
 function RouterLocationReader({
   onChange,
+  navRef,
 }: {
   onChange: (loc: { pathname: string; search: string }) => void;
+  navRef: React.MutableRefObject<((route: string) => void) | null>;
 }) {
   const loc = useLocation();
+  const navigate = useNavigate();
   useEffect(() => {
     onChange({ pathname: loc.pathname, search: loc.search });
   }, [loc.pathname, loc.search, onChange]);
+  useEffect(() => {
+    navRef.current = (route: string) => navigate(route);
+    return () => {
+      navRef.current = null;
+    };
+  }, [navigate, navRef]);
   return null;
 }
 
@@ -65,19 +80,30 @@ export default function OrbContextSheet({
     search: typeof window !== "undefined" ? window.location.search : "",
   }));
   const [overlays, setOverlays] = useState<OverlayState>(() => getEffectiveOverlayState());
+  const [expandables, setExpandables] = useState<MappedExpandable[]>([]);
+  const [closables, setClosables] = useState<MappedClosable[]>([]);
+  const navRef = useRef<((route: string) => void) | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
   const skipRestoreFocusRef = useRef(false);
 
+  const refreshScreenMap = () => {
+    setExpandables(scanExpandables());
+    setClosables(scanClosableOverlays());
+  };
+
   useEffect(() => {
-    const sync = () => setOverlays(getEffectiveOverlayState());
+    const sync = () => {
+      setOverlays(getEffectiveOverlayState());
+      if (open) refreshScreenMap();
+    };
     window.addEventListener(OVERLAY_STATE_EVENT, sync);
     window.addEventListener("panga-thought-editor-state", sync);
     return () => {
       window.removeEventListener(OVERLAY_STATE_EVENT, sync);
       window.removeEventListener("panga-thought-editor-state", sync);
     };
-  }, []);
+  }, [open]);
 
   useEffect(() => {
     if (!open) {
@@ -95,6 +121,7 @@ export default function OrbContextSheet({
       setRouteLoc({ pathname: window.location.pathname, search: window.location.search });
     }
     setOverlays(getEffectiveOverlayState());
+    refreshScreenMap();
     const focusTimer = window.setTimeout(() => {
       sheetRef.current?.focus();
     }, 0);
@@ -127,6 +154,14 @@ export default function OrbContextSheet({
   }, [open, inRouter, onClose]);
 
   if (!open) return null;
+
+  function navigateTo(route: string) {
+    if (navRef.current) {
+      navRef.current(route);
+    } else {
+      window.location.assign(route);
+    }
+  }
 
   const activeOverlays = getEffectiveOverlayState();
   const isThoughtEditor = activeOverlays.thoughtEditor || overlays.thoughtEditor;
@@ -178,7 +213,7 @@ export default function OrbContextSheet({
       {
         id: "write_thought",
         label: "Write thought",
-        sublabel: "Scroll to the thought box to type or dictate",
+        sublabel: "Focus the thought box to type or dictate",
         run: () => dispatchDomainAction("thought_train", "write_thought"),
       },
       {
@@ -252,7 +287,8 @@ export default function OrbContextSheet({
     ];
   } else if (routeLoc.pathname === "/apps") {
     const rawApp = new URLSearchParams(routeLoc.search).get("app");
-    const appTab = rawApp === "sus" || rawApp === "vocabulary" ? rawApp : "greengo";
+    const appTab =
+      rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" ? rawApp : "greengo";
     if (appTab === "sus") {
       screenLabel = "Sus-app actions";
       actions = [
@@ -261,6 +297,12 @@ export default function OrbContextSheet({
           label: "New Sus-app case",
           sublabel: "Open a new suspiciousness check",
           run: () => dispatchDomainAction("panga_apps", "new_sus"),
+        },
+        {
+          id: "analyze_sus",
+          label: "Score & suggest with AI",
+          sublabel: "Evaluate arguments for the open case",
+          run: () => dispatchDomainAction("panga_apps", "analyze_sus"),
         },
         {
           id: "switch_greengo",
@@ -274,10 +316,28 @@ export default function OrbContextSheet({
           sublabel: "Switch to daily vocabulary & offline dictionary",
           run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
         },
+        {
+          id: "switch_offended",
+          label: "Open Offended",
+          sublabel: "Log people who offended you & what happened",
+          run: () => dispatchDomainAction("panga_apps", "switch_offended"),
+        },
       ];
     } else if (appTab === "vocabulary") {
       screenLabel = "Vocabulary & Dictionary actions";
       actions = [
+        {
+          id: "new_vocab",
+          label: "Add vocabulary word",
+          sublabel: "Focus the new word input",
+          run: () => dispatchDomainAction("panga_apps", "new_vocab"),
+        },
+        {
+          id: "focus_dict_search",
+          label: "Search dictionary",
+          sublabel: "Look up a word, slang, or acronym",
+          run: () => dispatchDomainAction("panga_apps", "focus_dict_search"),
+        },
         {
           id: "switch_greengo",
           label: "Open Greengo",
@@ -289,6 +349,52 @@ export default function OrbContextSheet({
           label: "Open Sus-app",
           sublabel: "Switch to Sus-app red-flag checks",
           run: () => dispatchDomainAction("panga_apps", "switch_sus"),
+        },
+        {
+          id: "switch_offended",
+          label: "Open Offended",
+          sublabel: "Log people who offended you & what happened",
+          run: () => dispatchDomainAction("panga_apps", "switch_offended"),
+        },
+      ];
+    } else if (appTab === "offended") {
+      screenLabel = "Offended actions";
+      actions = [
+        {
+          id: "new_offended",
+          label: "Log someone who offended you",
+          sublabel: "Record who did it and what happened",
+          run: () => dispatchDomainAction("panga_apps", "new_offended"),
+        },
+        {
+          id: "filter_unresolved",
+          label: "Show unresolved",
+          sublabel: "Filter to offenses not yet addressed or let go",
+          run: () => dispatchDomainAction("panga_apps", "filter_unresolved"),
+        },
+        {
+          id: "filter_all",
+          label: "Show all entries",
+          sublabel: "View every recorded offense",
+          run: () => dispatchDomainAction("panga_apps", "filter_all"),
+        },
+        {
+          id: "switch_greengo",
+          label: "Open Greengo",
+          sublabel: "Switch to Greengo decisions",
+          run: () => dispatchDomainAction("panga_apps", "switch_greengo"),
+        },
+        {
+          id: "switch_sus",
+          label: "Open Sus-app",
+          sublabel: "Switch to Sus-app red-flag checks",
+          run: () => dispatchDomainAction("panga_apps", "switch_sus"),
+        },
+        {
+          id: "switch_vocabulary",
+          label: "Open Vocabulary & Dictionary",
+          sublabel: "Switch to daily vocabulary & offline dictionary",
+          run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
         },
       ];
     } else {
@@ -301,6 +407,24 @@ export default function OrbContextSheet({
           run: () => dispatchDomainAction("panga_apps", "new_greengo"),
         },
         {
+          id: "add_option",
+          label: "Add option card",
+          sublabel: "Focus the option title input for this problem",
+          run: () => dispatchDomainAction("panga_apps", "add_option"),
+        },
+        {
+          id: "analyze_greengo",
+          label: "Ask AI: Green or Red",
+          sublabel: "Evaluate options and update verdict",
+          run: () => dispatchDomainAction("panga_apps", "analyze_greengo"),
+        },
+        {
+          id: "share_greengo",
+          label: "Share & vote",
+          sublabel: "Copy summary or inspect sharing status",
+          run: () => dispatchDomainAction("panga_apps", "share_greengo"),
+        },
+        {
           id: "switch_sus",
           label: "Open Sus-app",
           sublabel: "Switch to Sus-app red-flag checks",
@@ -312,8 +436,42 @@ export default function OrbContextSheet({
           sublabel: "Switch to daily vocabulary & offline dictionary",
           run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
         },
+        {
+          id: "switch_offended",
+          label: "Open Offended",
+          sublabel: "Log people who offended you & what happened",
+          run: () => dispatchDomainAction("panga_apps", "switch_offended"),
+        },
       ];
     }
+  } else if (routeLoc.pathname === "/customize") {
+    screenLabel = "Customize Orb";
+    actions = [
+      {
+        id: "reset_ring",
+        label: "Reset ring defaults",
+        sublabel: "Restore Page 1 & Page 2 Orb ring tools",
+        run: () => dispatchDomainAction("customize", "reset_ring"),
+      },
+      {
+        id: "reset_typing",
+        label: "Reset typing assistant tools",
+        sublabel: "Restore default circular typing assistant controls",
+        run: () => dispatchDomainAction("customize", "reset_typing"),
+      },
+      {
+        id: "reset_position",
+        label: "Reset Orb position",
+        sublabel: "Snap the floating Orb back to default corner",
+        run: () => dispatchDomainAction("customize", "reset_position"),
+      },
+      {
+        id: "close",
+        label: "Close Customize Orb",
+        sublabel: "Return to the previous screen",
+        run: () => dispatchDomainAction("customize", "close"),
+      },
+    ];
   } else if (routeLoc.pathname === "/settings") {
     screenLabel = "Settings";
     actions = [
@@ -330,6 +488,12 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("settings", "jump_orb"),
       },
       {
+        id: "open_customize",
+        label: "Open Customize Orb",
+        sublabel: "Arrange ring slots and circular typing buttons",
+        run: () => navigateTo("/customize"),
+      },
+      {
         id: "jump_drive",
         label: "Jump to Drive sync",
         sublabel: "JSON backup & Google Drive sync",
@@ -340,12 +504,6 @@ export default function OrbContextSheet({
         label: "Jump to Voice & Speech",
         sublabel: "Offline Whisper & voice recognition",
         run: () => dispatchDomainAction("settings", "jump_voice"),
-      },
-      {
-        id: "restore_templates",
-        label: "Restore starter templates",
-        sublabel: "Restore deleted default workspaces",
-        run: () => dispatchDomainAction("settings", "restore_templates"),
       },
     ];
   } else if (currentTab === "Notes") {
@@ -611,7 +769,7 @@ export default function OrbContextSheet({
       aria-label="This screen actions"
       onClick={onClose}
     >
-      {inRouter && <RouterLocationReader onChange={setRouteLoc} />}
+      {inRouter && <RouterLocationReader onChange={setRouteLoc} navRef={navRef} />}
       <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
           {onBack && (
@@ -671,7 +829,61 @@ export default function OrbContextSheet({
               </button>
             </div>
           )}
+
+          {expandables.length > 0 && (
+            <div className="pg-orb-sheet-section">
+              <strong className="pg-orb-sheet-section-title">Expand / collapse on screen</strong>
+              <ul className="pg-orb-sheet-list">
+                {expandables.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="pg-orb-sheet-row clickable"
+                      aria-pressed={item.expanded}
+                      onClick={() => {
+                        item.toggle();
+                        window.setTimeout(refreshScreenMap, 0);
+                      }}
+                    >
+                      <span className="pg-orb-sheet-row-title">{item.label}</span>
+                      <span className="pg-orb-sheet-row-sub">
+                        {item.expanded ? "Expanded · tap to collapse" : "Collapsed · tap to expand"}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {closables.length > 0 && (
+            <div className="pg-orb-sheet-section">
+              <strong className="pg-orb-sheet-section-title">Close open popups &amp; panels</strong>
+              <ul className="pg-orb-sheet-list">
+                {closables.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      type="button"
+                      className="pg-orb-sheet-row clickable"
+                      onClick={() => {
+                        item.close();
+                        window.setTimeout(refreshScreenMap, 0);
+                      }}
+                    >
+                      <span className="pg-orb-sheet-row-title">Close {item.label}</span>
+                      <span className="pg-orb-sheet-row-sub">Dismiss</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
+        <footer className="pg-orb-sheet-footer">
+          <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+            Close
+          </button>
+        </footer>
       </div>
     </div>
   );

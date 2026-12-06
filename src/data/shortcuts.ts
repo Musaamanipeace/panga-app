@@ -14,11 +14,13 @@ import { listLinkFolders } from "./linkFolders";
 import { listAllLinks } from "./links";
 import { listReminderFolders } from "./reminderFolders";
 import { formatReminderSummaryWhen, listReminders } from "./reminders";
+import { DEFAULT_WORKSPACE_ID } from "./workspaceState";
 
 export const QUICK_SHORTCUTS_KEY = "quickShortcuts";
 
 export type ShortcutTargetKind =
   | "app"
+  | "workspace"
   | "url"
   | "link"
   | "taskList"
@@ -50,6 +52,34 @@ export const DEFAULT_PANGA_APPS_SHORTCUT: QuickShortcut = {
   readonly: true,
   createdAt: 0,
 };
+
+export const DEFAULT_GLOBAL_WORKSPACE_SHORTCUT: QuickShortcut = {
+  id: "default:global-workspace",
+  kind: "workspace",
+  name: "Global workspace",
+  targetId: DEFAULT_WORKSPACE_ID,
+  route: "/home",
+  readonly: true,
+  createdAt: 0,
+};
+
+export const DEFAULT_CLIPBOARD_SHORTCUT: QuickShortcut = {
+  id: "default:clipboard",
+  kind: "tab",
+  name: "Clipboard",
+  targetId: "tab:Clipboard",
+  route: "/home?tab=Clipboard",
+  readonly: true,
+  createdAt: 0,
+};
+
+export const DEFAULT_QUICK_SHORTCUTS: readonly QuickShortcut[] = [
+  DEFAULT_PANGA_APPS_SHORTCUT,
+  DEFAULT_GLOBAL_WORKSPACE_SHORTCUT,
+  DEFAULT_CLIPBOARD_SHORTCUT,
+];
+
+const DEFAULT_SHORTCUT_IDS = new Set(DEFAULT_QUICK_SHORTCUTS.map((s) => s.id));
 
 export interface ShortcutTargetOption {
   kind: ShortcutTargetKind;
@@ -138,6 +168,8 @@ function autoShortcutName(input: { kind: ShortcutTargetKind; name?: string; url?
       return "Link";
     case "app":
       return "Panga apps";
+    case "workspace":
+      return "Global workspace";
     case "tab":
       return "Section";
   }
@@ -151,15 +183,15 @@ export async function listShortcuts(): Promise<QuickShortcut[]> {
           item &&
           typeof item.id === "string" &&
           typeof item.name === "string" &&
-          item.id !== DEFAULT_PANGA_APPS_SHORTCUT.id &&
+          !DEFAULT_SHORTCUT_IDS.has(item.id) &&
           !item.readonly
       )
     : [];
-  return [DEFAULT_PANGA_APPS_SHORTCUT, ...custom];
+  return [...DEFAULT_QUICK_SHORTCUTS, ...custom];
 }
 
 async function saveShortcuts(items: QuickShortcut[]): Promise<void> {
-  const persistable = items.filter((s) => !s.readonly && s.id !== DEFAULT_PANGA_APPS_SHORTCUT.id);
+  const persistable = items.filter((s) => !s.readonly && !DEFAULT_SHORTCUT_IDS.has(s.id));
   await setSetting(QUICK_SHORTCUTS_KEY, persistable);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("panga-shortcuts-updated"));
@@ -218,7 +250,7 @@ export async function addUrlShortcut(rawText: string): Promise<{ shortcut: Quick
 }
 
 export async function removeShortcut(id: string): Promise<void> {
-  if (id === DEFAULT_PANGA_APPS_SHORTCUT.id) return;
+  if (DEFAULT_SHORTCUT_IDS.has(id)) return;
   const existing = await listShortcuts();
   const target = existing.find((s) => s.id === id);
   if (!target || target.readonly) return;

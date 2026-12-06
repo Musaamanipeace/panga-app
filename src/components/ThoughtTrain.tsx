@@ -98,17 +98,39 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     );
   }, [refreshWorkspaces]);
 
+  const submitRef = useRef<() => Promise<void>>(async () => {});
+
+  const openDraftLinkPicker = useCallback(() => {
+    const el = draftInputRef.current;
+    const curVal = el?.value ?? "";
+    const start = el?.selectionStart ?? curVal.length;
+    const end = el?.selectionEnd ?? start;
+    setInlineLinkSel({
+      start,
+      end,
+      selectedText: curVal.slice(start, end),
+    });
+    setInlineLinkPickerOpen(true);
+  }, []);
+
   useEffect(() => {
     setOverlayOpen("thoughtTrain", open);
     if (open) {
       void reload();
-      const focusTimer = window.setTimeout(() => {
+      const armTimer = window.setTimeout(() => {
         if (!editingState && draftInputRef.current) {
-          focusComposerSync(draftInputRef.current, { label: "Thought" });
+          publishComposeTarget(draftInputRef.current, "Thought", {
+            onAddLink: openDraftLinkPicker,
+            onSave: () => {
+              if (draftInputRef.current?.value.trim()) {
+                void submitRef.current();
+              }
+            },
+          });
         }
       }, 0);
       return () => {
-        window.clearTimeout(focusTimer);
+        window.clearTimeout(armTimer);
         setOverlayOpen("thoughtTrain", false);
       };
     }
@@ -117,7 +139,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     setExpandedCreate(false);
     setInlineLinkPickerOpen(false);
     return () => setOverlayOpen("thoughtTrain", false);
-  }, [open, reload]);
+  }, [open, reload, openDraftLinkPicker]);
 
   useEffect(() => {
     return () => {
@@ -206,7 +228,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   }, []);
 
   async function submit() {
-    const t = draft.trim();
+    const t = (draftInputRef.current?.value ?? draft).trim();
     if (!t) return;
     setLoading(true);
     try {
@@ -217,6 +239,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
       setLoading(false);
     }
   }
+  submitRef.current = submit;
 
   function openEditorAt(entry: GlobalThoughtEntry, caretOffset: number) {
     setEditingState({
@@ -392,12 +415,20 @@ export default function ThoughtTrain({ open, onClose }: Props) {
           <textarea
             ref={draftInputRef}
             value={draft}
-            onFocus={(e) => publishComposeTarget(e.currentTarget, "Thought")}
+            onFocus={(e) =>
+              publishComposeTarget(e.currentTarget, "Thought", {
+                onAddLink: openDraftLinkPicker,
+                onSave: () => {
+                  if (draftInputRef.current?.value.trim()) {
+                    void submitRef.current();
+                  }
+                },
+              })
+            }
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={onKeyDown}
             placeholder="What just crossed your mind?"
             rows={3}
-            autoFocus
             {...spellInput}
           />
           <div className="thought-input-actions">

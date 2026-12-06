@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { GreengoColor, GreengoMode, GreengoProblem } from "../../data/db";
 import {
   addGreengoCase,
@@ -12,6 +12,8 @@ import {
   removeGreengoOption,
   updateGreengoOption,
 } from "../../data/pangaApps";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { showToast } from "../ui";
 
 interface Props {
@@ -19,6 +21,9 @@ interface Props {
   selectedId: string | null;
   onSelectProblem: (id: string | null) => void;
   composeSignal?: number;
+  addOptionSignal?: number;
+  analyzeSignal?: number;
+  shareSignal?: number;
 }
 
 const MODE_LABELS: Record<GreengoMode, string> = {
@@ -39,7 +44,17 @@ function colorClass(c: GreengoColor): string {
   return "";
 }
 
-export default function GreengoPanel({ problems, selectedId, onSelectProblem, composeSignal }: Props) {
+export default function GreengoPanel({
+  problems,
+  selectedId,
+  onSelectProblem,
+  composeSignal,
+  addOptionSignal,
+  analyzeSignal,
+  shareSignal,
+}: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [creating, setCreating] = useState(problems.length === 0);
   const [statement, setStatement] = useState("");
   const [context, setContext] = useState("");
@@ -53,12 +68,30 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
   const [supportText, setSupportText] = useState("");
   const [denounceText, setDenounceText] = useState("");
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const optionTitleRef = useRef<HTMLInputElement>(null);
+  const statementRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (composeSignal && composeSignal > 0) {
       setCreating(true);
+      window.setTimeout(() => statementRef.current?.focus(), 0);
     }
   }, [composeSignal]);
+
+  useEffect(() => {
+    if (addOptionSignal && addOptionSignal > 0) {
+      setCreating(false);
+      window.setTimeout(() => {
+        focusComposerSync(optionTitleRef.current, { label: "Option title" });
+      }, 0);
+    }
+  }, [addOptionSignal]);
+
+  useEffect(() => {
+    if (shareSignal && shareSignal > 0) {
+      setShareModalOpen(true);
+    }
+  }, [shareSignal]);
 
   const selected = problems.find((p) => p.id === selectedId) ?? problems[0] ?? null;
   const activeOption =
@@ -146,6 +179,15 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
     }
   }
 
+  const analyzeRef = useRef(handleAnalyze);
+  analyzeRef.current = handleAnalyze;
+
+  useEffect(() => {
+    if (analyzeSignal && analyzeSignal > 0) {
+      void analyzeRef.current(activeOption?.id);
+    }
+  }, [analyzeSignal, activeOption?.id]);
+
   async function handleDeleteProblem(problem: GreengoProblem) {
     setBusy(true);
     try {
@@ -223,19 +265,24 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
             <form className="pg-card pa-form-stack" onSubmit={(e) => void handleCreateProblem(e)}>
               <h2 style={{ margin: 0, fontSize: 16 }}>New problem statement</h2>
               <input
+                ref={statementRef}
                 type="text"
                 value={statement}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Problem statement")}
                 onChange={(e) => setStatement(e.target.value)}
                 placeholder="What problem or choice are you evaluating?"
                 aria-label="Problem statement"
                 required
+                {...spellInput}
               />
               <textarea
                 rows={2}
                 value={context}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Problem context")}
                 onChange={(e) => setContext(e.target.value)}
                 placeholder="Optional constraints, budget, or context…"
                 aria-label="Problem context"
+                {...spellInput}
               />
               <div className="pa-form-row">
                 <label htmlFor="greengo-mode" style={{ fontSize: 13, fontWeight: 600 }}>
@@ -255,14 +302,23 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
                 <textarea
                   rows={2}
                   value={initialOptionsText}
+                  onFocus={(e) => publishComposeTarget(e.currentTarget, "Initial options")}
                   onChange={(e) => setInitialOptionsText(e.target.value)}
                   placeholder="Optional initial option cards (comma or line separated)…"
                   aria-label="Initial options"
+                  {...spellInput}
                 />
               )}
               <div className="pa-form-row">
                 <button type="submit" className="btn-primary btn-small clickable" disabled={busy || !statement.trim()}>
                   Create problem
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => setCreating(false)}
+                >
+                  Close
                 </button>
               </div>
             </form>
@@ -379,18 +435,23 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
 
                 <form className="pa-form-row" onSubmit={(e) => void handleAddOption(e)}>
                   <input
+                    ref={optionTitleRef}
                     type="text"
                     value={newOptionTitle}
+                    onFocus={(e) => publishComposeTarget(e.currentTarget, "Option title")}
                     onChange={(e) => setNewOptionTitle(e.target.value)}
                     placeholder="Add option card title…"
                     aria-label="New option title"
+                    {...spellInput}
                   />
                   <input
                     type="text"
                     value={newOptionSummary}
+                    onFocus={(e) => publishComposeTarget(e.currentTarget, "Option summary")}
                     onChange={(e) => setNewOptionSummary(e.target.value)}
                     placeholder="Short summary (optional)"
                     aria-label="New option summary"
+                    {...spellInput}
                   />
                   <button
                     type="submit"
@@ -466,6 +527,7 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
                         <input
                           type="text"
                           value={supportText}
+                          onFocus={(e) => publishComposeTarget(e.currentTarget, "Supporting case")}
                           onChange={(e) => setSupportText(e.target.value)}
                           placeholder="Add case supporting this option…"
                           aria-label="Supporting case text"
@@ -475,6 +537,7 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
                               void handleAddCase("support");
                             }
                           }}
+                          {...spellInput}
                         />
                         <button
                           type="button"
@@ -510,6 +573,7 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
                         <input
                           type="text"
                           value={denounceText}
+                          onFocus={(e) => publishComposeTarget(e.currentTarget, "Denouncing case")}
                           onChange={(e) => setDenounceText(e.target.value)}
                           placeholder="Add case denouncing this option…"
                           aria-label="Denouncing case text"
@@ -519,6 +583,7 @@ export default function GreengoPanel({ problems, selectedId, onSelectProblem, co
                               void handleAddCase("denounce");
                             }
                           }}
+                          {...spellInput}
                         />
                         <button
                           type="button"

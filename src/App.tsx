@@ -4,6 +4,7 @@ import Landing from "./pages/Landing";
 import PangaHome from "./pages/PangaHome";
 import PangaApps from "./pages/PangaApps";
 import Settings from "./pages/Settings";
+import OrbCustomize from "./pages/OrbCustomize";
 import AppShell from "./components/AppShell";
 import VoiceProvider from "./voice/VoiceProvider";
 import { warmupVoiceModel } from "./voice/warmup";
@@ -57,6 +58,7 @@ function App() {
           >
             <Route path="/home" element={<PangaHome />} />
             <Route path="/apps" element={<PangaApps />} />
+            <Route path="/customize" element={<OrbCustomize />} />
             <Route path="/settings" element={<Settings />} />
           </Route>
           <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />

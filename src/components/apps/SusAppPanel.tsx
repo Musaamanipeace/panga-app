@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { SusCase, SusScoreBand, SusSubjectType } from "../../data/db";
 import {
   addSusArgument,
@@ -10,6 +10,8 @@ import {
   removeSusArgument,
   susScoreBandLabel,
 } from "../../data/pangaApps";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { publishComposeTarget } from "../orb/orbCompose";
 import { showToast } from "../ui";
 
 interface Props {
@@ -17,6 +19,7 @@ interface Props {
   selectedId: string | null;
   onSelectCase: (id: string | null) => void;
   composeSignal?: number;
+  analyzeSignal?: number;
 }
 
 const SUBJECT_TYPE_LABELS: Record<SusSubjectType, string> = {
@@ -31,7 +34,15 @@ function bandClass(band: SusScoreBand | null): string {
   return "";
 }
 
-export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSignal }: Props) {
+export default function SusAppPanel({
+  cases,
+  selectedId,
+  onSelectCase,
+  composeSignal,
+  analyzeSignal,
+}: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [creating, setCreating] = useState(cases.length === 0);
   const [subject, setSubject] = useState("");
   const [subjectType, setSubjectType] = useState<SusSubjectType>("situation");
@@ -40,10 +51,12 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
 
   const [susArgText, setSusArgText] = useState("");
   const [notSusArgText, setNotSusArgText] = useState("");
+  const subjectInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (composeSignal && composeSignal > 0) {
       setCreating(true);
+      window.setTimeout(() => subjectInputRef.current?.focus(), 0);
     }
   }, [composeSignal]);
 
@@ -95,6 +108,15 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
       setBusy(false);
     }
   }
+
+  const analyzeRef = useRef(handleAnalyze);
+  analyzeRef.current = handleAnalyze;
+
+  useEffect(() => {
+    if (analyzeSignal && analyzeSignal > 0) {
+      void analyzeRef.current();
+    }
+  }, [analyzeSignal]);
 
   async function handleDeleteCase(item: SusCase) {
     setBusy(true);
@@ -158,12 +180,15 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
               <h2 style={{ margin: 0, fontSize: 16 }}>Present a sus case</h2>
               <div className="pa-form-row">
                 <input
+                  ref={subjectInputRef}
                   type="text"
                   value={subject}
+                  onFocus={(e) => publishComposeTarget(e.currentTarget, "Sus subject")}
                   onChange={(e) => setSubject(e.target.value)}
                   placeholder="Who or what seems sus?"
                   aria-label="Subject name"
                   required
+                  {...spellInput}
                 />
                 <select
                   aria-label="Subject type"
@@ -178,10 +203,12 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
               <textarea
                 rows={2}
                 value={claim}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Sus claim")}
                 onChange={(e) => setClaim(e.target.value)}
                 placeholder="State the case: why might this be sus?"
                 aria-label="Sus claim"
                 required
+                {...spellInput}
               />
               <div className="pa-form-row">
                 <button
@@ -190,6 +217,13 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
                   disabled={busy || !subject.trim() || !claim.trim()}
                 >
                   Create case
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => setCreating(false)}
+                >
+                  Close
                 </button>
               </div>
             </form>
@@ -283,6 +317,7 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
                     <input
                       type="text"
                       value={susArgText}
+                      onFocus={(e) => publishComposeTarget(e.currentTarget, "Sus argument")}
                       onChange={(e) => setSusArgText(e.target.value)}
                       placeholder="Add red-flag evidence…"
                       aria-label="Supporting sus argument"
@@ -292,6 +327,7 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
                           void handleAddArgument("support");
                         }
                       }}
+                      {...spellInput}
                     />
                     <button
                       type="button"
@@ -327,6 +363,7 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
                     <input
                       type="text"
                       value={notSusArgText}
+                      onFocus={(e) => publishComposeTarget(e.currentTarget, "Not-sus argument")}
                       onChange={(e) => setNotSusArgText(e.target.value)}
                       placeholder="Add benign explanation…"
                       aria-label="Non-supporting argument"
@@ -336,6 +373,7 @@ export default function SusAppPanel({ cases, selectedId, onSelectCase, composeSi
                           void handleAddArgument("non_support");
                         }
                       }}
+                      {...spellInput}
                     />
                     <button
                       type="button"

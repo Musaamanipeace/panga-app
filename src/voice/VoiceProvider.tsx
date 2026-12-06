@@ -197,12 +197,12 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     const onFocusIn = (e: FocusEvent) => {
       const t = e.target as Element | null;
       if (isDictatable(t)) {
-        setTarget(t);
+        setTarget((prev) => (prev === t ? prev : t));
         setError(null);
         if (listeningRef.current) dictationTargetRef.current = t;
       } else if (!inVoiceUi(t)) {
         if (listeningRef.current) void stopDictation();
-        setTarget(null);
+        setTarget((prev) => (prev === null ? prev : null));
       }
     };
     let focusOutTimer: ReturnType<typeof setTimeout> | null = null;
@@ -214,7 +214,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
       focusOutTimer = setTimeout(() => {
         focusOutTimer = null;
         if (typeof document !== "undefined" && !listeningRef.current && !isDictatable(document.activeElement)) {
-          setTarget(null);
+          setTarget((prev) => (prev === null ? prev : null));
         }
       }, 150);
     };
@@ -235,7 +235,10 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("visibilitychange", onVisibility);
     // A field may already be focused when we mount (e.g. autoFocus).
-    if (isDictatable(document.activeElement)) setTarget(document.activeElement);
+    if (isDictatable(document.activeElement)) {
+      const active = document.activeElement;
+      setTarget((prev) => (prev === active ? prev : active));
+    }
     return () => {
       if (focusOutTimer) clearTimeout(focusOutTimer);
       document.removeEventListener("focusin", onFocusIn);
@@ -247,7 +250,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
 
   useEffect(() => () => void stopDictation(), [stopDictation]);
 
-  const rect = useAnchorRect(target);
+  const rect = useAnchorRect(orbHosted ? null : target);
 
   let label = "";
   if (error) label = error;

@@ -118,13 +118,14 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     const labels = [...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent);
     expect(labels).toEqual(["Chat", "Search", "Quick links", "Thought", "Go to", "This screen"]);
 
-    // Page 2 toggle via button -> Dictate, Paste, Settings
+    // Page 2 toggle via button -> Dictate, Paste, Customize, Settings
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>(".pg-orb-page-btn")!.click();
     });
     expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
       "Dictate",
       "Paste",
+      "Customize",
       "Settings",
     ]);
 

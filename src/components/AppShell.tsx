@@ -21,7 +21,6 @@ import { HOME_TABS, SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../sho
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
-import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { startReminderScheduler } from "../data/reminders";
 import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data/dailyInsights";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
@@ -67,15 +66,6 @@ export default function AppShell() {
     void captureAccountSettings().catch(() => {});
     void Promise.resolve(startReminderScheduler()).catch(() => {});
     startDailyInsightsScheduler();
-    void ensureDefaultWorkspaceTemplates()
-      .then(({ restored }) => {
-        if (cancelled) return;
-        if (restored.length > 0) {
-          notifyWorkspaceUpdated();
-          setWorkspaceEpoch((n) => n + 1);
-        }
-      })
-      .catch(() => {});
     const onSwitched = () => {
       if (!cancelled) setWorkspaceEpoch((n) => n + 1);
     };

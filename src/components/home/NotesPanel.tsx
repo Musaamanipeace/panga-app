@@ -250,9 +250,8 @@ export default function NotesPanel({
     return subscribeGoogleAuth(setDriveAuth);
   }, []);
 
-  const hasRefTokens = Boolean(draft?.body && draft.body.includes("[[ref:"));
   useEffect(() => {
-    if (noteMode !== "preview" && !hasRefTokens) return;
+    if (noteMode !== "preview") return;
     let cancelled = false;
     void loadReferenceIndex().then((idx) => {
       if (!cancelled) setRefIndex(idx);
@@ -260,7 +259,7 @@ export default function NotesPanel({
     return () => {
       cancelled = true;
     };
-  }, [noteMode, hasRefTokens, draft?.body]);
+  }, [noteMode, draft?.body]);
 
   const reload = useCallback(async () => {
     if (isGodWorkspaceMode()) {
@@ -348,11 +347,14 @@ export default function NotesPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Persist editor state + view immediately in localStorage and debounced in IndexedDB.
+  // Persist editor state + view debounced in localStorage and IndexedDB, flushing on hide/unmount.
+  const latestNotesStateRef = useRef<PersistedNotesState>({ view, draft });
+  latestNotesStateRef.current = { view, draft };
+
   useEffect(() => {
     const state: PersistedNotesState = { view, draft };
-    writeLocalNotesState(state);
     const timer = window.setTimeout(() => {
+      writeLocalNotesState(state);
       void (async () => {
         try {
           if (!db.isOpen()) await db.open();
@@ -368,9 +370,20 @@ export default function NotesPanel({
           /* ignore background draft persistence error */
         }
       })();
-    }, 200);
-    return () => window.clearTimeout(timer);
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+    };
   }, [view, draft]);
+
+  useEffect(() => {
+    const flush = () => writeLocalNotesState(latestNotesStateRef.current);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
 
   const scopedNotes: ScopedNote[] = useMemo(() => {
     const out: ScopedNote[] = [];
@@ -403,6 +416,9 @@ export default function NotesPanel({
   }, [initialFolderId, initialNoteId, folders, scopedNotes]);
 
   useEffect(() => {
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-ui-layout", { detail: { noteFoldersOpen: folderMenuOpen } }));
+    }
     if (!folderMenuOpen) return;
     function onPointerDown(e: MouseEvent | TouchEvent) {
       const target = e.target as Node | null;
@@ -638,6 +654,33 @@ export default function NotesPanel({
       setExportBusy(false);
     }
   }
+
+  const saveNoteRef = useRef(saveNote);
+  saveNoteRef.current = saveNote;
+  const openNoteLinkPickerRef = useRef(() => {
+    if (!draft) return;
+    const el = bodyRef.current;
+    const start = el?.selectionStart ?? draft.body.length;
+    const end = el?.selectionEnd ?? start;
+    setLinkSelection({
+      start,
+      end,
+      selectedText: draft.body.slice(start, end),
+    });
+    setLinkPickerOpen(true);
+  });
+  openNoteLinkPickerRef.current = () => {
+    if (!draft) return;
+    const el = bodyRef.current;
+    const start = el?.selectionStart ?? draft.body.length;
+    const end = el?.selectionEnd ?? start;
+    setLinkSelection({
+      start,
+      end,
+      selectedText: draft.body.slice(start, end),
+    });
+    setLinkPickerOpen(true);
+  };
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
@@ -1062,7 +1105,12 @@ export default function NotesPanel({
                 placeholder="Write your note"
                 aria-label="Note text"
                 value={draft.body}
-                onFocus={(e) => publishComposeTarget(e.currentTarget, "Note")}
+                onFocus={(e) =>
+                  publishComposeTarget(e.currentTarget, "Note", {
+                    onSave: () => saveNoteRef.current(),
+                    onAddLink: () => openNoteLinkPickerRef.current(),
+                  })
+                }
                 onChange={(e) => setDraft({ ...draft, body: e.target.value })}
                 {...spellInput}
               />

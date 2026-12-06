@@ -11,9 +11,12 @@ import {
   type ShortcutTargetOption,
 } from "../../data/shortcuts";
 import { showToast } from "../ui";
+import { switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 
 const KIND_ICON: Record<ShortcutTargetKind, string> = {
   app: "🧩",
+  workspace: "🌐",
   url: "🔗",
   link: "🔗",
   taskList: "☑️",
@@ -318,6 +321,15 @@ export default function ShortcutsBar() {
               })}
             </ul>
           )}
+          <div className="panel-foot-row">
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => setPickerOpen(false)}
+            >
+              Close
+            </button>
+          </div>
         </div>
       )}
 
@@ -348,6 +360,12 @@ export default function ShortcutsBar() {
                   className="shortcuts-tile-link clickable"
                   title={s.name}
                   onClick={() => {
+                    if (s.kind === "workspace") {
+                      void switchWorkspace(s.targetId || DEFAULT_WORKSPACE_ID).then(() => {
+                        if (s.route) navigate(s.route);
+                      });
+                      return;
+                    }
                     if (s.route) navigate(s.route);
                   }}
                 >

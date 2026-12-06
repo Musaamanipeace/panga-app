@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { listShortcuts, type QuickShortcut } from "../../data/shortcuts";
+import { switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
+import { notifyWorkspaceUpdated } from "../../ai/agent";
 import type { OrbSide } from "./orbPrefs";
 
 interface Props {
@@ -14,6 +17,8 @@ function shortcutKindLabel(kind: QuickShortcut["kind"]): string {
   switch (kind) {
     case "app":
       return "Panga Apps";
+    case "workspace":
+      return "Workspace";
     case "url":
       return "Web link";
     case "link":
@@ -141,6 +146,14 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
     onClose();
   }
 
+  async function handleShortcutClick(s: QuickShortcut) {
+    if (s.kind === "workspace") {
+      await switchWorkspace(s.targetId || DEFAULT_WORKSPACE_ID);
+      notifyWorkspaceUpdated();
+    }
+    openInternalRoute(s.route ?? "/home");
+  }
+
   function handleBack() {
     skipRestoreFocusRef.current = true;
     onBack?.();
@@ -216,7 +229,7 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
                     <button
                       type="button"
                       className="pg-orb-sheet-row clickable"
-                      onClick={() => openInternalRoute(s.route ?? "/home")}
+                      onClick={() => void handleShortcutClick(s)}
                     >
                       <span className="pg-orb-sheet-row-title">{s.name}</span>
                       <span className="pg-orb-sheet-row-sub">{subtitle}</span>
@@ -227,6 +240,11 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
             </ul>
           )}
         </div>
+        <footer className="pg-orb-sheet-footer">
+          <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+            Close
+          </button>
+        </footer>
       </div>
     </div>
   );

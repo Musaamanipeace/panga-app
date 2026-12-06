@@ -177,7 +177,7 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(getActiveWorkspaceId()).toBe(dev.id);
   });
 
-  it("renders separate '+ Add workspace' button, opens dialog with top-right x and bottom Cancel, and closes on Escape", async () => {
+  it("renders separate '+ Add workspace' button, opens dialog with top-right x and bottom Close, and closes on Escape", async () => {
     await renderNode(
       <>
         <WorkspaceSwitcher onChanged={() => {}} />
@@ -196,7 +196,7 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     const dialog = host!.querySelector('[role="dialog"][aria-label="Add workspace"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.querySelector("button.modal-close-x")).not.toBeNull();
-    expect([...dialog!.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Cancel")).toBe(true);
+    expect([...dialog!.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Close")).toBe(true);
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));

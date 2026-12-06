@@ -8,7 +8,12 @@ import {
   type ProofreadMode,
 } from "../proofread/prompt";
 import { copyToClipboard } from "./ui";
-import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+import {
+  correctTextOffline,
+  primeOfflineSpellVocabulary,
+  spellCheckInputProps,
+  useSpellCheckEnabled,
+} from "../data/useSpellCheck";
 
 interface Props {
   initialText?: string;
@@ -35,6 +40,31 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
   const [error, setError] = useState<string | null>(null);
   const [clarify, setClarify] = useState<ClarifyState | null>(null);
   const [customAnswer, setCustomAnswer] = useState("");
+  const [offlineNote, setOfflineNote] = useState<string | null>(null);
+
+  useEffect(() => {
+    void primeOfflineSpellVocabulary();
+  }, []);
+
+  function runOfflineSpellFix() {
+    if (!text.trim() || locked) return;
+    setError(null);
+    setClarify(null);
+    const res = correctTextOffline(text);
+    if (res.fixedCount > 0) {
+      setText(res.correctedText);
+      setHasResult(true);
+      const summary = res.changes
+        .slice(0, 4)
+        .map((c) => `${c.from} → ${c.to}`)
+        .join(", ");
+      setOfflineNote(
+        `Fixed ${res.fixedCount} spelling ${res.fixedCount === 1 ? "issue" : "issues"} offline (${summary}${res.changes.length > 4 ? "…" : ""}).`
+      );
+    } else {
+      setOfflineNote("No offline spelling issues detected.");
+    }
+  }
 
   async function runProofread(mode: ProofreadMode) {
     if (!text.trim() || busyMode) return;
@@ -156,6 +186,7 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         onChange={(e) => {
           setText(e.target.value);
           if (hasResult) setHasResult(false);
+          if (offlineNote) setOfflineNote(null);
         }}
         style={{
           margin: 0,
@@ -169,6 +200,12 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
           resize: "vertical",
         }}
       />
+
+      {offlineNote && (
+        <p className="pg-muted" role="status" style={{ margin: 0, fontSize: 12.5 }}>
+          {offlineNote}
+        </p>
+      )}
 
       {error && (
         <p className="pg-error" role="alert" style={{ margin: 0 }}>
@@ -250,6 +287,14 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
       )}
 
       <div className="pg-actions" style={{ margin: 0 }}>
+        <button
+          type="button"
+          className="btn-secondary clickable"
+          disabled={busyMode !== null || !text.trim() || locked}
+          onClick={runOfflineSpellFix}
+        >
+          Fix spelling (Offline)
+        </button>
         <button
           type="submit"
           className="btn-primary clickable"
@@ -360,6 +405,15 @@ export function ProofreadTrigger({
                   }}
                   onClose={() => setOpen(false)}
                 />
+                <div className="panel-foot-row" style={{ marginTop: 12 }}>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    onClick={() => setOpen(false)}
+                  >
+                    Close
+                  </button>
+                </div>
               </div>
             </div>
           </div>,

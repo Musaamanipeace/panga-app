@@ -1,4 +1,4 @@
-import type { OrbRemoteItemId } from "./orbPrefs";
+import type { OrbRemoteItemId, TypingAssistantItemId } from "./orbPrefs";
 
 export interface OrbRemoteItemDef {
   id: OrbRemoteItemId;
@@ -15,5 +15,82 @@ export const REMOTE_ITEM_DEFS: Record<OrbRemoteItemId, OrbRemoteItemDef> = {
   this_screen: { id: "this_screen", label: "This screen", ariaLabel: "Actions for this screen" },
   voice: { id: "voice", label: "Dictate", ariaLabel: "Toggle voice dictation" },
   paste: { id: "paste", label: "Paste", ariaLabel: "Paste from clipboard" },
+  customize: { id: "customize", label: "Customize", ariaLabel: "Customize Orb screen" },
   settings: { id: "settings", label: "Settings", ariaLabel: "Open Settings" },
+};
+
+export interface TypingAssistantItemDef {
+  id: TypingAssistantItemId;
+  label: string;
+  shortLabel: string;
+  ariaLabel: string;
+}
+
+export const TYPING_ITEM_DEFS: Record<TypingAssistantItemId, TypingAssistantItemDef> = {
+  word_back: {
+    id: "word_back",
+    label: "Word back",
+    shortLabel: "← Word",
+    ariaLabel: "Move cursor one word back",
+  },
+  word_forward: {
+    id: "word_forward",
+    label: "Word forward",
+    shortLabel: "Word →",
+    ariaLabel: "Move cursor one word forward",
+  },
+  char_back: {
+    id: "char_back",
+    label: "Character back",
+    shortLabel: "‹",
+    ariaLabel: "Move cursor one character back",
+  },
+  char_forward: {
+    id: "char_forward",
+    label: "Character forward",
+    shortLabel: "›",
+    ariaLabel: "Move cursor one character forward",
+  },
+  to_start: {
+    id: "to_start",
+    label: "Start of text",
+    shortLabel: "Start",
+    ariaLabel: "Jump cursor to start",
+  },
+  to_end: {
+    id: "to_end",
+    label: "End of text",
+    shortLabel: "End",
+    ariaLabel: "Jump cursor to end",
+  },
+  select_word: {
+    id: "select_word",
+    label: "Select word",
+    shortLabel: "Select",
+    ariaLabel: "Select word at cursor",
+  },
+  undo: {
+    id: "undo",
+    label: "Undo",
+    shortLabel: "Undo",
+    ariaLabel: "Undo text change",
+  },
+  redo: {
+    id: "redo",
+    label: "Redo",
+    shortLabel: "Redo",
+    ariaLabel: "Redo text change",
+  },
+  spell_fix: {
+    id: "spell_fix",
+    label: "Spell fix (Offline)",
+    shortLabel: "Spell",
+    ariaLabel: "Fix spelling offline at cursor",
+  },
+  add_link: {
+    id: "add_link",
+    label: "Add link",
+    shortLabel: "Link",
+    ariaLabel: "Insert resource or web link",
+  },
 };

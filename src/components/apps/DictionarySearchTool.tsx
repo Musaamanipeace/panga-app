@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { VocabEntry } from "../../data/db";
 import {
   lookupDictionary,
@@ -6,6 +6,8 @@ import {
   type DictionaryLookupResult,
 } from "../../data/pangaApps";
 import { normalizeDictWord } from "../../data/pangaAppsLexicon";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { showToast } from "../ui";
 
 interface Props {
@@ -20,6 +22,7 @@ interface Props {
     synonyms?: string[];
     notes?: string;
   }) => void;
+  focusSearchSignal?: number;
 }
 
 function formatSourceLabel(source: DictionaryLookupResult["source"]): string {
@@ -34,12 +37,22 @@ export default function DictionarySearchTool({
   busySave,
   onSaveResult,
   onOpenCustom,
+  focusSearchSignal,
 }: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [query, setQuery] = useState("");
   const [context, setContext] = useState("");
   const [localResults, setLocalResults] = useState<DictionaryLookupResult[]>([]);
   const [aiResult, setAiResult] = useState<DictionaryLookupResult | null>(null);
   const [busyLookup, setBusyLookup] = useState(false);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (focusSearchSignal && focusSearchSignal > 0) {
+      focusComposerSync(searchInputRef.current, { label: "Dictionary search" });
+    }
+  }, [focusSearchSignal]);
 
   const savedWordKeys = useMemo(
     () => new Set(savedEntries.map((e) => e.normalizedWord || normalizeDictWord(e.word))),
@@ -106,14 +119,17 @@ export default function DictionarySearchTool({
       >
         <div className="pa-form-row">
           <input
+            ref={searchInputRef}
             type="search"
             value={query}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Dictionary search")}
             onChange={(e) => {
               setQuery(e.target.value);
               setAiResult(null);
             }}
             placeholder="Search or define a word, acronym, trend, or new term…"
             aria-label="Dictionary search"
+            {...spellInput}
           />
           {trimmedQuery && (
             <>
@@ -144,9 +160,11 @@ export default function DictionarySearchTool({
           <input
             type="text"
             value={context}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Dictionary context")}
             onChange={(e) => setContext(e.target.value)}
             placeholder="Optional context for AI (e.g. slang meaning, tech acronym, industry trend)…"
             aria-label="Dictionary lookup context"
+            {...spellInput}
           />
         )}
       </form>

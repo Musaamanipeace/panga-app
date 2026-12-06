@@ -16,6 +16,9 @@ import {
   type GreengoMode,
   type GreengoOptionCard,
   type GreengoProblem,
+  type OffendedEntry,
+  type OffendedSeverity,
+  type OffendedStatus,
   type SusAiSuggestion,
   type SusArgumentItem,
   type SusArgumentSide,
@@ -1423,12 +1426,136 @@ export function getOfflineLexiconSize(): number {
   return OFFLINE_LEXICON.length;
 }
 
+// ---------------------------------------------------------------------------
+// 4. Offended
+// ---------------------------------------------------------------------------
+
+export async function listOffendedEntries(): Promise<OffendedEntry[]> {
+  await ensureAccountDbReady();
+  const rows = await accountDb.offendedEntries.toArray();
+  return rows.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export async function getOffendedEntry(id: string): Promise<OffendedEntry | undefined> {
+  await ensureAccountDbReady();
+  return accountDb.offendedEntries.get(id);
+}
+
+export async function createOffendedEntry(input: {
+  person: string;
+  relationship?: string;
+  whatHappened: string;
+  impact?: string;
+  severity?: OffendedSeverity;
+  status?: OffendedStatus;
+  resolutionNotes?: string;
+  occurredOn?: string;
+}): Promise<OffendedEntry> {
+  await ensureAccountDbReady();
+  const person = input.person.trim();
+  if (!person) throw new Error("Name of the person is required.");
+  const whatHappened = input.whatHappened.trim();
+  if (!whatHappened) throw new Error("Describe what or how they offended you.");
+  const t = now();
+  const entry: OffendedEntry = {
+    id: newId(),
+    person,
+    ...(input.relationship?.trim() ? { relationship: input.relationship.trim() } : {}),
+    whatHappened,
+    ...(input.impact?.trim() ? { impact: input.impact.trim() } : {}),
+    severity: input.severity ?? "medium",
+    status: input.status ?? "unresolved",
+    ...(input.resolutionNotes?.trim() ? { resolutionNotes: input.resolutionNotes.trim() } : {}),
+    occurredOn: input.occurredOn?.trim() || todayDateKey(t),
+    createdAt: t,
+    updatedAt: t,
+    syncStatus: "pending",
+  };
+  await accountDb.offendedEntries.add(entry);
+  emitAppsUpdated();
+  return entry;
+}
+
+export async function updateOffendedEntry(
+  id: string,
+  patch: Partial<{
+    person: string;
+    relationship: string;
+    whatHappened: string;
+    impact: string;
+    severity: OffendedSeverity;
+    status: OffendedStatus;
+    resolutionNotes: string;
+    occurredOn: string;
+  }>
+): Promise<OffendedEntry | undefined> {
+  await ensureAccountDbReady();
+  const existing = await accountDb.offendedEntries.get(id);
+  if (!existing) return undefined;
+
+  const person = patch.person !== undefined ? patch.person.trim() : existing.person;
+  if (!person) throw new Error("Name of the person is required.");
+  const whatHappened = patch.whatHappened !== undefined ? patch.whatHappened.trim() : existing.whatHappened;
+  if (!whatHappened) throw new Error("Describe what or how they offended you.");
+
+  const nextRel =
+    patch.relationship !== undefined ? patch.relationship.trim() || undefined : existing.relationship;
+  const nextImpact = patch.impact !== undefined ? patch.impact.trim() || undefined : existing.impact;
+  const nextResolution =
+    patch.resolutionNotes !== undefined
+      ? patch.resolutionNotes.trim() || undefined
+      : existing.resolutionNotes;
+
+  const updated: OffendedEntry = {
+    ...existing,
+    person,
+    whatHappened,
+    ...(nextRel ? { relationship: nextRel } : {}),
+    ...(nextImpact ? { impact: nextImpact } : {}),
+    ...(nextResolution ? { resolutionNotes: nextResolution } : {}),
+    severity: patch.severity ?? existing.severity,
+    status: patch.status ?? existing.status,
+    occurredOn: patch.occurredOn !== undefined ? patch.occurredOn.trim() || existing.occurredOn : existing.occurredOn,
+    updatedAt: now(),
+    syncStatus: "pending",
+  };
+  if (!nextRel) delete updated.relationship;
+  if (!nextImpact) delete updated.impact;
+  if (!nextResolution) delete updated.resolutionNotes;
+
+  await accountDb.offendedEntries.put(updated);
+  emitAppsUpdated();
+  return updated;
+}
+
+export async function deleteOffendedEntry(id: string): Promise<OffendedEntry | undefined> {
+  await ensureAccountDbReady();
+  const existing = await accountDb.offendedEntries.get(id);
+  if (!existing) return undefined;
+  await accountDb.offendedEntries.delete(id);
+  emitAppsUpdated();
+  return existing;
+}
+
+export async function restoreOffendedEntry(snapshot: OffendedEntry): Promise<OffendedEntry> {
+  await ensureAccountDbReady();
+  const restored: OffendedEntry = {
+    ...snapshot,
+    updatedAt: now(),
+    syncStatus: "pending",
+  };
+  await accountDb.offendedEntries.put(restored);
+  emitAppsUpdated();
+  return restored;
+}
+
 export async function getPangaAppsDigest() {
-  const [greengo, sus, vocab, cacheCount] = await Promise.all([
+  const [greengo, sus, vocab, cacheCount, offended] = await Promise.all([
     listGreengoProblems(),
     listSusCases(),
     listVocabEntries(),
     accountDb.dictionaryCache.count().catch(() => 0),
+    listOffendedEntries(),
   ]);
   return {
     greengo: greengo.slice(0, 10).map((g) => ({
@@ -1452,10 +1579,19 @@ export async function getPangaAppsDigest() {
       learnedDate: v.learnedDate,
       definitionStatus: v.definitionStatus,
     })),
+    offended: offended.slice(0, 10).map((o) => ({
+      id: o.id,
+      person: o.person,
+      whatHappened: o.whatHappened,
+      severity: o.severity,
+      status: o.status,
+      occurredOn: o.occurredOn,
+    })),
     totals: {
       greengo: greengo.length,
       sus: sus.length,
       vocab: vocab.length,
+      offended: offended.length,
       cachedDictionaryWords: cacheCount,
       offlineLexiconWords: OFFLINE_LEXICON.length,
     },

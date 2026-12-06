@@ -97,7 +97,14 @@ export default function TabGuideModal({ open, title, subtitle, items, onClose }:
               </li>
             ))}
           </ul>
-          <div className="pa-form-row" style={{ justifyContent: "flex-end", paddingTop: 4 }}>
+          <div className="panel-foot-row">
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={onClose}
+            >
+              Close
+            </button>
             <button
               type="button"
               className="btn-primary btn-small clickable"

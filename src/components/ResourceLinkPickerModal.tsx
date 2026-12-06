@@ -283,7 +283,7 @@ export default function ResourceLinkPickerModal({
 
               <div className="panel-foot-row">
                 <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="button"
@@ -316,7 +316,7 @@ export default function ResourceLinkPickerModal({
 
               <div className="panel-foot-row">
                 <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
-                  Cancel
+                  Close
                 </button>
                 <button
                   type="submit"

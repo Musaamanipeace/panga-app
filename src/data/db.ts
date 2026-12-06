@@ -663,6 +663,24 @@ export interface DictionaryCacheEntry {
   updatedAt: number;
 }
 
+export type OffendedSeverity = "low" | "medium" | "high";
+export type OffendedStatus = "unresolved" | "addressed" | "let_go";
+
+export interface OffendedEntry {
+  id: string;
+  person: string;
+  relationship?: string;
+  whatHappened: string;
+  impact?: string;
+  severity: OffendedSeverity;
+  status: OffendedStatus;
+  resolutionNotes?: string;
+  occurredOn: string; // YYYY-MM-DD
+  createdAt: number;
+  updatedAt: number;
+  syncStatus: SyncStatus;
+}
+
 export class PangaDB extends Dexie {
   projects!: Table<Project, string>;
   tasks!: Table<Task, string>;

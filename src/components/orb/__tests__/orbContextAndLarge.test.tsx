@@ -658,7 +658,8 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(settingsSheet.textContent).toContain("Jump to Orb remote");
     expect(settingsSheet.textContent).toContain("Jump to Drive sync");
     expect(settingsSheet.textContent).toContain("Jump to Voice & Speech");
-    expect(settingsSheet.textContent).toContain("Restore starter templates");
+    expect(settingsSheet.textContent).toContain("Open Customize Orb");
+    expect(settingsSheet.textContent).not.toContain("Restore starter templates");
     const jumpOrbBtn = [...settingsSheet.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Jump to Orb remote")
     )!;

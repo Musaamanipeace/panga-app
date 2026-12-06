@@ -10,6 +10,7 @@ import type {
   DailyInsightReport,
   DictionaryCacheEntry,
   GreengoProblem,
+  OffendedEntry,
   Reminder,
   ReminderFolder,
   SusCase,
@@ -28,6 +29,7 @@ export interface AccountDataDump {
   susCases?: SusCase[];
   vocabEntries?: VocabEntry[];
   dictionaryCache?: DictionaryCacheEntry[];
+  offendedEntries?: OffendedEntry[];
 }
 
 export function getAccountDbName(): string {
@@ -43,6 +45,7 @@ class AccountDB extends Dexie {
   susCases!: Table<SusCase, string>;
   vocabEntries!: Table<VocabEntry, string>;
   dictionaryCache!: Table<DictionaryCacheEntry, string>;
+  offendedEntries!: Table<OffendedEntry, string>;
 
   constructor() {
     super(getAccountDbName());
@@ -67,6 +70,16 @@ class AccountDB extends Dexie {
       susCases: "id, subjectType, susScore, createdAt, updatedAt, syncStatus",
       vocabEntries: "id, normalizedWord, learnedDate, definitionStatus, createdAt, updatedAt, syncStatus",
       dictionaryCache: "wordKey, word, updatedAt",
+    });
+    this.version(5).stores({
+      reminders: "id, folderId, triggerAt, status, updatedAt, syncStatus, externalUid",
+      reminderFolders: "id, parentFolderId, order, updatedAt, syncStatus",
+      dailyInsights: "id, cycleKey, generatedAt, updatedAt",
+      greengoProblems: "id, mode, verdictColor, createdAt, updatedAt, syncStatus",
+      susCases: "id, subjectType, susScore, createdAt, updatedAt, syncStatus",
+      vocabEntries: "id, normalizedWord, learnedDate, definitionStatus, createdAt, updatedAt, syncStatus",
+      dictionaryCache: "wordKey, word, updatedAt",
+      offendedEntries: "id, status, severity, occurredOn, updatedAt, createdAt",
     });
   }
 }
@@ -206,7 +219,7 @@ export async function ensureAccountDbReady(): Promise<void> {
 
 export async function exportAccountDbState(): Promise<AccountDataDump> {
   await ensureAccountDbReady();
-  const [reminders, reminderFolders, dailyInsights, greengoProblems, susCases, vocabEntries, dictionaryCache] =
+  const [reminders, reminderFolders, dailyInsights, greengoProblems, susCases, vocabEntries, dictionaryCache, offendedEntries] =
     await Promise.all([
       accountDb.reminders.toArray(),
       accountDb.reminderFolders.toArray(),
@@ -215,6 +228,7 @@ export async function exportAccountDbState(): Promise<AccountDataDump> {
       accountDb.susCases.toArray().catch(() => [] as SusCase[]),
       accountDb.vocabEntries.toArray().catch(() => [] as VocabEntry[]),
       accountDb.dictionaryCache.toArray().catch(() => [] as DictionaryCacheEntry[]),
+      accountDb.offendedEntries.toArray().catch(() => [] as OffendedEntry[]),
     ]);
   return {
     reminders,
@@ -224,6 +238,7 @@ export async function exportAccountDbState(): Promise<AccountDataDump> {
     ...(susCases.length > 0 ? { susCases } : {}),
     ...(vocabEntries.length > 0 ? { vocabEntries } : {}),
     ...(dictionaryCache.length > 0 ? { dictionaryCache } : {}),
+    ...(offendedEntries.length > 0 ? { offendedEntries } : {}),
   };
 }
 
@@ -236,6 +251,7 @@ export async function importAccountDbState(data: Partial<AccountDataDump>): Prom
   const susCases = Array.isArray(data.susCases) ? data.susCases : [];
   const vocabEntries = Array.isArray(data.vocabEntries) ? data.vocabEntries : [];
   const dictionaryCache = Array.isArray(data.dictionaryCache) ? data.dictionaryCache : [];
+  const offendedEntries = Array.isArray(data.offendedEntries) ? data.offendedEntries : [];
 
   await accountDb.transaction(
     "rw",
@@ -247,6 +263,7 @@ export async function importAccountDbState(data: Partial<AccountDataDump>): Prom
       accountDb.susCases,
       accountDb.vocabEntries,
       accountDb.dictionaryCache,
+      accountDb.offendedEntries,
     ],
     async () => {
       await accountDb.reminders.clear();
@@ -256,6 +273,7 @@ export async function importAccountDbState(data: Partial<AccountDataDump>): Prom
       await accountDb.susCases.clear();
       await accountDb.vocabEntries.clear();
       await accountDb.dictionaryCache.clear();
+      await accountDb.offendedEntries.clear();
       if (reminderFolders.length > 0) await accountDb.reminderFolders.bulkPut(reminderFolders);
       if (reminders.length > 0) await accountDb.reminders.bulkPut(reminders);
       if (dailyInsights.length > 0) await accountDb.dailyInsights.bulkPut(dailyInsights);
@@ -263,6 +281,7 @@ export async function importAccountDbState(data: Partial<AccountDataDump>): Prom
       if (susCases.length > 0) await accountDb.susCases.bulkPut(susCases);
       if (vocabEntries.length > 0) await accountDb.vocabEntries.bulkPut(vocabEntries);
       if (dictionaryCache.length > 0) await accountDb.dictionaryCache.bulkPut(dictionaryCache);
+      if (offendedEntries.length > 0) await accountDb.offendedEntries.bulkPut(offendedEntries);
     }
   );
 }
@@ -276,6 +295,7 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
   const incomingSus = Array.isArray(data.susCases) ? data.susCases : [];
   const incomingVocab = Array.isArray(data.vocabEntries) ? data.vocabEntries : [];
   const incomingDictCache = Array.isArray(data.dictionaryCache) ? data.dictionaryCache : [];
+  const incomingOffended = Array.isArray(data.offendedEntries) ? data.offendedEntries : [];
 
   if (
     incomingReminders.length === 0 &&
@@ -284,7 +304,8 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
     incomingGreengo.length === 0 &&
     incomingSus.length === 0 &&
     incomingVocab.length === 0 &&
-    incomingDictCache.length === 0
+    incomingDictCache.length === 0 &&
+    incomingOffended.length === 0
   ) {
     return;
   }
@@ -299,6 +320,7 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
       accountDb.susCases,
       accountDb.vocabEntries,
       accountDb.dictionaryCache,
+      accountDb.offendedEntries,
     ],
     async () => {
       if (incomingFolders.length > 0) {
@@ -364,21 +386,39 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
         }
         await accountDb.dictionaryCache.bulkPut([...map.values()]);
       }
+      if (incomingOffended.length > 0) {
+        const existing = await accountDb.offendedEntries.toArray();
+        const map = new Map<string, OffendedEntry>(existing.map((o) => [o.id, o]));
+        for (const item of incomingOffended) {
+          if (!item || typeof item.id !== "string") continue;
+          map.set(item.id, pickNewer(map.get(item.id), item));
+        }
+        await accountDb.offendedEntries.bulkPut([...map.values()]);
+      }
     }
   );
 }
 
 export async function hasAccountData(): Promise<boolean> {
   await ensureAccountDbReady();
-  const [remCount, folderCount, insightCount, greengoCount, susCount, vocabCount] = await Promise.all([
+  const [remCount, folderCount, insightCount, greengoCount, susCount, vocabCount, offendedCount] = await Promise.all([
     accountDb.reminders.count(),
     accountDb.reminderFolders.count(),
     accountDb.dailyInsights.count().catch(() => 0),
     accountDb.greengoProblems.count().catch(() => 0),
     accountDb.susCases.count().catch(() => 0),
     accountDb.vocabEntries.count().catch(() => 0),
+    accountDb.offendedEntries.count().catch(() => 0),
   ]);
-  return remCount > 0 || folderCount > 0 || insightCount > 0 || greengoCount > 0 || susCount > 0 || vocabCount > 0;
+  return (
+    remCount > 0 ||
+    folderCount > 0 ||
+    insightCount > 0 ||
+    greengoCount > 0 ||
+    susCount > 0 ||
+    vocabCount > 0 ||
+    offendedCount > 0
+  );
 }
 
 export async function clearAccountDbData(): Promise<void> {
@@ -394,6 +434,7 @@ export async function clearAccountDbData(): Promise<void> {
       accountDb.susCases,
       accountDb.vocabEntries,
       accountDb.dictionaryCache,
+      accountDb.offendedEntries,
     ],
     async () => {
       await accountDb.reminders.clear();
@@ -403,6 +444,7 @@ export async function clearAccountDbData(): Promise<void> {
       await accountDb.susCases.clear();
       await accountDb.vocabEntries.clear();
       await accountDb.dictionaryCache.clear();
+      await accountDb.offendedEntries.clear();
     }
   );
 }

@@ -13,7 +13,21 @@ export type OrbRemoteItemId =
   | "this_screen"
   | "voice"
   | "paste"
+  | "customize"
   | "settings";
+
+export type TypingAssistantItemId =
+  | "word_back"
+  | "word_forward"
+  | "char_back"
+  | "char_forward"
+  | "to_start"
+  | "to_end"
+  | "select_word"
+  | "undo"
+  | "redo"
+  | "spell_fix"
+  | "add_link";
 
 export interface OrbPosition {
   side: OrbSide;
@@ -29,6 +43,7 @@ export interface OrbPrefs {
   };
   remoteItems: OrbRemoteItemId[];
   remotePage2Items: OrbRemoteItemId[];
+  typingAssistantItems: TypingAssistantItemId[];
   largeControls: boolean;
   remoteOnlyMode: boolean;
   firstRunHintDismissed: boolean;
@@ -55,12 +70,31 @@ export const DEFAULT_REMOTE_PAGE_1: OrbRemoteItemId[] = [
 export const DEFAULT_REMOTE_PAGE_2: OrbRemoteItemId[] = [
   "voice",
   "paste",
+  "customize",
   "settings",
 ];
 
 export const ALL_REMOTE_ITEM_IDS: OrbRemoteItemId[] = [
   ...DEFAULT_REMOTE_PAGE_1,
   ...DEFAULT_REMOTE_PAGE_2,
+];
+
+export const DEFAULT_TYPING_ASSISTANT_ITEMS: TypingAssistantItemId[] = [
+  "word_back",
+  "word_forward",
+  "char_back",
+  "char_forward",
+  "to_start",
+  "to_end",
+  "select_word",
+  "undo",
+  "redo",
+  "spell_fix",
+  "add_link",
+];
+
+export const ALL_TYPING_ASSISTANT_IDS: TypingAssistantItemId[] = [
+  ...DEFAULT_TYPING_ASSISTANT_ITEMS,
 ];
 
 const DEFAULT_Y_FRACTION = 0.72;
@@ -86,9 +120,18 @@ function normalizeRemoteList(raw: unknown, fallback: OrbRemoteItemId[]): OrbRemo
   if (!Array.isArray(raw)) return [...fallback];
   const valid = raw.filter(
     (id): id is OrbRemoteItemId =>
-      typeof id === "string" && (ALL_REMOTE_ITEM_IDS as string[]).includes(id)
+      typeof id === "string" && (ALL_REMOTE_ITEM_IDS as string[]).includes(id),
   );
   return valid.length > 0 ? Array.from(new Set(valid)) : [...fallback];
+}
+
+function normalizeTypingList(raw: unknown): TypingAssistantItemId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_TYPING_ASSISTANT_ITEMS];
+  const valid = raw.filter(
+    (id): id is TypingAssistantItemId =>
+      typeof id === "string" && (ALL_TYPING_ASSISTANT_IDS as string[]).includes(id),
+  );
+  return Array.from(new Set(valid));
 }
 
 export function defaultOrbPrefs(): OrbPrefs {
@@ -101,6 +144,7 @@ export function defaultOrbPrefs(): OrbPrefs {
     },
     remoteItems: [...DEFAULT_REMOTE_PAGE_1],
     remotePage2Items: [...DEFAULT_REMOTE_PAGE_2],
+    typingAssistantItems: [...DEFAULT_TYPING_ASSISTANT_ITEMS],
     largeControls: false,
     remoteOnlyMode: false,
     firstRunHintDismissed: false,
@@ -109,7 +153,7 @@ export function defaultOrbPrefs(): OrbPrefs {
 
 export function getOrbOrientation(
   width = typeof window !== "undefined" ? window.innerWidth : 390,
-  height = typeof window !== "undefined" ? window.innerHeight : 844
+  height = typeof window !== "undefined" ? window.innerHeight : 844,
 ): OrbOrientation {
   return width > height ? "landscape" : "portrait";
 }
@@ -143,6 +187,7 @@ export function getOrbPrefs(): OrbPrefs {
       },
       remoteItems: normalizeRemoteList(parsed.remoteItems, DEFAULT_REMOTE_PAGE_1),
       remotePage2Items: normalizeRemoteList(parsed.remotePage2Items, DEFAULT_REMOTE_PAGE_2),
+      typingAssistantItems: normalizeTypingList(parsed.typingAssistantItems),
       largeControls: Boolean(parsed.largeControls),
       remoteOnlyMode: Boolean(parsed.remoteOnlyMode),
       firstRunHintDismissed: Boolean(parsed.firstRunHintDismissed),
@@ -236,7 +281,7 @@ export function resetOrbPosition(): OrbPrefs {
 export function clampOrbY(
   rawY: number,
   diameter: number,
-  bounds: { minTop: number; maxBottom: number }
+  bounds: { minTop: number; maxBottom: number },
 ): { y: number; yFraction: number } {
   const minY = Math.max(8, bounds.minTop);
   const maxY = Math.max(minY, bounds.maxBottom - diameter);
@@ -249,7 +294,7 @@ export function clampOrbY(
 export function yFromFraction(
   yFraction: number,
   diameter: number,
-  bounds: { minTop: number; maxBottom: number }
+  bounds: { minTop: number; maxBottom: number },
 ): number {
   const minY = Math.max(8, bounds.minTop);
   const maxY = Math.max(minY, bounds.maxBottom - diameter);

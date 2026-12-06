@@ -16,7 +16,6 @@ import {
   switchWorkspace,
 } from "../workspaces";
 import { DEFAULT_WORKSPACE_ID, replaceWorkspaceEntries } from "../workspaceState";
-import { ensureDefaultWorkspaceTemplates } from "../workspaceTemplates";
 import { moveItemToWorkspace } from "../workspaceMove";
 import { createMediaFromFile, listMediaItems } from "../media";
 
@@ -60,44 +59,15 @@ describe("workspaceTemplates, nested subworkspaces & Main move workflow", () => 
     expect(formatWorkspaceLabel(uiAfter!, afterDelete)).toBe("Engineering / Design System");
   });
 
-  it("seeds Developer, clean Daily routine, and Social events templates once, allows delete & restore without clobbering edits", async () => {
-    const firstRun = await ensureDefaultWorkspaceTemplates();
-    expect(firstRun.restored).toEqual(["Developer", "Daily routine", "Social events"]);
-
-    const workspaces = listWorkspaces();
-    const dev = workspaces.find((w) => w.name === "Developer")!;
-    const daily = workspaces.find((w) => w.name === "Daily routine")!;
-    const social = workspaces.find((w) => w.name === "Social events")!;
+  it("creates new workspaces completely blank without starter templates", async () => {
+    const dev = await createWorkspace("Developer");
     expect(dev).toBeDefined();
-    expect(daily).toBeDefined();
-    expect(social).toBeDefined();
+    expect(dev.templateId).toBeUndefined();
 
-    // Verify Developer has git commands + workspace scripts & can be added to
     await switchWorkspace(dev.id);
-    const devLists = await listTaskLists();
-    expect(devLists.map((l) => l.title)).toContain("Git commands");
-    expect(devLists.map((l) => l.title)).toContain("Workspace scripts");
-    const customNote = await createNote({ folderId: null, title: "My team git aliases", body: "git co = checkout" });
-
-    // Verify Daily routine starts empty
-    await switchWorkspace(daily.id);
     expect(await listAllNotes()).toHaveLength(0);
     expect(await listTaskLists()).toHaveLength(0);
-
-    // Delete Social events and Daily routine, ensure non-force ensureDefaultWorkspaceTemplates doesn't respawn
-    await switchWorkspace(DEFAULT_WORKSPACE_ID);
-    await deleteWorkspace(social.id);
-    await deleteWorkspace(daily.id);
-    expect((await ensureDefaultWorkspaceTemplates()).restored).toEqual([]);
-
-    // Restore explicitly via forceRestore
-    const restored = await ensureDefaultWorkspaceTemplates({ forceRestore: true });
-    expect(restored.restored).toEqual(["Daily routine", "Social events"]);
-
-    // Existing Developer workspace + user edits must stay completely untouched
-    await switchWorkspace(dev.id);
-    const notes = await listAllNotes();
-    expect(notes.some((n) => n.id === customNote.id && n.title === "My team git aliases")).toBe(true);
+    expect(await listAllLinks()).toHaveLength(0);
   });
 
   it("moves notes, taskLists, links, thoughts, and media from Main (Global) into a target workspace", async () => {

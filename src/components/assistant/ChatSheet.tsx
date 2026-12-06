@@ -741,6 +741,11 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
             </>
           )}
         </div>
+        <div className="panel-foot-row" style={{ padding: "8px 14px", marginTop: 0 }}>
+          <button type="button" className="btn-secondary btn-small clickable" onClick={closeSheet}>
+            Close
+          </button>
+        </div>
       </div>
     </div>
   );

@@ -15,8 +15,6 @@ import VoiceSettings from "../voice/VoiceSettings";
 import InstallSettings from "../components/InstallSettings";
 import AccountPanel from "../components/AccountPanel";
 import ReadAloudSettings from "../speech/ReadAloudSettings";
-
-import { ensureDefaultWorkspaceTemplates } from "../data/workspaceTemplates";
 import { showToast } from "../components/ui";
 import NotificationSetup from "../components/settings/NotificationSetup";
 import OrbSettings from "../components/orb/OrbSettings";
@@ -92,17 +90,6 @@ export default function Settings() {
     }
     if (action === "jump_voice") {
       scrollTo('[data-settings-section="voice"]', "Voice & Speech");
-      return;
-    }
-    if (action === "restore_templates") {
-      void ensureDefaultWorkspaceTemplates({ forceRestore: true }).then(({ restored }) => {
-        showToast(
-          restored.length > 0
-            ? `Restored templates: ${restored.join(", ")}`
-            : "All starter templates are already present.",
-          "info"
-        );
-      });
     }
   };
 
@@ -393,29 +380,6 @@ export default function Settings() {
             ))}
           </div>
         </div>
-      </section>
-
-      <section data-settings-section="templates" className="settings-section" style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}>
-        <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>Workspace templates</h2>
-        <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-text-muted)" }}>
-          Restore deleted default starter workspaces (Developer, Daily routine, Social events) without overwriting any existing workspaces.
-        </p>
-        <button
-          type="button"
-          className="btn-secondary btn-small clickable"
-          onClick={() => {
-            void ensureDefaultWorkspaceTemplates({ forceRestore: true }).then(({ restored }) => {
-              showToast(
-                restored.length > 0
-                  ? `Restored templates: ${restored.join(", ")}`
-                  : "All starter templates are already present.",
-                "info"
-              );
-            });
-          }}
-        >
-          Restore default templates
-        </button>
       </section>
 
       <OrbSettings />

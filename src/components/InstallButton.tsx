@@ -57,7 +57,10 @@ function InstallHelp({ onClose }: { onClose: () => void }) {
           Your browser offers its own install button only when it decides the app is installable, so this may not always
           appear on its own.
         </p>
-        <div style={{ display: "flex", justifyContent: "flex-end" }}>
+        <div className="panel-foot-row">
+          <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+            Close
+          </button>
           <button type="button" className="btn-primary btn-small clickable" onClick={onClose} autoFocus>
             Got it
           </button>

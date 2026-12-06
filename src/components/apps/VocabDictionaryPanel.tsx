@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { VocabEntry } from "../../data/db";
 import {
   deleteVocabEntry,
@@ -8,11 +8,15 @@ import {
   updateVocabEntry,
   type DictionaryLookupResult,
 } from "../../data/pangaApps";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { showToast } from "../ui";
 import DictionarySearchTool from "./DictionarySearchTool";
 
 interface Props {
   entries: VocabEntry[];
+  focusWordSignal?: number;
+  focusDictSearchSignal?: number;
 }
 
 const CATEGORY_SUGGESTIONS = [
@@ -36,7 +40,13 @@ function formatEntrySource(entry: VocabEntry): string {
   return "AI";
 }
 
-export default function VocabDictionaryPanel({ entries }: Props) {
+export default function VocabDictionaryPanel({
+  entries,
+  focusWordSignal,
+  focusDictSearchSignal,
+}: Props) {
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
+  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [newWord, setNewWord] = useState("");
   const [newNotes, setNewNotes] = useState("");
   const [showCustom, setShowCustom] = useState(false);
@@ -59,6 +69,13 @@ export default function VocabDictionaryPanel({ entries }: Props) {
   const [editNotes, setEditNotes] = useState("");
 
   const customMeaningRef = useRef<HTMLTextAreaElement | null>(null);
+  const newWordInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (focusWordSignal && focusWordSignal > 0) {
+      focusComposerSync(newWordInputRef.current, { label: "Vocabulary word" });
+    }
+  }, [focusWordSignal]);
 
   const pendingCount = useMemo(
     () => entries.filter((e) => e.definitionStatus === "pending").length,
@@ -256,6 +273,7 @@ export default function VocabDictionaryPanel({ entries }: Props) {
         busySave={busySave}
         onSaveResult={handleQuickSaveFromDict}
         onOpenCustom={openCustomComposer}
+        focusSearchSignal={focusDictSearchSignal}
       />
 
       <div className="pg-card pa-form-stack">
@@ -282,12 +300,15 @@ export default function VocabDictionaryPanel({ entries }: Props) {
         <form className="pa-form-stack" onSubmit={(e) => void handleSaveWord(e)}>
           <div className="pa-form-row">
             <input
+              ref={newWordInputRef}
               type="text"
               value={newWord}
+              onFocus={(e) => publishComposeTarget(e.currentTarget, "Vocabulary word")}
               onChange={(e) => setNewWord(e.target.value)}
               placeholder="Word, acronym, trend, or coined term…"
               aria-label="New vocabulary word"
               required
+              {...spellInput}
             />
             <button
               type="submit"
@@ -301,9 +322,11 @@ export default function VocabDictionaryPanel({ entries }: Props) {
             <input
               type="text"
               value={newNotes}
+              onFocus={(e) => publishComposeTarget(e.currentTarget, "Vocabulary context")}
               onChange={(e) => setNewNotes(e.target.value)}
               placeholder="Optional context (e.g. slang, AI acronym, where you heard it)…"
               aria-label="Vocabulary context note"
+              {...spellInput}
             />
             <button
               type="button"
@@ -322,33 +345,41 @@ export default function VocabDictionaryPanel({ entries }: Props) {
                   type="text"
                   list="pa-pos-options"
                   value={customPos}
+                  onFocus={(e) => publishComposeTarget(e.currentTarget, "Part of speech")}
                   onChange={(e) => setCustomPos(e.target.value)}
                   placeholder="Type (e.g. acronym, slang, trend, noun, verb)…"
                   aria-label="Custom part of speech"
+                  {...spellInput}
                 />
               </div>
               <textarea
                 ref={customMeaningRef}
                 rows={2}
                 value={customMeaning}
+                onFocus={(e) => publishComposeTarget(e.currentTarget, "Custom meaning")}
                 onChange={(e) => setCustomMeaning(e.target.value)}
                 placeholder="Write your own meaning, acronym expansion, or new sense (leave blank to auto-fill)…"
                 aria-label="Custom meaning"
+                {...spellInput}
               />
               <div className="pa-form-row">
                 <input
                   type="text"
                   value={customExample}
+                  onFocus={(e) => publishComposeTarget(e.currentTarget, "Custom example")}
                   onChange={(e) => setCustomExample(e.target.value)}
                   placeholder="Example usage (optional)…"
                   aria-label="Custom example"
+                  {...spellInput}
                 />
                 <input
                   type="text"
                   value={customSynonyms}
+                  onFocus={(e) => publishComposeTarget(e.currentTarget, "Custom synonyms")}
                   onChange={(e) => setCustomSynonyms(e.target.value)}
                   placeholder="Synonyms / related, comma-separated (optional)…"
                   aria-label="Custom synonyms"
+                  {...spellInput}
                 />
               </div>
             </div>
@@ -358,9 +389,11 @@ export default function VocabDictionaryPanel({ entries }: Props) {
         <input
           type="search"
           value={vocabFilter}
+          onFocus={(e) => publishComposeTarget(e.currentTarget, "Filter vocabulary")}
           onChange={(e) => setVocabFilter(e.target.value)}
           placeholder="Filter your saved words…"
           aria-label="Filter vocabulary log"
+          {...spellInput}
         />
 
         {filteredVocab.length === 0 ? (
@@ -386,48 +419,60 @@ export default function VocabDictionaryPanel({ entries }: Props) {
                         <input
                           type="text"
                           value={editWord}
+                          onFocus={(e) => publishComposeTarget(e.currentTarget, "Edit word", { onSave: () => void handleSaveEdit(entry) })}
                           onChange={(e) => setEditWord(e.target.value)}
                           placeholder="Term"
                           aria-label="Edit word"
                           required
+                          {...spellInput}
                         />
                         <input
                           type="text"
                           list="pa-pos-options"
                           value={editPos}
+                          onFocus={(e) => publishComposeTarget(e.currentTarget, "Edit part of speech", { onSave: () => void handleSaveEdit(entry) })}
                           onChange={(e) => setEditPos(e.target.value)}
                           placeholder="Type (acronym, slang, noun…)"
                           aria-label="Edit part of speech"
+                          {...spellInput}
                         />
                       </div>
                       <textarea
                         rows={3}
                         value={editMeaning}
+                        onFocus={(e) => publishComposeTarget(e.currentTarget, "Edit meaning", { onSave: () => void handleSaveEdit(entry) })}
                         onChange={(e) => setEditMeaning(e.target.value)}
                         placeholder="Edit meaning or add new senses…"
                         aria-label="Edit meaning"
                         required
+                        {...spellInput}
                       />
                       <input
                         type="text"
                         value={editExample}
+                        onFocus={(e) => publishComposeTarget(e.currentTarget, "Edit example", { onSave: () => void handleSaveEdit(entry) })}
                         onChange={(e) => setEditExample(e.target.value)}
                         placeholder="Example sentence(s)…"
                         aria-label="Edit example"
+                        {...spellInput}
                       />
                       <input
                         type="text"
                         value={editSynonyms}
+                        onFocus={(e) => publishComposeTarget(e.currentTarget, "Edit synonyms", { onSave: () => void handleSaveEdit(entry) })}
                         onChange={(e) => setEditSynonyms(e.target.value)}
                         placeholder="Synonyms / related terms (comma-separated)…"
                         aria-label="Edit synonyms"
+                        {...spellInput}
                       />
                       <input
                         type="text"
                         value={editNotes}
+                        onFocus={(e) => publishComposeTarget(e.currentTarget, "Edit context", { onSave: () => void handleSaveEdit(entry) })}
                         onChange={(e) => setEditNotes(e.target.value)}
                         placeholder="Context note…"
                         aria-label="Edit context note"
+                        {...spellInput}
                       />
                       <div className="pa-form-row">
                         <button

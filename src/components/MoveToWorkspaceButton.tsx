@@ -125,6 +125,16 @@ export default function MoveToWorkspaceButton({
             </button>
           ))}
         </div>
+        <div className="panel-foot-row">
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            disabled={busy}
+            onClick={() => setOpen(false)}
+          >
+            Close
+          </button>
+        </div>
       </div>
     </div>
   ) : null;
