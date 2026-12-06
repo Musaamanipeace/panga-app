@@ -253,6 +253,11 @@ describe("Phase 7 polish, responsive phones (360/390/430), keyboard focus & dead
       const sheetEl = document.body.querySelector<HTMLElement>(".pg-orb-sheet");
       expect(sheetEl).not.toBeNull();
       expect(sheetEl!.contains(document.activeElement)).toBe(true);
+      if (which === "goto" || which === "ctx") {
+        expect(sheetEl!.classList.contains("pg-orb-sheet-half")).toBe(true);
+      } else {
+        expect(sheetEl!.classList.contains("pg-orb-sheet-half")).toBe(false);
+      }
 
       open = false;
       await renderSheet();
@@ -323,5 +328,8 @@ describe("Phase 7 polish, responsive phones (360/390/430), keyboard focus & dead
     expect(pangaCss).toContain(".pg-orb-execute-btn");
     expect(pangaCss).toContain(".thought-word-token");
     expect(pangaCss).toContain(".pg-orb-sheet-backdrop");
+    expect(pangaCss).toMatch(/\.pg-orb-sheet\.pg-orb-sheet-half\s*\{[^}]*45dvh[^}]*\}/);
+    expect(pangaCss).toMatch(/\.pg-orb-sheet\.pg-orb-sheet-half\s*\{[^}]*45%[^}]*\}/);
+    expect(pangaCss).toMatch(/\.pg-orb-sheet-body\s*\{[^}]*min-height:\s*0;[^}]*\}/);
   });
 });

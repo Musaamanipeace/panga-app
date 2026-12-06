@@ -649,7 +649,7 @@ export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
       aria-label="Go to section or workspace"
       onClick={onClose}
     >
-      <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet pg-orb-sheet-half sweep-on-mount" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
           <h2>Go to</h2>
           {!onBack && (

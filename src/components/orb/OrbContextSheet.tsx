@@ -770,7 +770,7 @@ export default function OrbContextSheet({
       onClick={onClose}
     >
       {inRouter && <RouterLocationReader onChange={setRouteLoc} navRef={navRef} />}
-      <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet pg-orb-sheet-half sweep-on-mount" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
           <h2>{screenLabel}</h2>
           {!onBack && (

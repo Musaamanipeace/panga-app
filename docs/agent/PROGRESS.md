@@ -1,5 +1,19 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-06 — Cap Go to and This screen Sheets to Bottom ~45%
+- **Summary**: Constrained **Go to** (`src/components/orb/OrbGoToSheet.tsx`) and **This screen** (`src/components/orb/OrbContextSheet.tsx`) so neither bottom sheet ever exceeds half-screen, capping their height to `~45%` from the bottom edge:
+  - Added `.pg-orb-sheet-half` on both sheets (`OrbQuickLinksSheet.tsx` retains standard `.pg-orb-sheet`) and styled `.pg-orb-sheet.pg-orb-sheet-half` in `src/styles/panga-ui.css` with `max-height: calc(45vh - 12px); max-height: min(calc(45% - 12px), calc(45dvh - 12px));` (accounting for the `12px` backdrop bottom padding so the layout stays within `45%` from the bottom of the screen), tighter header/body/footer padding, and `min-height: 0` on `.pg-orb-sheet-body` so content scrolls cleanly inside the capped sheet.
+  - Added verification in `src/components/orb/__tests__/orbPolishAndMobile.test.tsx` asserting `.pg-orb-sheet-half` applies to `OrbGoToSheet` and `OrbContextSheet` (not `OrbQuickLinksSheet`) and that `src/styles/panga-ui.css` enforces the `45dvh` / `45%` cap and `min-height: 0` flex scrolling.
+  - Updated `README.md` and `docs/agent/*`.
+- **Issue / PR links**: None (`no .git directory in sandbox`; ready to commit/push from local clone).
+- **Files touched**: `src/components/orb/OrbGoToSheet.tsx`, `src/components/orb/OrbContextSheet.tsx`, `src/styles/panga-ui.css`, `src/components/orb/__tests__/orbPolishAndMobile.test.tsx`, `README.md`, `docs/agent/USER_RULES.md`, `docs/agent/DECISIONS.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`.
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (`exit 0`).
+  - `npx oxlint`: `Found 129 warnings and 0 errors. Finished in 653ms on 215 files with 116 rules using 4 threads.`
+  - `npx vitest run --maxWorkers=2 --reporter=dot` across all 62 test files in two batches: Batch 1 (`src/ai src/components`) `Test Files  23 passed (23)`, `Tests  121 passed (121)` (`41.07s`); Batch 2 (`src/data src/pages src/proofread src/pwa src/speech src/sync src/__tests__ src/theme src/voice`) `Test Files  39 passed (39)`, `Tests  200 passed (200)` (`52.79s`) — total `62 passed (62)` test files, `321 passed (321)` tests.
+  - `npm run build` (`tsc -b && vite build`): `✓ built in 1.19s` (`PWA v1.3.0`, `precache  18 entries (2331.70 KiB)`).
+- **Partial / skipped / deviations**: Committing and opening/merging a PR skipped because `/app/applet` contains no `.git` metadata directory.
+
 ## 2026-12-06 — Replace Orb Pages & Rotate Focus with Forward/Back Selection, Green Execute & Bottom-Back Sub-Sheets
 - **Summary**: Completed the follow-up Orb remote navigation redesign across ring controls, Orb sheets, Customize Orb preferences, styles, tests, and documentation:
   - **1. Unified Windowed Ring & Forward/Back Thumb Controls (`src/components/orb/orbPrefs.ts`, `src/components/orb/OrbRemoteRing.tsx`, `src/components/orb/Orb.tsx`)**: Removed `remotePage2Items` and the `1/2` page switcher (merging all 10 remote actions into `DEFAULT_REMOTE_ITEMS` while migrating any legacy saved `remotePage2Items` on read in `getOrbPrefs()`), replaced the single `↻` Rotate selector with adjacent **Back (`‹`)** (`data-testid="panga-orb-back"`) and **Forward (`›`)** (`data-testid="panga-orb-forward"`) thumb buttons anchored below/above the Orb (`computeRingControlAnchors`), rendered up to `MAX_VISIBLE_RING_ITEMS = 6` arc items around the Orb at once, kept green **Execute (`✓`)** (`data-testid="panga-orb-execute"`) beside the Orb's inner edge (`minRadiusByOrb` `+86px` clearance across `360`/`390`/`430` viewports), highlighted `[data-middle-focus="true"]` green, and wired Forward/Back/Execute cleanly across both ring actions and circular Typing Assistant actions (`Mic`, `Type`, `Save`, `Close`).

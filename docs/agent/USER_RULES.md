@@ -97,3 +97,6 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
   - Place a single green **Execute (`✓`)** button right next to the Orb for thumb-close execution of whichever ring item or Typing Assistant action (`Mic`, `Type`, `Save`, `Close`) is highlighted green in the middle-most focus slot (`[data-middle-focus="true"]`).
   - Replace Orb pages (`1/2` page switcher and Page 1 / Page 2 split) and the single `↻` Rotate selector with adjacent **Back (`‹`)** and **Forward (`›`)** selection buttons beside the Orb that step backward and forward across the unified ring list and Typing Assistant actions.
   - Anchor **← Back** in the bottom footer of top-layer Orb sheets (`Go to`, `This screen`, `Quick links`) and remove both bottom `Close` and top-right `×` buttons when `← Back` is present (backdrop tap and `Escape` dismiss everything).
+- **Go to & This screen bottom height limit (2026-12-06)**:
+  - "For go to and this screen, make sure the layout that opens up never exeeds the half of the screen. It should max to about 45 percent from the bottom."
+
