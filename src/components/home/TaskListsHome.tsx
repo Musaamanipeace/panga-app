@@ -31,6 +31,7 @@ import {
   TONE_PRESETS,
   completeReminder,
   createReminder,
+  deleteReminder,
   isReminderTimed,
   listReminders,
   startOfLocalDay,
@@ -41,21 +42,34 @@ import {
 import { describeRecurrence, occurrencesBetween } from "../../data/recurrence";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
-import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
-import { confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
+import {
+  confirmAction,
+  confirmDelete,
+  copyToClipboard,
+  showToast,
+  useAsync,
+} from "../ui";
+import {
+  MoveMultipleWorkspacesModal,
+  MoveWorkspaceModal,
+  canMoveAcrossWorkspaces,
+} from "../MoveToWorkspaceButton";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
   AddFab,
   BottomNavBar,
   BottomPanel,
+  BulkActionBar,
   IconBell,
   IconCalendar,
   IconPriority,
   IconTasks,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 import HomeRemindersTab, { type EmbeddedRemindersMeta } from "./HomeRemindersTab";
@@ -224,6 +238,30 @@ function nodeMatchesQuery(node: TaskNode, query: string): boolean {
   return node.children.some((c) => nodeMatchesQuery(c, q));
 }
 
+function buildNodesFromFlatTasks(tasks: Task[]): TaskNode[] {
+  const byId = new Map<string, TaskNode>();
+  const roots: TaskNode[] = [];
+  for (const t of tasks) byId.set(t.id, { task: t, children: [] });
+  for (const t of tasks) {
+    const node = byId.get(t.id)!;
+    if (t.parentId && byId.has(t.parentId)) byId.get(t.parentId)!.children.push(node);
+    else roots.push(node);
+  }
+  return roots;
+}
+
+function collectNodeTasks(nodes: TaskNode[], out: Task[] = []): Task[] {
+  for (const n of nodes) {
+    out.push(n.task);
+    if (n.children.length > 0) collectNodeTasks(n.children, out);
+  }
+  return out;
+}
+
+function makeScopedTaskKey(kind: "list" | "task" | "arch-list" | "arch-task" | "cal-task" | "cal-rem", workspaceId: string, id: string): string {
+  return `${kind}::${workspaceId}::${id}`;
+}
+
 function isRemindersViewParam(v?: string | null): boolean {
   return v === "reminders" || v === "today" || v === "overdue" || v === "upcoming";
 }
@@ -325,14 +363,18 @@ export default function TaskListsHome({
   const [remFoldersNonce, setRemFoldersNonce] = useState(0);
   const [remImportIcsNonce, setRemImportIcsNonce] = useState(0);
   const [remClearFolderNonce, setRemClearFolderNonce] = useState(0);
+  const [remSelectNonce, setRemSelectNonce] = useState(0);
   const [remMeta, setRemMeta] = useState<EmbeddedRemindersMeta>({
     pageTitle: "Reminders",
     foldersCount: 0,
     importingIcs: false,
     inFolderFilter: false,
+    selectMode: false,
+    visibleCount: 0,
   });
   const [calSelectedDay, setCalSelectedDay] = useState<number>(() => startOfLocalDay(Date.now()));
   const [calExpandedMonth, setCalExpandedMonth] = useState(false);
+  const [priorityNoPriorityOpen, setPriorityNoPriorityOpen] = useState(false);
 
   const [sel, setSel] = useState<SelectedListRef | null>(null);
   const [viewAllTasks, setViewAllTasks] = useState<boolean>(() => initialView === "all");
@@ -340,6 +382,24 @@ export default function TaskListsHome({
   const [showCompletedInAll, setShowCompletedInAll] = useState(false);
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+
+  // Multi-select management
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveTarget, setBulkMoveTarget] = useState<"tasks" | "lists" | "reminders" | null>(null);
+  const [bulkMoveWsKind, setBulkMoveWsKind] = useState<"task" | "taskList" | "reminder" | null>(null);
+  const [bulkDueOpen, setBulkDueOpen] = useState(false);
+  const [bulkDueDate, setBulkDueDate] = useState(() => toDateInputValue(Date.now()));
+  const [bulkPriorityOpen, setBulkPriorityOpen] = useState(false);
 
   // Add bottom panel state
   const [addOpen, setAddOpen] = useState(false);
@@ -387,6 +447,10 @@ export default function TaskListsHome({
   const reminders: Reminder[] = useMemo(() => data?.reminders ?? [], [data]);
   const mainGroup = groups.find((g) => g.isMain) ?? groups[0] ?? null;
   const remindersSummary: RemindersSummary = data?.remindersSummary ?? { total: 0, today: 0, overdue: 0 };
+
+  useEffect(() => {
+    exitSelectMode();
+  }, [tasksTab, sel?.workspaceId, sel?.listId, viewAllTasks, viewArchived, calSelectedDay, exitSelectMode]);
 
   const prevNavRef = useRef<{ view: string | null | undefined; remId: string | null | undefined }>({
     view: initialView,
@@ -438,15 +502,25 @@ export default function TaskListsHome({
     }
   }, [initialReminderId, initialView]);
 
+  const appliedInitialTargetRef = useRef<string | null>(null);
+
   // Search results or reference links select a list / highlight a specific task directly.
   useEffect(() => {
+    if (!initialListId && !initialTaskId) {
+      appliedInitialTargetRef.current = null;
+      return;
+    }
     if (!data) return;
+    const targetKey = `${initialListId ?? ""}::${initialTaskId ?? ""}`;
+    if (appliedInitialTargetRef.current === targetKey) return;
+
     if (initialTaskId) {
       for (const g of data.groups) {
         const allTasks = [...g.tasks, ...g.archivedTasks];
         const allLists = [...g.lists, ...g.archivedLists];
         const targetTask = allTasks.find((t) => t.id === initialTaskId);
         if (targetTask) {
+          appliedInitialTargetRef.current = targetKey;
           setTasksTab("tasks");
           setViewAllTasks(false);
           setViewArchived(false);
@@ -468,6 +542,7 @@ export default function TaskListsHome({
     if (initialListId) {
       for (const g of data.groups) {
         if ([...g.lists, ...g.archivedLists].some((l) => l.id === initialListId)) {
+          appliedInitialTargetRef.current = targetKey;
           setTasksTab("tasks");
           setViewAllTasks(false);
           setViewArchived(false);
@@ -860,22 +935,433 @@ export default function TaskListsHome({
     return () => window.removeEventListener("panga-context-action", onContextAction);
   }, []);
 
-  if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
-  if (loading && !data && tasksTab !== "reminders") return <div className="empty-state">Loading task lists…</div>;
-
   const totalLists = groups.reduce((s, g) => s + g.lists.length, 0);
   const archivedTotal = groups.reduce((s, g) => s + g.archivedLists.length + g.archivedTasks.length, 0);
   const q = searchQuery.trim().toLowerCase();
   const selectedListArchived = Boolean(selectedList && isTaskListArchived(selectedList));
+
+  // Build maps & visible selection keys for the active TaskFlow view
+  const { visibleSelectKeys, taskByScopedKey, listByScopedKey, reminderByScopedKey } = useMemo(() => {
+    const taskMap = new Map<string, { workspaceId: string; task: Task }>();
+    const listMap = new Map<string, { workspaceId: string; list: TaskList }>();
+    const remMap = new Map<string, { workspaceId: string; reminder: Reminder }>();
+    const keys: string[] = [];
+
+    if (selectedList && selectedGroup) {
+      const pool = (selectedListArchived ? selectedGroup.archivedTasks : selectedGroup.tasks).filter(
+        (t) => t.listId === selectedList.id
+      );
+      const matchingRoots = buildNodesFromFlatTasks(pool).filter((n) => nodeMatchesQuery(n, searchQuery));
+      const matchingTasks = collectNodeTasks(matchingRoots);
+      for (const t of matchingTasks) {
+        const k = makeScopedTaskKey("task", selectedGroup.workspaceId, t.id);
+        keys.push(k);
+        taskMap.set(k, { workspaceId: selectedGroup.workspaceId, task: t });
+      }
+    } else if (tasksTab === "calendar") {
+      const todayStart = startOfLocalDay(Date.now());
+      const isToday = calSelectedDay === todayStart;
+      const selectedDayEnd = calSelectedDay + 86_400_000 - 1;
+      for (const g of groups) {
+        for (const t of g.tasks) {
+          if (!t.dueDate) continue;
+          if (q && !t.title.toLowerCase().includes(q) && !t.notes.toLowerCase().includes(q)) continue;
+          const dueDay = startOfLocalDay(t.dueDate);
+          const inOverdue = isToday && !t.completed && dueDay < todayStart;
+          const inDay = dueDay === calSelectedDay;
+          if (inOverdue || inDay) {
+            const k = makeScopedTaskKey("cal-task", g.workspaceId, t.id);
+            keys.push(k);
+            taskMap.set(k, { workspaceId: g.workspaceId, task: t });
+          }
+        }
+      }
+      const nowMs = Date.now();
+      for (const r of reminders) {
+        if (q && !r.message.toLowerCase().includes(q) && !(r.notes ?? "").toLowerCase().includes(q)) continue;
+        const inOverdue = isToday && viewOf(r, nowMs) === "overdue";
+        const inDay =
+          startOfLocalDay(r.triggerAt) === calSelectedDay ||
+          Boolean(
+            r.recurrence &&
+              calSelectedDay > todayStart &&
+              occurrencesBetween(
+                r.recurrence,
+                r.recurrence.anchorAt || r.triggerAt,
+                calSelectedDay,
+                selectedDayEnd,
+                3
+              ).length > 0
+          );
+        if (inOverdue || inDay) {
+          const wsId = r.workspaceId ?? getActiveWorkspaceId();
+          const k = makeScopedTaskKey("cal-rem", wsId, r.id);
+          keys.push(k);
+          remMap.set(k, { workspaceId: wsId, reminder: r });
+        }
+      }
+    } else if (tasksTab === "priority") {
+      const todayStart = startOfLocalDay(Date.now());
+      for (const g of groups) {
+        const listById = new Map(g.lists.map((l) => [l.id, l.title]));
+        for (const t of g.tasks) {
+          if (t.completed) continue;
+          const listTitle = t.listId ? listById.get(t.listId) ?? "" : "";
+          if (q && !t.title.toLowerCase().includes(q) && !t.notes.toLowerCase().includes(q) && !listTitle.toLowerCase().includes(q)) {
+            continue;
+          }
+          const isOver = t.dueDate !== null && startOfLocalDay(t.dueDate) < todayStart;
+          const isNoPrio = !isOver && t.priority !== "high" && t.priority !== "medium" && t.priority !== "low";
+          if (isNoPrio && !priorityNoPriorityOpen) continue;
+          const k = makeScopedTaskKey("task", g.workspaceId, t.id);
+          keys.push(k);
+          taskMap.set(k, { workspaceId: g.workspaceId, task: t });
+        }
+      }
+    } else if (viewArchived) {
+      for (const g of groups) {
+        for (const l of g.archivedLists) {
+          if (q && !l.title.toLowerCase().includes(q)) continue;
+          const k = makeScopedTaskKey("arch-list", g.workspaceId, l.id);
+          keys.push(k);
+          listMap.set(k, { workspaceId: g.workspaceId, list: l });
+        }
+        for (const t of g.archivedTasks) {
+          if (q && !t.title.toLowerCase().includes(q)) continue;
+          const k = makeScopedTaskKey("arch-task", g.workspaceId, t.id);
+          keys.push(k);
+          taskMap.set(k, { workspaceId: g.workspaceId, task: t });
+        }
+      }
+    } else if (viewAllTasks) {
+      for (const g of groups) {
+        const listTitleById = new Map(g.lists.map((l) => [l.id, l.title]));
+        for (const t of g.tasks) {
+          if (!showCompletedInAll && t.completed) continue;
+          if (
+            q &&
+            !t.title.toLowerCase().includes(q) &&
+            !(t.listId && (listTitleById.get(t.listId) ?? "").toLowerCase().includes(q))
+          ) {
+            continue;
+          }
+          const k = makeScopedTaskKey("task", g.workspaceId, t.id);
+          keys.push(k);
+          taskMap.set(k, { workspaceId: g.workspaceId, task: t });
+        }
+      }
+    } else if (tasksTab === "tasks") {
+      for (const g of groups) {
+        for (const l of g.lists) {
+          if (q && !l.title.toLowerCase().includes(q)) continue;
+          const k = makeScopedTaskKey("list", g.workspaceId, l.id);
+          keys.push(k);
+          listMap.set(k, { workspaceId: g.workspaceId, list: l });
+        }
+      }
+    }
+
+    return {
+      visibleSelectKeys: Array.from(new Set(keys)),
+      taskByScopedKey: taskMap,
+      listByScopedKey: listMap,
+      reminderByScopedKey: remMap,
+    };
+  }, [
+    calSelectedDay,
+    groups,
+    priorityNoPriorityOpen,
+    q,
+    reminders,
+    searchQuery,
+    selectedGroup,
+    selectedList,
+    selectedListArchived,
+    showCompletedInAll,
+    tasksTab,
+    viewAllTasks,
+    viewArchived,
+  ]);
+
+  const selectedTaskRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; task: Task }> = [];
+    for (const key of selectedKeys) {
+      const hit = taskByScopedKey.get(key);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [selectedKeys, taskByScopedKey]);
+
+  const selectedListRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; list: TaskList }> = [];
+    for (const key of selectedKeys) {
+      const hit = listByScopedKey.get(key);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [listByScopedKey, selectedKeys]);
+
+  const selectedReminderRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; reminder: Reminder }> = [];
+    for (const key of selectedKeys) {
+      const hit = reminderByScopedKey.get(key);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [reminderByScopedKey, selectedKeys]);
+
+  const activeSelectedCount =
+    selectedTaskRows.length + selectedListRows.length + selectedReminderRows.length;
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
+
+  if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
+  if (loading && !data && tasksTab !== "reminders") return <div className="empty-state">Loading task lists…</div>;
+
+  async function moveSingleTaskWithChildren(workspaceId: string, task: Task, targetListId: string) {
+    if (workspaceId === getActiveWorkspaceId()) {
+      await moveTask(task.id, { listId: targetListId, parentId: null });
+      // Ensure any child tasks in this tree also point to targetListId
+      const wsTasks = await listAllTasks({ includeArchived: true });
+      const byParent = new Map<string, Task[]>();
+      for (const candidate of wsTasks) {
+        if (!candidate.parentId) continue;
+        const arr = byParent.get(candidate.parentId) ?? [];
+        arr.push(candidate);
+        byParent.set(candidate.parentId, arr);
+      }
+      const queue = [...(byParent.get(task.id) ?? [])];
+      while (queue.length > 0) {
+        const child = queue.shift()!;
+        await moveTask(child.id, { listId: targetListId });
+        for (const grand of byParent.get(child.id) ?? []) queue.push(grand);
+      }
+    } else {
+      await deleteTaskInWorkspace(workspaceId, task.id);
+      await createTaskInWorkspace(workspaceId, {
+        listId: targetListId,
+        title: task.title,
+        notes: task.notes,
+        dueDate: task.dueDate,
+        priority: task.priority ?? null,
+        tags: task.tags,
+      });
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (activeSelectedCount === 0 || bulkBusy) return;
+    const total = activeSelectedCount;
+    const repeatingReminders = selectedReminderRows.filter((r) => r.reminder.recurrence).length;
+    const ok = await confirmAction({
+      title: `Delete ${total} selected item${total === 1 ? "" : "s"}?`,
+      message:
+        repeatingReminders > 0
+          ? `Includes ${repeatingReminders} repeating reminder${repeatingReminders === 1 ? "" : "s"} and all future repeats. Lists delete all tasks inside them. This cannot be undone.`
+          : selectedListRows.length > 0
+            ? "Deleting task lists removes all tasks inside them. This cannot be undone."
+            : "This cannot be undone.",
+      confirmLabel: "Yes, Delete",
+      danger: true,
+    });
+    if (!ok) return;
+
+    setBulkBusy(true);
+    try {
+      const selectedListIds = new Set(selectedListRows.map((r) => `${r.workspaceId}:${r.list.id}`));
+      for (const row of selectedListRows) {
+        await deleteTaskListInWorkspace(row.workspaceId, row.list.id);
+        if (sel?.workspaceId === row.workspaceId && sel.listId === row.list.id) {
+          setSel(null);
+        }
+      }
+      // Deduplicate ancestor/descendant tasks so deleting a parent doesn't double-delete children
+      const selectedTaskIdSet = new Set(
+        selectedTaskRows.map((r) => `${r.workspaceId}:${r.task.id}`)
+      );
+      for (const row of selectedTaskRows) {
+        if (row.task.listId && selectedListIds.has(`${row.workspaceId}:${row.task.listId}`)) continue;
+        if (row.task.parentId && selectedTaskIdSet.has(`${row.workspaceId}:${row.task.parentId}`)) continue;
+        await deleteTaskInWorkspace(row.workspaceId, row.task.id);
+      }
+      for (const row of selectedReminderRows) {
+        await deleteReminder(row.reminder.id);
+      }
+      exitSelectMode();
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      showToast(`Deleted ${total} item${total === 1 ? "" : "s"}.`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkArchive(archived: boolean) {
+    if (activeSelectedCount === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      for (const row of selectedListRows) {
+        await archiveTaskListInWorkspace(row.workspaceId, row.list.id, archived);
+        if (archived && sel?.workspaceId === row.workspaceId && sel.listId === row.list.id) {
+          setSel(null);
+        }
+      }
+      const selectedListIds = new Set(selectedListRows.map((r) => `${r.workspaceId}:${r.list.id}`));
+      for (const row of selectedTaskRows) {
+        if (row.task.listId && selectedListIds.has(`${row.workspaceId}:${row.task.listId}`)) continue;
+        await archiveTaskInWorkspace(row.workspaceId, row.task.id, archived);
+      }
+      const total = selectedListRows.length + selectedTaskRows.length;
+      exitSelectMode();
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      showToast(`${archived ? "Archived" : "Restored"} ${total} item${total === 1 ? "" : "s"}`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkComplete(completed: boolean) {
+    if (activeSelectedCount === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      let changedTasks = 0;
+      for (const row of selectedTaskRows) {
+        if (row.task.completed !== completed) {
+          await updateTaskInWorkspace(row.workspaceId, row.task.id, {
+            completed,
+            status: completed ? "completed" : "active",
+            completedAt: completed ? Date.now() : null,
+          });
+          changedTasks += 1;
+        }
+      }
+      const remUndos: Array<() => Promise<void>> = [];
+      if (completed) {
+        for (const row of selectedReminderRows) {
+          const res = await completeReminder(row.reminder.id);
+          remUndos.push(res.undo);
+        }
+      }
+      const count = changedTasks + remUndos.length;
+      exitSelectMode();
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      if (remUndos.length > 0) {
+        showToast(`Done: ${count} item${count === 1 ? "" : "s"}`, "success", 6000, {
+          label: "Undo",
+          onClick: () => {
+            void Promise.all(remUndos.map((fn) => fn())).then(() => reload());
+          },
+        });
+      } else if (count > 0) {
+        showToast(`${completed ? "Completed" : "Reopened"} ${count} task${count === 1 ? "" : "s"}`, "success");
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkDueDate(dateValue: string) {
+    if (selectedTaskRows.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const nextDue = fromDateInputValue(dateValue);
+      for (const row of selectedTaskRows) {
+        await updateTaskInWorkspace(row.workspaceId, row.task.id, { dueDate: nextDue });
+      }
+      setBulkDueOpen(false);
+      exitSelectMode();
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      showToast(`Updated due date for ${selectedTaskRows.length} task${selectedTaskRows.length === 1 ? "" : "s"}`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkPriority(level: TaskPriority | null) {
+    if (selectedTaskRows.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const normalized = normalizeTaskPriority(level);
+      for (const row of selectedTaskRows) {
+        await updateTaskInWorkspace(row.workspaceId, row.task.id, { priority: normalized });
+      }
+      setBulkPriorityOpen(false);
+      exitSelectMode();
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      showToast(`Updated priority for ${selectedTaskRows.length} task${selectedTaskRows.length === 1 ? "" : "s"}`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkMoveTasksToList(workspaceId: string, targetListId: string) {
+    const movable = selectedTaskRows.filter((r) => r.workspaceId === workspaceId && r.task.listId !== targetListId);
+    if (movable.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const selectedIds = new Set(movable.map((r) => r.task.id));
+      for (const row of movable) {
+        if (row.task.parentId && selectedIds.has(row.task.parentId)) continue;
+        await moveSingleTaskWithChildren(workspaceId, row.task, targetListId);
+      }
+      setBulkMoveTarget(null);
+      exitSelectMode();
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      showToast(`Moved ${movable.length} task${movable.length === 1 ? "" : "s"}`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopy() {
+    if (activeSelectedCount === 0) return;
+    const chunks: string[] = [];
+    for (const row of selectedListRows) {
+      const g = groups.find((grp) => grp.workspaceId === row.workspaceId);
+      const tasksInList = (g ? [...g.tasks, ...g.archivedTasks] : []).filter((t) => t.listId === row.list.id);
+      chunks.push(formatTaskListForCopy(row.list.title, tasksInList));
+    }
+    for (const row of selectedTaskRows) chunks.push(row.task.title);
+    for (const row of selectedReminderRows) chunks.push(row.reminder.message);
+    if (chunks.length > 0) {
+      await copyToClipboard(chunks.join("\n"));
+    }
+  }
 
   let pageTitle = "Lists & Tasks";
   let pageSubtitle: string | undefined;
   let onPageBack: (() => void) | undefined;
   let pageActions: SkeletonMenuItem[] = [];
 
+  const selectMenuItem: SkeletonMenuItem | null =
+    tasksTab === "reminders" && !selectedList
+      ? remMeta.visibleCount || remMeta.selectMode
+        ? {
+            id: "select",
+            label: remMeta.selectMode ? "Done selecting" : "Select",
+            onSelect: () => setRemSelectNonce((n) => n + 1),
+          }
+        : null
+      : visibleSelectKeys.length > 0 || selectMode
+        ? {
+            id: "select",
+            label: selectMode ? "Done selecting" : "Select",
+            onSelect: () => {
+              if (selectMode) exitSelectMode();
+              else enterSelectMode();
+            },
+          }
+        : null;
+
   if (tasksTab === "calendar" && !selectedList) {
     pageTitle = "Calendar";
     pageActions = [
+      ...(selectMenuItem ? [selectMenuItem] : []),
       {
         id: "cal-today",
         label: "Jump to today",
@@ -893,6 +1379,7 @@ export default function TaskListsHome({
     pageSubtitle = remMeta.pageSubtitle;
     onPageBack = remMeta.inFolderFilter ? () => setRemClearFolderNonce((n) => n + 1) : undefined;
     pageActions = [
+      ...(selectMenuItem ? [selectMenuItem] : []),
       {
         id: "folders",
         label: remMeta.foldersCount > 0 ? `Folders (${remMeta.foldersCount})` : "Folders",
@@ -908,6 +1395,7 @@ export default function TaskListsHome({
   } else if (tasksTab === "priority" && !selectedList) {
     pageTitle = "Priority";
     pageActions = [
+      ...(selectMenuItem ? [selectMenuItem] : []),
       {
         id: "new-task",
         label: "Add task",
@@ -923,7 +1411,10 @@ export default function TaskListsHome({
       setSel(null);
       setHighlightedTaskId(null);
     };
-    pageActions = [{ id: "cancel", label: "Cancel", onSelect: () => {} }];
+    pageActions = [
+      ...(selectMenuItem ? [selectMenuItem] : []),
+      { id: "cancel", label: "Cancel", onSelect: () => {} },
+    ];
   } else if (viewAllTasks && !selectedList) {
     pageTitle = "All tasks";
     onPageBack = () => {
@@ -932,6 +1423,7 @@ export default function TaskListsHome({
       setHighlightedTaskId(null);
     };
     pageActions = [
+      ...(selectMenuItem ? [selectMenuItem] : []),
       {
         id: "toggle-completed",
         label: showCompletedInAll ? "Hide completed" : "Show completed",
@@ -966,6 +1458,7 @@ export default function TaskListsHome({
       setHighlightedTaskId(null);
     };
     const items: SkeletonMenuItem[] = [
+      ...(selectMenuItem ? [selectMenuItem] : []),
       {
         id: "rename",
         label: "Rename",
@@ -1024,6 +1517,7 @@ export default function TaskListsHome({
     pageActions = items;
   } else {
     pageActions = [
+      ...(selectMenuItem ? [selectMenuItem] : []),
       {
         id: "new-list",
         label: "New list",
@@ -1038,6 +1532,177 @@ export default function TaskListsHome({
         },
       },
       { id: "cancel", label: "Cancel", onSelect: () => {} },
+    ];
+  }
+
+  const anySelectActive = selectMode || (tasksTab === "reminders" && !selectedList && Boolean(remMeta.selectMode));
+
+  const openTaskMoveSheet = () => {
+    const distinctWs = new Set(selectedTaskRows.map((r) => r.workspaceId));
+    const singleWsId = distinctWs.size === 1 ? Array.from(distinctWs)[0] : null;
+    const singleWsGroup = singleWsId ? groups.find((g) => g.workspaceId === singleWsId) ?? null : null;
+    const hasDestListInSameWs = Boolean(
+      singleWsGroup && singleWsGroup.lists.some((l) => selectedTaskRows.some((r) => r.task.listId !== l.id))
+    );
+    if (hasDestListInSameWs) {
+      setBulkMoveTarget("tasks");
+    } else if (canMoveAcrossWorkspaces()) {
+      setBulkMoveWsKind("task");
+    } else {
+      showToast("Create another list or workspace first to move tasks.", "info");
+    }
+  };
+
+  let bulkPrimaryActions: BulkActionItem[] = [];
+  let bulkMoreActions: BulkActionItem[] = [];
+
+  if (viewArchived && !selectedList) {
+    bulkPrimaryActions = [
+      {
+        id: "bulk-restore",
+        label: "Restore",
+        onSelect: () => void handleBulkArchive(false),
+      },
+      {
+        id: "bulk-delete",
+        label: "Delete",
+        danger: true,
+        onSelect: () => void handleBulkDelete(),
+      },
+    ];
+    bulkMoreActions = [{ id: "bulk-copy", label: "Copy", onSelect: () => void handleBulkCopy() }];
+  } else if (selectedListArchived && selectedList) {
+    bulkPrimaryActions = [
+      {
+        id: "bulk-restore",
+        label: "Restore",
+        onSelect: () => void handleBulkArchive(false),
+      },
+      {
+        id: "bulk-delete",
+        label: "Delete",
+        danger: true,
+        onSelect: () => void handleBulkDelete(),
+      },
+    ];
+    bulkMoreActions = [{ id: "bulk-copy", label: "Copy", onSelect: () => void handleBulkCopy() }];
+  } else if (tasksTab === "tasks" && !selectedList && !viewAllTasks) {
+    // Task lists overview
+    bulkPrimaryActions = [
+      ...(canMoveAcrossWorkspaces()
+        ? [
+            {
+              id: "bulk-move-ws",
+              label: "Move",
+              onSelect: () => setBulkMoveWsKind("taskList"),
+            },
+          ]
+        : [
+            {
+              id: "bulk-archive",
+              label: "Archive",
+              onSelect: () => void handleBulkArchive(true),
+            },
+          ]),
+      {
+        id: "bulk-delete",
+        label: "Delete",
+        danger: true,
+        onSelect: () => void handleBulkDelete(),
+      },
+    ];
+    bulkMoreActions = [
+      ...(canMoveAcrossWorkspaces()
+        ? [
+            {
+              id: "bulk-archive",
+              label: "Archive",
+              onSelect: () => void handleBulkArchive(true),
+            },
+          ]
+        : []),
+      { id: "bulk-copy", label: "Copy", onSelect: () => void handleBulkCopy() },
+    ];
+  } else {
+    // Tasks views (inside a list, All tasks, Priority, Calendar)
+    const hasOpenTask =
+      selectedTaskRows.some((r) => !r.task.completed) || selectedReminderRows.length > 0;
+    const hasCompletedTask = selectedTaskRows.some((r) => r.task.completed);
+    const hasTasks = selectedTaskRows.length > 0;
+    const hasRemindersOnly = selectedReminderRows.length > 0 && !hasTasks;
+
+    const canMoveTasks =
+      hasTasks && (allListOptions.length > 1 || canMoveAcrossWorkspaces());
+    const canMoveReminders = selectedReminderRows.length > 0 && canMoveAcrossWorkspaces();
+
+    bulkPrimaryActions = [
+      ...(canMoveTasks || canMoveReminders
+        ? [
+            {
+              id: "bulk-move",
+              label: "Move",
+              onSelect: () => {
+                if (hasRemindersOnly) {
+                  setBulkMoveWsKind("reminder");
+                } else if (hasTasks && selectedReminderRows.length > 0) {
+                  setBulkMoveTarget("tasks");
+                } else {
+                  openTaskMoveSheet();
+                }
+              },
+            },
+          ]
+        : []),
+      {
+        id: "bulk-delete",
+        label: "Delete",
+        danger: true,
+        onSelect: () => void handleBulkDelete(),
+      },
+    ];
+
+    bulkMoreActions = [
+      ...(hasOpenTask
+        ? [
+            {
+              id: "bulk-done",
+              label: "Mark complete",
+              onSelect: () => void handleBulkComplete(true),
+            },
+          ]
+        : []),
+      ...(hasCompletedTask
+        ? [
+            {
+              id: "bulk-reopen",
+              label: "Reopen",
+              onSelect: () => void handleBulkComplete(false),
+            },
+          ]
+        : []),
+      ...(hasTasks
+        ? [
+            {
+              id: "bulk-due",
+              label: "Set due date",
+              onSelect: () => {
+                setBulkDueDate(toDateInputValue(Date.now()));
+                setBulkDueOpen(true);
+              },
+            },
+            {
+              id: "bulk-priority",
+              label: "Set priority",
+              onSelect: () => setBulkPriorityOpen(true),
+            },
+            {
+              id: "bulk-archive",
+              label: "Archive",
+              onSelect: () => void handleBulkArchive(true),
+            },
+          ]
+        : []),
+      { id: "bulk-copy", label: "Copy", onSelect: () => void handleBulkCopy() },
     ];
   }
 
@@ -1059,7 +1724,10 @@ export default function TaskListsHome({
     <>
       <SectionShell
         sectionName="TaskFlow"
-        onWorkspaceChanged={reload}
+        onWorkspaceChanged={() => {
+          exitSelectMode();
+          void reload();
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder={tasksTab === "reminders" ? "Filter reminders…" : "Filter tasks & lists…"}
@@ -1084,6 +1752,10 @@ export default function TaskListsHome({
             includeArchived={selectedListArchived}
             searchQuery={searchQuery}
             highlightedTaskId={highlightedTaskId}
+            selectMode={selectMode}
+            selectedKeys={selectedKeys}
+            onToggleSelect={(t) => toggleKey(makeScopedTaskKey("task", selectedGroup.workspaceId, t.id))}
+            onEnterSelect={(t) => enterSelectMode(makeScopedTaskKey("task", selectedGroup.workspaceId, t.id))}
             onChanged={reload}
             onEditTask={(t) => openEditTaskSheet(selectedGroup.workspaceId, t)}
             onDueTask={(t) => openDueDateSheet(selectedGroup.workspaceId, t)}
@@ -1102,6 +1774,12 @@ export default function TaskListsHome({
             onSelectDay={setCalSelectedDay}
             expandedMonth={calExpandedMonth}
             onToggleExpandedMonth={() => setCalExpandedMonth((v) => !v)}
+            selectMode={selectMode}
+            selectedKeys={selectedKeys}
+            onToggleTaskSelect={(wsId, t) => toggleKey(makeScopedTaskKey("cal-task", wsId, t.id))}
+            onEnterTaskSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("cal-task", wsId, t.id))}
+            onToggleReminderSelect={(wsId, r) => toggleKey(makeScopedTaskKey("cal-rem", wsId, r.id))}
+            onEnterReminderSelect={(wsId, r) => enterSelectMode(makeScopedTaskKey("cal-rem", wsId, r.id))}
             onToggleTask={async (wsId, t) => {
               await toggleTaskCompletionInWorkspace(wsId, t.id);
               await reload();
@@ -1151,6 +1829,7 @@ export default function TaskListsHome({
             openFoldersNonce={remFoldersNonce}
             importIcsNonce={remImportIcsNonce}
             clearFolderNonce={remClearFolderNonce}
+            toggleSelectNonce={remSelectNonce}
             onEmbeddedMetaChange={setRemMeta}
             onRemindersChanged={() => void reload()}
           />
@@ -1159,6 +1838,12 @@ export default function TaskListsHome({
             groups={groups}
             godMode={godMode}
             searchQuery={searchQuery}
+            noPriorityOpen={priorityNoPriorityOpen}
+            onToggleNoPriority={() => setPriorityNoPriorityOpen((v) => !v)}
+            selectMode={selectMode}
+            selectedKeys={selectedKeys}
+            onToggleTaskSelect={(wsId, t) => toggleKey(makeScopedTaskKey("task", wsId, t.id))}
+            onEnterTaskSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("task", wsId, t.id))}
             onToggleTask={async (wsId, t) => {
               await toggleTaskCompletionInWorkspace(wsId, t.id);
               await reload();
@@ -1198,45 +1883,62 @@ export default function TaskListsHome({
                         <span>{matchLists.length + matchTasks.length}</span>
                       </div>
                     )}
-                    {matchLists.map((l) => (
-                      <SkeletonCard
-                        key={`arch-list-${l.id}`}
-                        muted
-                        title={l.title}
-                        subtitle="Archived list"
-                        menuTriggerMode="card"
-                        menuAriaLabel={`Actions for archived list ${l.title}`}
-                        menuItems={[
-                          {
-                            id: "open",
-                            label: "Open",
-                            onSelect: () => {
-                              setViewArchived(false);
-                              setSel({ workspaceId: g.workspaceId, listId: l.id });
+                    {matchLists.map((l) => {
+                      const listKey = makeScopedTaskKey("arch-list", g.workspaceId, l.id);
+                      return (
+                        <SkeletonCard
+                          key={`arch-list-${l.id}`}
+                          muted
+                          selectable={selectMode}
+                          selected={isSelected(listKey)}
+                          selectAriaLabel={`Select archived list ${l.title}`}
+                          onToggleSelect={() => toggleKey(listKey)}
+                          title={l.title}
+                          subtitle="Archived list"
+                          menuTriggerMode="card"
+                          menuAriaLabel={`Actions for archived list ${l.title}`}
+                          menuItems={[
+                            {
+                              id: "open",
+                              label: "Open",
+                              onSelect: () => {
+                                setViewArchived(false);
+                                setSel({ workspaceId: g.workspaceId, listId: l.id });
+                              },
                             },
-                          },
-                          {
-                            id: "restore",
-                            label: "Restore",
-                            onSelect: () => void handleArchiveList(g.workspaceId, l, false),
-                          },
-                          {
-                            id: "delete",
-                            label: "Delete",
-                            danger: true,
-                            onSelect: () => void handleDeleteList(g.workspaceId, l),
-                          },
-                          { id: "cancel", label: "Cancel", onSelect: () => {} },
-                        ]}
-                      />
-                    ))}
+                            {
+                              id: "select",
+                              label: "Select multiple",
+                              onSelect: () => enterSelectMode(listKey),
+                            },
+                            {
+                              id: "restore",
+                              label: "Restore",
+                              onSelect: () => void handleArchiveList(g.workspaceId, l, false),
+                            },
+                            {
+                              id: "delete",
+                              label: "Delete",
+                              danger: true,
+                              onSelect: () => void handleDeleteList(g.workspaceId, l),
+                            },
+                            { id: "cancel", label: "Cancel", onSelect: () => {} },
+                          ]}
+                        />
+                      );
+                    })}
                     {matchTasks.map((t) => {
                       const listName = t.listId ? listTitleById.get(t.listId) : null;
                       const prioLabel = formatPriorityLabel(t.priority);
+                      const taskKey = makeScopedTaskKey("arch-task", g.workspaceId, t.id);
                       return (
                         <SkeletonCard
                           key={`arch-task-${t.id}`}
                           muted
+                          selectable={selectMode}
+                          selected={isSelected(taskKey)}
+                          selectAriaLabel={`Select archived task ${t.title}`}
+                          onToggleSelect={() => toggleKey(taskKey)}
                           title={<span className={t.completed ? "sk-card-title-done" : undefined}>{t.title}</span>}
                           subtitle={
                             [
@@ -1250,6 +1952,11 @@ export default function TaskListsHome({
                           menuTriggerMode="card"
                           menuAriaLabel={`Actions for archived task ${t.title}`}
                           menuItems={[
+                            {
+                              id: "select",
+                              label: "Select multiple",
+                              onSelect: () => enterSelectMode(taskKey),
+                            },
                             {
                               id: "restore",
                               label: "Restore",
@@ -1317,6 +2024,7 @@ export default function TaskListsHome({
                     const isOverdue = Boolean(!t.completed && t.dueDate && startOfLocalDay(t.dueDate) < nowDayStart);
                     const prioLabel = formatPriorityLabel(t.priority);
                     const hasMeta = Boolean(listName || t.dueDate || prioLabel || t.notes.trim());
+                    const taskKey = makeScopedTaskKey("task", g.workspaceId, t.id);
                     const menuItems: SkeletonMenuItem[] = [
                       {
                         id: "copy",
@@ -1359,6 +2067,11 @@ export default function TaskListsHome({
                     }
                     menuItems.push(
                       {
+                        id: "select",
+                        label: "Select multiple",
+                        onSelect: () => enterSelectMode(taskKey),
+                      },
+                      {
                         id: "archive",
                         label: "Archive",
                         onSelect: () => void handleArchiveTask(g.workspaceId, t, true),
@@ -1398,6 +2111,10 @@ export default function TaskListsHome({
                       <SkeletonCard
                         key={t.id}
                         muted={t.completed}
+                        selectable={selectMode}
+                        selected={isSelected(taskKey)}
+                        selectAriaLabel={`Select ${t.title}`}
+                        onToggleSelect={() => toggleKey(taskKey)}
                         leading={
                           <label className="sk-card-checkbox-wrap">
                             <input
@@ -1440,11 +2157,15 @@ export default function TaskListsHome({
               <SkeletonCard
                 title="All tasks"
                 subtitle={`${totalOpenTasks} open`}
-                onPress={() => {
-                  setViewAllTasks(true);
-                  setSel(null);
-                  setHighlightedTaskId(null);
-                }}
+                onPress={
+                  selectMode
+                    ? undefined
+                    : () => {
+                        setViewAllTasks(true);
+                        setSel(null);
+                        setHighlightedTaskId(null);
+                      }
+                }
               />
             )}
 
@@ -1456,14 +2177,18 @@ export default function TaskListsHome({
                     {reminderMeta}
                   </span>
                 }
-                onPress={() => {
-                  setActiveReminderId(null);
-                  setTasksTab("reminders");
-                  setSel(null);
-                  setViewAllTasks(false);
-                  setViewArchived(false);
-                  setHighlightedTaskId(null);
-                }}
+                onPress={
+                  selectMode
+                    ? undefined
+                    : () => {
+                        setActiveReminderId(null);
+                        setTasksTab("reminders");
+                        setSel(null);
+                        setViewAllTasks(false);
+                        setViewArchived(false);
+                        setHighlightedTaskId(null);
+                      }
+                }
               />
             )}
 
@@ -1489,11 +2214,16 @@ export default function TaskListsHome({
                           : c.completed > 0
                           ? `All done (${c.completed})`
                           : "No tasks yet";
+                      const listKey = makeScopedTaskKey("list", g.workspaceId, l.id);
                       return (
                         <SkeletonCard
                           key={l.id}
                           title={l.title}
                           subtitle={countText}
+                          selectable={selectMode}
+                          selected={isSelected(listKey)}
+                          selectAriaLabel={`Select list ${l.title}`}
+                          onToggleSelect={() => toggleKey(listKey)}
                           onPress={() => {
                             setViewAllTasks(false);
                             setSel({ workspaceId: g.workspaceId, listId: l.id });
@@ -1510,7 +2240,7 @@ export default function TaskListsHome({
         )}
       </SectionShell>
 
-      {!viewArchived && !selectedListArchived && (
+      {!viewArchived && !selectedListArchived && !anySelectActive && (
         <AddFab
           ariaLabel={
             tasksTab === "reminders"
@@ -1527,6 +2257,24 @@ export default function TaskListsHome({
               openAddPanel("task");
             }
           }}
+        />
+      )}
+
+      {tasksTab !== "reminders" && (
+        <BulkActionBar
+          open={selectMode}
+          selectedCount={activeSelectedCount}
+          totalVisibleCount={visibleSelectKeys.length}
+          allSelected={allVisibleSelected}
+          hasBottomBar
+          busy={bulkBusy}
+          onToggleSelectAll={() => {
+            if (allVisibleSelected) clearSelection();
+            else selectAllKeys(visibleSelectKeys);
+          }}
+          onDone={exitSelectMode}
+          primaryActions={bulkPrimaryActions}
+          moreActions={bulkMoreActions}
         />
       )}
 
@@ -2047,6 +2795,189 @@ export default function TaskListsHome({
           onClose={() => setMoveWorkspaceTarget(null)}
         />
       )}
+
+      {/* Bulk Move Tasks / Reminders Bottom Panel */}
+      <BottomPanel
+        open={Boolean(bulkMoveTarget)}
+        title={`Move ${activeSelectedCount} selected`}
+        onClose={() => setBulkMoveTarget(null)}
+      >
+        <div className="sk-cards-stack">
+          {(() => {
+            const distinctWs = new Set(selectedTaskRows.map((r) => r.workspaceId));
+            const singleWsId = distinctWs.size === 1 ? Array.from(distinctWs)[0] : null;
+            const singleWsGroup = singleWsId ? groups.find((g) => g.workspaceId === singleWsId) ?? null : null;
+            const destLists = singleWsGroup
+              ? singleWsGroup.lists.filter((l) => selectedTaskRows.some((r) => r.task.listId !== l.id))
+              : [];
+            return (
+              <>
+                {singleWsGroup &&
+                  destLists.map((l) => (
+                    <button
+                      key={l.id}
+                      type="button"
+                      className="btn-secondary clickable"
+                      style={{ justifyContent: "flex-start" }}
+                      onClick={() => void handleBulkMoveTasksToList(singleWsGroup.workspaceId, l.id)}
+                    >
+                      Move tasks to {l.title}
+                    </button>
+                  ))}
+              </>
+            );
+          })()}
+          {selectedTaskRows.length > 0 && canMoveAcrossWorkspaces() && (
+            <button
+              type="button"
+              className="btn-secondary clickable"
+              onClick={() => {
+                setBulkMoveTarget(null);
+                setBulkMoveWsKind("task");
+              }}
+            >
+              Move selected tasks to another workspace…
+            </button>
+          )}
+          {selectedReminderRows.length > 0 && canMoveAcrossWorkspaces() && (
+            <button
+              type="button"
+              className="btn-secondary clickable"
+              onClick={() => {
+                setBulkMoveTarget(null);
+                setBulkMoveWsKind("reminder");
+              }}
+            >
+              Move selected reminders to workspace…
+            </button>
+          )}
+          <div className="panel-foot-row">
+            <button type="button" className="btn-secondary btn-small clickable" onClick={() => setBulkMoveTarget(null)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </BottomPanel>
+
+      {/* Bulk Set Due Date Bottom Panel */}
+      <BottomPanel
+        open={bulkDueOpen}
+        title={`Due date for ${selectedTaskRows.length} task${selectedTaskRows.length === 1 ? "" : "s"}`}
+        onClose={() => setBulkDueOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => void handleBulkDueDate(toDateInputValue(Date.now()))}
+            >
+              Today
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => void handleBulkDueDate(toDateInputValue(Date.now() + 86_400_000))}
+            >
+              Tomorrow
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => void handleBulkDueDate("")}
+            >
+              Clear due date
+            </button>
+          </div>
+          <input
+            type="date"
+            aria-label="Pick bulk due date"
+            value={bulkDueDate}
+            onChange={(e) => setBulkDueDate(e.target.value)}
+          />
+          <div className="panel-foot-row">
+            <button type="button" className="btn-secondary btn-small clickable" onClick={() => setBulkDueOpen(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              onClick={() => void handleBulkDueDate(bulkDueDate)}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </BottomPanel>
+
+      {/* Bulk Set Priority Bottom Panel */}
+      <BottomPanel
+        open={bulkPriorityOpen}
+        title={`Priority for ${selectedTaskRows.length} task${selectedTaskRows.length === 1 ? "" : "s"}`}
+        onClose={() => setBulkPriorityOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          {(["high", "medium", "low"] as const).map((level) => (
+            <button
+              key={level}
+              type="button"
+              className="btn-secondary clickable"
+              style={{ justifyContent: "flex-start" }}
+              onClick={() => void handleBulkPriority(level)}
+            >
+              <span className={priorityMetaClass(level)}>{formatPriorityLabel(level)}</span>
+            </button>
+          ))}
+          <button
+            type="button"
+            className="btn-secondary clickable"
+            style={{ justifyContent: "flex-start" }}
+            onClick={() => void handleBulkPriority(null)}
+          >
+            <span>No priority</span>
+          </button>
+          <div className="panel-foot-row">
+            <button type="button" className="btn-secondary btn-small clickable" onClick={() => setBulkPriorityOpen(false)}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      </BottomPanel>
+
+      {bulkMoveWsKind && (
+        <MoveMultipleWorkspacesModal
+          open
+          kind={bulkMoveWsKind}
+          items={
+            bulkMoveWsKind === "taskList"
+              ? selectedListRows.map((r) => ({ id: r.list.id, sourceWorkspaceId: r.workspaceId }))
+              : bulkMoveWsKind === "task"
+                ? (() => {
+                    const idSet = new Set(selectedTaskRows.map((r) => `${r.workspaceId}:${r.task.id}`));
+                    return selectedTaskRows
+                      .filter((r) => !r.task.parentId || !idSet.has(`${r.workspaceId}:${r.task.parentId}`))
+                      .map((r) => ({ id: r.task.id, sourceWorkspaceId: r.workspaceId }));
+                  })()
+                : selectedReminderRows.map((r) => ({
+                    id: r.reminder.id,
+                    sourceWorkspaceId: r.workspaceId,
+                  }))
+          }
+          itemTypeLabel={
+            bulkMoveWsKind === "taskList"
+              ? "task lists"
+              : bulkMoveWsKind === "task"
+                ? "tasks"
+                : "reminders"
+          }
+          onMoved={async () => {
+            setBulkMoveWsKind(null);
+            exitSelectMode();
+            await reload();
+          }}
+          onClose={() => setBulkMoveWsKind(null)}
+        />
+      )}
     </>
   );
 }
@@ -2057,6 +2988,10 @@ function TaskTree({
   includeArchived = false,
   searchQuery,
   highlightedTaskId,
+  selectMode,
+  selectedKeys,
+  onToggleSelect,
+  onEnterSelect,
   onChanged,
   onEditTask,
   onDueTask,
@@ -2070,6 +3005,10 @@ function TaskTree({
   includeArchived?: boolean;
   searchQuery: string;
   highlightedTaskId?: string | null;
+  selectMode: boolean;
+  selectedKeys: Set<string>;
+  onToggleSelect: (task: Task) => void;
+  onEnterSelect: (task: Task) => void;
   onChanged: () => void | Promise<unknown>;
   onEditTask: (task: Task) => void;
   onDueTask: (task: Task) => void;
@@ -2114,6 +3053,10 @@ function TaskTree({
           workspaceId={workspaceId}
           node={node}
           highlightedTaskId={highlightedTaskId}
+          selectMode={selectMode}
+          selectedKeys={selectedKeys}
+          onToggleSelect={onToggleSelect}
+          onEnterSelect={onEnterSelect}
           onToggle={async (t) => {
             await toggleTaskCompletionInWorkspace(workspaceId, t.id);
             await refresh();
@@ -2142,6 +3085,10 @@ function TaskTreeNode({
   workspaceId,
   node,
   highlightedTaskId,
+  selectMode,
+  selectedKeys,
+  onToggleSelect,
+  onEnterSelect,
   onToggle,
   onCopy,
   onEdit,
@@ -2155,6 +3102,10 @@ function TaskTreeNode({
   workspaceId: string;
   node: TaskNode;
   highlightedTaskId?: string | null;
+  selectMode: boolean;
+  selectedKeys: Set<string>;
+  onToggleSelect: (task: Task) => void;
+  onEnterSelect: (task: Task) => void;
   onToggle: (task: Task) => void | Promise<void>;
   onCopy: (node: TaskNode) => void | Promise<void>;
   onEdit: (task: Task) => void;
@@ -2186,6 +3137,7 @@ function TaskTreeNode({
   const isOverdue = Boolean(!task.completed && task.dueDate && startOfLocalDay(task.dueDate) < startOfLocalDay(Date.now()));
   const prioLabel = formatPriorityLabel(task.priority);
   const hasMeta = Boolean(task.dueDate || prioLabel || task.notes.trim());
+  const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
 
   const menuItems: SkeletonMenuItem[] = [
     { id: "copy", label: "Copy", onSelect: () => void onCopy(node) },
@@ -2195,14 +3147,12 @@ function TaskTreeNode({
     { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(task) },
   ];
 
-  if (!task.parentId && canMoveAcrossWorkspaces()) {
-    menuItems.push({ id: "move", label: "Move", onSelect: () => onMove(task) });
-  } else if (!task.parentId) {
-    // Allow moving between lists in the same workspace as well
+  if (!task.parentId) {
     menuItems.push({ id: "move", label: "Move", onSelect: () => onMove(task) });
   }
 
   menuItems.push(
+    { id: "select", label: "Select multiple", onSelect: () => onEnterSelect(task) },
     {
       id: task.archivedAt ? "restore" : "archive",
       label: task.archivedAt ? "Restore" : "Archive",
@@ -2236,6 +3186,10 @@ function TaskTreeNode({
       <SkeletonCard
         highlighted={isHighlighted}
         muted={task.completed}
+        selectable={selectMode}
+        selected={selectedKeys.has(taskKey)}
+        selectAriaLabel={`Select ${task.title}`}
+        onToggleSelect={() => onToggleSelect(task)}
         leading={
           <label className="sk-card-checkbox-wrap">
             <input
@@ -2286,6 +3240,10 @@ function TaskTreeNode({
               workspaceId={workspaceId}
               node={child}
               highlightedTaskId={highlightedTaskId}
+              selectMode={selectMode}
+              selectedKeys={selectedKeys}
+              onToggleSelect={onToggleSelect}
+              onEnterSelect={onEnterSelect}
               onToggle={onToggle}
               onCopy={onCopy}
               onEdit={onEdit}
@@ -2336,6 +3294,12 @@ function TasksCalendarView({
   onSelectDay,
   expandedMonth,
   onToggleExpandedMonth,
+  selectMode,
+  selectedKeys,
+  onToggleTaskSelect,
+  onEnterTaskSelect,
+  onToggleReminderSelect,
+  onEnterReminderSelect,
   onToggleTask,
   onEditTask,
   onDueTask,
@@ -2354,6 +3318,12 @@ function TasksCalendarView({
   onSelectDay: (dayStartMs: number) => void;
   expandedMonth: boolean;
   onToggleExpandedMonth: () => void;
+  selectMode: boolean;
+  selectedKeys: Set<string>;
+  onToggleTaskSelect: (wsId: string, task: Task) => void;
+  onEnterTaskSelect: (wsId: string, task: Task) => void;
+  onToggleReminderSelect: (wsId: string, reminder: Reminder) => void;
+  onEnterReminderSelect: (wsId: string, reminder: Reminder) => void;
   onToggleTask: (wsId: string, task: Task) => Promise<void>;
   onEditTask: (wsId: string, task: Task) => void;
   onDueTask: (wsId: string, task: Task) => void;
@@ -2504,12 +3474,14 @@ function TasksCalendarView({
         </span>
       );
     }
+    const taskKey = makeScopedTaskKey("cal-task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(task.title) },
       { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
       { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
       { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
       ...(task.parentId ? [] : [{ id: "move", label: "Move", onSelect: () => onMoveTask(workspaceId, task) }]),
+      { id: "select", label: "Select multiple", onSelect: () => onEnterTaskSelect(workspaceId, task) },
       { id: "archive", label: "Archive", onSelect: () => onArchiveTask(workspaceId, task) },
       { id: "delete", label: "Delete", danger: true, onSelect: () => void onDeleteTask(workspaceId, task) },
       { id: "cancel", label: "Cancel", onSelect: () => {} },
@@ -2518,6 +3490,10 @@ function TasksCalendarView({
       <SkeletonCard
         key={`${keyPrefix}-${task.id}`}
         muted={task.completed}
+        selectable={selectMode}
+        selected={selectedKeys.has(taskKey)}
+        selectAriaLabel={`Select ${task.title}`}
+        onToggleSelect={() => onToggleTaskSelect(workspaceId, task)}
         leading={
           <label className="sk-card-checkbox-wrap">
             <input
@@ -2570,9 +3546,16 @@ function TasksCalendarView({
     if (r.recurrence) metaNodes.push(<span key="rec">{describeRecurrence(r.recurrence)}</span>);
     if (r.source === "ics") metaNodes.push(<span key="ics">Imported</span>);
 
+    const remWsId = r.workspaceId ?? getActiveWorkspaceId();
+    const remKey = makeScopedTaskKey("cal-rem", remWsId, r.id);
+
     return (
       <SkeletonCard
         key={`${keyPrefix}-${r.id}`}
+        selectable={selectMode}
+        selected={selectedKeys.has(remKey)}
+        selectAriaLabel={`Select reminder ${r.message}`}
+        onToggleSelect={() => onToggleReminderSelect(remWsId, r)}
         leading={
           <span
             style={{
@@ -2608,6 +3591,7 @@ function TasksCalendarView({
         menuItems={[
           { id: "done", label: "Mark done", onSelect: () => void onCompleteReminder(r) },
           { id: "open", label: "Open in Reminders", onSelect: () => onOpenReminder(r) },
+          { id: "select", label: "Select multiple", onSelect: () => onEnterReminderSelect(remWsId, r) },
           { id: "cancel", label: "Cancel", onSelect: () => {} },
         ]}
       />
@@ -2749,6 +3733,12 @@ function TasksPriorityView({
   groups,
   godMode,
   searchQuery,
+  noPriorityOpen,
+  onToggleNoPriority,
+  selectMode,
+  selectedKeys,
+  onToggleTaskSelect,
+  onEnterTaskSelect,
   onToggleTask,
   onEditTask,
   onDueTask,
@@ -2761,6 +3751,12 @@ function TasksPriorityView({
   groups: WorkspaceTaskGroup[];
   godMode: boolean;
   searchQuery: string;
+  noPriorityOpen: boolean;
+  onToggleNoPriority: () => void;
+  selectMode: boolean;
+  selectedKeys: Set<string>;
+  onToggleTaskSelect: (wsId: string, task: Task) => void;
+  onEnterTaskSelect: (wsId: string, task: Task) => void;
   onToggleTask: (wsId: string, task: Task) => Promise<void>;
   onEditTask: (wsId: string, task: Task) => void;
   onDueTask: (wsId: string, task: Task) => void;
@@ -2770,7 +3766,6 @@ function TasksPriorityView({
   onOpenList: (wsId: string, listId: string, taskId: string) => void;
   onDeleteTask: (wsId: string, task: Task) => Promise<void>;
 }) {
-  const [noPriorityOpen, setNoPriorityOpen] = useState(false);
   const todayStart = startOfLocalDay(Date.now());
   const q = searchQuery.trim().toLowerCase();
 
@@ -2865,6 +3860,7 @@ function TasksPriorityView({
     }
     if (task.notes.trim()) metaNodes.push(<span key="note">Note</span>);
 
+    const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(task.title) },
       { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
@@ -2880,6 +3876,7 @@ function TasksPriorityView({
             },
           ]
         : []),
+      { id: "select", label: "Select multiple", onSelect: () => onEnterTaskSelect(workspaceId, task) },
       { id: "archive", label: "Archive", onSelect: () => onArchiveTask(workspaceId, task) },
       { id: "delete", label: "Delete", danger: true, onSelect: () => void onDeleteTask(workspaceId, task) },
       { id: "cancel", label: "Cancel", onSelect: () => {} },
@@ -2888,6 +3885,10 @@ function TasksPriorityView({
     return (
       <SkeletonCard
         key={task.id}
+        selectable={selectMode}
+        selected={selectedKeys.has(taskKey)}
+        selectAriaLabel={`Select ${task.title}`}
+        onToggleSelect={() => onToggleTaskSelect(workspaceId, task)}
         leading={
           <label className="sk-card-checkbox-wrap">
             <input
@@ -2946,7 +3947,7 @@ function TasksPriorityView({
             type="button"
             className="sk-group-toggle-btn clickable"
             aria-expanded={noPriorityOpen}
-            onClick={() => setNoPriorityOpen((v) => !v)}
+            onClick={onToggleNoPriority}
           >
             <span>No priority ({buckets.none.length})</span>
             <span>{noPriorityOpen ? "▾" : "▸"}</span>

@@ -5061,3 +5061,109 @@ button.sk-card-body:focus-visible {
   opacity: 0.85;
 }
 
+.sk-card-selected {
+  border-color: var(--color-accent-primary);
+  background: var(--color-tint);
+  box-shadow: 0 0 0 1px var(--color-accent-primary);
+}
+.sk-card-interactive.sk-card-selected:hover {
+  background: var(--color-tint);
+  border-color: var(--color-accent-primary);
+}
+
+.sk-bulk-bar {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+  z-index: 25;
+  width: min(700px, calc(100vw - 20px));
+  min-height: 56px;
+  padding: 6px 10px;
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-border-strong);
+  border-radius: 16px;
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sk-bulk-bar-above-bar {
+  bottom: calc(70px + env(safe-area-inset-bottom, 0px));
+}
+.sk-bulk-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.sk-bulk-count {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text);
+  white-space: nowrap;
+}
+.sk-bulk-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.sk-bulk-icon-btn {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.sk-bulk-icon-btn:hover:not(:disabled) {
+  background: var(--color-hover);
+  border-color: var(--color-border);
+}
+.sk-bulk-btn {
+  min-height: 44px;
+  padding: 0 11px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.sk-bulk-btn:hover:not(:disabled) {
+  background: var(--color-hover);
+  border-color: var(--color-border-strong);
+}
+.sk-bulk-btn:disabled,
+.sk-bulk-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.sk-bulk-btn-danger {
+  color: #dc2626;
+  border-color: color-mix(in srgb, #dc2626 42%, var(--color-border));
+}
+:root[data-theme="dark"] .sk-bulk-btn-danger {
+  color: #fca5a5;
+}
+@media (max-width: 480px) {
+  .sk-bulk-bar {
+    padding: 6px 8px;
+    gap: 6px;
+  }
+  .sk-bulk-btn {
+    padding: 0 9px;
+    font-size: 12.5px;
+  }
+}
+

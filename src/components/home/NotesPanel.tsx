@@ -25,7 +25,11 @@ import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import { getSessionUserId } from "../../auth/sessionUserId";
 import { confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
-import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
+import {
+  MoveMultipleWorkspacesModal,
+  MoveWorkspaceModal,
+  canMoveAcrossWorkspaces,
+} from "../MoveToWorkspaceButton";
 import ReadAloudButton from "../ReadAloudButton";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
 import { ProofreadTrigger } from "../Proofread";
@@ -56,10 +60,13 @@ import {
   AddFab,
   BottomNavBar,
   BottomPanel,
+  BulkActionBar,
   IconFolder,
   IconNotes,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 
@@ -236,6 +243,24 @@ export default function NotesPanel({
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportDriveResult, setExportDriveResult] = useState<UploadedDriveExport | null>(null);
   const [driveAuth, setDriveAuth] = useState<GoogleAuthState | null>(null);
+
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMoveWsOpen, setBulkMoveWsOpen] = useState(false);
+
+  useEffect(() => {
+    exitSelectMode();
+  }, [tab, selectedFolderId, draft, exitSelectMode]);
 
   const { enabled: spellCheckEnabled, toggle: toggleSpellCheck } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -439,6 +464,68 @@ export default function NotesPanel({
     if (!q) return list;
     return list.filter((f) => f.title.toLowerCase().includes(q));
   }, [folders, currentFolder, q]);
+
+  const activeWsId = getActiveWorkspaceId();
+
+  const { visibleSelectKeys, visibleNoteMap, visibleFolderMap } = useMemo(() => {
+    const keys: string[] = [];
+    const noteMap = new Map<string, ScopedNote>();
+    const folderMap = new Map<string, { workspaceId: string; folder: NoteFolder }>();
+    if (draft) {
+      return { visibleSelectKeys: keys, visibleNoteMap: noteMap, visibleFolderMap: folderMap };
+    }
+    if (tab === "notes") {
+      for (const entry of allTabNotes) {
+        const key = `note::${entry.workspaceId}::${entry.note.id}`;
+        keys.push(key);
+        noteMap.set(key, entry);
+      }
+    } else if (selectedFolderId) {
+      for (const f of visibleFoldersInBranch) {
+        const key = `folder::${activeWsId}::${f.id}`;
+        keys.push(key);
+        folderMap.set(key, { workspaceId: activeWsId, folder: f });
+      }
+      for (const entry of folderBranchNotes) {
+        const key = `note::${entry.workspaceId}::${entry.note.id}`;
+        keys.push(key);
+        noteMap.set(key, entry);
+      }
+    } else {
+      for (const f of visibleFoldersInBranch) {
+        const key = `folder::${activeWsId}::${f.id}`;
+        keys.push(key);
+        folderMap.set(key, { workspaceId: activeWsId, folder: f });
+      }
+    }
+    return {
+      visibleSelectKeys: keys,
+      visibleNoteMap: noteMap,
+      visibleFolderMap: folderMap,
+    };
+  }, [activeWsId, allTabNotes, draft, folderBranchNotes, selectedFolderId, tab, visibleFoldersInBranch]);
+
+  const selectedNoteRows = useMemo(() => {
+    const out: ScopedNote[] = [];
+    for (const key of selectedKeys) {
+      const hit = visibleNoteMap.get(key);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [selectedKeys, visibleNoteMap]);
+
+  const selectedFolderRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; folder: NoteFolder }> = [];
+    for (const key of selectedKeys) {
+      const hit = visibleFolderMap.get(key);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [selectedKeys, visibleFolderMap]);
+
+  const activeSelectedCount = selectedNoteRows.length + selectedFolderRows.length;
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
 
   function openNote(entry: ScopedNote) {
     setError(null);
@@ -715,8 +802,78 @@ export default function NotesPanel({
     await reload();
   }
 
+  async function handleBulkDelete() {
+    if (activeSelectedCount === 0 || bulkBusy) return;
+    const ok = await confirmAction({
+      title: `Delete ${activeSelectedCount} selected item${activeSelectedCount === 1 ? "" : "s"}?`,
+      message:
+        selectedFolderRows.length > 0
+          ? "Notes inside deleted folders move up one level. This cannot be undone."
+          : "This cannot be undone.",
+      confirmLabel: "Yes, Delete",
+      danger: true,
+    });
+    if (!ok) return;
+
+    setBulkBusy(true);
+    try {
+      for (const entry of selectedNoteRows) {
+        await deleteNoteInWorkspace(entry.workspaceId, entry.note.id);
+      }
+      for (const row of selectedFolderRows) {
+        await deleteNoteFolder(row.folder.id);
+        if (selectedFolderId === row.folder.id) {
+          setSelectedFolderId(row.folder.parentFolderId ?? null);
+        }
+      }
+      exitSelectMode();
+      await reload();
+      showToast(`Deleted ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}.`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkMoveNotesToFolder(workspaceId: string, folderId: string | null) {
+    const movable = selectedNoteRows.filter(
+      (r) => r.workspaceId === workspaceId && (r.note.folderId ?? null) !== folderId
+    );
+    if (movable.length === 0 || bulkBusy) {
+      setBulkMoveOpen(false);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const entry of movable) {
+        await updateNoteInWorkspace(entry.workspaceId, entry.note.id, { folderId });
+      }
+      setBulkMoveOpen(false);
+      exitSelectMode();
+      await reload();
+      showToast(`Moved ${movable.length} note${movable.length === 1 ? "" : "s"}.`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopy() {
+    if (activeSelectedCount === 0) return;
+    const chunks = [
+      ...selectedFolderRows.map((r) => r.folder.title),
+      ...selectedNoteRows.map((entry) =>
+        entry.note.body.trim()
+          ? entry.note.title
+            ? `# ${entry.note.title}\n\n${entry.note.body}`
+            : entry.note.body
+          : entry.note.title
+      ),
+    ];
+    await copyToClipboard(chunks.join("\n\n---\n\n"));
+  }
+
   function noteDotsMenu(entry: ScopedNote): SkeletonMenuItem[] {
     const n = entry.note;
+    const noteKey = `note::${entry.workspaceId}::${n.id}`;
     return [
       {
         id: "copy",
@@ -732,6 +889,11 @@ export default function NotesPanel({
         id: "move",
         label: "Move",
         onSelect: () => setMoveTarget({ note: n, workspaceId: entry.workspaceId }),
+      },
+      {
+        id: "select",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(noteKey),
       },
       {
         id: "delete",
@@ -753,9 +915,14 @@ export default function NotesPanel({
     const metaParts: string[] = [];
     if (entry.folderName) metaParts.push(entry.folderName);
     if (snippet) metaParts.push(snippet);
+    const noteKey = `note::${entry.workspaceId}::${n.id}`;
     return (
       <SkeletonCard
         key={`${entry.workspaceId}:${n.id}`}
+        selectable={selectMode}
+        selected={isSelected(noteKey)}
+        selectAriaLabel={`Select note ${n.title || "Untitled note"}`}
+        onToggleSelect={() => toggleKey(noteKey)}
         title={n.title || "Untitled note"}
         subtitle={metaParts.length > 0 ? metaParts.join(" · ") : undefined}
         onPress={() => openNote(entry)}
@@ -1331,6 +1498,67 @@ export default function NotesPanel({
             </div>
           </form>
         </BottomPanel>
+
+        <BottomPanel
+          open={bulkMoveOpen}
+          title={`Move ${selectedNoteRows.length} note${selectedNoteRows.length === 1 ? "" : "s"}`}
+          onClose={() => setBulkMoveOpen(false)}
+        >
+          {(() => {
+            const distinctNoteWs = Array.from(new Set(selectedNoteRows.map((r) => r.workspaceId)));
+            const singleWsId = distinctNoteWs.length === 1 ? distinctNoteWs[0] : null;
+            const singleWsFolders = singleWsId
+              ? groups.find((g) => g.workspaceId === singleWsId)?.folders ?? []
+              : [];
+            return (
+              <div className="sk-cards-stack">
+                {singleWsId && (
+                  <>
+                    <SkeletonCard
+                      title="Unfiled"
+                      onPress={() => void handleBulkMoveNotesToFolder(singleWsId, null)}
+                    />
+                    {singleWsFolders.map((f) => (
+                      <SkeletonCard
+                        key={f.id}
+                        leading={<IconFolder />}
+                        title={f.title}
+                        onPress={() => void handleBulkMoveNotesToFolder(singleWsId, f.id)}
+                      />
+                    ))}
+                  </>
+                )}
+                {canMoveAcrossWorkspaces() && (
+                  <button
+                    type="button"
+                    className="btn-secondary clickable"
+                    onClick={() => {
+                      setBulkMoveOpen(false);
+                      setBulkMoveWsOpen(true);
+                    }}
+                  >
+                    Move to another workspace…
+                  </button>
+                )}
+              </div>
+            );
+          })()}
+        </BottomPanel>
+
+        {bulkMoveWsOpen && (
+          <MoveMultipleWorkspacesModal
+            open
+            kind="note"
+            items={selectedNoteRows.map((r) => ({ id: r.note.id, sourceWorkspaceId: r.workspaceId }))}
+            itemTypeLabel="notes"
+            onMoved={async () => {
+              setBulkMoveWsOpen(false);
+              exitSelectMode();
+              await reload();
+            }}
+            onClose={() => setBulkMoveWsOpen(false)}
+          />
+        )}
       </>
     );
   }
@@ -1346,9 +1574,22 @@ export default function NotesPanel({
         ? "All notes"
         : "Notes";
 
+  const selectMenuItem: SkeletonMenuItem | null =
+    visibleSelectKeys.length > 0 || selectMode
+      ? {
+          id: "select",
+          label: selectMode ? "Done selecting" : "Select",
+          onSelect: () => {
+            if (selectMode) exitSelectMode();
+            else enterSelectMode();
+          },
+        }
+      : null;
+
   const browsePageActions: SkeletonMenuItem[] =
     tab === "folders" && currentFolder
       ? [
+          ...(selectMenuItem ? [selectMenuItem] : []),
           { id: "new-note", label: "New note", onSelect: startNew },
           { id: "new-folder", label: "New subfolder", onSelect: () => setNewFolderOpen(true) },
           {
@@ -1360,6 +1601,7 @@ export default function NotesPanel({
           { id: "cancel", label: "Cancel", onSelect: () => {} },
         ]
       : [
+          ...(selectMenuItem ? [selectMenuItem] : []),
           { id: "new-note", label: "New note", onSelect: startNew },
           {
             id: "new-folder",
@@ -1371,6 +1613,53 @@ export default function NotesPanel({
           },
           { id: "cancel", label: "Cancel", onSelect: () => {} },
         ];
+
+  const distinctNoteWs = Array.from(new Set(selectedNoteRows.map((r) => r.workspaceId)));
+  const singleNoteWsId = distinctNoteWs.length === 1 ? distinctNoteWs[0] : null;
+  const singleNoteWsFolders = singleNoteWsId
+    ? groups.find((g) => g.workspaceId === singleNoteWsId)?.folders ?? []
+    : [];
+  const canMoveSelectedNotes =
+    selectedNoteRows.length > 0 &&
+    (canMoveAcrossWorkspaces() ||
+      singleNoteWsFolders.length > 0 ||
+      selectedNoteRows.some((r) => Boolean(r.note.folderId)));
+
+  const bulkPrimaryActions: BulkActionItem[] = [
+    ...(canMoveSelectedNotes
+      ? [
+          {
+            id: "bulk-move",
+            label: "Move",
+            onSelect: () => {
+              if (
+                singleNoteWsId &&
+                (singleNoteWsFolders.length > 0 || selectedNoteRows.some((r) => Boolean(r.note.folderId)))
+              ) {
+                setBulkMoveOpen(true);
+              } else {
+                setBulkMoveWsOpen(true);
+              }
+            },
+          },
+        ]
+      : [
+          {
+            id: "bulk-copy",
+            label: "Copy",
+            onSelect: () => void handleBulkCopy(),
+          },
+        ]),
+    {
+      id: "bulk-delete",
+      label: "Delete",
+      danger: true,
+      onSelect: () => void handleBulkDelete(),
+    },
+  ];
+  const bulkMoreActions: BulkActionItem[] = canMoveSelectedNotes
+    ? [{ id: "bulk-copy", label: "Copy", onSelect: () => void handleBulkCopy() }]
+    : [];
 
   const groupedNotesByWs = groups
     .map((g) => ({
@@ -1384,6 +1673,7 @@ export default function NotesPanel({
       <SectionShell
         sectionName="Notes"
         onWorkspaceChanged={() => {
+          exitSelectMode();
           setSelectedFolderId(null);
           void reload();
         }}
@@ -1399,7 +1689,7 @@ export default function NotesPanel({
         pageBackLabel="Back"
         pageActions={browsePageActions}
         pencilAriaLabel="Notes actions"
-        hasAddFab
+        hasAddFab={!selectMode}
         hasBottomBar
       >
         {tab === "notes" ? (
@@ -1434,9 +1724,14 @@ export default function NotesPanel({
           <div className="sk-cards-stack">
             {visibleFoldersInBranch.map((f) => {
               const count = mainNotes.filter((n) => n.folderId === f.id).length;
+              const folderKey = `folder::${activeWsId}::${f.id}`;
               return (
                 <SkeletonCard
                   key={f.id}
+                  selectable={selectMode}
+                  selected={isSelected(folderKey)}
+                  selectAriaLabel={`Select folder ${f.title}`}
+                  onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={f.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : undefined}
@@ -1445,6 +1740,11 @@ export default function NotesPanel({
                   menuAriaLabel={`Folder ${f.title} actions`}
                   menuItems={[
                     { id: "open", label: "Open", onSelect: () => setSelectedFolderId(f.id) },
+                    {
+                      id: "select",
+                      label: "Select multiple",
+                      onSelect: () => enterSelectMode(folderKey),
+                    },
                     {
                       id: "delete",
                       label: "Delete",
@@ -1468,9 +1768,14 @@ export default function NotesPanel({
           <div className="sk-cards-stack">
             {visibleFoldersInBranch.map((f) => {
               const count = mainNotes.filter((n) => n.folderId === f.id).length;
+              const folderKey = `folder::${activeWsId}::${f.id}`;
               return (
                 <SkeletonCard
                   key={f.id}
+                  selectable={selectMode}
+                  selected={isSelected(folderKey)}
+                  selectAriaLabel={`Select folder ${f.title}`}
+                  onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={f.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : undefined}
@@ -1479,6 +1784,11 @@ export default function NotesPanel({
                   menuAriaLabel={`Folder ${f.title} actions`}
                   menuItems={[
                     { id: "open", label: "Open", onSelect: () => setSelectedFolderId(f.id) },
+                    {
+                      id: "select",
+                      label: "Select multiple",
+                      onSelect: () => enterSelectMode(folderKey),
+                    },
                     {
                       id: "delete",
                       label: "Delete",
@@ -1495,7 +1805,7 @@ export default function NotesPanel({
                 leading={<IconFolder />}
                 title="Unfiled"
                 subtitle={`${mainNotes.filter((n) => !n.folderId).length} notes`}
-                onPress={() => setSelectedFolderId(UNFILED)}
+                onPress={selectMode ? undefined : () => setSelectedFolderId(UNFILED)}
               />
             )}
             {visibleFoldersInBranch.length === 0 && !mainNotes.some((n) => !n.folderId) && (
@@ -1505,7 +1815,23 @@ export default function NotesPanel({
         )}
       </SectionShell>
 
-      <AddFab ariaLabel="Add note" hasBottomBar onClick={startNew} />
+      {!selectMode && <AddFab ariaLabel="Add note" hasBottomBar onClick={startNew} />}
+
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={activeSelectedCount}
+        totalVisibleCount={visibleSelectKeys.length}
+        allSelected={allVisibleSelected}
+        hasBottomBar
+        busy={bulkBusy}
+        onToggleSelectAll={() => {
+          if (allVisibleSelected) clearSelection();
+          else selectAllKeys(visibleSelectKeys);
+        }}
+        onDone={exitSelectMode}
+        primaryActions={bulkPrimaryActions}
+        moreActions={bulkMoreActions}
+      />
 
       <BottomNavBar
         ariaLabel="Notes views"

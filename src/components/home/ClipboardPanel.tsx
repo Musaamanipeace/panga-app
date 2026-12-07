@@ -11,7 +11,11 @@ import type { Resource } from "../../data/resources";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { confirmAction, copyToClipboard, showToast } from "../ui";
-import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
+import {
+  MoveMultipleWorkspacesModal,
+  MoveWorkspaceModal,
+  canMoveAcrossWorkspaces,
+} from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
 import { pasteWithFeedback } from "../quickPaste";
 import { publishComposeTarget } from "../orb/orbCompose";
@@ -19,8 +23,11 @@ import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellC
 import {
   AddFab,
   BottomPanel,
+  BulkActionBar,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 
@@ -41,6 +48,18 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
   const [pastePanelOpen, setPastePanelOpen] = useState(false);
   const [box, setBox] = useState("");
   const [moveTarget, setMoveTarget] = useState<{ workspaceId: string; clip: Resource } | null>(null);
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveWsOpen, setBulkMoveWsOpen] = useState(false);
 
   const reload = useCallback(async () => {
     if (isGodWorkspaceMode()) {
@@ -176,8 +195,108 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
   const totalClips = filteredGroups.reduce((s, g) => s + g.clips.length, 0);
   const canMoveWs = canMoveAcrossWorkspaces();
 
+  const { visibleSelectKeys, visibleClipMap } = useMemo(() => {
+    const keys: string[] = [];
+    const map = new Map<string, { workspaceId: string; clip: Resource }>();
+    for (const g of filteredGroups) {
+      for (const c of g.clips) {
+        const key = `clip::${g.workspaceId}::${c.id}`;
+        keys.push(key);
+        map.set(key, { workspaceId: g.workspaceId, clip: c });
+      }
+    }
+    return { visibleSelectKeys: keys, visibleClipMap: map };
+  }, [filteredGroups]);
+
+  const selectedEntries = useMemo(
+    () =>
+      Array.from(selectedKeys)
+        .map((k) => visibleClipMap.get(k))
+        .filter((entry): entry is { workspaceId: string; clip: Resource } => Boolean(entry)),
+    [selectedKeys, visibleClipMap]
+  );
+
+  const selectedVisibleCount = selectedEntries.length;
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
+
+  async function handleBulkDelete() {
+    if (selectedEntries.length === 0 || bulkBusy) return;
+    const count = selectedEntries.length;
+    if (
+      !(await confirmAction({
+        title: `Delete ${count} selected ${count === 1 ? "clip" : "clips"}?`,
+        message: "Selected clips will be permanently removed.",
+        confirmLabel: "Delete all",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const entry of selectedEntries) {
+        if (godMode) {
+          await removeClipInWorkspace(entry.workspaceId, entry.clip.id);
+        } else {
+          await removeClip(entry.clip.id);
+        }
+      }
+      exitSelectMode();
+      await reload();
+      showToast(`Deleted ${count} ${count === 1 ? "clip" : "clips"}`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkSaveAsNotes() {
+    if (selectedEntries.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      for (const entry of selectedEntries) {
+        await saveClipAsNoteInWorkspace(entry.workspaceId, entry.clip);
+      }
+      const count = selectedEntries.length;
+      exitSelectMode();
+      showToast(`Saved ${count} ${count === 1 ? "clip" : "clips"} as notes`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkSaveAsTasks() {
+    if (selectedEntries.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      for (const entry of selectedEntries) {
+        await saveClipAsTaskInWorkspace(entry.workspaceId, entry.clip);
+      }
+      const count = selectedEntries.length;
+      exitSelectMode();
+      showToast(`Saved ${count} ${count === 1 ? "clip" : "clips"} as tasks`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopy() {
+    if (selectedEntries.length === 0) return;
+    const joined = selectedEntries
+      .map((entry) => entry.clip.body ?? "")
+      .filter(Boolean)
+      .join("\n\n");
+    if (joined) await copyToClipboard(joined);
+  }
+
   function clipMenuItems(c: Resource, workspaceId: string): SkeletonMenuItem[] {
+    const selectKey = `clip::${workspaceId}::${c.id}`;
     const items: SkeletonMenuItem[] = [
+      {
+        id: "select-multiple",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(selectKey),
+      },
       {
         id: "copy",
         label: "Copy",
@@ -227,6 +346,7 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
   }
 
   function renderClipCard(c: Resource, workspaceId: string) {
+    const selectKey = `clip::${workspaceId}::${c.id}`;
     const stamp = new Date(c.createdAt).toLocaleString(undefined, {
       month: "short",
       day: "numeric",
@@ -236,6 +356,10 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
     return (
       <SkeletonCard
         key={`${workspaceId}:${c.id}`}
+        selectable={selectMode}
+        selected={isSelected(selectKey)}
+        selectAriaLabel={`Select clip ${(c.body ?? "").slice(0, 40)}`}
+        onToggleSelect={() => toggleKey(selectKey)}
         title={c.body ?? ""}
         subtitle={stamp}
         menuTriggerMode="card"
@@ -246,6 +370,12 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
   }
 
   const pageActions: SkeletonMenuItem[] = [
+    {
+      id: "select-mode",
+      label: selectMode ? "Done selecting" : "Select",
+      disabled: totalClips === 0 && !selectMode,
+      onSelect: () => (selectMode ? exitSelectMode() : enterSelectMode()),
+    },
     {
       id: "paste",
       label: "Paste from clipboard",
@@ -268,6 +398,7 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
           })
         ) {
           await clearClips();
+          exitSelectMode();
           await reload();
         }
       },
@@ -275,18 +406,71 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
     { id: "cancel", label: "Cancel", onSelect: () => {} },
   ];
 
+  const bulkPrimaryActions: BulkActionItem[] = canMoveWs
+    ? [
+        {
+          id: "move-ws",
+          label: "Move",
+          onSelect: () => setBulkMoveWsOpen(true),
+        },
+        {
+          id: "delete",
+          label: "Delete",
+          danger: true,
+          onSelect: handleBulkDelete,
+        },
+      ]
+    : [
+        {
+          id: "save-tasks",
+          label: "Save as tasks",
+          onSelect: handleBulkSaveAsTasks,
+        },
+        {
+          id: "delete",
+          label: "Delete",
+          danger: true,
+          onSelect: handleBulkDelete,
+        },
+      ];
+
+  const bulkMoreActions: BulkActionItem[] = [
+    {
+      id: "copy",
+      label: "Copy",
+      onSelect: handleBulkCopy,
+    },
+    {
+      id: "save-notes",
+      label: "Save as notes",
+      onSelect: handleBulkSaveAsNotes,
+    },
+    ...(canMoveWs
+      ? [
+          {
+            id: "save-tasks",
+            label: "Save as tasks",
+            onSelect: handleBulkSaveAsTasks,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <>
       <SectionShell
         sectionName="Clipboard"
-        onWorkspaceChanged={reload}
+        onWorkspaceChanged={async () => {
+          exitSelectMode();
+          await reload();
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Filter clipboard…"
         pageTitle="Clipboard"
         pageActions={pageActions}
         pencilAriaLabel="Clipboard actions"
-        hasAddFab
+        hasAddFab={!selectMode}
         hasBottomBar={false}
       >
         {totalClips === 0 ? (
@@ -322,10 +506,27 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
         )}
       </SectionShell>
 
-      <AddFab
-        ariaLabel="Paste from clipboard"
+      {!selectMode && (
+        <AddFab
+          ariaLabel="Paste from clipboard"
+          hasBottomBar={false}
+          onClick={() => setPastePanelOpen(true)}
+        />
+      )}
+
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={selectedVisibleCount}
+        totalVisibleCount={visibleSelectKeys.length}
+        allSelected={allVisibleSelected}
         hasBottomBar={false}
-        onClick={() => setPastePanelOpen(true)}
+        busy={bulkBusy}
+        onToggleSelectAll={() =>
+          allVisibleSelected ? clearSelection() : selectAllKeys(visibleSelectKeys)
+        }
+        onDone={exitSelectMode}
+        primaryActions={bulkPrimaryActions}
+        moreActions={bulkMoreActions}
       />
 
       <BottomPanel
@@ -404,6 +605,19 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
           onClose={() => setMoveTarget(null)}
         />
       )}
+
+      <MoveMultipleWorkspacesModal
+        open={bulkMoveWsOpen}
+        kind="clip"
+        items={selectedEntries.map((e) => ({ id: e.clip.id, sourceWorkspaceId: e.workspaceId }))}
+        itemTypeLabel="clips"
+        onMoved={async () => {
+          setBulkMoveWsOpen(false);
+          exitSelectMode();
+          await reload();
+        }}
+        onClose={() => setBulkMoveWsOpen(false)}
+      />
     </>
   );
 }

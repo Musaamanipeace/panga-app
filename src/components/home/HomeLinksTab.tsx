@@ -16,8 +16,12 @@ import {
 } from "../../data/linkFolders";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
-import { copyToClipboard, confirmDelete, showToast } from "../ui";
-import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
+import { copyToClipboard, confirmAction, confirmDelete, showToast } from "../ui";
+import {
+  MoveMultipleWorkspacesModal,
+  MoveWorkspaceModal,
+  canMoveAcrossWorkspaces,
+} from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
@@ -25,10 +29,13 @@ import {
   AddFab,
   BottomNavBar,
   BottomPanel,
+  BulkActionBar,
   IconFolder,
   IconLinks,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 
@@ -117,6 +124,24 @@ export default function HomeLinksTab({
   const [moveWsOpen, setMoveWsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMoveWsOpen, setBulkMoveWsOpen] = useState(false);
+
+  useEffect(() => {
+    exitSelectMode();
+  }, [tab, selectedFolderId, exitSelectMode]);
 
   const reload = useCallback(async () => {
     if (isGodWorkspaceMode()) {
@@ -292,6 +317,63 @@ export default function HomeLinksTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groups, q]);
 
+  const activeWsId = getActiveWorkspaceId();
+
+  const { visibleSelectKeys, visibleLinkMap, visibleFolderMap } = useMemo(() => {
+    const keys: string[] = [];
+    const linkMap = new Map<string, { workspaceId: string; link: Link }>();
+    const folderMap = new Map<string, { workspaceId: string; folder: LinkFolder }>();
+
+    if (tab === "all") {
+      for (const { group, items } of allViewGroups) {
+        for (const link of items) {
+          const key = `link::${group.workspaceId}::${link.id}`;
+          keys.push(key);
+          linkMap.set(key, { workspaceId: group.workspaceId, link });
+        }
+      }
+    } else {
+      for (const folder of visibleFoldersInBranch) {
+        const key = `folder::${activeWsId}::${folder.id}`;
+        keys.push(key);
+        folderMap.set(key, { workspaceId: activeWsId, folder });
+      }
+      for (const link of visibleLinksInBranch) {
+        const key = `link::${activeWsId}::${link.id}`;
+        keys.push(key);
+        linkMap.set(key, { workspaceId: activeWsId, link });
+      }
+    }
+
+    return {
+      visibleSelectKeys: keys,
+      visibleLinkMap: linkMap,
+      visibleFolderMap: folderMap,
+    };
+  }, [activeWsId, allViewGroups, tab, visibleFoldersInBranch, visibleLinksInBranch]);
+
+  const selectedLinkRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; link: Link }> = [];
+    for (const key of selectedKeys) {
+      const hit = visibleLinkMap.get(key);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [selectedKeys, visibleLinkMap]);
+
+  const selectedFolderRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; folder: LinkFolder }> = [];
+    for (const key of selectedKeys) {
+      const hit = visibleFolderMap.get(key);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [selectedKeys, visibleFolderMap]);
+
+  const activeSelectedCount = selectedLinkRows.length + selectedFolderRows.length;
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
+
   function startEdit(link: Link, workspaceId = getActiveWorkspaceId()) {
     setEditingId(link.id);
     setEditingWorkspaceId(workspaceId);
@@ -384,7 +466,71 @@ export default function HomeLinksTab({
     await reload();
   }
 
+  async function handleBulkDelete() {
+    if (activeSelectedCount === 0 || bulkBusy) return;
+    const ok = await confirmAction({
+      title: `Delete ${activeSelectedCount} selected item${activeSelectedCount === 1 ? "" : "s"}?`,
+      message:
+        selectedFolderRows.length > 0
+          ? "Links inside deleted folders stay in Unfiled. This cannot be undone."
+          : "This cannot be undone.",
+      confirmLabel: "Yes, Delete",
+      danger: true,
+    });
+    if (!ok) return;
+
+    setBulkBusy(true);
+    try {
+      for (const row of selectedLinkRows) {
+        await deleteLinkInWorkspace(row.workspaceId, row.link.id);
+      }
+      for (const row of selectedFolderRows) {
+        await deleteLinkFolder(row.folder.id);
+        if (selectedFolderId === row.folder.id) {
+          setSelectedFolderId(row.folder.parentFolderId ?? null);
+        }
+      }
+      exitSelectMode();
+      await reload();
+      showToast(`Deleted ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}.`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkMoveLinksToFolder(workspaceId: string, folderId: string | null) {
+    const movable = selectedLinkRows.filter(
+      (r) => r.workspaceId === workspaceId && (r.link.folderId ?? null) !== folderId
+    );
+    if (movable.length === 0 || bulkBusy) {
+      setBulkMoveOpen(false);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const row of movable) {
+        await updateLinkInWorkspace(row.workspaceId, row.link.id, { folderId });
+      }
+      setBulkMoveOpen(false);
+      exitSelectMode();
+      await reload();
+      showToast(`Moved ${movable.length} link${movable.length === 1 ? "" : "s"}.`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopy() {
+    if (activeSelectedCount === 0) return;
+    const lines = [
+      ...selectedFolderRows.map((r) => r.folder.title),
+      ...selectedLinkRows.map((r) => r.link.url || r.link.title),
+    ];
+    await copyToClipboard(lines.join("\n"));
+  }
+
   function linkMenuItems(link: Link, workspaceId: string): SkeletonMenuItem[] {
+    const linkKey = `link::${workspaceId}::${link.id}`;
     return [
       {
         id: "open",
@@ -407,6 +553,11 @@ export default function HomeLinksTab({
         onSelect: () => setMoveTarget({ link, workspaceId }),
       },
       {
+        id: "select",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(linkKey),
+      },
+      {
         id: "delete",
         label: "Delete",
         danger: true,
@@ -417,6 +568,7 @@ export default function HomeLinksTab({
   }
 
   function folderMenuItems(folder: LinkFolder): SkeletonMenuItem[] {
+    const folderKey = `folder::${activeWsId}::${folder.id}`;
     return [
       {
         id: "open",
@@ -431,6 +583,11 @@ export default function HomeLinksTab({
           setFolderDraft(folder.title);
           setPanelMode("folder");
         },
+      },
+      {
+        id: "select",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(folderKey),
       },
       {
         id: "delete",
@@ -451,9 +608,22 @@ export default function HomeLinksTab({
         ? currentFolder.title
         : "Folders";
 
+  const selectMenuItem: SkeletonMenuItem | null =
+    visibleSelectKeys.length > 0 || selectMode
+      ? {
+          id: "select",
+          label: selectMode ? "Done selecting" : "Select",
+          onSelect: () => {
+            if (selectMode) exitSelectMode();
+            else enterSelectMode();
+          },
+        }
+      : null;
+
   const pageActions: SkeletonMenuItem[] =
     tab === "folders" && currentFolder
       ? [
+          ...(selectMenuItem ? [selectMenuItem] : []),
           {
             id: "new-subfolder",
             label: "New folder",
@@ -477,6 +647,7 @@ export default function HomeLinksTab({
           { id: "cancel", label: "Cancel", onSelect: () => {} },
         ]
       : [
+          ...(selectMenuItem ? [selectMenuItem] : []),
           {
             id: "new-folder",
             label: "New folder",
@@ -497,11 +668,56 @@ export default function HomeLinksTab({
     ? groups.find((g) => g.workspaceId === moveTarget.workspaceId)?.folders ?? []
     : [];
 
+  const distinctLinkWs = Array.from(new Set(selectedLinkRows.map((r) => r.workspaceId)));
+  const singleLinkWsId = distinctLinkWs.length === 1 ? distinctLinkWs[0] : null;
+  const singleLinkWsFolders = singleLinkWsId
+    ? groups.find((g) => g.workspaceId === singleLinkWsId)?.folders ?? []
+    : [];
+  const canMoveSelectedLinks =
+    selectedLinkRows.length > 0 &&
+    (canMoveAcrossWorkspaces() ||
+      singleLinkWsFolders.length > 0 ||
+      selectedLinkRows.some((r) => Boolean(r.link.folderId)));
+
+  const bulkPrimaryActions: BulkActionItem[] = [
+    ...(canMoveSelectedLinks
+      ? [
+          {
+            id: "bulk-move",
+            label: "Move",
+            onSelect: () => {
+              if (singleLinkWsId && (singleLinkWsFolders.length > 0 || selectedLinkRows.some((r) => Boolean(r.link.folderId)))) {
+                setBulkMoveOpen(true);
+              } else {
+                setBulkMoveWsOpen(true);
+              }
+            },
+          },
+        ]
+      : [
+          {
+            id: "bulk-copy",
+            label: "Copy",
+            onSelect: () => void handleBulkCopy(),
+          },
+        ]),
+    {
+      id: "bulk-delete",
+      label: "Delete",
+      danger: true,
+      onSelect: () => void handleBulkDelete(),
+    },
+  ];
+  const bulkMoreActions: BulkActionItem[] = canMoveSelectedLinks
+    ? [{ id: "bulk-copy", label: "Copy URLs", onSelect: () => void handleBulkCopy() }]
+    : [];
+
   return (
     <>
       <SectionShell
         sectionName="Links"
         onWorkspaceChanged={() => {
+          exitSelectMode();
           setSelectedFolderId(null);
           void reload();
         }}
@@ -517,7 +733,7 @@ export default function HomeLinksTab({
         pageBackLabel="Back"
         pageActions={pageActions}
         pencilAriaLabel="Links actions"
-        hasAddFab
+        hasAddFab={!selectMode}
         hasBottomBar
       >
         {tab === "all" ? (
@@ -541,39 +757,54 @@ export default function HomeLinksTab({
                       </button>
                     )}
                   </div>
-                  {items.map((link) => (
-                    <SkeletonCard
-                      key={`${group.workspaceId}:${link.id}`}
-                      highlighted={highlightedLinkId === link.id}
-                      title={link.title || link.url}
-                      subtitle={formatLinkSubtitle(
-                        link,
-                        link.folderId ? folderNames.get(link.folderId) ?? null : null
-                      )}
-                      menuTriggerMode="card"
-                      menuAriaLabel={`Actions for ${link.title || link.url}`}
-                      menuItems={linkMenuItems(link, group.workspaceId)}
-                    />
-                  ))}
+                  {items.map((link) => {
+                    const linkKey = `link::${group.workspaceId}::${link.id}`;
+                    return (
+                      <SkeletonCard
+                        key={`${group.workspaceId}:${link.id}`}
+                        highlighted={highlightedLinkId === link.id}
+                        selectable={selectMode}
+                        selected={isSelected(linkKey)}
+                        selectAriaLabel={`Select ${link.title || link.url}`}
+                        onToggleSelect={() => toggleKey(linkKey)}
+                        title={link.title || link.url}
+                        subtitle={formatLinkSubtitle(
+                          link,
+                          link.folderId ? folderNames.get(link.folderId) ?? null : null
+                        )}
+                        menuTriggerMode="card"
+                        menuAriaLabel={`Actions for ${link.title || link.url}`}
+                        menuItems={linkMenuItems(link, group.workspaceId)}
+                      />
+                    );
+                  })}
                 </div>
               ))}
             </div>
           ) : (
             <div className="sk-cards-stack">
-              {allViewGroups[0]?.items.map((link) => (
-                <SkeletonCard
-                  key={link.id}
-                  highlighted={highlightedLinkId === link.id}
-                  title={link.title || link.url}
-                  subtitle={formatLinkSubtitle(
-                    link,
-                    link.folderId ? allViewGroups[0].folderNames.get(link.folderId) ?? null : null
-                  )}
-                  menuTriggerMode="card"
-                  menuAriaLabel={`Actions for ${link.title || link.url}`}
-                  menuItems={linkMenuItems(link, allViewGroups[0].group.workspaceId)}
-                />
-              ))}
+              {allViewGroups[0]?.items.map((link) => {
+                const wsId = allViewGroups[0].group.workspaceId;
+                const linkKey = `link::${wsId}::${link.id}`;
+                return (
+                  <SkeletonCard
+                    key={link.id}
+                    highlighted={highlightedLinkId === link.id}
+                    selectable={selectMode}
+                    selected={isSelected(linkKey)}
+                    selectAriaLabel={`Select ${link.title || link.url}`}
+                    onToggleSelect={() => toggleKey(linkKey)}
+                    title={link.title || link.url}
+                    subtitle={formatLinkSubtitle(
+                      link,
+                      link.folderId ? allViewGroups[0].folderNames.get(link.folderId) ?? null : null
+                    )}
+                    menuTriggerMode="card"
+                    menuAriaLabel={`Actions for ${link.title || link.url}`}
+                    menuItems={linkMenuItems(link, wsId)}
+                  />
+                );
+              })}
             </div>
           )
         ) : visibleFoldersInBranch.length === 0 && visibleLinksInBranch.length === 0 ? (
@@ -588,9 +819,14 @@ export default function HomeLinksTab({
           <div className="sk-cards-stack">
             {visibleFoldersInBranch.map((folder) => {
               const count = links.filter((l) => l.folderId === folder.id).length;
+              const folderKey = `folder::${activeWsId}::${folder.id}`;
               return (
                 <SkeletonCard
                   key={folder.id}
+                  selectable={selectMode}
+                  selected={isSelected(folderKey)}
+                  selectAriaLabel={`Select folder ${folder.title}`}
+                  onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={folder.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "link" : "links"}` : undefined}
@@ -601,25 +837,50 @@ export default function HomeLinksTab({
                 />
               );
             })}
-            {visibleLinksInBranch.map((link) => (
-              <SkeletonCard
-                key={link.id}
-                highlighted={highlightedLinkId === link.id}
-                title={link.title || link.url}
-                subtitle={formatLinkSubtitle(link)}
-                menuTriggerMode="card"
-                menuAriaLabel={`Actions for ${link.title || link.url}`}
-                menuItems={linkMenuItems(link, getActiveWorkspaceId())}
-              />
-            ))}
+            {visibleLinksInBranch.map((link) => {
+              const linkKey = `link::${activeWsId}::${link.id}`;
+              return (
+                <SkeletonCard
+                  key={link.id}
+                  highlighted={highlightedLinkId === link.id}
+                  selectable={selectMode}
+                  selected={isSelected(linkKey)}
+                  selectAriaLabel={`Select ${link.title || link.url}`}
+                  onToggleSelect={() => toggleKey(linkKey)}
+                  title={link.title || link.url}
+                  subtitle={formatLinkSubtitle(link)}
+                  menuTriggerMode="card"
+                  menuAriaLabel={`Actions for ${link.title || link.url}`}
+                  menuItems={linkMenuItems(link, activeWsId)}
+                />
+              );
+            })}
           </div>
         )}
       </SectionShell>
 
-      <AddFab
-        ariaLabel="Add a link"
+      {!selectMode && (
+        <AddFab
+          ariaLabel="Add a link"
+          hasBottomBar
+          onClick={() => openAddLinkForm(tab === "folders" ? selectedFolderId : null)}
+        />
+      )}
+
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={activeSelectedCount}
+        totalVisibleCount={visibleSelectKeys.length}
+        allSelected={allVisibleSelected}
         hasBottomBar
-        onClick={() => openAddLinkForm(tab === "folders" ? selectedFolderId : null)}
+        busy={bulkBusy}
+        onToggleSelectAll={() => {
+          if (allVisibleSelected) clearSelection();
+          else selectAllKeys(visibleSelectKeys);
+        }}
+        onDone={exitSelectMode}
+        primaryActions={bulkPrimaryActions}
+        moreActions={bulkMoreActions}
       />
 
       <BottomNavBar
@@ -865,6 +1126,58 @@ export default function HomeLinksTab({
             await reload();
           }}
           onClose={() => setMoveWsOpen(false)}
+        />
+      )}
+
+      <BottomPanel
+        open={bulkMoveOpen}
+        title={`Move ${selectedLinkRows.length} link${selectedLinkRows.length === 1 ? "" : "s"}`}
+        onClose={() => setBulkMoveOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          {singleLinkWsId && (
+            <>
+              <SkeletonCard
+                title="Unfiled (root)"
+                onPress={() => void handleBulkMoveLinksToFolder(singleLinkWsId, null)}
+              />
+              {singleLinkWsFolders.map((f) => (
+                <SkeletonCard
+                  key={f.id}
+                  leading={<IconFolder />}
+                  title={f.title}
+                  onPress={() => void handleBulkMoveLinksToFolder(singleLinkWsId, f.id)}
+                />
+              ))}
+            </>
+          )}
+          {canMoveAcrossWorkspaces() && (
+            <button
+              type="button"
+              className="btn-secondary clickable"
+              onClick={() => {
+                setBulkMoveOpen(false);
+                setBulkMoveWsOpen(true);
+              }}
+            >
+              Move to another workspace…
+            </button>
+          )}
+        </div>
+      </BottomPanel>
+
+      {bulkMoveWsOpen && (
+        <MoveMultipleWorkspacesModal
+          open
+          kind="link"
+          items={selectedLinkRows.map((r) => ({ id: r.link.id, sourceWorkspaceId: r.workspaceId }))}
+          itemTypeLabel="links"
+          onMoved={async () => {
+            setBulkMoveWsOpen(false);
+            exitSelectMode();
+            await reload();
+          }}
+          onClose={() => setBulkMoveWsOpen(false)}
         />
       )}
     </>

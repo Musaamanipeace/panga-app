@@ -8,7 +8,12 @@ import {
   type ReferenceIndex,
   type ReferenceRouteTarget,
 } from "../../data/referenceRoutes";
-import { collectGlobalActivityLog, type GlobalActivityEntry } from "../../data/globalWorkspace";
+import {
+  collectGlobalActivityLog,
+  deleteTaskInWorkspace,
+  updateTaskInWorkspace,
+  type GlobalActivityEntry,
+} from "../../data/globalWorkspace";
 import {
   buildTrackRecord,
   runTrackRecordAiCheck,
@@ -24,14 +29,18 @@ import {
   type WorkspaceInfo,
 } from "../../data/workspaces";
 import ReferenceText from "../ReferenceText";
-import { showToast } from "../ui";
+import { MoveMultipleWorkspacesModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
+import { confirmAction, copyToClipboard, showToast } from "../ui";
 import {
   BottomNavBar,
   BottomPanel,
+  BulkActionBar,
   IconCheckCircle,
   IconOverview,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 
@@ -59,6 +68,18 @@ export default function HomeTrackRecordTab() {
   const [aiAudit, setAiAudit] = useState<TrackRecordAiAudit | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveWsOpen, setBulkMoveWsOpen] = useState(false);
 
   const overdueSectionRef = useRef<HTMLDivElement>(null);
   const listChecksSectionRef = useRef<HTMLDivElement>(null);
@@ -201,7 +222,123 @@ export default function HomeTrackRecordTab() {
           workspaces
         );
 
+  const renderedOverdueTasks = useMemo(
+    () => (report?.openOverdueTasks ?? []).slice(0, 10),
+    [report]
+  );
+
+  const { visibleSelectKeys, visibleTaskMap } = useMemo(() => {
+    const keys: string[] = [];
+    const map = new Map<
+      string,
+      { workspaceId: string; taskId: string; title: string; completed: boolean }
+    >();
+    const source =
+      tab === "overview"
+        ? renderedOverdueTasks.map((item) => ({
+            workspaceId: item.workspaceId,
+            taskId: item.task.id,
+            title: item.task.title,
+            completed: item.task.completed,
+          }))
+        : (report?.completedLog ?? []).map((entry) => ({
+            workspaceId: entry.workspaceId,
+            taskId: entry.task.id,
+            title: entry.task.title,
+            completed: entry.task.completed,
+          }));
+    for (const row of source) {
+      const key = `tr-task::${row.workspaceId}::${row.taskId}`;
+      keys.push(key);
+      map.set(key, row);
+    }
+    return { visibleSelectKeys: keys, visibleTaskMap: map };
+  }, [tab, renderedOverdueTasks, report]);
+
+  const selectedTasks = useMemo(
+    () =>
+      Array.from(selectedKeys)
+        .map((k) => visibleTaskMap.get(k))
+        .filter(
+          (row): row is { workspaceId: string; taskId: string; title: string; completed: boolean } =>
+            Boolean(row)
+        ),
+    [selectedKeys, visibleTaskMap]
+  );
+
+  const selectedVisibleCount = selectedTasks.length;
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
+
+  useEffect(() => {
+    exitSelectMode();
+  }, [tab, workspaceFilter, period, exitSelectMode]);
+
+  async function handleBulkDeleteTasks() {
+    if (selectedTasks.length === 0 || bulkBusy) return;
+    const count = selectedTasks.length;
+    if (
+      !(await confirmAction({
+        title: `Delete ${count} selected ${count === 1 ? "task" : "tasks"}?`,
+        message: "This will also remove any nested subtasks inside the selected tasks.",
+        confirmLabel: "Delete all",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const row of selectedTasks) {
+        await deleteTaskInWorkspace(row.workspaceId, row.taskId);
+      }
+      exitSelectMode();
+      await reload();
+      showToast(`Deleted ${count} ${count === 1 ? "task" : "tasks"}`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkSetCompleted(completed: boolean) {
+    if (selectedTasks.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const timestamp = Date.now();
+      for (const row of selectedTasks) {
+        await updateTaskInWorkspace(row.workspaceId, row.taskId, {
+          completed,
+          status: completed ? "completed" : "active",
+          completedAt: completed ? timestamp : null,
+        });
+      }
+      const count = selectedTasks.length;
+      exitSelectMode();
+      await reload();
+      showToast(
+        completed
+          ? `Completed ${count} ${count === 1 ? "task" : "tasks"}`
+          : `Reopened ${count} ${count === 1 ? "task" : "tasks"}`,
+        "success"
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopyTasks() {
+    if (selectedTasks.length === 0) return;
+    const text = selectedTasks.map((t) => t.title).filter(Boolean).join("\n");
+    if (text) await copyToClipboard(text);
+  }
+
   const pageActions: SkeletonMenuItem[] = [
+    {
+      id: "select-mode",
+      label: selectMode ? "Done selecting" : "Select",
+      disabled: visibleSelectKeys.length === 0 && !selectMode,
+      onSelect: () => (selectMode ? exitSelectMode() : enterSelectMode()),
+    },
     {
       id: "ai-check",
       label: aiLoading ? "Checking..." : "AI check",
@@ -227,11 +364,61 @@ export default function HomeTrackRecordTab() {
     );
   }, [activityLog, q]);
 
+  const canMoveWs = canMoveAcrossWorkspaces();
+  const toggleTargetCompleted = tab === "overview";
+  const bulkPrimaryActions: BulkActionItem[] = canMoveWs
+    ? [
+        {
+          id: "move-ws",
+          label: "Move",
+          onSelect: () => setBulkMoveWsOpen(true),
+        },
+        {
+          id: "delete",
+          label: "Delete",
+          danger: true,
+          onSelect: handleBulkDeleteTasks,
+        },
+      ]
+    : [
+        {
+          id: "toggle-complete",
+          label: toggleTargetCompleted ? "Mark done" : "Reopen",
+          onSelect: () => handleBulkSetCompleted(toggleTargetCompleted),
+        },
+        {
+          id: "delete",
+          label: "Delete",
+          danger: true,
+          onSelect: handleBulkDeleteTasks,
+        },
+      ];
+
+  const bulkMoreActions: BulkActionItem[] = [
+    ...(canMoveWs
+      ? [
+          {
+            id: "toggle-complete",
+            label: toggleTargetCompleted ? "Mark done" : "Reopen",
+            onSelect: () => handleBulkSetCompleted(toggleTargetCompleted),
+          },
+        ]
+      : []),
+    {
+      id: "copy",
+      label: "Copy titles",
+      onSelect: handleBulkCopyTasks,
+    },
+  ];
+
   return (
     <>
       <SectionShell
         sectionName="Track record"
-        onWorkspaceChanged={reload}
+        onWorkspaceChanged={async () => {
+          exitSelectMode();
+          await reload();
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Filter track record…"
@@ -490,34 +677,46 @@ export default function HomeTrackRecordTab() {
                   <span className="sk-meta-overdue">Overdue tasks still open</span>
                   <span>{report.openOverdueTasks.length}</span>
                 </div>
-                {report.openOverdueTasks.slice(0, 10).map((item) => (
-                  <SkeletonCard
-                    key={`${item.workspaceId}:${item.task.id}`}
-                    title={item.task.title}
-                    subtitle={`${item.workspaceName} · ${item.listTitle}${item.task.dueDate ? ` · Due ${new Date(item.task.dueDate).toLocaleDateString()}` : ""}`}
-                    menuTriggerMode="card"
-                    menuAriaLabel={`Actions for ${item.task.title}`}
-                    menuItems={[
-                      {
-                        id: "open",
-                        label: "Open",
-                        onSelect: () =>
-                          void handleOpenWorkspaceList(
-                            item.workspaceId,
-                            item.task.listId ?? undefined,
-                            item.task.id
-                          ),
-                      },
-                      {
-                        id: "tick",
-                        label: "Tick off",
-                        disabled: busyTaskId === item.task.id,
-                        onSelect: () => void handleToggleTask(item.workspaceId, item.task.id, false),
-                      },
-                      { id: "cancel", label: "Cancel", onSelect: () => {} },
-                    ]}
-                  />
-                ))}
+                {renderedOverdueTasks.map((item) => {
+                  const selectKey = `tr-task::${item.workspaceId}::${item.task.id}`;
+                  return (
+                    <SkeletonCard
+                      key={`${item.workspaceId}:${item.task.id}`}
+                      selectable={selectMode}
+                      selected={isSelected(selectKey)}
+                      selectAriaLabel={`Select ${item.task.title}`}
+                      onToggleSelect={() => toggleKey(selectKey)}
+                      title={item.task.title}
+                      subtitle={`${item.workspaceName} · ${item.listTitle}${item.task.dueDate ? ` · Due ${new Date(item.task.dueDate).toLocaleDateString()}` : ""}`}
+                      menuTriggerMode="card"
+                      menuAriaLabel={`Actions for ${item.task.title}`}
+                      menuItems={[
+                        {
+                          id: "select-multiple",
+                          label: "Select multiple",
+                          onSelect: () => enterSelectMode(selectKey),
+                        },
+                        {
+                          id: "open",
+                          label: "Open",
+                          onSelect: () =>
+                            void handleOpenWorkspaceList(
+                              item.workspaceId,
+                              item.task.listId ?? undefined,
+                              item.task.id
+                            ),
+                        },
+                        {
+                          id: "tick",
+                          label: "Tick off",
+                          disabled: busyTaskId === item.task.id,
+                          onSelect: () => void handleToggleTask(item.workspaceId, item.task.id, false),
+                        },
+                        { id: "cancel", label: "Cancel", onSelect: () => {} },
+                      ]}
+                    />
+                  );
+                })}
               </div>
             )}
 
@@ -559,34 +758,46 @@ export default function HomeTrackRecordTab() {
                 No completed tasks match this workspace and time window yet.
               </p>
             ) : (
-              report.completedLog.map((entry) => (
-                <SkeletonCard
-                  key={`${entry.workspaceId}:${entry.task.id}`}
-                  title={entry.task.title}
-                  subtitle={`${entry.workspaceName} · ${entry.listTitle} · Completed ${new Date(entry.completedAt).toLocaleString()}`}
-                  menuTriggerMode="card"
-                  menuAriaLabel={`Actions for ${entry.task.title}`}
-                  menuItems={[
-                    {
-                      id: "open",
-                      label: "Open",
-                      onSelect: () =>
-                        void handleOpenWorkspaceList(
-                          entry.workspaceId,
-                          entry.task.listId ?? undefined,
-                          entry.task.id
-                        ),
-                    },
-                    {
-                      id: "reopen",
-                      label: "Reopen",
-                      disabled: busyTaskId === entry.task.id,
-                      onSelect: () => void handleToggleTask(entry.workspaceId, entry.task.id, true),
-                    },
-                    { id: "cancel", label: "Cancel", onSelect: () => {} },
-                  ]}
-                />
-              ))
+              report.completedLog.map((entry) => {
+                const selectKey = `tr-task::${entry.workspaceId}::${entry.task.id}`;
+                return (
+                  <SkeletonCard
+                    key={`${entry.workspaceId}:${entry.task.id}`}
+                    selectable={selectMode}
+                    selected={isSelected(selectKey)}
+                    selectAriaLabel={`Select ${entry.task.title}`}
+                    onToggleSelect={() => toggleKey(selectKey)}
+                    title={entry.task.title}
+                    subtitle={`${entry.workspaceName} · ${entry.listTitle} · Completed ${new Date(entry.completedAt).toLocaleString()}`}
+                    menuTriggerMode="card"
+                    menuAriaLabel={`Actions for ${entry.task.title}`}
+                    menuItems={[
+                      {
+                        id: "select-multiple",
+                        label: "Select multiple",
+                        onSelect: () => enterSelectMode(selectKey),
+                      },
+                      {
+                        id: "open",
+                        label: "Open",
+                        onSelect: () =>
+                          void handleOpenWorkspaceList(
+                            entry.workspaceId,
+                            entry.task.listId ?? undefined,
+                            entry.task.id
+                          ),
+                      },
+                      {
+                        id: "reopen",
+                        label: "Reopen",
+                        disabled: busyTaskId === entry.task.id,
+                        onSelect: () => void handleToggleTask(entry.workspaceId, entry.task.id, true),
+                      },
+                      { id: "cancel", label: "Cancel", onSelect: () => {} },
+                    ]}
+                  />
+                );
+              })
             )}
           </div>
         )}
@@ -668,6 +879,33 @@ export default function HomeTrackRecordTab() {
           </div>
         </div>
       </BottomPanel>
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={selectedVisibleCount}
+        totalVisibleCount={visibleSelectKeys.length}
+        allSelected={allVisibleSelected}
+        hasBottomBar
+        busy={bulkBusy}
+        onToggleSelectAll={() =>
+          allVisibleSelected ? clearSelection() : selectAllKeys(visibleSelectKeys)
+        }
+        onDone={exitSelectMode}
+        primaryActions={bulkPrimaryActions}
+        moreActions={bulkMoreActions}
+      />
+
+      <MoveMultipleWorkspacesModal
+        open={bulkMoveWsOpen}
+        kind="task"
+        items={selectedTasks.map((t) => ({ id: t.taskId, sourceWorkspaceId: t.workspaceId }))}
+        itemTypeLabel="tasks"
+        onMoved={async () => {
+          setBulkMoveWsOpen(false);
+          exitSelectMode();
+          await reload();
+        }}
+        onClose={() => setBulkMoveWsOpen(false)}
+      />
     </>
   );
 }

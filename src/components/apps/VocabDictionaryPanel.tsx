@@ -10,7 +10,8 @@ import {
 } from "../../data/pangaApps";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
-import { showToast } from "../ui";
+import { showToast, confirmAction } from "../ui";
+import { BulkActionBar, useMultiSelect } from "../skeleton";
 import DictionarySearchTool from "./DictionarySearchTool";
 
 interface Props {
@@ -67,6 +68,17 @@ export default function VocabDictionaryPanel({
   const [editExample, setEditExample] = useState("");
   const [editSynonyms, setEditSynonyms] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   const customMeaningRef = useRef<HTMLTextAreaElement | null>(null);
   const newWordInputRef = useRef<HTMLInputElement | null>(null);
@@ -94,6 +106,39 @@ export default function VocabDictionaryPanel({
         e.synonyms.some((s) => s.toLowerCase().includes(q))
     );
   }, [entries, vocabFilter]);
+
+  const visibleSelectKeys = useMemo(() => filteredVocab.map((e) => e.id), [filteredVocab]);
+  const selectedEntries = useMemo(
+    () => filteredVocab.filter((e) => selectedKeys.has(e.id)),
+    [filteredVocab, selectedKeys]
+  );
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
+
+  async function handleBulkDeleteVocab() {
+    if (selectedEntries.length === 0 || bulkBusy) return;
+    const count = selectedEntries.length;
+    if (
+      !(await confirmAction({
+        title: `Delete ${count} selected vocabulary ${count === 1 ? "word" : "words"}?`,
+        message: "Selected entries will be removed from your vocabulary log.",
+        confirmLabel: "Delete all",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const entry of selectedEntries) {
+        await deleteVocabEntry(entry.id);
+      }
+      exitSelectMode();
+      showToast(`Deleted ${count} vocabulary ${count === 1 ? "word" : "words"}`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   function openCustomComposer(prefill: {
     word: string;
@@ -285,16 +330,27 @@ export default function VocabDictionaryPanel({
               {pendingCount > 0 ? ` · ${pendingCount} pending meaning` : ""}
             </span>
           </div>
-          {pendingCount > 0 && (
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              disabled={busySync}
-              onClick={() => void handleSyncPending()}
-            >
-              Sync pending
-            </button>
-          )}
+          <div className="pa-form-row" style={{ gap: 6 }}>
+            {filteredVocab.length > 0 && (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => (selectMode ? exitSelectMode() : enterSelectMode())}
+              >
+                {selectMode ? "Done selecting" : "Select"}
+              </button>
+            )}
+            {pendingCount > 0 && (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                disabled={busySync}
+                onClick={() => void handleSyncPending()}
+              >
+                Sync pending
+              </button>
+            )}
+          </div>
         </div>
 
         <form className="pa-form-stack" onSubmit={(e) => void handleSaveWord(e)}>
@@ -502,13 +558,24 @@ export default function VocabDictionaryPanel({
                   ) : (
                     <>
                       <div className="pa-word-head">
-                        <div>
-                          <span className="pa-word-title">{entry.word}</span>
-                          <span className="pa-meta-line" style={{ marginLeft: 8 }}>
-                            {[entry.partOfSpeech, entry.learnedDate, formatEntrySource(entry)]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </span>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                          {selectMode && (
+                            <input
+                              type="checkbox"
+                              className="sk-select-checkbox"
+                              checked={isSelected(entry.id)}
+                              aria-label={`Select ${entry.word}`}
+                              onChange={() => toggleKey(entry.id)}
+                            />
+                          )}
+                          <div>
+                            <span className="pa-word-title">{entry.word}</span>
+                            <span className="pa-meta-line" style={{ marginLeft: 8 }}>
+                              {[entry.partOfSpeech, entry.learnedDate, formatEntrySource(entry)]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </span>
+                          </div>
                         </div>
                         <div className="pa-form-row" style={{ gap: 6 }}>
                           <button
@@ -571,6 +638,27 @@ export default function VocabDictionaryPanel({
           </div>
         )}
       </div>
+
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={selectedEntries.length}
+        totalVisibleCount={visibleSelectKeys.length}
+        allSelected={allVisibleSelected}
+        hasBottomBar={false}
+        busy={bulkBusy}
+        onToggleSelectAll={() =>
+          allVisibleSelected ? clearSelection() : selectAllKeys(visibleSelectKeys)
+        }
+        onDone={exitSelectMode}
+        primaryActions={[
+          {
+            id: "delete",
+            label: "Delete",
+            danger: true,
+            onSelect: handleBulkDeleteVocab,
+          },
+        ]}
+      />
     </section>
   );
 }

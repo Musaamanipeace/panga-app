@@ -313,3 +313,50 @@ export async function moveItemToWorkspace(params: {
   }
   return true;
 }
+
+export interface MoveBatchItem {
+  id: string;
+  sourceWorkspaceId: string;
+}
+
+export interface MoveBatchResult {
+  moved: MoveBatchItem[];
+  skipped: number;
+  targetWorkspaceId: string;
+}
+
+export async function moveItemsToWorkspace(params: {
+  kind: MovableItemKind;
+  items: MoveBatchItem[];
+  targetWorkspaceId: string;
+  clearThoughtLinks?: boolean;
+}): Promise<MoveBatchResult> {
+  const moved: MoveBatchItem[] = [];
+  let skipped = 0;
+
+  for (const item of params.items) {
+    if (!item.id) continue;
+    if (params.kind !== "reminder" && item.sourceWorkspaceId === params.targetWorkspaceId) {
+      skipped += 1;
+      continue;
+    }
+    const ok = await moveItemToWorkspace({
+      kind: params.kind,
+      id: item.id,
+      sourceWorkspaceId: item.sourceWorkspaceId,
+      targetWorkspaceId: params.targetWorkspaceId,
+      clearThoughtLinks: params.clearThoughtLinks,
+    });
+    if (ok) {
+      moved.push(item);
+    } else {
+      skipped += 1;
+    }
+  }
+
+  return {
+    moved,
+    skipped,
+    targetWorkspaceId: params.targetWorkspaceId,
+  };
+}

@@ -107,3 +107,8 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "Type assist should be the original bar." (Clarified: "Always show horizontal Type bar instead of circular typing ring").
 - "Add quick link using remote." (`OrbQuickLinksSheet` supports adding URLs, pasting links, searching/filtering Panga items, and removing custom shortcuts inline).
 - "Remove duplicate mic buttons." (Clarified: "Keep single Orb Mic pill and Chat composer Mic only" — no duplicate `Dictate` ring item or circular Typing Mic button).
+
+## 2026-12-07 — Multi-select for TaskFlow and all management tabs
+
+- "i need multiselect for task flow. any other tab will need multiselect as well for management, mass deleting, mass moving ." (Supported across TaskFlow, Reminders, Lists, Links, Notes, Clipboard, Media, Track record, plus Vocab & Offended panels, keeping default screens uncluttered when not selecting).
+

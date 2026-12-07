@@ -26,18 +26,25 @@ import {
   subscribeGoogleAuth,
   type GoogleAuthState,
 } from "../../sync/googleAuth";
-import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
-import { CopyButton, confirmDelete, copyToClipboard, showToast } from "../ui";
+import {
+  MoveMultipleWorkspacesModal,
+  MoveWorkspaceModal,
+  canMoveAcrossWorkspaces,
+} from "../MoveToWorkspaceButton";
+import { CopyButton, confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
 import {
   AddFab,
   BottomNavBar,
   BottomPanel,
+  BulkActionBar,
   IconBell,
   IconMedia,
   IconNotes,
   IconOverview,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 
@@ -79,6 +86,18 @@ export default function HomeMediaTab({
   const [editNotes, setEditNotes] = useState("");
   const [moveTarget, setMoveTarget] = useState<ScopedMediaEntry | null>(null);
   const [auth, setAuth] = useState<GoogleAuthState | null>(null);
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveWsOpen, setBulkMoveWsOpen] = useState(false);
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const urlsRef = useRef<Record<string, string>>({});
@@ -421,10 +440,139 @@ export default function HomeMediaTab({
     [items]
   );
 
+  const { visibleSelectKeys, visibleEntryMap } = useMemo(() => {
+    const keys: string[] = [];
+    const map = new Map<string, ScopedMediaEntry>();
+    for (const entry of filteredEntries) {
+      const key = `media::${entry.workspaceId}::${entry.item.id}`;
+      keys.push(key);
+      map.set(key, entry);
+    }
+    return { visibleSelectKeys: keys, visibleEntryMap: map };
+  }, [filteredEntries]);
+
+  const selectedEntries = useMemo(
+    () =>
+      Array.from(selectedKeys)
+        .map((k) => visibleEntryMap.get(k))
+        .filter((e): e is ScopedMediaEntry => Boolean(e)),
+    [selectedKeys, visibleEntryMap]
+  );
+
+  const selectedVisibleCount = selectedEntries.length;
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
+
+  useEffect(() => {
+    exitSelectMode();
+  }, [filter, exitSelectMode]);
+
+  async function handleBulkDelete() {
+    if (selectedEntries.length === 0 || bulkBusy) return;
+    const count = selectedEntries.length;
+    if (
+      !(await confirmAction({
+        title: `Delete ${count} selected media ${count === 1 ? "item" : "items"}?`,
+        message: "Removes saved Drive routes and local preview caches from their workspaces.",
+        confirmLabel: "Delete all",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      const removedIds = new Set<string>();
+      for (const entry of selectedEntries) {
+        const { item, workspaceId } = entry;
+        if (urlsRef.current[item.id]) {
+          URL.revokeObjectURL(urlsRef.current[item.id]);
+          delete urlsRef.current[item.id];
+        }
+        loadedTextIdsRef.current.delete(item.id);
+        removedIds.add(item.id);
+        await deleteMediaItemInWorkspace(workspaceId, item.id);
+      }
+      setPreviewUrls((prev) => {
+        const next = { ...prev };
+        for (const id of removedIds) delete next[id];
+        return next;
+      });
+      setTextPreviews((prev) => {
+        const next = { ...prev };
+        for (const id of removedIds) delete next[id];
+        return next;
+      });
+      if (lightboxEntry && removedIds.has(lightboxEntry.item.id)) {
+        setLightboxEntry(null);
+      }
+      exitSelectMode();
+      await reload();
+      showToast(`Deleted ${count} media ${count === 1 ? "item" : "items"}`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkUploadPending() {
+    const pending = selectedEntries.filter((e) => e.item.uploadStatus !== "uploaded");
+    if (pending.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    setUploading(true);
+    try {
+      let token = await getDriveAccessToken();
+      if (!token) {
+        const res = await googleSignIn();
+        token = res.accessToken;
+      }
+      let okCount = 0;
+      for (const entry of pending) {
+        try {
+          await uploadMediaItemToDriveInWorkspace(entry.workspaceId, entry.item.id, token);
+          okCount++;
+        } catch {
+          /* continue uploading rest */
+        }
+      }
+      exitSelectMode();
+      await reload();
+      if (okCount > 0) {
+        showToast(`Uploaded ${okCount} of ${pending.length} media file(s) to Drive.`, "success");
+      } else {
+        showToast("Could not upload selected media files to Google Drive.", "error");
+      }
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not connect Google Drive.", "error");
+    } finally {
+      setUploading(false);
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopyRoutes() {
+    if (selectedEntries.length === 0) return;
+    const routes = selectedEntries
+      .map((entry) => entry.item.driveUrl || entry.item.driveRoute)
+      .filter(Boolean)
+      .join("\n");
+    if (routes) {
+      await copyToClipboard(routes);
+    } else {
+      showToast("Selected items do not have Drive routes yet.", "info");
+    }
+  }
+
   function mediaMenuItems(entry: ScopedMediaEntry): SkeletonMenuItem[] {
     const { item } = entry;
+    const selectKey = `media::${entry.workspaceId}::${item.id}`;
     const textPreview = textPreviews[item.id];
-    const menu: SkeletonMenuItem[] = [];
+    const menu: SkeletonMenuItem[] = [
+      {
+        id: "select-multiple",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(selectKey),
+      },
+    ];
 
     if (item.kind !== "audio" || textPreview || previewUrls[item.id]) {
       menu.push({
@@ -489,6 +637,7 @@ export default function HomeMediaTab({
 
   function renderMediaCard(entry: ScopedMediaEntry) {
     const { item } = entry;
+    const selectKey = `media::${entry.workspaceId}::${item.id}`;
     const url = previewUrls[item.id];
     const statusLabel =
       item.uploadStatus === "uploaded"
@@ -508,6 +657,10 @@ export default function HomeMediaTab({
       <div key={`${entry.workspaceId}:${item.id}`} className="sk-cards-stack">
         <SkeletonCard
           highlighted={initialMediaId === item.id}
+          selectable={selectMode}
+          selected={isSelected(selectKey)}
+          selectAriaLabel={`Select ${item.title}`}
+          onToggleSelect={() => toggleKey(selectKey)}
           leading={
             item.kind === "image" && url ? (
               <img
@@ -548,6 +701,12 @@ export default function HomeMediaTab({
 
   const pageActions: SkeletonMenuItem[] = [
     {
+      id: "select-mode",
+      label: selectMode ? "Done selecting" : "Select",
+      disabled: filteredEntries.length === 0 && !selectMode,
+      onSelect: () => (selectMode ? exitSelectMode() : enterSelectMode()),
+    },
+    {
       id: "add-file",
       label: "Upload file",
       onSelect: () => setUploadPanelOpen(true),
@@ -565,6 +724,67 @@ export default function HomeMediaTab({
         ]
       : []),
     { id: "cancel", label: "Cancel", onSelect: () => {} },
+  ];
+
+  const canMoveWs = canMoveAcrossWorkspaces();
+  const hasPendingSelected = selectedEntries.some((e) => e.item.uploadStatus !== "uploaded");
+  const bulkPrimaryActions: BulkActionItem[] = canMoveWs
+    ? [
+        {
+          id: "move-ws",
+          label: "Move",
+          onSelect: () => setBulkMoveWsOpen(true),
+        },
+        {
+          id: "delete",
+          label: "Delete",
+          danger: true,
+          onSelect: handleBulkDelete,
+        },
+      ]
+    : [
+        ...(hasPendingSelected
+          ? [
+              {
+                id: "upload-pending",
+                label: "Upload to Drive",
+                onSelect: handleBulkUploadPending,
+              },
+            ]
+          : [
+              {
+                id: "copy-routes",
+                label: "Copy routes",
+                onSelect: handleBulkCopyRoutes,
+              },
+            ]),
+        {
+          id: "delete",
+          label: "Delete",
+          danger: true,
+          onSelect: handleBulkDelete,
+        },
+      ];
+
+  const bulkMoreActions: BulkActionItem[] = [
+    ...(canMoveWs && hasPendingSelected
+      ? [
+          {
+            id: "upload-pending",
+            label: "Upload pending to Drive",
+            onSelect: handleBulkUploadPending,
+          },
+        ]
+      : []),
+    ...(canMoveWs || hasPendingSelected
+      ? [
+          {
+            id: "copy-routes",
+            label: "Copy routes",
+            onSelect: handleBulkCopyRoutes,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -587,14 +807,17 @@ export default function HomeMediaTab({
 
       <SectionShell
         sectionName="Media"
-        onWorkspaceChanged={reload}
+        onWorkspaceChanged={async () => {
+          exitSelectMode();
+          await reload();
+        }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Filter media…"
         pageTitle={pageTitle}
         pageActions={pageActions}
         pencilAriaLabel="Media actions"
-        hasAddFab
+        hasAddFab={!selectMode}
         hasBottomBar
       >
         {filteredEntries.length === 0 ? (
@@ -632,10 +855,27 @@ export default function HomeMediaTab({
         )}
       </SectionShell>
 
-      <AddFab
-        ariaLabel="Upload media"
+      {!selectMode && (
+        <AddFab
+          ariaLabel="Upload media"
+          hasBottomBar
+          onClick={() => setUploadPanelOpen(true)}
+        />
+      )}
+
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={selectedVisibleCount}
+        totalVisibleCount={visibleSelectKeys.length}
+        allSelected={allVisibleSelected}
         hasBottomBar
-        onClick={() => setUploadPanelOpen(true)}
+        busy={bulkBusy || uploading}
+        onToggleSelectAll={() =>
+          allVisibleSelected ? clearSelection() : selectAllKeys(visibleSelectKeys)
+        }
+        onDone={exitSelectMode}
+        primaryActions={bulkPrimaryActions}
+        moreActions={bulkMoreActions}
       />
 
       <BottomNavBar
@@ -867,6 +1107,19 @@ export default function HomeMediaTab({
           onClose={() => setMoveTarget(null)}
         />
       )}
+
+      <MoveMultipleWorkspacesModal
+        open={bulkMoveWsOpen}
+        kind="media"
+        items={selectedEntries.map((e) => ({ id: e.item.id, sourceWorkspaceId: e.workspaceId }))}
+        itemTypeLabel="media items"
+        onMoved={async () => {
+          setBulkMoveWsOpen(false);
+          exitSelectMode();
+          await reload();
+        }}
+        onClose={() => setBulkMoveWsOpen(false)}
+      />
     </>
   );
 }

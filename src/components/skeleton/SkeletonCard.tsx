@@ -13,6 +13,10 @@ interface Props {
   onPress?: () => void;
   highlighted?: boolean;
   muted?: boolean;
+  selectable?: boolean;
+  selected?: boolean;
+  selectAriaLabel?: string;
+  onToggleSelect?: () => void;
   className?: string;
   testId?: string;
 }
@@ -28,6 +32,10 @@ export default function SkeletonCard({
   onPress,
   highlighted = false,
   muted = false,
+  selectable = false,
+  selected = false,
+  selectAriaLabel,
+  onToggleSelect,
   className = "",
   testId,
 }: Props) {
@@ -35,7 +43,7 @@ export default function SkeletonCard({
   const dotsRef = useRef<HTMLButtonElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [anchorPoint, setAnchorPoint] = useState<{ x: number; y: number } | null>(null);
-  const hasMenu = Boolean(menuItems && menuItems.length > 0);
+  const hasMenu = !selectable && Boolean(menuItems && menuItems.length > 0);
 
   function openCardMenu(point?: { x: number; y: number } | null) {
     if (!hasMenu) return;
@@ -44,6 +52,10 @@ export default function SkeletonCard({
   }
 
   function handleBodyActivation() {
+    if (selectable) {
+      onToggleSelect?.();
+      return;
+    }
     if (menuTriggerMode === "card" && hasMenu) {
       openCardMenu(null);
       return;
@@ -57,21 +69,34 @@ export default function SkeletonCard({
     openCardMenu({ x: e.clientX, y: e.clientY });
   }
 
-  const interactive = Boolean(onPress || (menuTriggerMode === "card" && hasMenu));
+  const interactive = Boolean(selectable || onPress || (menuTriggerMode === "card" && hasMenu));
+  const resolvedLeading = selectable ? (
+    <label className="sk-card-checkbox-wrap">
+      <input
+        type="checkbox"
+        className="sk-card-checkbox"
+        checked={selected}
+        aria-label={selectAriaLabel ?? (typeof title === "string" ? `Select ${title}` : "Select item")}
+        onChange={() => onToggleSelect?.()}
+      />
+    </label>
+  ) : (
+    leading
+  );
 
   return (
     <div
       ref={cardRef}
       data-testid={testId}
-      className={`sk-card${interactive ? " sk-card-interactive" : ""}${highlighted ? " sk-card-highlight" : ""}${muted ? " sk-card-muted" : ""}${className ? ` ${className}` : ""}`}
+      className={`sk-card${interactive ? " sk-card-interactive" : ""}${highlighted ? " sk-card-highlight" : ""}${selectable && selected ? " sk-card-selected" : ""}${muted ? " sk-card-muted" : ""}${className ? ` ${className}` : ""}`}
       onContextMenu={handleContextMenu}
     >
-      {leading && (
+      {resolvedLeading && (
         <div
           className="sk-card-leading"
           onClick={(e) => e.stopPropagation()}
         >
-          {leading}
+          {resolvedLeading}
         </div>
       )}
 
@@ -79,6 +104,7 @@ export default function SkeletonCard({
         <button
           type="button"
           className="sk-card-body clickable"
+          aria-pressed={selectable ? selected : undefined}
           onClick={handleBodyActivation}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {

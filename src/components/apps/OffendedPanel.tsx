@@ -8,7 +8,8 @@ import {
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { publishComposeTarget } from "../orb/orbCompose";
 import { ProofreadTrigger } from "../Proofread";
-import { CopyButton, confirmDelete, showToast } from "../ui";
+import { CopyButton, confirmAction, confirmDelete, showToast } from "../ui";
+import { BulkActionBar, useMultiSelect } from "../skeleton";
 
 interface Props {
   entries: OffendedEntry[];
@@ -75,6 +76,17 @@ export default function OffendedPanel({
   const [editSeverity, setEditSeverity] = useState<OffendedSeverity>("medium");
   const [editStatus, setEditStatus] = useState<OffendedStatus>("unresolved");
   const [editResolutionNotes, setEditResolutionNotes] = useState("");
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   useEffect(() => {
     if (composeSignal && composeSignal > 0) {
@@ -104,6 +116,55 @@ export default function OffendedPanel({
       );
     });
   }, [entries, statusFilter, search]);
+
+  const visibleSelectKeys = useMemo(() => filteredEntries.map((e) => e.id), [filteredEntries]);
+  const selectedBulkEntries = useMemo(
+    () => filteredEntries.filter((e) => selectedKeys.has(e.id)),
+    [filteredEntries, selectedKeys]
+  );
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
+
+  async function handleBulkStatus(nextStatus: OffendedStatus) {
+    if (selectedBulkEntries.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      for (const entry of selectedBulkEntries) {
+        await updateOffendedEntry(entry.id, { status: nextStatus });
+      }
+      const count = selectedBulkEntries.length;
+      exitSelectMode();
+      showToast(`Marked ${count} ${count === 1 ? "entry" : "entries"} as ${STATUS_LABELS[nextStatus]}.`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedBulkEntries.length === 0 || bulkBusy) return;
+    const count = selectedBulkEntries.length;
+    if (
+      !(await confirmAction({
+        title: `Delete ${count} selected offended ${count === 1 ? "entry" : "entries"}?`,
+        message: "Selected entries will be removed from your log.",
+        confirmLabel: "Delete all",
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const entry of selectedBulkEntries) {
+        await deleteOffendedEntry(entry.id);
+        if (selectedId === entry.id) onSelectEntry(null);
+      }
+      exitSelectMode();
+      showToast(`Deleted ${count} offended ${count === 1 ? "entry" : "entries"}.`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
 
   const selected =
     filteredEntries.find((e) => e.id === selectedId) ??
@@ -226,14 +287,25 @@ export default function OffendedPanel({
         <aside className="pg-card pa-form-stack" aria-label="People who offended you">
           <div className="pa-form-row" style={{ justifyContent: "space-between" }}>
             <strong>Offended ({entries.length})</strong>
-            <button
-              type="button"
-              className="btn-primary btn-small clickable"
-              aria-expanded={creating}
-              onClick={() => setCreating((v) => !v)}
-            >
-              {creating ? "Close" : "+ Log person"}
-            </button>
+            <div className="pa-form-row" style={{ gap: 6 }}>
+              {filteredEntries.length > 0 && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => (selectMode ? exitSelectMode() : enterSelectMode())}
+                >
+                  {selectMode ? "Done selecting" : "Select"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-primary btn-small clickable"
+                aria-expanded={creating}
+                onClick={() => setCreating((v) => !v)}
+              >
+                {creating ? "Close" : "+ Log person"}
+              </button>
+            </div>
           </div>
 
           <input
@@ -276,22 +348,40 @@ export default function OffendedPanel({
           ) : (
             <div className="pa-sidebar-list">
               {filteredEntries.map((item) => {
-                const isSelected = selected?.id === item.id;
+                const isActiveRow = selected?.id === item.id;
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    className={`pa-list-btn clickable${isSelected ? " pa-list-btn-active" : ""}`}
-                    onClick={() => {
-                      onSelectEntry(item.id);
-                      setCreating(false);
-                    }}
+                    style={{ display: "flex", alignItems: "center", gap: 8 }}
                   >
-                    <span className="pa-list-btn-title">{item.person}</span>
-                    <span className="pa-meta-line">
-                      {STATUS_LABELS[item.status]} · {SEVERITY_LABELS[item.severity]} · {item.occurredOn}
-                    </span>
-                  </button>
+                    {selectMode && (
+                      <input
+                        type="checkbox"
+                        className="sk-select-checkbox"
+                        checked={isSelected(item.id)}
+                        aria-label={`Select ${item.person}`}
+                        onChange={() => toggleKey(item.id)}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      className={`pa-list-btn clickable${isActiveRow ? " pa-list-btn-active" : ""}`}
+                      style={{ flex: 1 }}
+                      onClick={() => {
+                        if (selectMode) {
+                          toggleKey(item.id);
+                          return;
+                        }
+                        onSelectEntry(item.id);
+                        setCreating(false);
+                      }}
+                    >
+                      <span className="pa-list-btn-title">{item.person}</span>
+                      <span className="pa-meta-line">
+                        {STATUS_LABELS[item.status]} · {SEVERITY_LABELS[item.severity]} · {item.occurredOn}
+                      </span>
+                    </button>
+                  </div>
                 );
               })}
             </div>
@@ -660,6 +750,44 @@ export default function OffendedPanel({
           )}
         </div>
       </div>
+
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={selectedBulkEntries.length}
+        totalVisibleCount={visibleSelectKeys.length}
+        allSelected={allVisibleSelected}
+        hasBottomBar={false}
+        busy={bulkBusy}
+        onToggleSelectAll={() =>
+          allVisibleSelected ? clearSelection() : selectAllKeys(visibleSelectKeys)
+        }
+        onDone={exitSelectMode}
+        primaryActions={[
+          {
+            id: "addressed",
+            label: "Addressed",
+            onSelect: () => handleBulkStatus("addressed"),
+          },
+          {
+            id: "delete",
+            label: "Delete",
+            danger: true,
+            onSelect: handleBulkDelete,
+          },
+        ]}
+        moreActions={[
+          {
+            id: "let-go",
+            label: "Let go",
+            onSelect: () => handleBulkStatus("let_go"),
+          },
+          {
+            id: "unresolved",
+            label: "Reopen unresolved",
+            onSelect: () => handleBulkStatus("unresolved"),
+          },
+        ]}
+      />
     </section>
   );
 }

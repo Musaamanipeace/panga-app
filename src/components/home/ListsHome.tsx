@@ -20,16 +20,23 @@ import {
 } from "../../data/lists";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
-import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
+import {
+  MoveMultipleWorkspacesModal,
+  MoveWorkspaceModal,
+  canMoveAcrossWorkspaces,
+} from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
-import { confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
+import { confirmAction, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
   AddFab,
   BottomPanel,
+  BulkActionBar,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 
@@ -92,12 +99,30 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
 
   const [moveItemTarget, setMoveItemTarget] = useState<{ workspaceId: string; item: SavedListItem } | null>(null);
 
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveItemsOpen, setBulkMoveItemsOpen] = useState(false);
+  const [bulkMoveWsOpen, setBulkMoveWsOpen] = useState(false);
+
   const newListInputRef = useRef<HTMLInputElement>(null);
   const newItemInputRef = useRef<HTMLInputElement>(null);
 
   const godMode = data?.godMode ?? false;
   const groups: GlobalSavedListGroup[] = useMemo(() => data?.groups ?? [], [data]);
   const mainGroup = groups.find((g) => g.isMain) ?? groups[0] ?? null;
+
+  useEffect(() => {
+    exitSelectMode();
+  }, [sel?.workspaceId, sel?.listId, exitSelectMode]);
 
   useEffect(() => {
     if (!data || !initialListId) return;
@@ -157,6 +182,71 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
       }))
       .filter((g) => g.lists.length > 0);
   }, [groups, q]);
+
+  const { visibleSelectKeys, visibleListMap, visibleItemMap } = useMemo(() => {
+    const keys: string[] = [];
+    const listMap = new Map<string, { workspaceId: string; list: SavedList; items: SavedListItem[] }>();
+    const itemMap = new Map<string, { workspaceId: string; item: SavedListItem }>();
+    if (list && selectedGroup) {
+      for (const item of filteredItems) {
+        const key = `item::${selectedGroup.workspace.id}::${item.id}`;
+        keys.push(key);
+        itemMap.set(key, { workspaceId: selectedGroup.workspace.id, item });
+      }
+    } else if (godMode) {
+      for (const g of filteredGroups) {
+        for (const l of g.lists) {
+          const key = `list::${g.workspace.id}::${l.id}`;
+          keys.push(key);
+          listMap.set(key, {
+            workspaceId: g.workspace.id,
+            list: l,
+            items: g.items.filter((i) => i.listId === l.id),
+          });
+        }
+      }
+    } else {
+      const wsId = filteredGroups[0]?.workspace.id ?? mainGroup?.workspace.id ?? getActiveWorkspaceId();
+      const rawLists = filteredGroups[0]?.lists ?? mainGroup?.lists ?? [];
+      const rawItems = filteredGroups[0]?.items ?? mainGroup?.items ?? [];
+      for (const l of rawLists) {
+        const key = `list::${wsId}::${l.id}`;
+        keys.push(key);
+        listMap.set(key, {
+          workspaceId: wsId,
+          list: l,
+          items: rawItems.filter((i) => i.listId === l.id),
+        });
+      }
+    }
+    return {
+      visibleSelectKeys: keys,
+      visibleListMap: listMap,
+      visibleItemMap: itemMap,
+    };
+  }, [filteredGroups, filteredItems, godMode, list, mainGroup, selectedGroup]);
+
+  const selectedListRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; list: SavedList; items: SavedListItem[] }> = [];
+    for (const k of selectedKeys) {
+      const hit = visibleListMap.get(k);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [selectedKeys, visibleListMap]);
+
+  const selectedItemRows = useMemo(() => {
+    const out: Array<{ workspaceId: string; item: SavedListItem }> = [];
+    for (const k of selectedKeys) {
+      const hit = visibleItemMap.get(k);
+      if (hit) out.push(hit);
+    }
+    return out;
+  }, [selectedKeys, visibleItemMap]);
+
+  const activeSelectedCount = list ? selectedItemRows.length : selectedListRows.length;
+  const allVisibleSelected =
+    visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
 
   async function handleAddList(e: React.FormEvent) {
     e.preventDefault();
@@ -235,6 +325,78 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
     setMoveItemTarget(null);
     await reload();
     showToast("Item moved.", "success");
+  }
+
+  async function handleBulkDelete() {
+    if (activeSelectedCount === 0 || bulkBusy) return;
+    const ok = await confirmAction({
+      title: list
+        ? `Delete ${activeSelectedCount} selected item${activeSelectedCount === 1 ? "" : "s"}?`
+        : `Delete ${activeSelectedCount} selected list${activeSelectedCount === 1 ? "" : "s"}?`,
+      message: list
+        ? "This cannot be undone."
+        : "Deleting lists removes all items inside them. This cannot be undone.",
+      confirmLabel: "Yes, Delete",
+      danger: true,
+    });
+    if (!ok) return;
+
+    setBulkBusy(true);
+    try {
+      if (list) {
+        for (const row of selectedItemRows) {
+          await deleteSavedListItemInWorkspace(row.workspaceId, row.item.id);
+        }
+      } else {
+        for (const row of selectedListRows) {
+          await deleteSavedListInWorkspace(row.workspaceId, row.list.id);
+        }
+      }
+      exitSelectMode();
+      await reload();
+      showToast(`Deleted ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}.`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkMoveItemsToList(targetListId: string) {
+    if (!selectedGroup || selectedItemRows.length === 0 || bulkBusy) return;
+    const movable = selectedItemRows.filter((r) => r.item.listId !== targetListId);
+    if (movable.length === 0) {
+      setBulkMoveItemsOpen(false);
+      return;
+    }
+    setBulkBusy(true);
+    try {
+      for (const row of movable) {
+        await addSavedListItemInWorkspace(row.workspaceId, {
+          listId: targetListId,
+          text: row.item.text,
+          ...(row.item.title ? { title: row.item.title } : {}),
+        });
+        await deleteSavedListItemInWorkspace(row.workspaceId, row.item.id);
+      }
+      setBulkMoveItemsOpen(false);
+      exitSelectMode();
+      await reload();
+      showToast(`Moved ${movable.length} item${movable.length === 1 ? "" : "s"}.`, "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopy() {
+    if (activeSelectedCount === 0) return;
+    if (list) {
+      await copyToClipboard(
+        selectedItemRows.map((r) => (r.item.title ? `${r.item.title}: ${r.item.text}` : r.item.text)).join("\n")
+      );
+    } else {
+      await copyToClipboard(
+        selectedListRows.map((r) => formatSavedListForCopy(r.list.title, r.items)).join("\n\n")
+      );
+    }
   }
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
@@ -332,7 +494,13 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
         onSelect: () => setMoveListTarget({ workspaceId, list: targetList }),
       });
     }
+    const listKey = `list::${workspaceId}::${targetList.id}`;
     menu.push(
+      {
+        id: "select",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(listKey),
+      },
       {
         id: "delete",
         label: "Delete",
@@ -370,7 +538,13 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
         onSelect: () => setMoveItemTarget({ workspaceId, item }),
       });
     }
+    const itemKey = `item::${workspaceId}::${item.id}`;
     menu.push(
+      {
+        id: "select",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(itemKey),
+      },
       {
         id: "delete",
         label: "Delete",
@@ -386,9 +560,22 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
     return menu;
   }
 
+  const selectMenuItem: SkeletonMenuItem | null =
+    visibleSelectKeys.length > 0 || selectMode
+      ? {
+          id: "select",
+          label: selectMode ? "Done selecting" : "Select",
+          onSelect: () => {
+            if (selectMode) exitSelectMode();
+            else enterSelectMode();
+          },
+        }
+      : null;
+
   const pageActions: SkeletonMenuItem[] | undefined =
     list && selectedGroup
       ? [
+          ...(selectMenuItem ? [selectMenuItem] : []),
           {
             id: "copy",
             label: "Copy",
@@ -422,6 +609,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
           { id: "cancel", label: "Cancel", onSelect: () => {} },
         ]
       : [
+          ...(selectMenuItem ? [selectMenuItem] : []),
           {
             id: "new-list",
             label: "New list",
@@ -444,6 +632,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
       <SectionShell
         sectionName="Lists"
         onWorkspaceChanged={() => {
+          exitSelectMode();
           setSel(null);
           void reload();
         }}
@@ -456,8 +645,8 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
         pageBackLabel="Back to lists"
         pageActions={pageActions}
         pencilAriaLabel={list ? `${list.title} actions` : "Lists actions"}
-        hasAddFab
-        hasBottomBar={false}
+        hasAddFab={!selectMode}
+        hasBottomBar={selectMode}
       >
         {list && selectedGroup ? (
           filteredItems.length === 0 ? (
@@ -466,16 +655,23 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
             </p>
           ) : (
             <div className="sk-cards-stack">
-              {filteredItems.map((item) => (
-                <SkeletonCard
-                  key={item.id}
-                  title={item.title || item.text}
-                  subtitle={item.title ? item.text : undefined}
-                  menuTriggerMode="card"
-                  menuAriaLabel={`Actions for ${item.title ?? item.text}`}
-                  menuItems={itemMenuItems(selectedGroup.workspace.id, item)}
-                />
-              ))}
+              {filteredItems.map((item) => {
+                const itemKey = `item::${selectedGroup.workspace.id}::${item.id}`;
+                return (
+                  <SkeletonCard
+                    key={item.id}
+                    selectable={selectMode}
+                    selected={isSelected(itemKey)}
+                    selectAriaLabel={`Select ${item.title ?? item.text}`}
+                    onToggleSelect={() => toggleKey(itemKey)}
+                    title={item.title || item.text}
+                    subtitle={item.title ? item.text : undefined}
+                    menuTriggerMode="card"
+                    menuAriaLabel={`Actions for ${item.title ?? item.text}`}
+                    menuItems={itemMenuItems(selectedGroup.workspace.id, item)}
+                  />
+                );
+              })}
             </div>
           )
         ) : filteredGroups.every((g) => g.lists.length === 0) ? (
@@ -500,9 +696,14 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                 </div>
                 {g.lists.map((l) => {
                   const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
+                  const listKey = `list::${g.workspace.id}::${l.id}`;
                   return (
                     <SkeletonCard
                       key={`${g.workspace.id}:${l.id}`}
+                      selectable={selectMode}
+                      selected={isSelected(listKey)}
+                      selectAriaLabel={`Select list ${l.title}`}
+                      onToggleSelect={() => toggleKey(listKey)}
                       title={l.title}
                       subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
                       onPress={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
@@ -520,9 +721,14 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
             {(filteredGroups[0]?.lists ?? mainGroup?.lists ?? []).map((l) => {
               const wsId = filteredGroups[0]?.workspace.id ?? mainGroup?.workspace.id ?? getActiveWorkspaceId();
               const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
+              const listKey = `list::${wsId}::${l.id}`;
               return (
                 <SkeletonCard
                   key={l.id}
+                  selectable={selectMode}
+                  selected={isSelected(listKey)}
+                  selectAriaLabel={`Select list ${l.title}`}
+                  onToggleSelect={() => toggleKey(listKey)}
                   title={l.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
                   onPress={() => setSel({ workspaceId: wsId, listId: l.id })}
@@ -536,11 +742,89 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
         )}
       </SectionShell>
 
-      <AddFab
-        ariaLabel={list ? "Add a list item" : "New list"}
-        hasBottomBar={false}
-        onClick={() => setAddPanelOpen(true)}
-      />
+      {!selectMode && (
+        <AddFab
+          ariaLabel={list ? "Add a list item" : "New list"}
+          hasBottomBar={false}
+          onClick={() => setAddPanelOpen(true)}
+        />
+      )}
+
+      {(() => {
+        const otherLists =
+          list && selectedGroup
+            ? selectedGroup.lists.filter((l) => l.id !== list.id)
+            : [];
+        const primaryActions: BulkActionItem[] = list
+          ? [
+              ...(otherLists.length > 0
+                ? [
+                    {
+                      id: "bulk-move-items",
+                      label: "Move",
+                      onSelect: () => setBulkMoveItemsOpen(true),
+                    },
+                  ]
+                : [
+                    {
+                      id: "bulk-copy-items",
+                      label: "Copy",
+                      onSelect: () => void handleBulkCopy(),
+                    },
+                  ]),
+              {
+                id: "bulk-delete-items",
+                label: "Delete",
+                danger: true,
+                onSelect: () => void handleBulkDelete(),
+              },
+            ]
+          : [
+              ...(canMoveWs
+                ? [
+                    {
+                      id: "bulk-move-lists",
+                      label: "Move",
+                      onSelect: () => setBulkMoveWsOpen(true),
+                    },
+                  ]
+                : [
+                    {
+                      id: "bulk-copy-lists",
+                      label: "Copy",
+                      onSelect: () => void handleBulkCopy(),
+                    },
+                  ]),
+              {
+                id: "bulk-delete-lists",
+                label: "Delete",
+                danger: true,
+                onSelect: () => void handleBulkDelete(),
+              },
+            ];
+        const moreActions: BulkActionItem[] =
+          (list && otherLists.length > 0) || (!list && canMoveWs)
+            ? [{ id: "bulk-copy", label: "Copy", onSelect: () => void handleBulkCopy() }]
+            : [];
+
+        return (
+          <BulkActionBar
+            open={selectMode}
+            selectedCount={activeSelectedCount}
+            totalVisibleCount={visibleSelectKeys.length}
+            allSelected={allVisibleSelected}
+            hasBottomBar={false}
+            busy={bulkBusy}
+            onToggleSelectAll={() => {
+              if (allVisibleSelected) clearSelection();
+              else selectAllKeys(visibleSelectKeys);
+            }}
+            onDone={exitSelectMode}
+            primaryActions={primaryActions}
+            moreActions={moreActions}
+          />
+        );
+      })()}
 
       <BottomPanel
         open={addPanelOpen}
@@ -735,6 +1019,39 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
             }
           }}
           onClose={() => setMoveListTarget(null)}
+        />
+      )}
+
+      <BottomPanel
+        open={bulkMoveItemsOpen && Boolean(list && selectedGroup)}
+        title={`Move ${selectedItemRows.length} item${selectedItemRows.length === 1 ? "" : "s"} to list`}
+        onClose={() => setBulkMoveItemsOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          {(selectedGroup?.lists ?? [])
+            .filter((l) => l.id !== list?.id)
+            .map((target) => (
+              <SkeletonCard
+                key={target.id}
+                title={target.title}
+                onPress={() => void handleBulkMoveItemsToList(target.id)}
+              />
+            ))}
+        </div>
+      </BottomPanel>
+
+      {bulkMoveWsOpen && (
+        <MoveMultipleWorkspacesModal
+          open
+          kind="list"
+          items={selectedListRows.map((r) => ({ id: r.list.id, sourceWorkspaceId: r.workspaceId }))}
+          itemTypeLabel="lists"
+          onMoved={async () => {
+            setBulkMoveWsOpen(false);
+            exitSelectMode();
+            await reload();
+          }}
+          onClose={() => setBulkMoveWsOpen(false)}
         />
       )}
     </>

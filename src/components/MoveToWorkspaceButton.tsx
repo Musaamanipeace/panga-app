@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { createPortal } from "react-dom";
-import { moveItemToWorkspace, type MovableItemKind } from "../data/workspaceMove";
+import {
+  moveItemToWorkspace,
+  moveItemsToWorkspace,
+  type MovableItemKind,
+} from "../data/workspaceMove";
 import {
   formatWorkspaceLabel,
   getActiveWorkspaceId,
@@ -112,6 +116,153 @@ export function MoveWorkspaceModal({
             Choose destination for &ldquo;{itemLabel}&rdquo;
           </p>
         )}
+        <div className="move-workspace-list">
+          {destinations.length === 0 ? (
+            <p className="tl-empty">Create another workspace first to move items across workspaces.</p>
+          ) : (
+            destinations.map((ws) => (
+              <button
+                key={ws.id}
+                type="button"
+                className="btn-secondary clickable move-workspace-option"
+                disabled={busy}
+                onClick={() => void moveTo(ws)}
+              >
+                {formatWorkspaceLabel(ws, workspaces)}
+              </button>
+            ))
+          )}
+        </div>
+        <div className="panel-foot-row">
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            disabled={busy}
+            onClick={onClose}
+          >
+            Close
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
+}
+
+export interface MoveWorkspaceBatchEntry {
+  id: string;
+  sourceWorkspaceId?: string;
+}
+
+interface MoveMultipleWorkspacesModalProps {
+  open: boolean;
+  kind: MovableItemKind;
+  items: MoveWorkspaceBatchEntry[];
+  itemTypeLabel?: string;
+  onMoved?: (targetWorkspaceId: string, movedCount: number) => void | Promise<void>;
+  onClose: () => void;
+}
+
+export function MoveMultipleWorkspacesModal({
+  open,
+  kind,
+  items,
+  itemTypeLabel = "items",
+  onMoved,
+  onClose,
+}: MoveMultipleWorkspacesModalProps) {
+  const [busy, setBusy] = useState(false);
+
+  if (!open) return null;
+
+  const workspaces = listActiveWorkspaces();
+  const activeWsId = getActiveWorkspaceId();
+  const normalized = items.map((entry) => ({
+    id: entry.id,
+    sourceWorkspaceId: entry.sourceWorkspaceId || activeWsId,
+  }));
+  const sourceIds = new Set(normalized.map((entry) => entry.sourceWorkspaceId));
+  const destinations = workspaces.filter((ws) => {
+    if (sourceIds.size === 1) {
+      return !sourceIds.has(ws.id);
+    }
+    return normalized.some((entry) => entry.sourceWorkspaceId !== ws.id);
+  });
+
+  async function moveTo(target: WorkspaceInfo) {
+    if (busy || normalized.length === 0) return;
+    setBusy(true);
+    const targetLabel = formatWorkspaceLabel(target, workspaces);
+    try {
+      const result = await moveItemsToWorkspace({
+        kind,
+        items: normalized,
+        targetWorkspaceId: target.id,
+      });
+      if (result.moved.length === 0) {
+        showToast(`All selected ${itemTypeLabel} are already in ${targetLabel}.`, "info");
+        onClose();
+        return;
+      }
+      onClose();
+      await onMoved?.(target.id, result.moved.length);
+      const countText = `${result.moved.length} ${result.moved.length === 1 ? "item" : itemTypeLabel}`;
+      const skippedText = result.skipped > 0 ? ` (${result.skipped} skipped)` : "";
+      showToast(`Moved ${countText} to ${targetLabel}${skippedText}`, "success", 6000, {
+        label: "Undo",
+        onClick: async () => {
+          let undone = 0;
+          for (const movedItem of [...result.moved].reverse()) {
+            const restored = await moveItemToWorkspace({
+              kind,
+              id: movedItem.id,
+              targetWorkspaceId: movedItem.sourceWorkspaceId,
+              sourceWorkspaceId: target.id,
+            });
+            if (restored) undone += 1;
+          }
+          if (undone > 0) {
+            await onMoved?.(activeWsId, undone);
+            showToast(`Restored ${undone} moved ${undone === 1 ? "item" : "items"}.`, "info");
+          }
+        },
+      });
+    } catch (err: unknown) {
+      showToast(err instanceof Error ? err.message : "Could not move selected items.", "error");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const modalNode = (
+    <div
+      className="modal-backdrop move-workspace-backdrop"
+      onClick={() => !busy && onClose()}
+      role="presentation"
+    >
+      <div
+        className="modal-card move-workspace-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Move selected items to workspace"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="panel-head-row" style={{ marginBottom: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 15 }}>Move to workspace</h3>
+          <button
+            type="button"
+            className="modal-close-x clickable"
+            aria-label="Cancel move"
+            disabled={busy}
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
+        <p className="move-workspace-sub">
+          Choose destination for {normalized.length} selected {normalized.length === 1 ? "item" : itemTypeLabel}
+        </p>
         <div className="move-workspace-list">
           {destinations.length === 0 ? (
             <p className="tl-empty">Create another workspace first to move items across workspaces.</p>

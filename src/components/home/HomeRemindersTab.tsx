@@ -27,7 +27,11 @@ import {
   type ReminderFolder,
 } from "../../data/reminderFolders";
 import { getActiveWorkspaceId, listWorkspaces } from "../../data/workspaces";
-import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
+import {
+  MoveMultipleWorkspacesModal,
+  MoveWorkspaceModal,
+  canMoveAcrossWorkspaces,
+} from "../MoveToWorkspaceButton";
 import {
   confirmAction,
   confirmDelete,
@@ -45,12 +49,15 @@ import {
   AddFab,
   BottomNavBar,
   BottomPanel,
+  BulkActionBar,
   IconBell,
   IconCalendar,
   IconCheckCircle,
   IconOverview,
   SectionShell,
   SkeletonCard,
+  useMultiSelect,
+  type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
 
@@ -246,6 +253,8 @@ export interface EmbeddedRemindersMeta {
   foldersCount: number;
   importingIcs: boolean;
   inFolderFilter: boolean;
+  selectMode?: boolean;
+  visibleCount?: number;
 }
 
 export default function HomeRemindersTab({
@@ -258,6 +267,7 @@ export default function HomeRemindersTab({
   openFoldersNonce = 0,
   importIcsNonce = 0,
   clearFolderNonce = 0,
+  toggleSelectNonce = 0,
   onEmbeddedMetaChange,
   onRemindersChanged,
 }: {
@@ -270,6 +280,7 @@ export default function HomeRemindersTab({
   openFoldersNonce?: number;
   importIcsNonce?: number;
   clearFolderNonce?: number;
+  toggleSelectNonce?: number;
   onEmbeddedMetaChange?: (meta: EmbeddedRemindersMeta) => void;
   onRemindersChanged?: () => void;
 }) {
@@ -314,6 +325,19 @@ export default function HomeRemindersTab({
   // Move sheet & cross-workspace modal
   const [moveTarget, setMoveTarget] = useState<Reminder | null>(null);
   const [moveWorkspaceTarget, setMoveWorkspaceTarget] = useState<Reminder | null>(null);
+  const {
+    selectMode,
+    selectedKeys,
+    enterSelectMode,
+    exitSelectMode,
+    toggleKey,
+    selectAllKeys,
+    clearSelection,
+    isSelected,
+  } = useMultiSelect();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkMoveOpen, setBulkMoveOpen] = useState(false);
+  const [bulkMoveWsOpen, setBulkMoveWsOpen] = useState(false);
 
   const inputRef = useRef<HTMLInputElement>(null);
   const icsInputRef = useRef<HTMLInputElement>(null);
@@ -807,6 +831,95 @@ export default function HomeRemindersTab({
     showToast("Reminder moved", "success");
   }
 
+  const visibleIds = useMemo(() => visibleItems.map((r) => r.id), [visibleItems]);
+  const selectedReminders = useMemo(
+    () => visibleItems.filter((r) => selectedKeys.has(r.id)),
+    [selectedKeys, visibleItems]
+  );
+  const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedKeys.has(id));
+
+  function handleSwitchView(nextView: ReminderView) {
+    setView(nextView);
+    exitSelectMode();
+  }
+
+  async function handleBulkComplete() {
+    if (selectedReminders.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const undos: Array<() => Promise<void>> = [];
+      for (const r of selectedReminders) {
+        const res = await completeReminder(r.id);
+        undos.push(res.undo);
+      }
+      const count = selectedReminders.length;
+      exitSelectMode();
+      await reload();
+      onRemindersChanged?.();
+      showToast(`Done: ${count} reminder${count === 1 ? "" : "s"}`, "success", 6000, {
+        label: "Undo",
+        onClick: () => {
+          void Promise.all(undos.map((fn) => fn())).then(async () => {
+            await reload();
+            onRemindersChanged?.();
+          });
+        },
+      });
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkDelete() {
+    if (selectedReminders.length === 0 || bulkBusy) return;
+    const count = selectedReminders.length;
+    const repeatingCount = selectedReminders.filter((r) => r.recurrence).length;
+    const ok = await confirmAction({
+      title: `Delete ${count} reminder${count === 1 ? "" : "s"}?`,
+      message:
+        repeatingCount > 0
+          ? `This includes ${repeatingCount} repeating reminder${repeatingCount === 1 ? "" : "s"} and all future repeats. This cannot be undone.`
+          : "This cannot be undone.",
+      confirmLabel: "Yes, Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    setBulkBusy(true);
+    try {
+      for (const r of selectedReminders) {
+        await deleteReminder(r.id);
+      }
+      exitSelectMode();
+      await reload();
+      onRemindersChanged?.();
+      showToast(`Deleted ${count} reminder${count === 1 ? "" : "s"}.`, "info");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkMoveFolder(nextFolderId: string | null) {
+    if (selectedReminders.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      for (const r of selectedReminders) {
+        await updateReminder(r.id, { folderId: nextFolderId });
+      }
+      setBulkMoveOpen(false);
+      exitSelectMode();
+      await reload();
+      onRemindersChanged?.();
+      showToast("Reminders moved", "success");
+    } finally {
+      setBulkBusy(false);
+    }
+  }
+
+  async function handleBulkCopy() {
+    if (selectedReminders.length === 0) return;
+    await copyToClipboard(selectedReminders.map((r) => r.message).join("\n"));
+  }
+
   async function handleIcsImport(files: FileList) {
     if (files.length === 0) return;
     setImportingIcs(true);
@@ -903,6 +1016,7 @@ export default function HomeRemindersTab({
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(r.message) },
       { id: "edit", label: "Edit", onSelect: () => startEdit(r) },
       { id: "move", label: "Move", onSelect: () => setMoveTarget(r) },
+      { id: "select", label: "Select multiple", onSelect: () => enterSelectMode(r.id) },
       { id: "delete", label: "Delete", danger: true, onSelect: () => void handleDelete(r) },
       { id: "cancel", label: "Cancel", onSelect: () => {} },
     ];
@@ -911,6 +1025,10 @@ export default function HomeRemindersTab({
       <SkeletonCard
         key={r.id}
         highlighted={highlightedId === r.id}
+        selectable={selectMode}
+        selected={isSelected(r.id)}
+        selectAriaLabel={`Select "${r.message}"`}
+        onToggleSelect={() => toggleKey(r.id)}
         leading={
           <label className="sk-card-checkbox-wrap">
             <input
@@ -982,11 +1100,22 @@ export default function HomeRemindersTab({
       lastClearFolderNonce.current = clearFolderNonce;
       setFolderFilter("__all__");
       setSelFolderId(null);
+      exitSelectMode();
     }
-  }, [clearFolderNonce]);
+  }, [clearFolderNonce, exitSelectMode]);
+
+  const lastToggleSelectNonce = useRef(0);
+  useEffect(() => {
+    if (toggleSelectNonce && toggleSelectNonce !== lastToggleSelectNonce.current) {
+      lastToggleSelectNonce.current = toggleSelectNonce;
+      if (selectMode) exitSelectMode();
+      else enterSelectMode();
+    }
+  }, [enterSelectMode, exitSelectMode, selectMode, toggleSelectNonce]);
 
   const inFolderFilter = folderFilter !== "__all__";
   const foldersCount = folders.length;
+  const visibleCount = visibleItems.length;
   useEffect(() => {
     if (!embedded || !onEmbeddedMetaChange) return;
     onEmbeddedMetaChange({
@@ -995,8 +1124,20 @@ export default function HomeRemindersTab({
       foldersCount,
       importingIcs,
       inFolderFilter,
+      selectMode,
+      visibleCount,
     });
-  }, [embedded, foldersCount, importingIcs, inFolderFilter, onEmbeddedMetaChange, pageSubtitle, pageTitle]);
+  }, [
+    embedded,
+    foldersCount,
+    importingIcs,
+    inFolderFilter,
+    onEmbeddedMetaChange,
+    pageSubtitle,
+    pageTitle,
+    selectMode,
+    visibleCount,
+  ]);
 
   if (error) return <ErrorNote error={error} onRetry={reload} />;
   if (loading) return <Loading label="Loading reminders..." />;
@@ -1006,6 +1147,18 @@ export default function HomeRemindersTab({
   const todayItems = view === "all" ? visibleItems.filter((r) => viewOf(r, nowMs) === "today") : [];
 
   const pageActions: SkeletonMenuItem[] = [
+    ...(visibleItems.length > 0 || selectMode
+      ? [
+          {
+            id: "select",
+            label: selectMode ? "Done selecting" : "Select",
+            onSelect: () => {
+              if (selectMode) exitSelectMode();
+              else enterSelectMode();
+            },
+          },
+        ]
+      : []),
     {
       id: "folders",
       label: folders.length > 0 ? `Folders (${folders.length})` : "Folders",
@@ -1017,6 +1170,32 @@ export default function HomeRemindersTab({
       onSelect: () => icsInputRef.current?.click(),
     },
     { id: "cancel", label: "Cancel", onSelect: () => {} },
+  ];
+
+  const bulkPrimaryActions: BulkActionItem[] = [
+    {
+      id: "bulk-move",
+      label: "Move",
+      onSelect: () => setBulkMoveOpen(true),
+    },
+    {
+      id: "bulk-delete",
+      label: "Delete",
+      danger: true,
+      onSelect: () => void handleBulkDelete(),
+    },
+  ];
+  const bulkMoreActions: BulkActionItem[] = [
+    {
+      id: "bulk-done",
+      label: "Mark done",
+      onSelect: () => void handleBulkComplete(),
+    },
+    {
+      id: "bulk-copy",
+      label: "Copy",
+      onSelect: () => void handleBulkCopy(),
+    },
   ];
 
   const navIconFor = (id: ReminderView) => {
@@ -1121,7 +1300,7 @@ export default function HomeRemindersTab({
                   role="tab"
                   aria-selected={active}
                   className={`rem-view-tab clickable${t.id === "overdue" ? " rem-view-tab-overdue" : ""}${active ? " rem-view-tab-active" : ""}`}
-                  onClick={() => setView(t.id)}
+                  onClick={() => handleSwitchView(t.id)}
                 >
                   <span>{t.label}</span>{" "}
                   <span className="rem-view-count">({counts[t.id]})</span>
@@ -1135,7 +1314,10 @@ export default function HomeRemindersTab({
         <>
           <SectionShell
             sectionName="Reminders"
-            onWorkspaceChanged={reload}
+            onWorkspaceChanged={() => {
+              exitSelectMode();
+              void reload();
+            }}
             searchQuery={searchQuery}
             onSearchChange={setSearchQuery}
             searchPlaceholder="Filter reminders…"
@@ -1146,6 +1328,7 @@ export default function HomeRemindersTab({
                 ? () => {
                     setFolderFilter("__all__");
                     setSelFolderId(null);
+                    exitSelectMode();
                   }
                 : undefined
             }
@@ -1157,11 +1340,13 @@ export default function HomeRemindersTab({
             {reminderListBody}
           </SectionShell>
 
-          <AddFab
-            ariaLabel="Add a reminder"
-            hasBottomBar
-            onClick={openAddPanel}
-          />
+          {!selectMode && (
+            <AddFab
+              ariaLabel="Add a reminder"
+              hasBottomBar
+              onClick={openAddPanel}
+            />
+          )}
 
           <BottomNavBar
             ariaLabel="Reminder views"
@@ -1171,11 +1356,27 @@ export default function HomeRemindersTab({
               className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
               icon: navIconFor(t.id),
               active: view === t.id,
-              onClick: () => setView(t.id),
+              onClick: () => handleSwitchView(t.id),
             }))}
           />
         </>
       )}
+
+      <BulkActionBar
+        open={selectMode}
+        selectedCount={selectedReminders.length}
+        totalVisibleCount={visibleIds.length}
+        allSelected={allVisibleSelected}
+        hasBottomBar
+        busy={bulkBusy}
+        onToggleSelectAll={() => {
+          if (allVisibleSelected) clearSelection();
+          else selectAllKeys(visibleIds);
+        }}
+        onDone={exitSelectMode}
+        primaryActions={bulkPrimaryActions}
+        moreActions={bulkMoreActions}
+      />
 
       {/* Add / Edit Reminder Bottom Panel */}
       <BottomPanel
@@ -1624,6 +1825,75 @@ export default function HomeRemindersTab({
           onClose={() => setMoveWorkspaceTarget(null)}
         />
       )}
+
+      {/* Batch Move Reminders Bottom Panel */}
+      <BottomPanel
+        open={bulkMoveOpen}
+        title={`Move ${selectedReminders.length} reminder${selectedReminders.length === 1 ? "" : "s"}`}
+        onClose={() => setBulkMoveOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          <button
+            type="button"
+            className="btn-secondary clickable"
+            style={{ justifyContent: "flex-start" }}
+            disabled={bulkBusy}
+            onClick={() => void handleBulkMoveFolder(null)}
+          >
+            Unfiled (no folder)
+          </button>
+          {folders.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              className="btn-secondary clickable"
+              style={{ justifyContent: "flex-start" }}
+              disabled={bulkBusy}
+              onClick={() => void handleBulkMoveFolder(f.id)}
+            >
+              Move to {f.title}
+            </button>
+          ))}
+          {canMoveAcrossWorkspaces() && (
+            <button
+              type="button"
+              className="btn-secondary clickable"
+              onClick={() => {
+                setBulkMoveOpen(false);
+                setBulkMoveWsOpen(true);
+              }}
+            >
+              Move to another workspace…
+            </button>
+          )}
+          <div className="panel-foot-row">
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => setBulkMoveOpen(false)}
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      </BottomPanel>
+
+      <MoveMultipleWorkspacesModal
+        open={bulkMoveWsOpen}
+        kind="reminder"
+        items={selectedReminders.map((r) => ({
+          id: r.id,
+          sourceWorkspaceId: r.workspaceId ?? getActiveWorkspaceId(),
+        }))}
+        itemTypeLabel="reminders"
+        onMoved={async () => {
+          setBulkMoveWsOpen(false);
+          exitSelectMode();
+          await reload();
+          onRemindersChanged?.();
+        }}
+        onClose={() => setBulkMoveWsOpen(false)}
+      />
     </>
   );
 }
