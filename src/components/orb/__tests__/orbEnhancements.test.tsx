@@ -131,7 +131,7 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     ta.remove();
   });
 
-  it("activates circular Save/Back/Type/Mic and typing assist tools via collapsed keyboard button, Type moves navigation to type assist buttons, and Back returns cleanly", async () => {
+  it("opens horizontal Type assist bar (no circular typing ring or duplicate Mic), runs editing tools, and collapses cleanly on Close", async () => {
     const onSaveSpy = vi.fn();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -159,32 +159,21 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(kbBtn).not.toBeNull();
     expect(document.activeElement).not.toBe(input);
 
-    // Pressing the collapsed keyboard button opens keyboard + circular Save/Back/Type/Mic
+    // Pressing collapsed keyboard button opens keyboard + horizontal Type assist strip directly
     await act(async () => {
       kbBtn.click();
     });
     expect(document.activeElement).toBe(input);
 
-    const surrounding = document.body.querySelector('[role="group"][aria-label="Remote compose tools"]')!;
-    expect(surrounding).not.toBeNull();
-    expect(surrounding.textContent).toContain("Save");
-    expect(surrounding.textContent).toContain("Back");
-    expect(surrounding.textContent).not.toContain("Close");
-    expect(surrounding.textContent).toContain("Type");
-    expect(surrounding.textContent).toContain("Mic");
-
-    const assistantToolbar = document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')!;
+    const assistantToolbar = document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')!;
     expect(assistantToolbar).not.toBeNull();
-
-    // Clicking Type moves navigation to the type assist buttons around the Orb
-    const typeBtn = [...surrounding.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Type")
-    )!;
-    await act(async () => {
-      typeBtn.click();
-    });
-    expect(assistantToolbar.getAttribute("data-typing-mode")).toBe("tools");
-    expect(document.body.querySelector('[role="group"][aria-label="Type assist buttons"]')).not.toBeNull();
+    expect(document.body.querySelector(".pg-orb-surrounding-btn")).toBeNull();
+    expect(document.body.querySelector('[role="group"][aria-label="Type assist buttons"]')).toBeNull();
+    expect(assistantToolbar.textContent).toContain("Save");
+    expect(assistantToolbar.textContent).toContain("Close");
+    expect(assistantToolbar.textContent).not.toContain("Mic");
+    // Only the single compose-bar Mic pill remains (outside the Type bar)
+    expect(document.body.querySelectorAll(".pg-orb-voice-pill")).toHaveLength(1);
 
     // Test global typing tools: Start, Word right, Spell check, Save
     await act(async () => {
@@ -207,23 +196,16 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     });
     expect(onSaveSpy).toHaveBeenCalledTimes(1);
 
-    // Back inside Type assist buttons returns to Mic/Type/Save/Back
-    const toolsBackBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to typing options"]')!;
+    // Close returns cleanly to collapsed keyboard icon button
+    const closeTypingBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="Close typing assistant"]')!;
     await act(async () => {
-      toolsBackBtn.click();
-    });
-    expect(assistantToolbar.getAttribute("data-typing-mode")).toBe("core");
-
-    // Back inside Mic/Type/Save/Back takes navigation back to the Orb remote options
-    const backToRingBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="Back to Orb options"]')!;
-    await act(async () => {
-      backToRingBtn.click();
+      closeTypingBtn.click();
     });
     expect(document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
-    expect(document.body.querySelector('[role="dialog"][aria-label="Orb remote"]')).not.toBeNull();
+    expect(document.body.querySelector(".pg-orb-compose-bar .pg-orb-keyboard-btn")).not.toBeNull();
   });
 
-  it("opens keyboard when pressing green Execute on Typing Assistant, moves Type nav to type assist buttons, and steps Back to previous options", async () => {
+  it("opens keyboard and horizontal Type assist bar when executing Typing Assistant from Orb ring", async () => {
     const onSaveSpy = vi.fn();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -260,7 +242,6 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     });
 
     const backBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-back"]')!;
-    const forwardBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!;
     for (let i = 0; i < 12; i++) {
       if (document.body.querySelector('button[aria-label="Open typing assistant"][data-middle-focus="true"]')) break;
       await act(async () => {
@@ -270,87 +251,26 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(document.body.querySelector('button[aria-label="Open typing assistant"][data-middle-focus="true"]')).not.toBeNull();
     expect(document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
 
-    // Clicking green Execute while Typing Assistant is green-focused opens keyboard + launches Typing Assistant
+    // Clicking green Execute while Typing Assistant is green-focused opens keyboard + horizontal Type assist strip
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     expect(document.activeElement).toBe(input);
-    const assistantToolbar = document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')!;
+    const assistantToolbar = document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')!;
     expect(assistantToolbar).not.toBeNull();
-    expect(assistantToolbar.getAttribute("data-typing-mode")).toBe("core");
+    expect(document.body.querySelector(".pg-orb-surrounding-btn")).toBeNull();
 
-    // Step Forward/Back until Save is green-focused -> Execute saves
-    for (let i = 0; i < 4; i++) {
-      const focused = assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim();
-      if (focused === "Save") break;
-      await act(async () => {
-        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
-      });
-    }
-    expect(assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim()).toBe("Save");
+    // Tapping Save directly on horizontal bar triggers save handler
     await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+      assistantToolbar.querySelector<HTMLButtonElement>('button[aria-label="Save Compose field"]')!.click();
     });
     expect(onSaveSpy).toHaveBeenCalledTimes(1);
 
-    // Step until Type is green-focused -> Execute moves navigation to the type assist buttons
-    for (let i = 0; i < 4; i++) {
-      const focused = assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim();
-      if (focused === "Type") break;
-      await act(async () => {
-        forwardBtn.click();
-      });
-    }
-    expect(assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim()).toBe("Type");
+    // Tapping Close dismisses horizontal Type bar cleanly
     await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
-    });
-    expect(assistantToolbar.getAttribute("data-typing-mode")).toBe("tools");
-    expect(document.body.querySelector(".pg-orb-typing-strip")).toBeNull();
-
-    // Step to "Start" in type assist buttons -> Execute jumps cursor to start of input
-    input.setSelectionRange(input.value.length, input.value.length);
-    for (let i = 0; i < 12; i++) {
-      const focused = assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim();
-      if (focused === "Start") break;
-      await act(async () => {
-        forwardBtn.click();
-      });
-    }
-    expect(assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim()).toBe("Start");
-    await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
-    });
-    expect(input.selectionStart).toBe(0);
-
-    // Step Back/Forward to "Back" in type assist buttons -> Execute returns to Mic/Type/Save/Back
-    for (let i = 0; i < 12; i++) {
-      const focused = assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim();
-      if (focused === "Back") break;
-      await act(async () => {
-        backBtn.click();
-      });
-    }
-    expect(assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim()).toBe("Back");
-    await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
-    });
-    expect(assistantToolbar.getAttribute("data-typing-mode")).toBe("core");
-
-    // Step to "Back" in Mic/Type/Save/Back -> Execute returns back to the Orb remote options
-    for (let i = 0; i < 4; i++) {
-      const focused = assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim();
-      if (focused === "Back") break;
-      await act(async () => {
-        forwardBtn.click();
-      });
-    }
-    expect(assistantToolbar.querySelector('[data-middle-focus="true"]')?.textContent?.trim()).toBe("Back");
-    await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+      assistantToolbar.querySelector<HTMLButtonElement>('button[aria-label="Close typing assistant"]')!.click();
     });
     expect(document.body.querySelector('[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
-    expect(document.body.querySelector('[role="dialog"][aria-label="Orb remote"]')).not.toBeNull();
   });
 
   it("arranges Go to as Home -> collapsible Workspaces (+N collapsed count & drill-down) -> collapsible Tabs -> Settings -> Customize Orb", async () => {
@@ -501,7 +421,7 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(document.body.querySelector('[role="dialog"][aria-label="Go to section or workspace"]')).toBeNull();
   });
 
-  it("maps expandable components and closable overlays in This screen, and lets Customize Orb rearrange slots", async () => {
+  it("renders strictly one green highlight snapped to scrolled viewport segment, excludes inline prose links, and lets Customize Orb rearrange slots", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -516,6 +436,8 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
             <Route path="/customize" element={<OrbCustomize />} />
             <Route path="*" element={<RouteSpy />} />
           </Routes>
+          <a href="/home?tab=Notes" className="ref-inline-link">Inline Prose Note Link</a>
+          <button type="button" data-above-fold="true">Above Fold Action</button>
           <button
             type="button"
             aria-expanded={expandedState}
@@ -562,7 +484,20 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(getOrbPrefs().remoteItems[getOrbPrefs().remoteItems.length - 1]).toBe("chat");
     expect(getOrbPrefs().remoteItems[0]).not.toBe("chat");
 
-    // Open Orb This screen on /customize -> highlights actionable items directly on screen including Sample Drawer
+    // Mock viewport layout so everything in /customize is scrolled above the fold EXCEPT Sample Drawer in the visible viewport segment
+    document.body.getBoundingClientRect = () =>
+      ({ left: 0, top: -600, right: 390, bottom: 1200, width: 390, height: 1800, x: 0, y: -600, toJSON: () => ({}) });
+    for (const el of host.querySelectorAll<HTMLElement>("button, a, input, select, textarea, [aria-expanded]")) {
+      if (el.textContent?.includes("Sample Drawer")) {
+        el.getBoundingClientRect = () =>
+          ({ left: 20, top: 260, right: 180, bottom: 304, width: 160, height: 44, x: 20, y: 260, toJSON: () => ({}) });
+      } else {
+        el.getBoundingClientRect = () =>
+          ({ left: 20, top: -300, right: 180, bottom: -256, width: 160, height: 44, x: 20, y: -300, toJSON: () => ({}) });
+      }
+    }
+
+    // Open Orb This screen -> snaps directly to Sample Drawer inside scrolled viewport, renders only ONE green highlight, and skips .ref-inline-link
     const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
@@ -573,19 +508,29 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     });
 
     expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
-    const hlOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const hlOverlay = document.body.querySelector<HTMLElement>('[aria-label="This screen highlights"]')!;
     expect(hlOverlay).not.toBeNull();
-    const hlBoxes = [...hlOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")];
-    const sampleIdx = hlBoxes.findIndex((b) => b.dataset.hlLabel === "Sample Drawer");
-    expect(sampleIdx).toBeGreaterThanOrEqual(0);
-    for (let step = 0; step < sampleIdx; step += 1) {
-      await act(async () => {
-        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
-      });
+    expect(hlOverlay.querySelectorAll(".pg-orb-hl-box")).toHaveLength(1);
+    expect(hlOverlay.querySelector<HTMLElement>('[data-hl-active="true"]')?.dataset.hlLabel).toBe("Sample Drawer");
+
+    // Step across every target -> Inline Prose Note Link is never highlighted
+    const total = Number(hlOverlay.dataset.hlTotal || "0");
+    const visitedLabels: string[] = [];
+    for (let i = 0; i < total; i += 1) {
+      visitedLabels.push(hlOverlay.querySelector<HTMLElement>('[data-hl-active="true"]')?.dataset.hlLabel ?? "");
+      if (i < total - 1) {
+        await act(async () => {
+          document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+        });
+      }
     }
-    expect(
-      hlOverlay.querySelector<HTMLElement>('[data-hl-active="true"]')?.dataset.hlLabel
-    ).toBe("Sample Drawer");
+    expect(visitedLabels).not.toContain("Inline Prose Note Link");
+
+    // Step one more time to wrap back to Sample Drawer and execute it
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+    });
+    expect(hlOverlay.querySelector<HTMLElement>('[data-hl-active="true"]')?.dataset.hlLabel).toBe("Sample Drawer");
 
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();

@@ -5,7 +5,9 @@ import {
   addUrlShortcut,
   listAvailableShortcutTargets,
   listShortcuts,
+  matchesShortcutFilter,
   removeShortcut,
+  SHORTCUT_KIND_FILTERS,
   type QuickShortcut,
   type ShortcutTargetKind,
   type ShortcutTargetOption,
@@ -29,43 +31,6 @@ const KIND_ICON: Record<ShortcutTargetKind, string> = {
   reminder: "⏰",
   tab: "🧭",
 };
-
-const KIND_FILTERS: Array<{ id: string; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "taskLists", label: "Task lists" },
-  { id: "lists", label: "Lists" },
-  { id: "notes", label: "Notes" },
-  { id: "links", label: "Links" },
-  { id: "folders", label: "Folders" },
-  { id: "reminders", label: "Reminders" },
-  { id: "tabs", label: "Sections" },
-];
-
-function matchesFilter(kind: ShortcutTargetKind, filter: string): boolean {
-  switch (filter) {
-    case "taskLists":
-      return kind === "taskList" || kind === "taskListFolder";
-    case "lists":
-      return kind === "list";
-    case "notes":
-      return kind === "note" || kind === "noteFolder";
-    case "links":
-      return kind === "link" || kind === "linkFolder";
-    case "folders":
-      return (
-        kind === "taskListFolder" ||
-        kind === "noteFolder" ||
-        kind === "linkFolder" ||
-        kind === "reminderFolder"
-      );
-    case "reminders":
-      return kind === "reminder" || kind === "reminderFolder";
-    case "tabs":
-      return kind === "tab";
-    default:
-      return true;
-  }
-}
 
 export default function ShortcutsBar() {
   const navigate = useNavigate();
@@ -196,7 +161,7 @@ export default function ShortcutsBar() {
   const filteredTargets = useMemo(() => {
     const q = search.trim().toLowerCase();
     return targets.filter((t) => {
-      if (!matchesFilter(t.kind, filter)) return false;
+      if (!matchesShortcutFilter(t.kind, filter)) return false;
       if (!q) return true;
       return (
         t.name.toLowerCase().includes(q) ||
@@ -290,7 +255,7 @@ export default function ShortcutsBar() {
               onChange={(e) => setFilter(e.target.value)}
               aria-label="Filter quick link category"
             >
-              {KIND_FILTERS.map((f) => (
+              {SHORTCUT_KIND_FILTERS.map((f) => (
                 <option key={f.id} value={f.id}>
                   {f.label}
                 </option>

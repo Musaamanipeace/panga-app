@@ -450,19 +450,19 @@ export default function OrbContextSheet({
       {
         id: "reset_ring",
         label: "Reset ring defaults",
-        sublabel: "Restore Page 1 & Page 2 Orb ring tools",
+        sublabel: "Restore default Orb ring actions",
         run: () => dispatchDomainAction("customize", "reset_ring"),
       },
       {
         id: "reset_typing",
         label: "Reset typing assistant tools",
-        sublabel: "Restore default circular typing assistant controls",
+        sublabel: "Restore default Type assist bar controls",
         run: () => dispatchDomainAction("customize", "reset_typing"),
       },
       {
         id: "reset_position",
         label: "Reset Orb position",
-        sublabel: "Snap the floating Orb back to default corner",
+        sublabel: "Return the floating Orb back to default corner",
         run: () => dispatchDomainAction("customize", "reset_position"),
       },
       {
@@ -490,7 +490,7 @@ export default function OrbContextSheet({
       {
         id: "open_customize",
         label: "Open Customize Orb",
-        sublabel: "Arrange ring slots and circular typing buttons",
+        sublabel: "Arrange ring slots and Type assist bar tools",
         run: () => navigateTo("/customize"),
       },
       {

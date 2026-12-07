@@ -418,3 +418,40 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
 
   return options;
 }
+
+export const SHORTCUT_KIND_FILTERS: Array<{ id: string; label: string }> = [
+  { id: "all", label: "All" },
+  { id: "taskLists", label: "Task lists" },
+  { id: "lists", label: "Lists" },
+  { id: "notes", label: "Notes" },
+  { id: "links", label: "Links" },
+  { id: "folders", label: "Folders" },
+  { id: "reminders", label: "Reminders" },
+  { id: "tabs", label: "Sections" },
+];
+
+export function matchesShortcutFilter(kind: ShortcutTargetKind, filter: string): boolean {
+  switch (filter) {
+    case "taskLists":
+      return kind === "taskList" || kind === "taskListFolder";
+    case "lists":
+      return kind === "list";
+    case "notes":
+      return kind === "note" || kind === "noteFolder";
+    case "links":
+      return kind === "link" || kind === "linkFolder";
+    case "folders":
+      return (
+        kind === "taskListFolder" ||
+        kind === "noteFolder" ||
+        kind === "linkFolder" ||
+        kind === "reminderFolder"
+      );
+    case "reminders":
+      return kind === "reminder" || kind === "reminderFolder";
+    case "tabs":
+      return kind === "tab";
+    default:
+      return true;
+  }
+}

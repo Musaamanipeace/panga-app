@@ -289,6 +289,7 @@ export function scanTopmostLayerTargets(): {
     const el = rawNodes[i];
     if (seenElements.has(el)) continue;
     if (el.closest("[data-orb-ui]")) continue;
+    if (el.classList.contains("ref-inline-link") || el.classList.contains("skip-link")) continue;
     if (isElementDisabled(el)) continue;
     if (!isElementVisible(el, checkBox)) continue;
     seenElements.add(el);
@@ -323,6 +324,129 @@ export function scanTopmostLayerTargets(): {
   });
 
   return { layerRoot, targets };
+}
+
+function getViewportSegmentBand(
+  layerRoot: HTMLElement | null,
+  viewportH: number,
+): { visTop: number; visBottom: number } {
+  let visTop = 0;
+  let visBottom = viewportH;
+  if (typeof document !== "undefined" && layerRoot === document.body) {
+    const header = document.querySelector<HTMLElement>(".app-header");
+    if (header) {
+      const hr = header.getBoundingClientRect();
+      if (hr.height > 0 && hr.bottom > 0 && hr.top <= 4) {
+        visTop = Math.max(visTop, Math.round(hr.bottom));
+      }
+    }
+    const nav = document.querySelector<HTMLElement>("nav.pg-chips");
+    if (nav) {
+      const nr = nav.getBoundingClientRect();
+      const cs = getSafeComputedStyle(nav);
+      if (cs?.display !== "none" && nr.height > 0 && nr.top > visTop && nr.top < viewportH) {
+        visBottom = Math.min(visBottom, Math.round(nr.top));
+      }
+    }
+  }
+  if (visBottom - visTop < 60) {
+    return { visTop: 0, visBottom: viewportH };
+  }
+  return { visTop, visBottom };
+}
+
+function getElementVisibleBand(
+  el: HTMLElement,
+  baseTop: number,
+  baseBottom: number,
+): { top: number; bottom: number } {
+  let top = baseTop;
+  let bottom = baseBottom;
+  let cur: HTMLElement | null = el.parentElement;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const cs = getSafeComputedStyle(cur);
+    const oy = cs?.overflowY ?? "";
+    if ((oy === "auto" || oy === "scroll") && cur.clientHeight > 0 && cur.scrollHeight > cur.clientHeight + 2) {
+      const sr = cur.getBoundingClientRect();
+      if (sr.height > 0) {
+        top = Math.max(top, Math.round(sr.top));
+        bottom = Math.min(bottom, Math.round(sr.bottom));
+      }
+    }
+    cur = cur.parentElement;
+  }
+  return { top, bottom };
+}
+
+export function isTargetInViewportSegment(
+  target: ScreenHighlightTarget,
+  layerRoot: HTMLElement | null,
+  viewportW: number,
+  viewportH: number,
+): boolean {
+  const r = target.element.isConnected ? readTargetRect(target.element) : target.rect;
+  if (r.width <= 0 && r.height <= 0) return false;
+  const { visTop, visBottom } = getViewportSegmentBand(layerRoot, viewportH);
+  const band = getElementVisibleBand(target.element, visTop, visBottom);
+  if (band.bottom <= band.top) return false;
+  const minHOverlap = Math.min(8, Math.max(2, Math.floor(r.height / 2)));
+  const rRight = r.left + r.width;
+  const rBottom = r.top + r.height;
+  return (
+    rBottom > band.top + minHOverlap &&
+    r.top < band.bottom - minHOverlap &&
+    rRight > 4 &&
+    r.left < viewportW - 4
+  );
+}
+
+export function findInitialViewportHighlightIndex(
+  targets: ScreenHighlightTarget[],
+  layerRoot: HTMLElement | null,
+  viewportW: number,
+  viewportH: number,
+): number {
+  if (targets.length === 0) return 0;
+  const isButtonOrInput = (kind: ScreenTargetKind) =>
+    kind === "button" || kind === "toggle" || kind === "input";
+  const hasRects = targets.some((t) => {
+    const r = t.element.isConnected ? readTargetRect(t.element) : t.rect;
+    return r.width > 0 || r.height > 0;
+  });
+
+  if (!hasRects) {
+    const firstPreferred = targets.findIndex((t) => isButtonOrInput(t.kind));
+    return firstPreferred >= 0 ? firstPreferred : 0;
+  }
+
+  const visibleIndices: number[] = [];
+  for (let i = 0; i < targets.length; i += 1) {
+    if (isTargetInViewportSegment(targets[i], layerRoot, viewportW, viewportH)) {
+      visibleIndices.push(i);
+    }
+  }
+
+  if (visibleIndices.length > 0) {
+    const preferredVisible = visibleIndices.find((idx) => isButtonOrInput(targets[idx].kind));
+    return preferredVisible ?? visibleIndices[0];
+  }
+
+  const { visTop, visBottom } = getViewportSegmentBand(layerRoot, viewportH);
+  const segCenter = (visTop + visBottom) / 2;
+  let bestIdx = 0;
+  let bestDist = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < targets.length; i += 1) {
+    const r = targets[i].element.isConnected ? readTargetRect(targets[i].element) : targets[i].rect;
+    if (r.width <= 0 && r.height <= 0) continue;
+    const dist = Math.abs(r.top + r.height / 2 - segCenter);
+    const kindBias = isButtonOrInput(targets[i].kind) ? 0 : 120;
+    const score = dist + kindBias;
+    if (score < bestDist) {
+      bestDist = score;
+      bestIdx = i;
+    }
+  }
+  return bestIdx;
 }
 
 function describeExpandable(el: HTMLElement, index: number): string {

@@ -287,21 +287,27 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     await click(document.body.querySelector('button[aria-label="Actions for this screen"]'));
 
     expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
-    const hlOverlay = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const hlOverlay = document.body.querySelector<HTMLElement>('[aria-label="This screen highlights"]')!;
     expect(hlOverlay).not.toBeNull();
+    expect(hlOverlay.querySelectorAll(".pg-orb-hl-box")).toHaveLength(1);
 
-    const hlBoxes = [...hlOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")];
-    const targetIdx = hlBoxes.findIndex((b) => b.dataset.hlLabel === "Add a list item");
-    expect(targetIdx).toBeGreaterThanOrEqual(0);
-    for (let step = 0; step < targetIdx; step += 1) {
-      await click(document.body.querySelector('[data-testid="panga-orb-forward"]'));
+    const total = Math.max(1, Number(hlOverlay.dataset.hlTotal || "1"));
+    let found = false;
+    for (let step = 0; step < total; step += 1) {
+      const curLabel = hlOverlay.querySelector<HTMLElement>('[data-hl-active="true"]')?.dataset.hlLabel;
+      if (curLabel === "Add a list item") {
+        found = true;
+        break;
+      }
+      if (step < total - 1) {
+        await click(document.body.querySelector('[data-testid="panga-orb-forward"]'));
+      }
     }
+    expect(found).toBe(true);
     await click(document.body.querySelector('[data-testid="panga-orb-execute"]'));
 
     const input = host.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
     expect(document.activeElement).toBe(input);
-    expect(document.body.querySelector(".pg-orb-type-pill")?.getAttribute("aria-label")).toBe(
-      "Open type assist buttons"
-    );
+    expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).not.toBeNull();
   });
 });

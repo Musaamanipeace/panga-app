@@ -100,3 +100,10 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - **Go to & This screen bottom height limit (2026-12-06)**:
   - "For go to and this screen, make sure the layout that opens up never exeeds the half of the screen. It should max to about 45 percent from the bottom."
 
+## 2026-12-07 — Free-floating Orb, single-target viewport-segment This screen, horizontal Type bar, Remote Quick links creator & Mic deduplication
+
+- "`This screen` highlighted text. It should snap to an actionable button that is in the segment the screen is scrolled to, and there should just be one green highlight as opposed to every actionable button being pre highlighted." (Clarified: "Snap to buttons and inputs in current viewport segment", never inline prose links).
+- "The orb snaps too far to the left." (Clarified: "Keep Orb free-floating wherever released inside viewport" rather than hard edge-snapping).
+- "Type assist should be the original bar." (Clarified: "Always show horizontal Type bar instead of circular typing ring").
+- "Add quick link using remote." (`OrbQuickLinksSheet` supports adding URLs, pasting links, searching/filtering Panga items, and removing custom shortcuts inline).
+- "Remove duplicate mic buttons." (Clarified: "Keep single Orb Mic pill and Chat composer Mic only" — no duplicate `Dictate` ring item or circular Typing Mic button).

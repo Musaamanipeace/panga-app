@@ -11,7 +11,6 @@ export type OrbRemoteItemId =
   | "thought"
   | "go_to"
   | "this_screen"
-  | "voice"
   | "paste"
   | "customize"
   | "settings";
@@ -32,6 +31,7 @@ export type TypingAssistantItemId =
 export interface OrbPosition {
   side: OrbSide;
   yFraction: number;
+  xFraction?: number;
 }
 
 export interface OrbPrefs {
@@ -64,7 +64,6 @@ export const DEFAULT_REMOTE_ITEMS: OrbRemoteItemId[] = [
   "thought",
   "go_to",
   "this_screen",
-  "voice",
   "paste",
   "customize",
   "settings",
@@ -97,14 +96,28 @@ function clampFraction(v: unknown, fallback = DEFAULT_Y_FRACTION): number {
   return Math.min(1, Math.max(0, v));
 }
 
+function defaultXForSide(side: OrbSide): number {
+  return side === "left" ? 0 : 1;
+}
+
 function normalizePosition(raw: unknown, defaultSide: OrbSide): OrbPosition {
   if (!raw || typeof raw !== "object") {
-    return { side: defaultSide, yFraction: DEFAULT_Y_FRACTION };
+    return {
+      side: defaultSide,
+      xFraction: defaultXForSide(defaultSide),
+      yFraction: DEFAULT_Y_FRACTION,
+    };
   }
   const r = raw as Record<string, unknown>;
-  const side: OrbSide = r.side === "left" || r.side === "right" ? r.side : defaultSide;
+  const legacySide: OrbSide = r.side === "left" || r.side === "right" ? r.side : defaultSide;
+  const xFraction =
+    typeof r.xFraction === "number" && Number.isFinite(r.xFraction)
+      ? clampFraction(r.xFraction, defaultXForSide(legacySide))
+      : defaultXForSide(legacySide);
+  const side: OrbSide = xFraction < 0.5 ? "left" : "right";
   return {
     side,
+    xFraction,
     yFraction: clampFraction(r.yFraction, DEFAULT_Y_FRACTION),
   };
 }
@@ -141,8 +154,8 @@ export function defaultOrbPrefs(): OrbPrefs {
     size: "M",
     leftHanded: false,
     positions: {
-      portrait: { side: "right", yFraction: DEFAULT_Y_FRACTION },
-      landscape: { side: "right", yFraction: DEFAULT_Y_FRACTION },
+      portrait: { side: "right", xFraction: 1, yFraction: DEFAULT_Y_FRACTION },
+      landscape: { side: "right", xFraction: 1, yFraction: DEFAULT_Y_FRACTION },
     },
     remoteItems: [...DEFAULT_REMOTE_ITEMS],
     typingAssistantItems: [...DEFAULT_TYPING_ASSISTANT_ITEMS],
@@ -247,24 +260,39 @@ export function setOrbSize(size: OrbSize): OrbPrefs {
 export function setOrbLeftHanded(leftHanded: boolean): OrbPrefs {
   const cur = getOrbPrefs();
   const targetDefaultSide: OrbSide = leftHanded ? "left" : "right";
+  const targetX = defaultXForSide(targetDefaultSide);
   return writeOrbPrefs({
     ...cur,
     leftHanded,
     positions: {
-      portrait: { side: targetDefaultSide, yFraction: cur.positions.portrait.yFraction },
-      landscape: { side: targetDefaultSide, yFraction: cur.positions.landscape.yFraction },
+      portrait: {
+        side: targetDefaultSide,
+        xFraction: targetX,
+        yFraction: cur.positions.portrait.yFraction,
+      },
+      landscape: {
+        side: targetDefaultSide,
+        xFraction: targetX,
+        yFraction: cur.positions.landscape.yFraction,
+      },
     },
   });
 }
 
 export function setOrbPosition(orientation: OrbOrientation, pos: OrbPosition): OrbPrefs {
   const cur = getOrbPrefs();
+  const xFraction =
+    typeof pos.xFraction === "number" && Number.isFinite(pos.xFraction)
+      ? clampFraction(pos.xFraction, defaultXForSide(pos.side))
+      : defaultXForSide(pos.side);
+  const side: OrbSide = xFraction < 0.5 ? "left" : "right";
   return writeOrbPrefs({
     ...cur,
     positions: {
       ...cur.positions,
       [orientation]: {
-        side: pos.side,
+        side,
+        xFraction,
         yFraction: clampFraction(pos.yFraction, DEFAULT_Y_FRACTION),
       },
     },
@@ -274,13 +302,45 @@ export function setOrbPosition(orientation: OrbOrientation, pos: OrbPosition): O
 export function resetOrbPosition(): OrbPrefs {
   const cur = getOrbPrefs();
   const side: OrbSide = cur.leftHanded ? "left" : "right";
+  const xFraction = defaultXForSide(side);
   return writeOrbPrefs({
     ...cur,
     positions: {
-      portrait: { side, yFraction: DEFAULT_Y_FRACTION },
-      landscape: { side, yFraction: DEFAULT_Y_FRACTION },
+      portrait: { side, xFraction, yFraction: DEFAULT_Y_FRACTION },
+      landscape: { side, xFraction, yFraction: DEFAULT_Y_FRACTION },
     },
   });
+}
+
+export function clampOrbX(
+  rawX: number,
+  diameter: number,
+  viewportW: number,
+  edgeMargin = 12,
+): { x: number; xFraction: number; side: OrbSide } {
+  const minX = edgeMargin;
+  const maxX = Math.max(minX, viewportW - diameter - edgeMargin);
+  const x = Math.min(maxX, Math.max(minX, rawX));
+  const span = maxX - minX;
+  const xFraction = span > 0 ? clampFraction((x - minX) / span, 1) : 1;
+  const side: OrbSide = x + diameter / 2 < viewportW / 2 ? "left" : "right";
+  return { x, xFraction, side };
+}
+
+export function xFromFraction(
+  xFraction: number | undefined,
+  side: OrbSide,
+  diameter: number,
+  viewportW: number,
+  edgeMargin = 12,
+): number {
+  const minX = edgeMargin;
+  const maxX = Math.max(minX, viewportW - diameter - edgeMargin);
+  const fx =
+    typeof xFraction === "number" && Number.isFinite(xFraction)
+      ? clampFraction(xFraction, defaultXForSide(side))
+      : defaultXForSide(side);
+  return Math.round(minX + fx * (maxX - minX));
 }
 
 export function clampOrbY(

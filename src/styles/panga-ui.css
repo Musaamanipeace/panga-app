@@ -2671,6 +2671,9 @@ body { background: var(--color-page); color: var(--color-text); }
   transform: translateX(46%);
   opacity: 0.78;
 }
+.pg-orb-tucked-soft {
+  opacity: 0.72;
+}
 .pg-orb-listening {
   box-shadow: 0 0 0 6px rgba(109, 40, 217, 0.26), 0 12px 28px rgba(76, 29, 149, 0.42);
 }
@@ -2818,8 +2821,7 @@ body { background: var(--color-page); color: var(--color-text); }
 .pg-orb-ring-btn:active {
   transform: scale(0.96);
 }
-.pg-orb-ring-btn-focused,
-.pg-orb-surrounding-btn.pg-orb-ring-btn-focused {
+.pg-orb-ring-btn-focused {
   border: 2px solid var(--color-orb-focus-border);
   background: var(--color-orb-focus-bg);
   color: var(--color-orb-focus-text);
@@ -4001,38 +4003,7 @@ body { background: var(--color-page); color: var(--color-text); }
   flex-shrink: 0;
 }
 
-/* ---- Orb circular surrounding typing assistant controls ---- */
-.pg-orb-surrounding-btn {
-  position: fixed;
-  z-index: 2;
-  min-width: 48px;
-  min-height: 48px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid var(--color-border-strong);
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: var(--shadow-pop);
-  font-size: 12px;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  white-space: nowrap;
-}
-.pg-orb-surrounding-btn:hover {
-  background: var(--color-hover);
-}
-.pg-orb-surrounding-save {
-  border-color: var(--color-orb-focus-border);
-}
-.pg-orb-surrounding-back {
-  border-color: var(--color-border-strong);
-}
-.pg-orb-surrounding-tool {
-  border-color: var(--color-border-strong);
-}
+/* ---- Orb horizontal Type assist bar & Quick links creator ---- */
 .pg-orb-typing-strip {
   position: fixed;
   z-index: 2;
@@ -4066,15 +4037,100 @@ body { background: var(--color-page); color: var(--color-text); }
 .pg-orb-tool-pill:hover {
   background: var(--color-tint);
 }
-:root[data-large-controls="true"] .pg-orb-surrounding-btn {
-  min-width: 54px;
-  min-height: 54px;
-  font-size: 13px;
+.pg-orb-tool-pill-save {
+  border-color: var(--color-orb-focus-border);
+  background: var(--color-orb-focus-bg);
+  color: var(--color-orb-focus-text);
+}
+.pg-orb-tool-pill-save:hover {
+  background: var(--color-orb-focus-bg);
+}
+.pg-orb-tool-pill-close {
+  border-color: var(--color-border-strong);
 }
 :root[data-large-controls="true"] .pg-orb-tool-pill {
   min-height: 44px;
   padding: 0 12px;
   font-size: 13.5px;
+}
+.pg-orb-quick-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pg-orb-quick-add-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+.pg-orb-quick-url-row,
+.pg-orb-quick-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pg-orb-quick-url-row input,
+.pg-orb-quick-filter-row input,
+.pg-orb-quick-filter-row select {
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+}
+.pg-orb-quick-url-row input,
+.pg-orb-quick-filter-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pg-orb-quick-filter-row select {
+  flex: 0 1 130px;
+  min-width: 0;
+}
+.pg-orb-quick-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.pg-orb-quick-row {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+}
+.pg-orb-quick-row > .pg-orb-sheet-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.pg-orb-quick-remove {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg);
+  color: var(--color-text-muted);
+  font-size: 18px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.pg-orb-quick-remove:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
 }
 
 /* ---- Go to instant search & breadcrumbs ---- */

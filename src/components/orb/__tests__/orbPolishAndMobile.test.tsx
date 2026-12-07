@@ -323,6 +323,8 @@ describe("Phase 7 polish, responsive phones (360/390/430), keyboard focus & dead
     expect(pangaCss).not.toContain(".ai-panel");
     expect(pangaCss).not.toContain(".pg-orb-page-btn");
     expect(pangaCss).not.toContain(".pg-orb-rotate-btn");
+    expect(pangaCss).not.toContain(".pg-orb-surrounding-btn");
+    expect(pangaCss).toContain(".pg-orb-tucked-soft");
     expect(pangaCss).toContain("--color-orb-focus");
     expect(pangaCss).toContain(".pg-orb-nav-btn");
     expect(pangaCss).toContain(".pg-orb-execute-btn");

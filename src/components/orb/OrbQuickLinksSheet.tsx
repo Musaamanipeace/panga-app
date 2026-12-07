@@ -1,9 +1,20 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
-import { listShortcuts, type QuickShortcut } from "../../data/shortcuts";
+import {
+  addShortcut,
+  addUrlShortcut,
+  listAvailableShortcutTargets,
+  listShortcuts,
+  matchesShortcutFilter,
+  removeShortcut,
+  SHORTCUT_KIND_FILTERS,
+  type QuickShortcut,
+  type ShortcutTargetOption,
+} from "../../data/shortcuts";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import { notifyWorkspaceUpdated } from "../../ai/agent";
+import { showToast } from "../ui";
 import type { OrbSide } from "./orbPrefs";
 
 interface Props {
@@ -62,12 +73,36 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
   const inRouter = useInRouterContext();
   const [shortcuts, setShortcuts] = useState<QuickShortcut[]>([]);
   const [loading, setLoading] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [urlValue, setUrlValue] = useState("");
+  const [urlError, setUrlError] = useState<string | null>(null);
+  const [targets, setTargets] = useState<ShortcutTargetOption[]>([]);
+  const [targetsLoading, setTargetsLoading] = useState(false);
+  const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
   const sheetRef = useRef<HTMLDivElement>(null);
   const lastFocusedRef = useRef<HTMLElement | null>(null);
   const skipRestoreFocusRef = useRef(false);
 
+  const reloadTargets = useCallback(async () => {
+    setTargetsLoading(true);
+    try {
+      const opts = await listAvailableShortcutTargets();
+      setTargets(opts);
+    } finally {
+      setTargetsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setAddOpen(false);
+      setUrlValue("");
+      setUrlError(null);
+      setSearch("");
+      setFilter("all");
+      return;
+    }
     let cancelled = false;
     setLoading(true);
     void listShortcuts()
@@ -88,6 +123,14 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
       window.removeEventListener("panga-shortcuts-updated", onUpdated);
     };
   }, [open]);
+
+  useEffect(() => {
+    if (!open || !addOpen) return;
+    void reloadTargets();
+    const onData = () => void reloadTargets();
+    window.addEventListener("panga-data-updated", onData);
+    return () => window.removeEventListener("panga-data-updated", onData);
+  }, [open, addOpen, reloadTargets]);
 
   useEffect(() => {
     if (!open) {
@@ -111,7 +154,7 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
       }
       if (e.key === "Tab" && sheetRef.current) {
         const focusables = [...sheetRef.current.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
         )].filter((el) => el.offsetParent !== null || document.activeElement === el);
         if (focusables.length === 0) return;
         const first = focusables[0];
@@ -131,6 +174,29 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
       window.removeEventListener("keydown", onKey);
     };
   }, [open, onClose]);
+
+  const existingKeys = useMemo(() => {
+    const set = new Set<string>();
+    for (const s of shortcuts) {
+      if (s.readonly) set.add(`${s.kind}:${s.id}`);
+      else if (s.targetId) set.add(`${s.kind}:${s.targetId}`);
+      else if (s.url) set.add(`url:${s.url}`);
+    }
+    return set;
+  }, [shortcuts]);
+
+  const filteredTargets = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return targets.filter((t) => {
+      if (!matchesShortcutFilter(t.kind, filter)) return false;
+      if (!q) return true;
+      return (
+        t.name.toLowerCase().includes(q) ||
+        t.categoryLabel.toLowerCase().includes(q) ||
+        t.subtitle.toLowerCase().includes(q)
+      );
+    });
+  }, [targets, filter, search]);
 
   if (!open) return null;
 
@@ -152,6 +218,73 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
       notifyWorkspaceUpdated();
     }
     openInternalRoute(s.route ?? "/home");
+  }
+
+  async function tryAddPastedUrl(raw: string): Promise<boolean> {
+    const res = await addUrlShortcut(raw);
+    if (!res) return false;
+    const list = await listShortcuts();
+    setShortcuts(list);
+    setUrlValue("");
+    setUrlError(null);
+    if (res.duplicate) {
+      showToast(`Quick link already pinned: ${res.shortcut.name}`, "info");
+    } else {
+      showToast(`Added quick link: ${res.shortcut.name}`, "success");
+    }
+    return true;
+  }
+
+  async function handlePasteLink() {
+    setUrlError(null);
+    try {
+      if (navigator.clipboard?.readText) {
+        const clip = await navigator.clipboard.readText();
+        if (clip && clip.trim()) {
+          const ok = await tryAddPastedUrl(clip);
+          if (ok) return;
+          setUrlValue(clip.trim());
+          setUrlError("Clipboard text is not a valid link. Edit or paste a URL below.");
+          setAddOpen(true);
+          return;
+        }
+      }
+    } catch {
+      /* Clipboard access blocked; fall through to inline add box. */
+    }
+    setAddOpen(true);
+  }
+
+  async function handleUrlSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const ok = await tryAddPastedUrl(urlValue);
+    if (!ok) {
+      setUrlError("Enter or paste a valid link (e.g. https://example.com).");
+    }
+  }
+
+  async function handleAddTarget(option: ShortcutTargetOption) {
+    const res = await addShortcut({
+      kind: option.kind,
+      name: option.name,
+      targetId: option.targetId,
+      route: option.route,
+      url: option.url,
+    });
+    const list = await listShortcuts();
+    setShortcuts(list);
+    if (res.duplicate) {
+      showToast(`Quick link already pinned: ${res.shortcut.name}`, "info");
+    } else {
+      showToast(`Added quick link: ${res.shortcut.name}`, "success");
+    }
+  }
+
+  async function handleRemove(s: QuickShortcut) {
+    await removeShortcut(s.id);
+    const list = await listShortcuts();
+    setShortcuts(list);
+    showToast(`Removed quick link: ${s.name}`, "info");
   }
 
   function handleBack() {
@@ -190,19 +323,110 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
           )}
         </header>
         <div className="pg-orb-sheet-body">
+          <div className="pg-orb-quick-actions">
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => void handlePasteLink()}
+            >
+              Paste link
+            </button>
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              aria-expanded={addOpen}
+              onClick={() => {
+                setAddOpen((v) => !v);
+                setUrlError(null);
+              }}
+            >
+              {addOpen ? "Hide add" : "+ Add quick link"}
+            </button>
+          </div>
+
+          {addOpen && (
+            <div className="pg-orb-quick-add-box" role="region" aria-label="Add quick link">
+              <form className="pg-orb-quick-url-row" onSubmit={(e) => void handleUrlSubmit(e)}>
+                <input
+                  type="text"
+                  inputMode="url"
+                  value={urlValue}
+                  onChange={(e) => {
+                    setUrlValue(e.target.value);
+                    if (urlError) setUrlError(null);
+                  }}
+                  placeholder="Paste or enter URL (https://…)"
+                  aria-label="Quick link URL"
+                />
+                <button type="submit" className="btn-primary btn-small clickable" disabled={!urlValue.trim()}>
+                  Pin URL
+                </button>
+              </form>
+              {urlError && <p className="pg-error" style={{ margin: 0 }}>{urlError}</p>}
+
+              <div className="pg-orb-quick-filter-row">
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search task lists, notes, tabs…"
+                  aria-label="Filter remote quick link targets"
+                />
+                <select
+                  value={filter}
+                  onChange={(e) => setFilter(e.target.value)}
+                  aria-label="Category for remote quick link"
+                >
+                  {SHORTCUT_KIND_FILTERS.map((f) => (
+                    <option key={f.id} value={f.id}>
+                      {f.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {targetsLoading ? (
+                <p className="pg-muted" style={{ margin: 0 }}>Loading items…</p>
+              ) : filteredTargets.length === 0 ? (
+                <p className="pg-muted" style={{ margin: 0 }}>No matching items found.</p>
+              ) : (
+                <ul className="pg-orb-quick-picker-list">
+                  {filteredTargets.map((t) => {
+                    const pinned = existingKeys.has(`${t.kind}:${t.targetId}`);
+                    return (
+                      <li key={`${t.kind}:${t.targetId}`}>
+                        <button
+                          type="button"
+                          className="pg-orb-sheet-row clickable"
+                          onClick={() => void handleAddTarget(t)}
+                        >
+                          <span className="pg-orb-sheet-row-title">{t.name}</span>
+                          <span className="pg-orb-sheet-row-sub">
+                            {t.categoryLabel}
+                            {pinned ? " · Pinned" : ""}
+                          </span>
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          )}
+
           {loading ? (
             <p className="pg-muted">Loading quick links…</p>
           ) : shortcuts.length === 0 ? (
             <p className="pg-muted">
-              No shortcuts pinned yet. Add shortcuts from the Home screen to see them here.
+              No shortcuts pinned yet. Tap + Add quick link above to pin one.
             </p>
           ) : (
             <ul className="pg-orb-sheet-list">
               {shortcuts.map((s) => {
                 const subtitle = s.url ?? shortcutKindLabel(s.kind);
-                if (s.url && (!s.route || s.kind === "url" || s.kind === "link")) {
-                  return (
-                    <li key={s.id}>
+                return (
+                  <li key={s.id} className="pg-orb-quick-row">
+                    {s.url && (!s.route || s.kind === "url" || s.kind === "link") ? (
                       <a
                         className="pg-orb-sheet-row clickable"
                         href={s.url}
@@ -213,19 +437,27 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
                         <span className="pg-orb-sheet-row-title">{s.name}</span>
                         <span className="pg-orb-sheet-row-sub">{subtitle}</span>
                       </a>
-                    </li>
-                  );
-                }
-                return (
-                  <li key={s.id}>
-                    <button
-                      type="button"
-                      className="pg-orb-sheet-row clickable"
-                      onClick={() => void handleShortcutClick(s)}
-                    >
-                      <span className="pg-orb-sheet-row-title">{s.name}</span>
-                      <span className="pg-orb-sheet-row-sub">{subtitle}</span>
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pg-orb-sheet-row clickable"
+                        onClick={() => void handleShortcutClick(s)}
+                      >
+                        <span className="pg-orb-sheet-row-title">{s.name}</span>
+                        <span className="pg-orb-sheet-row-sub">{subtitle}</span>
+                      </button>
+                    )}
+                    {!s.readonly && (
+                      <button
+                        type="button"
+                        className="pg-orb-quick-remove clickable"
+                        aria-label={`Remove ${s.name}`}
+                        title="Remove quick link"
+                        onClick={() => void handleRemove(s)}
+                      >
+                        ×
+                      </button>
+                    )}
                   </li>
                 );
               })}

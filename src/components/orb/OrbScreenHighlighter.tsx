@@ -33,40 +33,35 @@ export default function OrbScreenHighlighter({
     <div
       className="pg-orb-highlight-overlay"
       data-orb-ui
+      data-hl-total={targets.length}
       role="region"
       aria-label="This screen highlights"
     >
-      {targets.map((target, idx) => {
-        const isActive = idx === safeIndex;
-        const hasBox = target.rect.width > 0 || target.rect.height > 0;
-        return (
-          <div
-            key={target.id}
-            data-orb-ui
-            data-hl-index={idx}
-            data-hl-active={isActive ? "true" : "false"}
-            data-hl-kind={target.kind}
-            data-hl-label={target.label}
-            className={`pg-orb-hl-box${isActive ? " pg-orb-hl-box-active" : ""}`}
-            style={
-              hasBox
-                ? {
-                    left: Math.max(2, target.rect.left - 3),
-                    top: Math.max(2, target.rect.top - 3),
-                    width: target.rect.width + 6,
-                    height: target.rect.height + 6,
-                  }
-                : {
-                    left: 0,
-                    top: 0,
-                    width: 0,
-                    height: 0,
-                    opacity: 0,
-                  }
-            }
-          />
-        );
-      })}
+      <div
+        key={activeTarget.id}
+        data-orb-ui
+        data-hl-index={safeIndex}
+        data-hl-active="true"
+        data-hl-kind={activeTarget.kind}
+        data-hl-label={activeTarget.label}
+        className="pg-orb-hl-box pg-orb-hl-box-active"
+        style={
+          activeHasBox
+            ? {
+                left: Math.max(2, activeTarget.rect.left - 3),
+                top: Math.max(2, activeTarget.rect.top - 3),
+                width: activeTarget.rect.width + 6,
+                height: activeTarget.rect.height + 6,
+              }
+            : {
+                left: 0,
+                top: 0,
+                width: 0,
+                height: 0,
+                opacity: 0,
+              }
+        }
+      />
       <div
         className="pg-orb-hl-badge"
         data-orb-ui

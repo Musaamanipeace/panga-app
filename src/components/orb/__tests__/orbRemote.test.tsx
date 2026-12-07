@@ -240,7 +240,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect(labels).toEqual(["Chat", "Search", "Quick links", "Thought", "Go to", "This screen"]);
     expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Quick links");
 
-    // Step Forward -> slides Dictate into the arc and focuses Thought
+    // Step Forward -> slides Paste into the arc (no duplicate Dictate button) and focuses Thought
     await act(async () => {
       forwardBtn.click();
     });
@@ -250,8 +250,9 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       "Thought",
       "Go to",
       "This screen",
-      "Dictate",
+      "Paste",
     ]);
+    expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).not.toContain("Dictate");
     expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Thought");
 
     // Step Back -> returns focus to Quick links, then Search (sliding Settings into start)
@@ -311,7 +312,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     window.removeEventListener("panga-open-thoughts", openThoughtsSpy);
   });
 
-  it("opens real Quick links shortcuts and Go to sheet (all 8 tabs + Settings + Workspaces)", async () => {
+  it("opens, adds (URL + Panga target), and removes Quick links shortcuts inside the Remote sheet and navigates Go to sheet", async () => {
     await createWorkspace("Work Beta");
     await addShortcut({ kind: "tab", name: "My Notes Shortcut", route: "/home?tab=Notes" });
 
@@ -345,8 +346,63 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    const qlDialog = document.body.querySelector('[role="dialog"][aria-label="Quick links"]')!;
+    const qlDialog = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Quick links"]')!;
     expect(qlDialog.textContent).toContain("My Notes Shortcut");
+
+    // Expand + Add quick link directly inside Quick links remote sheet
+    const addToggle = [...qlDialog.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("+ Add quick link")
+    )!;
+    await act(async () => {
+      addToggle.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    // Pin a web URL manually inside Quick links sheet
+    const urlInput = qlDialog.querySelector<HTMLInputElement>('input[aria-label="Quick link URL"]')!;
+    expect(document.activeElement).not.toBe(urlInput);
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      inputSetter.call(urlInput, "https://example.org/docs");
+      urlInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const pinUrlBtn = [...qlDialog.querySelectorAll("button")].find((b) => b.textContent?.includes("Pin URL"))!;
+    await act(async () => {
+      pinUrlBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(qlDialog.textContent).toContain("example.org");
+
+    // Filter targets and pin Reminders section shortcut directly from Quick links sheet
+    const filterInput = qlDialog.querySelector<HTMLInputElement>('input[aria-label="Filter remote quick link targets"]')!;
+    await act(async () => {
+      inputSetter.call(filterInput, "Reminders");
+      filterInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const pickTarget = [...qlDialog.querySelectorAll<HTMLButtonElement>(".pg-orb-quick-picker-list button")].find((b) =>
+      b.textContent?.includes("Reminders")
+    )!;
+    await act(async () => {
+      pickTarget.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(qlDialog.querySelector('button[aria-label="Remove Reminders"]')).not.toBeNull();
+
+    // Unpin Reminders shortcut inline
+    await act(async () => {
+      qlDialog.querySelector<HTMLButtonElement>('button[aria-label="Remove Reminders"]')!.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(qlDialog.querySelector('button[aria-label="Remove Reminders"]')).toBeNull();
+
     const shortcutBtn = [...qlDialog.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("My Notes Shortcut")
     )!;
@@ -403,6 +459,9 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect(settingsSection.textContent).not.toContain("Orb remote items");
     expect(settingsSection.textContent).toContain("Customize Orb ring");
     expect(host.textContent).not.toContain("Page 2 (");
+    // Dictate was removed from the ring pool cleanly
+    expect(host.querySelector('button[aria-label="Remove Dictate"]')).toBeNull();
+    expect(host.querySelector('button[aria-label="Add Dictate"]')).toBeNull();
 
     // Customize Orb owns unified ring ordering via keyboard handle ArrowDown & Add/Remove
     const chatDragHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat"]')!;

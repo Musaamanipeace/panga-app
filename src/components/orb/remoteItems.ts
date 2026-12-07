@@ -13,7 +13,6 @@ export const REMOTE_ITEM_DEFS: Record<OrbRemoteItemId, OrbRemoteItemDef> = {
   thought: { id: "thought", label: "Thought", ariaLabel: "Capture a thought" },
   go_to: { id: "go_to", label: "Go to", ariaLabel: "Go to section or workspace" },
   this_screen: { id: "this_screen", label: "This screen", ariaLabel: "Actions for this screen" },
-  voice: { id: "voice", label: "Dictate", ariaLabel: "Toggle voice dictation" },
   paste: { id: "paste", label: "Paste", ariaLabel: "Paste from clipboard" },
   customize: { id: "customize", label: "Customize", ariaLabel: "Customize Orb screen" },
   settings: { id: "settings", label: "Settings", ariaLabel: "Open Settings" },

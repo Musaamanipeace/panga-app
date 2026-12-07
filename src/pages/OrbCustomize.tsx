@@ -383,9 +383,9 @@ export default function OrbCustomize() {
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: 16 }}>Typing assistant circular tools</h2>
+            <h2 style={{ margin: 0, fontSize: 16 }}>Type assist bar tools</h2>
             <p style={{ margin: "4px 0 0", fontSize: 12.5, color: "var(--color-text-muted)" }}>
-              Mic, Type, Save, and Close form the core typing ring (Mic hides when the keyboard is open). Drag to reorder cursor and edit tools below:
+              Save and Close sit directly on the horizontal Type assist bar alongside your chosen cursor and edit tools. Drag to reorder or use Add / Remove below:
             </p>
           </div>
           <button

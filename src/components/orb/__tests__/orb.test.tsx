@@ -47,7 +47,7 @@ afterEach(async () => {
 });
 
 describe("Phase 3 Orb component & settings", () => {
-  it("distinguishes <=8px tap from >8px drag, snaps to nearest side, persists per orientation, and avoids bottom nav overlap", async () => {
+  it("distinguishes <=8px tap from >8px drag, keeps free-floating release position per orientation, and avoids bottom nav overlap", async () => {
     // Mock bottom nav bar and header geometry on 390x844 phone viewport
     const header = document.createElement("header");
     header.className = "app-header";
@@ -87,14 +87,21 @@ describe("Phase 3 Orb component & settings", () => {
     });
     expect(orb.getAttribute("aria-expanded")).toBe("false");
 
-    // 250px left drag -> snaps to left side, stays clamped above nav.pg-chips, does not open ring
+    // Drag to mid-screen free-floating coordinate -> stays parked near released X (does NOT snap to 12px left edge)
+    const originLeft = parseFloat(orb.style.left);
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
-      orb.dispatchEvent(createPointerEvent("pointermove", { clientX: 40, clientY: 900 }));
-      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 40, clientY: 900 }));
+      orb.dispatchEvent(createPointerEvent("pointermove", { clientX: 180, clientY: 900 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 180, clientY: 900 }));
     });
     expect(orb.getAttribute("aria-expanded")).toBe("false");
-    expect(getOrbPrefs().positions.portrait.side).toBe("left");
+    const droppedLeft = parseFloat(orb.style.left);
+    expect(droppedLeft).toBeGreaterThan(100);
+    expect(droppedLeft).toBeLessThan(originLeft - 100);
+    const portraitPos = getOrbPrefs().positions.portrait;
+    expect(portraitPos.side).toBe("left");
+    expect(portraitPos.xFraction).toBeGreaterThan(0.25);
+    expect(portraitPos.xFraction).toBeLessThan(0.75);
     expect(parseFloat(orb.style.top) + 56).toBeLessThanOrEqual(764);
 
     // Portrait prefs stay independent from landscape prefs
@@ -102,13 +109,14 @@ describe("Phase 3 Orb component & settings", () => {
       setViewport(844, 390);
     });
     expect(getOrbPrefs().positions.landscape.side).toBe("right");
+    expect(getOrbPrefs().positions.landscape.xFraction).toBe(1);
     expect(orb.getAttribute("data-side")).toBe("right");
 
     header.remove();
     nav.remove();
   });
 
-  it("tucks away after 3s idle and wakes on interaction, and supports keyboard navigation", async () => {
+  it("tucks away after 3s idle (softly off-edge, edge-tucked at perimeter) and nudges position with arrow keys", async () => {
     vi.useFakeTimers();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -120,19 +128,40 @@ describe("Phase 3 Orb component & settings", () => {
     const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
     expect(orb.getAttribute("data-tucked")).toBe("false");
 
+    // Drag Orb into middle of viewport -> idle tuck uses pg-orb-tucked-soft rather than sliding off-screen
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 320, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointermove", { clientX: 170, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 170, clientY: 500 }));
+    });
+
     await act(async () => {
       await vi.advanceTimersByTimeAsync(3100);
     });
     expect(orb.getAttribute("data-tucked")).toBe("true");
+    expect(orb.classList.contains("pg-orb-tucked-soft")).toBe(true);
 
-    // ArrowLeft snaps to left edge and wakes Orb
+    // ArrowLeft nudges xFraction horizontally and wakes Orb without hard-snapping to 0
+    const xBeforeNudge = getOrbPrefs().positions.portrait.xFraction ?? 0.5;
     await act(async () => {
       orb.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }));
     });
     expect(orb.getAttribute("data-tucked")).toBe("false");
-    expect(getOrbPrefs().positions.portrait.side).toBe("left");
+    expect(getOrbPrefs().positions.portrait.xFraction).toBeCloseTo(xBeforeNudge - 0.06, 4);
 
-    // ArrowUp moves Orb upward
+    // Drag to far-left edge -> idle tuck uses pg-orb-tucked-left
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 200, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointermove", { clientX: 10, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 10, clientY: 500 }));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3100);
+    });
+    expect(orb.getAttribute("data-tucked")).toBe("true");
+    expect(orb.classList.contains("pg-orb-tucked-left")).toBe(true);
+
+    // ArrowUp moves Orb upward and wakes it
     const prevY = getOrbPrefs().positions.portrait.yFraction;
     await act(async () => {
       orb.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowUp", bubbles: true }));
