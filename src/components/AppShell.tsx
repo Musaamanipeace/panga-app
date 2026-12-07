@@ -17,7 +17,7 @@ import { downloadSnapshot, importSnapshot, readSnapshotFile } from "../sync/snap
 import { notifyWorkspaceUpdated } from "../ai/agent";
 import { confirmAction, confirmChoice, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
-import { HOME_TABS, SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
+import { HOME_TABS, SHORTCUT_ENTRIES, homeTabRoute, matchShortcut, normalizeHomeTabId } from "../shortcuts";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
@@ -58,19 +58,8 @@ export default function AppShell() {
     location.pathname === "/home"
       ? isHomeOverview
         ? "Home"
-        : HOME_TABS.some((t) => t.id === activeTabParam)
-        ? (activeTabParam as string)
-        : "Task lists"
+        : normalizeHomeTabId(activeTabParam) ?? "TaskFlow"
       : null;
-
-  const headerSectionTitle = (() => {
-    if (location.pathname === "/apps") return "Panga apps";
-    if (location.pathname === "/settings") return "Settings";
-    if (location.pathname === "/customize") return "Customize Orb";
-    if (isHomeOverview) return "Home";
-    if (activeHomeTab === "Task lists" || !activeHomeTab) return "TaskFlow";
-    return activeHomeTab;
-  })();
 
   useEffect(() => {
     let cancelled = false;
@@ -120,7 +109,7 @@ export default function AppShell() {
         setShortcutsOpen(false);
         setMenuOpen(false);
         setSearchOpen(false);
-        navigate(homeTabRoute(match.tabId));
+        navigate(match.route ?? homeTabRoute(match.tabId));
       } else if (match.type === "search") {
         setTabsOpen(false);
         setShortcutsOpen(false);
@@ -322,12 +311,12 @@ export default function AppShell() {
           <Link
             to="/home?tab=Home"
             className="sk-header-section-link clickable"
-            aria-label={`${headerSectionTitle} — open Home`}
+            aria-label="Panga — open Home"
             data-tip="Open Home"
             data-tip-pos="bottom"
             data-tip-align="left"
           >
-            {headerSectionTitle}
+            Panga
           </Link>
 
           <div className="sk-header-actions">
@@ -411,7 +400,6 @@ export default function AppShell() {
                         onClick={() => setTabsOpen(false)}
                       >
                         <span>{t.id}</span>
-                        <kbd className="header-tab-kbd">{t.shortcut}</kbd>
                       </Link>
                     );
                   })}

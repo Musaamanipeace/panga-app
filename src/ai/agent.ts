@@ -492,7 +492,7 @@ READ:{"tool":"lookup_dictionary","word":"ephemeral"}
 If you emit READ: lines, wait for the tool results before emitting ACTION: lines that depend on unknown IDs or full text.
 
 2. UI tools (auto-run immediately for navigation, opening Search/Thoughts, or Read Aloud):
-UI:{"tool":"navigate","tab":"Task lists"|"Lists"|"Links"|"Notes"|"Reminders"|"Clipboard"|"Media"|"Daily insights"|"Track record"|"Panga apps"|"Settings","app":"greengo"|"sus"|"vocabulary"|null,"id":null,"view":"today"|"overdue"|"upcoming"|"all"|null,"workspaceId":null,"folderId":null,"listId":null,"taskId":null,"noteId":null,"linkId":null,"reminderId":null,"mediaId":null}
+UI:{"tool":"navigate","tab":"TaskFlow"|"Notes"|"Lists"|"Links"|"Clipboard"|"Media"|"Daily insights"|"Track record"|"Panga apps"|"Settings","app":"greengo"|"sus"|"vocabulary"|null,"id":null,"view":"today"|"overdue"|"upcoming"|"all"|null,"workspaceId":null,"folderId":null,"listId":null,"taskId":null,"noteId":null,"linkId":null,"reminderId":null,"mediaId":null}
 UI:{"tool":"open_thoughts"}
 UI:{"tool":"open_search","query":"..."}
 UI:{"tool":"read_aloud","text":"..."}
@@ -1291,20 +1291,26 @@ export function executeUiCalls(
           );
           break;
         }
+        const rawCallTab = String(call.tab ?? "").trim();
+        const isLegacyRemCall = rawCallTab.toLowerCase() === "reminders";
         const matchedTab = HOME_TABS.find(
-          (t) => t.id.toLowerCase() === String(call.tab ?? "").trim().toLowerCase()
+          (t) =>
+            t.id.toLowerCase() === rawCallTab.toLowerCase() ||
+            (t.id === "TaskFlow" && rawCallTab.toLowerCase() === "task lists")
         );
         const inferredTab =
-          matchedTab?.id ??
-          (call.noteId
-            ? "Notes"
-            : call.linkId
-              ? "Links"
-              : call.reminderId || call.view
-                ? "Reminders"
-                : call.mediaId
-                  ? "Media"
-                  : "Task lists");
+          isLegacyRemCall
+            ? "Reminders"
+            : matchedTab?.id ??
+              (call.noteId
+                ? "Notes"
+                : call.linkId
+                  ? "Links"
+                  : call.reminderId || call.view
+                    ? "Reminders"
+                    : call.mediaId
+                      ? "Media"
+                      : "TaskFlow");
         const rawView = typeof call.view === "string" ? call.view.trim().toLowerCase() : "";
         const validView =
           rawView === "today" || rawView === "overdue" || rawView === "upcoming" || rawView === "all"
@@ -3170,21 +3176,21 @@ export async function executeAgentAction(
           const foundTaskList = await locateInWorkspaces((conn) => conn.taskLists.get(id));
           if (!foundTaskList) throw new Error("List not found.");
           ownerWsId = foundTaskList.workspaceId;
-          to = buildHomeReferenceRoute({ targetTab: "Task lists", listId: foundTaskList.item.id });
+          to = buildHomeReferenceRoute({ targetTab: "TaskFlow", listId: foundTaskList.item.id });
           summary = `Opened task list "${foundTaskList.item.title}"`;
         }
       } else if (kind === "task_list" || kind === "tasklist") {
         const found = await locateInWorkspaces((conn) => conn.taskLists.get(id));
         if (!found) throw new Error("Task list not found.");
         ownerWsId = found.workspaceId;
-        to = buildHomeReferenceRoute({ targetTab: "Task lists", listId: found.item.id });
+        to = buildHomeReferenceRoute({ targetTab: "TaskFlow", listId: found.item.id });
         summary = `Opened task list "${found.item.title}"`;
       } else if (kind === "task") {
         const found = await locateInWorkspaces((conn) => conn.tasks.get(id));
         if (!found) throw new Error("Task not found.");
         ownerWsId = found.workspaceId;
         to = buildHomeReferenceRoute({
-          targetTab: "Task lists",
+          targetTab: "TaskFlow",
           listId: found.item.listId,
           taskId: found.item.id,
         });
@@ -3195,7 +3201,8 @@ export async function executeAgentAction(
         ownerWsId = rem.workspaceId ?? prevWorkspaceId;
         const view = rem.status !== "pending" ? "all" : viewOf(rem);
         to = buildHomeReferenceRoute({
-          targetTab: "Reminders",
+          targetTab: "TaskFlow",
+          itemType: "reminder",
           view,
           folderId: rem.folderId,
           reminderId: rem.id,

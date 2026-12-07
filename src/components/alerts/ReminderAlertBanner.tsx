@@ -134,7 +134,7 @@ export default function ReminderAlertBanner() {
               className="btn-secondary btn-small clickable"
               onClick={() => {
                 dismissBannerOnly(r.id);
-                navigate(`/home?tab=Reminders&reminder=${encodeURIComponent(r.id)}`);
+                navigate(`/home?tab=TaskFlow&view=reminders&reminder=${encodeURIComponent(r.id)}`);
               }}
             >
               Open

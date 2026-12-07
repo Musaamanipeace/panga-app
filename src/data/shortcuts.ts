@@ -289,8 +289,8 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
       targetId: tl.id,
       name: tl.title.trim() || "Task list",
       categoryLabel: "Task list",
-      subtitle: "Task lists",
-      route: `/home?tab=${encodeURIComponent("Task lists")}&list=${encodeURIComponent(tl.id)}`,
+      subtitle: "TaskFlow",
+      route: `/home?tab=TaskFlow&list=${encodeURIComponent(tl.id)}`,
     });
   }
 
@@ -311,8 +311,8 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
       targetId: f.id,
       name: f.title.trim() || "Task list folder",
       categoryLabel: "Task folder",
-      subtitle: "Task lists folder",
-      route: `/home?tab=${encodeURIComponent("Task lists")}&folder=${encodeURIComponent(f.id)}`,
+      subtitle: "TaskFlow folder",
+      route: `/home?tab=TaskFlow&folder=${encodeURIComponent(f.id)}`,
     });
   }
 
@@ -371,7 +371,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
       name: f.title.trim() || "Reminder folder",
       categoryLabel: "Reminder folder",
       subtitle: "Reminders folder",
-      route: `/home?tab=Reminders&folder=${encodeURIComponent(f.id)}`,
+      route: `/home?tab=TaskFlow&view=reminders&folder=${encodeURIComponent(f.id)}`,
     });
   }
 
@@ -382,16 +382,16 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
       name: r.message.trim() || "Reminder",
       categoryLabel: "Reminder",
       subtitle: formatReminderSummaryWhen(r),
-      route: `/home?tab=Reminders&reminder=${encodeURIComponent(r.id)}`,
+      route: `/home?tab=TaskFlow&view=reminders&reminder=${encodeURIComponent(r.id)}`,
     });
   }
 
   const tabs: Array<{ id: string; label: string; route: string }> = [
-    { id: "tab:Task lists", label: "Task lists", route: "/home" },
+    { id: "tab:TaskFlow", label: "TaskFlow", route: "/home" },
+    { id: "tab:Notes", label: "Notes", route: "/home?tab=Notes" },
     { id: "tab:Lists", label: "Lists", route: "/home?tab=Lists" },
     { id: "tab:Links", label: "Links", route: "/home?tab=Links" },
-    { id: "tab:Notes", label: "Notes", route: "/home?tab=Notes" },
-    { id: "tab:Reminders", label: "Reminders", route: "/home?tab=Reminders" },
+    { id: "tab:Reminders", label: "Reminders", route: "/home?tab=TaskFlow&view=reminders" },
     { id: "tab:Clipboard", label: "Clipboard", route: "/home?tab=Clipboard" },
     { id: "tab:Settings", label: "Settings", route: "/settings" },
   ];

@@ -352,7 +352,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
 
     await vi.waitFor(() => {
       expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
-      expect(latestLocation).toContain("tab=Reminders");
+      expect(latestLocation).toContain("tab=TaskFlow");
       expect(latestLocation).toContain("view=overdue");
       expect(host.textContent).toContain("Overdue renewal check");
     });

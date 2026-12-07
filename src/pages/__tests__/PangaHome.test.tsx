@@ -299,10 +299,12 @@ describe("Panga home (smoke)", () => {
 
     const dialog = document.body.querySelector('[role="dialog"][aria-label="What each tab does"]');
     expect(dialog).not.toBeNull();
-    expect(dialog?.textContent).toContain("Task lists");
+    expect(dialog?.textContent).toContain("TaskFlow");
     expect(dialog?.textContent).toContain("Notes");
+    expect(dialog?.textContent).toContain("Links");
     expect(dialog?.textContent).toContain("Track record");
     expect(dialog?.textContent).toContain("Panga apps");
+    expect(dialog?.textContent).not.toContain("Alt+");
 
     const closeBtn = dialog?.querySelector('button[aria-label="Close What each tab does"]');
     await click(closeBtn);

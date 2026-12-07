@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { useNavigate } from "react-router-dom";
 import { isTaskArchived, isTaskListArchived, type TaskPriority } from "../../data/db";
 import {
   addSubtaskInWorkspace,
@@ -54,12 +53,12 @@ import {
   IconBell,
   IconCalendar,
   IconPriority,
-  IconSettings,
   IconTasks,
   SectionShell,
   SkeletonCard,
   type SkeletonMenuItem,
 } from "../skeleton";
+import HomeRemindersTab, { type EmbeddedRemindersMeta } from "./HomeRemindersTab";
 
 interface WorkspaceTaskGroup {
   workspaceId: string;
@@ -225,19 +224,28 @@ function nodeMatchesQuery(node: TaskNode, query: string): boolean {
   return node.children.some((c) => nodeMatchesQuery(c, q));
 }
 
-/** Tasks section: unified card skeleton, tap-for-menu, subtasks, and Add bottom panel. */
+function isRemindersViewParam(v?: string | null): boolean {
+  return v === "reminders" || v === "today" || v === "overdue" || v === "upcoming";
+}
+
+/** TaskFlow section: Tasks, Calendar, Reminders, and Priority unified under one bottom bar. */
 export default function TaskListsHome({
   initialListId,
   initialTaskId,
   initialView,
+  initialReminderId,
+  initialReminderFolderId,
+  initialReminderView,
 }: {
   /** Legacy search deep links may still pass a folder id; folders no longer exist here. */
   initialFolderId?: string | null;
   initialListId?: string | null;
   initialTaskId?: string | null;
   initialView?: string | null;
+  initialReminderId?: string | null;
+  initialReminderFolderId?: string | null;
+  initialReminderView?: string | null;
 }) {
-  const navigate = useNavigate();
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
 
@@ -306,9 +314,23 @@ export default function TaskListsHome({
     };
   }, [reload]);
 
-  const [tasksTab, setTasksTab] = useState<"tasks" | "calendar" | "priority">(() =>
-    initialView === "calendar" ? "calendar" : initialView === "priority" ? "priority" : "tasks"
-  );
+  const [tasksTab, setTasksTab] = useState<"tasks" | "calendar" | "reminders" | "priority">(() => {
+    if (initialReminderId || isRemindersViewParam(initialView)) return "reminders";
+    if (initialView === "calendar") return "calendar";
+    if (initialView === "priority") return "priority";
+    return "tasks";
+  });
+  const [activeReminderId, setActiveReminderId] = useState<string | null>(() => initialReminderId ?? null);
+  const [remAddNonce, setRemAddNonce] = useState(0);
+  const [remFoldersNonce, setRemFoldersNonce] = useState(0);
+  const [remImportIcsNonce, setRemImportIcsNonce] = useState(0);
+  const [remClearFolderNonce, setRemClearFolderNonce] = useState(0);
+  const [remMeta, setRemMeta] = useState<EmbeddedRemindersMeta>({
+    pageTitle: "Reminders",
+    foldersCount: 0,
+    importingIcs: false,
+    inFolderFilter: false,
+  });
   const [calSelectedDay, setCalSelectedDay] = useState<number>(() => startOfLocalDay(Date.now()));
   const [calExpandedMonth, setCalExpandedMonth] = useState(false);
 
@@ -366,8 +388,23 @@ export default function TaskListsHome({
   const mainGroup = groups.find((g) => g.isMain) ?? groups[0] ?? null;
   const remindersSummary: RemindersSummary = data?.remindersSummary ?? { total: 0, today: 0, overdue: 0 };
 
+  const prevNavRef = useRef<{ view: string | null | undefined; remId: string | null | undefined }>({
+    view: initialView,
+    remId: initialReminderId,
+  });
+
   useEffect(() => {
-    if (initialView === "all") {
+    const prev = prevNavRef.current;
+    prevNavRef.current = { view: initialView, remId: initialReminderId };
+
+    if (initialReminderId || isRemindersViewParam(initialView)) {
+      setTasksTab("reminders");
+      setActiveReminderId(initialReminderId ?? null);
+      setViewAllTasks(false);
+      setViewArchived(false);
+      setSel(null);
+      setHighlightedTaskId(null);
+    } else if (initialView === "all") {
       setTasksTab("tasks");
       setViewAllTasks(true);
       setViewArchived(false);
@@ -391,8 +428,15 @@ export default function TaskListsHome({
       setViewArchived(false);
       setSel(null);
       setHighlightedTaskId(null);
+    } else if (prev.view || prev.remId) {
+      setTasksTab("tasks");
+      setActiveReminderId(null);
+      setViewAllTasks(false);
+      setViewArchived(false);
+      setSel(null);
+      setHighlightedTaskId(null);
     }
-  }, [initialView]);
+  }, [initialReminderId, initialView]);
 
   // Search results or reference links select a list / highlight a specific task directly.
   useEffect(() => {
@@ -403,6 +447,7 @@ export default function TaskListsHome({
         const allLists = [...g.lists, ...g.archivedLists];
         const targetTask = allTasks.find((t) => t.id === initialTaskId);
         if (targetTask) {
+          setTasksTab("tasks");
           setViewAllTasks(false);
           setViewArchived(false);
           if (targetTask.listId && allLists.some((l) => l.id === targetTask.listId)) {
@@ -423,6 +468,7 @@ export default function TaskListsHome({
     if (initialListId) {
       for (const g of data.groups) {
         if ([...g.lists, ...g.archivedLists].some((l) => l.id === initialListId)) {
+          setTasksTab("tasks");
           setViewAllTasks(false);
           setViewArchived(false);
           setSel({ workspaceId: g.workspaceId, listId: initialListId });
@@ -785,10 +831,29 @@ export default function TaskListsHome({
     }
   };
 
+  const tasksTabRef = useRef(tasksTab);
+  tasksTabRef.current = tasksTab;
+
   useEffect(() => {
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
-      if (detail?.domain !== "tasks" || !detail.action) return;
+      if (!detail?.action) return;
+      if (detail.domain === "reminders") {
+        if (tasksTabRef.current !== "reminders") {
+          setTasksTab("reminders");
+          setSel(null);
+          setViewAllTasks(false);
+          setViewArchived(false);
+          if (detail.action === "add_reminder") {
+            setRemAddNonce((n) => n + 1);
+          }
+        }
+        return;
+      }
+      if (detail.domain !== "tasks") return;
+      if (tasksTabRef.current === "reminders") {
+        setTasksTab("tasks");
+      }
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-context-action", onContextAction);
@@ -796,7 +861,7 @@ export default function TaskListsHome({
   }, []);
 
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
-  if (loading && !data) return <div className="empty-state">Loading task lists…</div>;
+  if (loading && !data && tasksTab !== "reminders") return <div className="empty-state">Loading task lists…</div>;
 
   const totalLists = groups.reduce((s, g) => s + g.lists.length, 0);
   const archivedTotal = groups.reduce((s, g) => s + g.archivedLists.length + g.archivedTasks.length, 0);
@@ -820,6 +885,23 @@ export default function TaskListsHome({
         id: "cal-mode",
         label: calExpandedMonth ? "Show week strip" : "Expand month",
         onSelect: () => setCalExpandedMonth((v) => !v),
+      },
+      { id: "cancel", label: "Cancel", onSelect: () => {} },
+    ];
+  } else if (tasksTab === "reminders" && !selectedList) {
+    pageTitle = remMeta.pageTitle || "Reminders";
+    pageSubtitle = remMeta.pageSubtitle;
+    onPageBack = remMeta.inFolderFilter ? () => setRemClearFolderNonce((n) => n + 1) : undefined;
+    pageActions = [
+      {
+        id: "folders",
+        label: remMeta.foldersCount > 0 ? `Folders (${remMeta.foldersCount})` : "Folders",
+        onSelect: () => setRemFoldersNonce((n) => n + 1),
+      },
+      {
+        id: "import",
+        label: remMeta.importingIcs ? "Importing…" : "Import .ics / .zip",
+        onSelect: () => setRemImportIcsNonce((n) => n + 1),
       },
       { id: "cancel", label: "Cancel", onSelect: () => {} },
     ];
@@ -976,16 +1058,22 @@ export default function TaskListsHome({
   return (
     <>
       <SectionShell
-        sectionName="Tasks"
+        sectionName="TaskFlow"
         onWorkspaceChanged={reload}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Filter tasks & lists…"
+        searchPlaceholder={tasksTab === "reminders" ? "Filter reminders…" : "Filter tasks & lists…"}
         pageTitle={pageTitle}
         pageSubtitle={pageSubtitle}
         onPageBack={onPageBack}
         pageActions={pageActions}
-        pencilAriaLabel={selectedList ? `Actions for ${selectedList.title}` : "Tasks actions"}
+        pencilAriaLabel={
+          selectedList
+            ? `Actions for ${selectedList.title}`
+            : tasksTab === "reminders"
+              ? "Reminders actions"
+              : "TaskFlow actions"
+        }
         hasAddFab={!viewArchived && !selectedListArchived}
         hasBottomBar
       >
@@ -1039,7 +1127,32 @@ export default function TaskListsHome({
               await reload();
               window.dispatchEvent(new CustomEvent("panga-data-updated"));
             }}
-            onOpenReminder={(r) => navigate(`/home?tab=Reminders&reminder=${encodeURIComponent(r.id)}`)}
+            onOpenReminder={(r) => {
+              setActiveReminderId(r.id);
+              setTasksTab("reminders");
+              setSel(null);
+              setViewAllTasks(false);
+              setViewArchived(false);
+            }}
+          />
+        ) : tasksTab === "reminders" ? (
+          <HomeRemindersTab
+            embedded
+            initialFolderId={initialReminderFolderId}
+            initialReminderId={activeReminderId}
+            initialView={
+              initialReminderView ??
+              (initialView === "today" || initialView === "overdue" || initialView === "upcoming"
+                ? initialView
+                : null)
+            }
+            externalSearchQuery={searchQuery}
+            openAddNonce={remAddNonce}
+            openFoldersNonce={remFoldersNonce}
+            importIcsNonce={remImportIcsNonce}
+            clearFolderNonce={remClearFolderNonce}
+            onEmbeddedMetaChange={setRemMeta}
+            onRemindersChanged={() => void reload()}
           />
         ) : tasksTab === "priority" ? (
           <TasksPriorityView
@@ -1343,7 +1456,14 @@ export default function TaskListsHome({
                     {reminderMeta}
                   </span>
                 }
-                onPress={() => navigate("/home?tab=Reminders")}
+                onPress={() => {
+                  setActiveReminderId(null);
+                  setTasksTab("reminders");
+                  setSel(null);
+                  setViewAllTasks(false);
+                  setViewArchived(false);
+                  setHighlightedTaskId(null);
+                }}
               />
             )}
 
@@ -1392,14 +1512,26 @@ export default function TaskListsHome({
 
       {!viewArchived && !selectedListArchived && (
         <AddFab
-          ariaLabel={selectedList ? "Add a task" : "Add task or list"}
+          ariaLabel={
+            tasksTab === "reminders"
+              ? "Add a reminder"
+              : selectedList
+                ? "Add a task"
+                : "Add task or list"
+          }
           hasBottomBar
-          onClick={() => openAddPanel("task")}
+          onClick={() => {
+            if (tasksTab === "reminders") {
+              setRemAddNonce((n) => n + 1);
+            } else {
+              openAddPanel("task");
+            }
+          }}
         />
       )}
 
       <BottomNavBar
-        ariaLabel="Tasks views"
+        ariaLabel="TaskFlow views"
         items={[
           {
             id: "tasks",
@@ -1428,6 +1560,19 @@ export default function TaskListsHome({
             },
           },
           {
+            id: "reminders",
+            label: "Reminders",
+            icon: <IconBell width={20} height={20} />,
+            active: tasksTab === "reminders",
+            onClick: () => {
+              setTasksTab("reminders");
+              setSel(null);
+              setViewAllTasks(false);
+              setViewArchived(false);
+              setHighlightedTaskId(null);
+            },
+          },
+          {
             id: "priority",
             label: "Priority",
             icon: <IconPriority />,
@@ -1439,13 +1584,6 @@ export default function TaskListsHome({
               setViewArchived(false);
               setHighlightedTaskId(null);
             },
-          },
-          {
-            id: "settings",
-            label: "Settings",
-            icon: <IconSettings />,
-            active: false,
-            onClick: () => navigate("/settings"),
           },
         ]}
       />
@@ -2074,7 +2212,7 @@ function TaskTreeNode({
     { id: "cancel", label: "Cancel", onSelect: () => {} }
   );
 
-  const metaNodes: Array<JSX.Element> = [];
+  const metaNodes: Array<ReactElement> = [];
   if (task.dueDate) {
     metaNodes.push(
       <span key="due" className={isOverdue ? "sk-meta-overdue" : undefined}>

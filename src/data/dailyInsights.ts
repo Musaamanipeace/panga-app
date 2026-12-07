@@ -17,13 +17,16 @@ import { isReminderOpen, listReminders, startOfLocalDay, viewOf } from "./remind
 import { findConfiguredAIProvider, getAIApiKey, getAIProvider } from "./settings";
 import { formatWorkspaceLabel, listActiveWorkspaces } from "./workspaceState";
 
+import { normalizeHomeTabId } from "../shortcuts";
+
 export const DAILY_INSIGHTS_HOUR = 10;
 
 const VALID_TABS = new Set([
+  "TaskFlow",
   "Task lists",
+  "Notes",
   "Lists",
   "Links",
-  "Notes",
   "Reminders",
   "Clipboard",
   "Media",
@@ -262,7 +265,7 @@ function extractOptionalRefFields(
     null;
 
   const rawTab = typeof obj.targetTab === "string" ? obj.targetTab.trim() : "";
-  const targetTab = rawTab && VALID_TABS.has(rawTab) ? rawTab : null;
+  const targetTab = rawTab && VALID_TABS.has(rawTab) ? (normalizeHomeTabId(rawTab) ?? rawTab) : null;
   const folderId = typeof obj.folderId === "string" && obj.folderId.trim() ? obj.folderId.trim() : null;
   const listId = typeof obj.listId === "string" && obj.listId.trim() ? obj.listId.trim() : null;
   const itemId = typeof obj.itemId === "string" && obj.itemId.trim() ? obj.itemId.trim() : null;
@@ -331,8 +334,10 @@ function normalizeActions(
         workspaces.find((w) => w.name.toLowerCase() === rawWsName.toLowerCase()) ??
         null;
 
-      const rawTab = typeof obj.targetTab === "string" ? obj.targetTab.trim() : "Task lists";
-      const targetTab = VALID_TABS.has(rawTab) ? rawTab : "Task lists";
+      const rawTab = typeof obj.targetTab === "string" ? obj.targetTab.trim() : "TaskFlow";
+      const targetTab = VALID_TABS.has(rawTab)
+        ? (normalizeHomeTabId(rawTab) ?? "TaskFlow")
+        : "TaskFlow";
       const rawUrgency = typeof obj.urgency === "string" ? obj.urgency.trim().toLowerCase() : "today";
       const urgency: DailyInsightAction["urgency"] =
         rawUrgency === "now" || rawUrgency === "soon" ? rawUrgency : "today";
@@ -405,8 +410,8 @@ export async function generateDailyInsights(options?: {
         "Generate today's 10:00 AM Daily Insights JSON from this cross-workspace digest.",
         "Return strict JSON ONLY with keys:",
         `- "headline": string (1 concise sentence summarizing focus across workspaces)`,
-        `- "keyTakeaways": array of 3-5 { "title": string, "detail": string, "workspaceId": string|null, "workspaceName": string, "targetTab": "Task lists"|"Lists"|"Reminders"|"Notes"|"Links"|"Clipboard"|"Media", "listId": string|null, "folderId": string|null, "itemId": string|null, "itemType": "task"|"task_list"|"list"|"note"|"link"|"reminder"|"media"|null, "view": "today"|"overdue"|null }`,
-        `- "doRightNow": array of 3-5 { "action": string, "reason": string, "workspaceId": string|null, "workspaceName": string, "targetTab": "Task lists"|"Lists"|"Reminders"|"Notes"|"Links"|"Clipboard"|"Media", "listId": string|null, "folderId": string|null, "itemId": string|null, "itemType": "task"|"task_list"|"list"|"note"|"link"|"reminder"|"media"|null, "view": "today"|"overdue"|null, "urgency": "now"|"today"|"soon" }`,
+        `- "keyTakeaways": array of 3-5 { "title": string, "detail": string, "workspaceId": string|null, "workspaceName": string, "targetTab": "TaskFlow"|"Notes"|"Lists"|"Links"|"Clipboard"|"Media", "listId": string|null, "folderId": string|null, "itemId": string|null, "itemType": "task"|"task_list"|"list"|"note"|"link"|"reminder"|"media"|null, "view": "today"|"overdue"|null }`,
+        `- "doRightNow": array of 3-5 { "action": string, "reason": string, "workspaceId": string|null, "workspaceName": string, "targetTab": "TaskFlow"|"Notes"|"Lists"|"Links"|"Clipboard"|"Media", "listId": string|null, "folderId": string|null, "itemId": string|null, "itemType": "task"|"task_list"|"list"|"note"|"link"|"reminder"|"media"|null, "view": "today"|"overdue"|null, "urgency": "now"|"today"|"soon" }`,
         "Only reference real tasks, lists, reminders, notes, thoughts, and workspaces from the digest and copy their exact ids (id, listId, folderId) when targeting an item.",
         "",
         JSON.stringify(digest),

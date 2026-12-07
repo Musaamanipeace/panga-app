@@ -5,12 +5,11 @@ import TaskListsHome from "../components/home/TaskListsHome";
 import ListsHome from "../components/home/ListsHome";
 import HomeLinksTab from "../components/home/HomeLinksTab";
 import NotesPanel from "../components/home/NotesPanel";
-import HomeRemindersTab from "../components/home/HomeRemindersTab";
 import ClipboardPanel from "../components/home/ClipboardPanel";
 import HomeMediaTab from "../components/home/HomeMediaTab";
 import HomeDailyInsightsTab from "../components/home/HomeDailyInsightsTab";
 import HomeTrackRecordTab from "../components/home/HomeTrackRecordTab";
-import { HOME_TABS, homeTabRoute, type HomeTabId } from "../shortcuts";
+import { HOME_TABS, homeTabRoute, normalizeHomeTabId, type HomeTabId } from "../shortcuts";
 import TabGuideModal, { type TabGuideItem } from "../components/TabGuideModal";
 import {
   dismissReadAloudNotice,
@@ -22,11 +21,10 @@ import { useSyncIndicator } from "../sync/syncStatus";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
-  "Task lists": "Tasks, subtasks, due dates, priority, and checklists.",
+  TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
+  Notes: "Long-form notes, proofreading, read-aloud, and export.",
   Lists: "Reusable copy-ready lists without checkboxes.",
   Links: "Saved bookmarks and web references by folder.",
-  Notes: "Long-form notes, proofreading, read-aloud, and export.",
-  Reminders: "Account-wide dated alerts, repeats, and calendar imports.",
   Clipboard: "Captured clipboard snippets to copy or convert.",
   Media: "Images, audio, and text files with Drive backup.",
   "Daily insights": "Daily activity briefings across workspaces.",
@@ -41,13 +39,7 @@ interface HomeDestination {
 }
 
 const HOME_DESTINATIONS: HomeDestination[] = [
-  {
-    id: "tasks",
-    label: "Tasks",
-    description: HOME_TAB_DESCRIPTIONS["Task lists"],
-    route: "/home",
-  },
-  ...HOME_TABS.filter((t) => t.id !== "Task lists").map((t) => ({
+  ...HOME_TABS.map((t) => ({
     id: t.id,
     label: t.id,
     description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
@@ -72,7 +64,8 @@ export default function PangaHome() {
   const navigate = useNavigate();
   const raw = params.get("tab");
   const isHomeOverview = raw === "Home";
-  const tab: HomeTabId = HOME_TABS.some((t) => t.id === raw) ? (raw as HomeTabId) : "Task lists";
+  const tab: HomeTabId = normalizeHomeTabId(raw) ?? "TaskFlow";
+  const isLegacyReminders = raw?.trim().toLowerCase() === "reminders";
 
   const folderId = params.get("folder") ?? null;
   const listId = params.get("list") ?? null;
@@ -81,7 +74,15 @@ export default function PangaHome() {
   const linkId = params.get("link") ?? null;
   const reminderId = params.get("reminder") ?? null;
   const viewParam = params.get("view") ?? null;
+  const rviewParam = params.get("rview") ?? null;
   const mediaId = params.get("media") ?? null;
+  const isRemindersTarget =
+    isLegacyReminders ||
+    Boolean(reminderId) ||
+    viewParam === "reminders" ||
+    viewParam === "today" ||
+    viewParam === "overdue" ||
+    viewParam === "upcoming";
   const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
   const [tabGuideOpen, setTabGuideOpen] = useState(false);
   const [homeQuery, setHomeQuery] = useState("");
@@ -256,12 +257,22 @@ export default function PangaHome() {
         </SectionShell>
       ) : (
         <div className="sweep-on-mount" key={tab}>
-          {tab === "Task lists" && (
+          {tab === "TaskFlow" && (
             <TaskListsHome
-              initialFolderId={folderId}
+              initialFolderId={isRemindersTarget ? null : folderId}
               initialListId={listId}
               initialTaskId={taskId}
-              initialView={viewParam}
+              initialView={isRemindersTarget ? (isLegacyReminders ? "reminders" : viewParam ?? "reminders") : viewParam}
+              initialReminderId={reminderId}
+              initialReminderFolderId={isRemindersTarget ? folderId : null}
+              initialReminderView={
+                rviewParam ??
+                (viewParam === "today" || viewParam === "overdue" || viewParam === "upcoming"
+                  ? viewParam
+                  : isLegacyReminders && viewParam === "all"
+                    ? "all"
+                    : null)
+              }
             />
           )}
           {tab === "Lists" && <ListsHome initialListId={listId} />}
@@ -279,13 +290,6 @@ export default function PangaHome() {
               initialBrowse={browseParam}
             />
           )}
-          {tab === "Reminders" && (
-            <HomeRemindersTab
-              initialFolderId={folderId}
-              initialReminderId={reminderId}
-              initialView={viewParam}
-            />
-          )}
           {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} />}
           {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
           {tab === "Daily insights" && <HomeDailyInsightsTab />}
@@ -301,7 +305,6 @@ export default function PangaHome() {
           ...HOME_TABS.map<TabGuideItem>((t) => ({
             id: t.id,
             title: t.id,
-            meta: t.shortcut,
             description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
             active: !isHomeOverview && tab === t.id,
             onOpen: () => navigate(homeTabRoute(t.id)),

@@ -32,7 +32,12 @@ function getContextualSuggestions(routeKey: string): string[] {
       "Organize notes into folders",
     ];
   }
-  if (routeKey.includes("tab=Reminders")) {
+  if (
+    routeKey.includes("tab=Reminders") ||
+    routeKey.includes("view=reminders") ||
+    routeKey.includes("view=today") ||
+    routeKey.includes("view=overdue")
+  ) {
     return [
       "Show my upcoming reminders",
       "Set a reminder for tomorrow at 9am",
@@ -59,7 +64,7 @@ function getContextualSuggestions(routeKey: string): string[] {
   if (routeKey.startsWith("/settings")) {
     return [
       "Review my workspace summary",
-      "Open Task lists",
+      "Open TaskFlow",
       "Show my upcoming reminders",
       "Search across Panga",
     ];

@@ -152,7 +152,7 @@ export default function HomeTrackRecordTab() {
   async function handleOpenWorkspaceList(workspaceId: string, listId?: string, taskId?: string) {
     await openReference({
       workspaceId,
-      targetTab: "Task lists",
+      targetTab: "TaskFlow",
       listId: listId || null,
       taskId: taskId || null,
     });
@@ -343,7 +343,7 @@ export default function HomeTrackRecordTab() {
               <button
                 type="button"
                 className="insights-stat-card insights-stat-button clickable"
-                aria-label={`Completion rate ${report.summary.completionRate}%. Jump to Task lists or Workspaces breakdown`}
+                aria-label={`Completion rate ${report.summary.completionRate}%. Jump to TaskFlow or Workspaces breakdown`}
                 onClick={() =>
                   scrollSectionIntoView(listChecksSectionRef.current ?? workspaceSectionRef.current)
                 }
@@ -377,7 +377,7 @@ export default function HomeTrackRecordTab() {
                   if (report.openOverdueTasks.length > 0) {
                     scrollSectionIntoView(overdueSectionRef.current);
                   } else {
-                    void openReference({ targetTab: "Reminders", view: "overdue" });
+                    void openReference({ targetTab: "TaskFlow", itemType: "reminder", view: "overdue" });
                   }
                 }}
               >

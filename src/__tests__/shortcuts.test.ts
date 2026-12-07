@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { HOME_TABS, homeTabRoute, matchShortcut, SHORTCUT_ENTRIES } from "../shortcuts";
+import { HOME_TABS, homeTabRoute, matchShortcut, normalizeHomeTabId, SHORTCUT_ENTRIES } from "../shortcuts";
 
 function ev(overrides: Partial<Parameters<typeof matchShortcut>[0]>) {
   return {
@@ -25,13 +25,34 @@ describe("shortcuts registry", () => {
       KeyC: "ç",
     };
 
+    expect(HOME_TABS.map((t) => t.id)).toEqual([
+      "TaskFlow",
+      "Notes",
+      "Lists",
+      "Links",
+      "Clipboard",
+      "Media",
+      "Daily insights",
+      "Track record",
+    ]);
+
     for (const tab of HOME_TABS) {
       const m = matchShortcut(ev({ altKey: true, code: tab.code, key: macAltChars[tab.code] }));
       expect(m).toEqual({ type: "tab", tabId: tab.id });
     }
+    expect(matchShortcut(ev({ altKey: true, code: "KeyR", key: "®" }))).toEqual({
+      type: "tab",
+      tabId: "TaskFlow",
+      route: "/home?tab=TaskFlow&view=reminders",
+    });
+    expect(homeTabRoute("TaskFlow")).toBe("/home");
     expect(homeTabRoute("Task lists")).toBe("/home");
+    expect(homeTabRoute("Reminders")).toBe("/home?tab=TaskFlow&view=reminders");
     expect(homeTabRoute("Lists")).toBe("/home?tab=Lists");
+    expect(homeTabRoute("Links")).toBe("/home?tab=Links");
     expect(homeTabRoute("Notes")).toBe("/home?tab=Notes");
+    expect(normalizeHomeTabId("Task lists")).toBe("TaskFlow");
+    expect(normalizeHomeTabId("Reminders")).toBe("TaskFlow");
   });
 
   it("matches Ctrl/Cmd+K and Alt+S for search", () => {

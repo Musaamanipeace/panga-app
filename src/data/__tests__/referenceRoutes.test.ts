@@ -29,10 +29,10 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
 
   it("builds canonical routes for Reminders view presets, tasks, notes, links, lists, and media", () => {
     expect(buildHomeReferenceRoute({ targetTab: "Reminders", view: "today" })).toBe(
-      "/home?tab=Reminders&view=today"
+      "/home?tab=TaskFlow&view=today"
     );
     expect(buildHomeReferenceRoute({ targetTab: "Reminders", view: "overdue" })).toBe(
-      "/home?tab=Reminders&view=overdue"
+      "/home?tab=TaskFlow&view=overdue"
     );
     expect(
       buildHomeReferenceRoute({
@@ -40,7 +40,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
         listId: "l1",
         taskId: "t1",
       })
-    ).toBe("/home?tab=Task+lists&list=l1&task=t1");
+    ).toBe("/home?tab=TaskFlow&list=l1&task=t1");
     expect(
       buildHomeReferenceRoute({
         itemType: "note",
@@ -121,7 +121,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     const overdueHint = resolveReferenceTargetFromIndex(index, {
       text: "Handle your Overdue reminders right away",
     });
-    expect(overdueHint.targetTab).toBe("Reminders");
+    expect(overdueHint.targetTab).toBe("TaskFlow");
     expect(overdueHint.view).toBe("overdue");
 
     // 5. Explicit reminder entity keeps reminderId + overdue view.
@@ -129,7 +129,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
       itemType: "reminder",
       itemId: overdueRem.id,
     });
-    expect(explicitRem.targetTab).toBe("Reminders");
+    expect(explicitRem.targetTab).toBe("TaskFlow");
     expect(explicitRem.view).toBe("overdue");
     expect(explicitRem.reminderId).toBe(overdueRem.id);
 
@@ -177,7 +177,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     expect(refs[1].target.taskId).toBe(sharedTaskA.id);
     expect(refs[1].target.workspaceId).toBe(wsA.id);
     expect(refs[2].target.linkId).toBe(uniqueLink.id);
-    expect(refs[3].target).toEqual({ targetTab: "Reminders", view: "overdue" });
+    expect(refs[3].target).toEqual({ targetTab: "TaskFlow", view: "overdue" });
   });
 
   it("navigateToReference switches workspace before navigating and handles open_workspaces & open_thoughts events", async () => {
@@ -191,7 +191,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     await navigateToReference(
       {
         workspaceId: ws.id,
-        targetTab: "Task lists",
+        targetTab: "TaskFlow",
         listId: "l1",
         taskId: "t1",
       },
@@ -200,7 +200,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     );
     expect(getActiveWorkspaceId()).toBe(ws.id);
     expect(before).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith("/home?tab=Task+lists&list=l1&task=t1");
+    expect(navigate).toHaveBeenCalledWith("/home?tab=TaskFlow&list=l1&task=t1");
 
     const openWsSpy = vi.fn();
     window.addEventListener("panga-open-workspaces", openWsSpy);

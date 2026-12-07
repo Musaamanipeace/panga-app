@@ -203,13 +203,15 @@ function GoToContent({
       }),
       ...HOME_TABS.map((tab) => {
         const route = homeTabRoute(tab.id);
+        const extraKeywords =
+          tab.id === "TaskFlow" ? "tasks calendar reminders priority task lists" : "";
         return {
           key: `tab-${tab.id}`,
           kind: "Tab" as const,
           title: tab.id,
-          sub: `Tab · ${tab.shortcut}`,
+          sub: "Tab",
           active: activeRoute === route,
-          searchText: `${tab.id} tab ${tab.shortcut}`.toLowerCase(),
+          searchText: `${tab.id} tab ${extraKeywords}`.toLowerCase(),
           onSelect: () => onNavigate(route),
         };
       }),
@@ -507,7 +509,6 @@ function GoToContent({
                             onClick={() => onNavigate(route)}
                           >
                             <span className="pg-orb-sheet-row-title">{tab.id}</span>
-                            <span className="pg-orb-sheet-row-sub">{tab.shortcut}</span>
                           </button>
                         </li>
                       );

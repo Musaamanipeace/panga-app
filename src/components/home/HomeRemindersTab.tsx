@@ -240,14 +240,38 @@ function parseReminderView(raw?: string | null): ReminderView | null {
   return null;
 }
 
+export interface EmbeddedRemindersMeta {
+  pageTitle: string;
+  pageSubtitle?: string;
+  foldersCount: number;
+  importingIcs: boolean;
+  inFolderFilter: boolean;
+}
+
 export default function HomeRemindersTab({
   initialFolderId,
   initialReminderId,
   initialView,
+  embedded = false,
+  externalSearchQuery,
+  openAddNonce = 0,
+  openFoldersNonce = 0,
+  importIcsNonce = 0,
+  clearFolderNonce = 0,
+  onEmbeddedMetaChange,
+  onRemindersChanged,
 }: {
   initialFolderId?: string | null;
   initialReminderId?: string | null;
   initialView?: string | null;
+  embedded?: boolean;
+  externalSearchQuery?: string;
+  openAddNonce?: number;
+  openFoldersNonce?: number;
+  importIcsNonce?: number;
+  clearFolderNonce?: number;
+  onEmbeddedMetaChange?: (meta: EmbeddedRemindersMeta) => void;
+  onRemindersChanged?: () => void;
 }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -263,6 +287,7 @@ export default function HomeRemindersTab({
   const [foldersPanelOpen, setFoldersPanelOpen] = useState(false);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const effectiveSearchQuery = embedded ? (externalSearchQuery ?? "") : searchQuery;
 
   // Add / Edit BottomPanel state
   const [formOpen, setFormOpen] = useState(false);
@@ -409,7 +434,7 @@ export default function HomeRemindersTab({
     };
   }, [openReminders, resolvedFolderArg]);
 
-  const q = searchQuery.trim().toLowerCase();
+  const q = effectiveSearchQuery.trim().toLowerCase();
   const visibleItems = useMemo(() => {
     const base = filterRemindersForView(openReminders, view, resolvedFolderArg, Date.now());
     if (!q) return base;
@@ -648,6 +673,7 @@ export default function HomeRemindersTab({
       });
       resetForm(false);
       await reload();
+      onRemindersChanged?.();
       showToast("Reminder added", "success");
       window.setTimeout(() => focusComposerSync(inputRef.current, { label: "Reminder" }), 10);
       return;
@@ -696,6 +722,7 @@ export default function HomeRemindersTab({
       resetForm(true);
       setFormOpen(false);
       await reload();
+      onRemindersChanged?.();
       return;
     }
 
@@ -716,6 +743,7 @@ export default function HomeRemindersTab({
     });
     resetForm(false);
     await reload();
+    onRemindersChanged?.();
     showToast("Reminder added", "success");
     window.setTimeout(() => focusComposerSync(inputRef.current, { label: "Reminder" }), 10);
   }
@@ -747,6 +775,7 @@ export default function HomeRemindersTab({
       setFormOpen(false);
     }
     await reload();
+    onRemindersChanged?.();
   }
 
   async function handleDelete(r: Reminder) {
@@ -767,12 +796,14 @@ export default function HomeRemindersTab({
       setFormOpen(false);
     }
     await reload();
+    onRemindersChanged?.();
   }
 
   async function handleMoveToFolder(r: Reminder, nextFolderId: string | null) {
     await updateReminder(r.id, { folderId: nextFolderId });
     setMoveTarget(null);
     await reload();
+    onRemindersChanged?.();
     showToast("Reminder moved", "success");
   }
 
@@ -784,6 +815,7 @@ export default function HomeRemindersTab({
         folderFilter !== "__all__" && folderFilter !== "__unfiled__" ? folderFilter : null;
       const result = await importCalendarFiles(files, { folderId: targetFolder });
       await reload();
+      onRemindersChanged?.();
       const parts: string[] = [];
       if (result.imported > 0) parts.push(`${result.imported} imported`);
       if (result.updated > 0) parts.push(`${result.updated} updated`);
@@ -910,20 +942,68 @@ export default function HomeRemindersTab({
     );
   }
 
+  const activeTabMeta = VIEW_TABS.find((t) => t.id === view) ?? VIEW_TABS[0];
+  const pageTitle = selectedFolderObj
+    ? selectedFolderObj.title
+    : folderFilter === "__unfiled__"
+    ? "Unfiled reminders"
+    : embedded
+    ? "Reminders"
+    : activeTabMeta.label;
+  const pageSubtitle = selectedFolderObj ? activeTabMeta.label : undefined;
+
+  const lastAddNonce = useRef(0);
+  useEffect(() => {
+    if (openAddNonce && openAddNonce !== lastAddNonce.current) {
+      lastAddNonce.current = openAddNonce;
+      openAddPanel();
+    }
+  });
+
+  const lastFoldersNonce = useRef(0);
+  useEffect(() => {
+    if (openFoldersNonce && openFoldersNonce !== lastFoldersNonce.current) {
+      lastFoldersNonce.current = openFoldersNonce;
+      setFoldersPanelOpen(true);
+    }
+  }, [openFoldersNonce]);
+
+  const lastImportIcsNonce = useRef(0);
+  useEffect(() => {
+    if (importIcsNonce && importIcsNonce !== lastImportIcsNonce.current) {
+      lastImportIcsNonce.current = importIcsNonce;
+      icsInputRef.current?.click();
+    }
+  }, [importIcsNonce]);
+
+  const lastClearFolderNonce = useRef(0);
+  useEffect(() => {
+    if (clearFolderNonce && clearFolderNonce !== lastClearFolderNonce.current) {
+      lastClearFolderNonce.current = clearFolderNonce;
+      setFolderFilter("__all__");
+      setSelFolderId(null);
+    }
+  }, [clearFolderNonce]);
+
+  const inFolderFilter = folderFilter !== "__all__";
+  const foldersCount = folders.length;
+  useEffect(() => {
+    if (!embedded || !onEmbeddedMetaChange) return;
+    onEmbeddedMetaChange({
+      pageTitle,
+      pageSubtitle,
+      foldersCount,
+      importingIcs,
+      inFolderFilter,
+    });
+  }, [embedded, foldersCount, importingIcs, inFolderFilter, onEmbeddedMetaChange, pageSubtitle, pageTitle]);
+
   if (error) return <ErrorNote error={error} onRetry={reload} />;
   if (loading) return <Loading label="Loading reminders..." />;
 
   const expanded = showMore || editingId !== null;
   const overdueItems = view === "all" ? visibleItems.filter((r) => viewOf(r, nowMs) === "overdue") : [];
   const todayItems = view === "all" ? visibleItems.filter((r) => viewOf(r, nowMs) === "today") : [];
-
-  const activeTabMeta = VIEW_TABS.find((t) => t.id === view) ?? VIEW_TABS[0];
-  const pageTitle = selectedFolderObj
-    ? selectedFolderObj.title
-    : folderFilter === "__unfiled__"
-    ? "Unfiled reminders"
-    : activeTabMeta.label;
-  const pageSubtitle = selectedFolderObj ? activeTabMeta.label : undefined;
 
   const pageActions: SkeletonMenuItem[] = [
     {
@@ -952,6 +1032,68 @@ export default function HomeRemindersTab({
     }
   };
 
+  const reminderListBody = (
+    <div aria-live="polite">
+      {visibleItems.length === 0 ? (
+        <p className="empty-state">{q ? "No matching reminders." : emptyStateText(view)}</p>
+      ) : view === "today" ? (
+        <div className="sk-cards-stack">
+          {visibleItems.map((r) => renderReminderCard(r, "today"))}
+        </div>
+      ) : view === "overdue" ? (
+        <div className="sk-cards-stack">
+          {visibleItems.map((r) => renderReminderCard(r, "overdue"))}
+        </div>
+      ) : view === "upcoming" ? (
+        <div className="sk-cards-stack">
+          {upcomingGroups.map((g) => (
+            <div key={g.dayKey} className="sk-cards-stack">
+              <div className="sk-group-header">
+                <span>{g.heading}</span>
+                <span>{g.items.length}</span>
+              </div>
+              {g.items.map((r) => renderReminderCard(r, "upcoming"))}
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="sk-cards-stack">
+          {overdueItems.length > 0 && (
+            <div className="sk-cards-stack">
+              <div className="sk-group-header">
+                <span className="sk-meta-overdue">Overdue</span>
+                <span>{overdueItems.length}</span>
+              </div>
+              {overdueItems.map((r) => renderReminderCard(r, "overdue"))}
+            </div>
+          )}
+          {todayItems.length > 0 && (
+            <div className="sk-cards-stack">
+              <div className="sk-group-header">
+                <span>Today</span>
+                <span>{todayItems.length}</span>
+              </div>
+              {todayItems.map((r) => renderReminderCard(r, "today"))}
+            </div>
+          )}
+          {upcomingGroups.length > 0 && (
+            <div className="sk-cards-stack">
+              {upcomingGroups.map((g) => (
+                <div key={g.dayKey} className="sk-cards-stack">
+                  <div className="sk-group-header">
+                    <span>{g.heading}</span>
+                    <span>{g.items.length}</span>
+                  </div>
+                  {g.items.map((r) => renderReminderCard(r, "upcoming"))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
     <>
       <input
@@ -967,105 +1109,73 @@ export default function HomeRemindersTab({
         }}
       />
 
-      <SectionShell
-        sectionName="Reminders"
-        onWorkspaceChanged={reload}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder="Filter reminders…"
-        pageTitle={pageTitle}
-        pageSubtitle={pageSubtitle}
-        onPageBack={
-          folderFilter !== "__all__"
-            ? () => {
-                setFolderFilter("__all__");
-                setSelFolderId(null);
-              }
-            : undefined
-        }
-        pageActions={pageActions}
-        pencilAriaLabel="Reminders actions"
-        hasAddFab
-        hasBottomBar
-      >
-        <div aria-live="polite">
-          {visibleItems.length === 0 ? (
-            <p className="empty-state">{q ? "No matching reminders." : emptyStateText(view)}</p>
-          ) : view === "today" ? (
-            <div className="sk-cards-stack">
-              {visibleItems.map((r) => renderReminderCard(r, "today"))}
-            </div>
-          ) : view === "overdue" ? (
-            <div className="sk-cards-stack">
-              {visibleItems.map((r) => renderReminderCard(r, "overdue"))}
-            </div>
-          ) : view === "upcoming" ? (
-            <div className="sk-cards-stack">
-              {upcomingGroups.map((g) => (
-                <div key={g.dayKey} className="sk-cards-stack">
-                  <div className="sk-group-header">
-                    <span>{g.heading}</span>
-                    <span>{g.items.length}</span>
-                  </div>
-                  {g.items.map((r) => renderReminderCard(r, "upcoming"))}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="sk-cards-stack">
-              {overdueItems.length > 0 && (
-                <div className="sk-cards-stack">
-                  <div className="sk-group-header">
-                    <span className="sk-meta-overdue">Overdue</span>
-                    <span>{overdueItems.length}</span>
-                  </div>
-                  {overdueItems.map((r) => renderReminderCard(r, "overdue"))}
-                </div>
-              )}
-              {todayItems.length > 0 && (
-                <div className="sk-cards-stack">
-                  <div className="sk-group-header">
-                    <span>Today</span>
-                    <span>{todayItems.length}</span>
-                  </div>
-                  {todayItems.map((r) => renderReminderCard(r, "today"))}
-                </div>
-              )}
-              {upcomingGroups.length > 0 && (
-                <div className="sk-cards-stack">
-                  {upcomingGroups.map((g) => (
-                    <div key={g.dayKey} className="sk-cards-stack">
-                      <div className="sk-group-header">
-                        <span>{g.heading}</span>
-                        <span>{g.items.length}</span>
-                      </div>
-                      {g.items.map((r) => renderReminderCard(r, "upcoming"))}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+      {embedded ? (
+        <div className="sk-cards-stack">
+          <div className="rem-view-tabs" role="tablist" aria-label="Reminder views">
+            {VIEW_TABS.map((t) => {
+              const active = view === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  className={`rem-view-tab clickable${t.id === "overdue" ? " rem-view-tab-overdue" : ""}${active ? " rem-view-tab-active" : ""}`}
+                  onClick={() => setView(t.id)}
+                >
+                  <span>{t.label}</span>{" "}
+                  <span className="rem-view-count">({counts[t.id]})</span>
+                </button>
+              );
+            })}
+          </div>
+          {reminderListBody}
         </div>
-      </SectionShell>
+      ) : (
+        <>
+          <SectionShell
+            sectionName="Reminders"
+            onWorkspaceChanged={reload}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            searchPlaceholder="Filter reminders…"
+            pageTitle={pageTitle}
+            pageSubtitle={pageSubtitle}
+            onPageBack={
+              folderFilter !== "__all__"
+                ? () => {
+                    setFolderFilter("__all__");
+                    setSelFolderId(null);
+                  }
+                : undefined
+            }
+            pageActions={pageActions}
+            pencilAriaLabel="Reminders actions"
+            hasAddFab
+            hasBottomBar
+          >
+            {reminderListBody}
+          </SectionShell>
 
-      <AddFab
-        ariaLabel="Add a reminder"
-        hasBottomBar
-        onClick={openAddPanel}
-      />
+          <AddFab
+            ariaLabel="Add a reminder"
+            hasBottomBar
+            onClick={openAddPanel}
+          />
 
-      <BottomNavBar
-        ariaLabel="Reminder views"
-        items={VIEW_TABS.map((t) => ({
-          id: t.id,
-          label: `${t.label} (${counts[t.id]})`,
-          className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
-          icon: navIconFor(t.id),
-          active: view === t.id,
-          onClick: () => setView(t.id),
-        }))}
-      />
+          <BottomNavBar
+            ariaLabel="Reminder views"
+            items={VIEW_TABS.map((t) => ({
+              id: t.id,
+              label: `${t.label} (${counts[t.id]})`,
+              className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
+              icon: navIconFor(t.id),
+              active: view === t.id,
+              onClick: () => setView(t.id),
+            }))}
+          />
+        </>
+      )}
 
       {/* Add / Edit Reminder Bottom Panel */}
       <BottomPanel

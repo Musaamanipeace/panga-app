@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
-import { HOME_TABS } from "../../shortcuts";
+import { normalizeHomeTabId } from "../../shortcuts";
 import type { OrbSide } from "./orbPrefs";
 import {
   getEffectiveOverlayState,
@@ -31,10 +31,16 @@ interface ContextActionItem {
   run: () => void;
 }
 
-function resolveHomeTab(pathname: string, search: string): string | null {
-  if (pathname !== "/home") return null;
-  const tabParam = new URLSearchParams(search).get("tab");
-  return HOME_TABS.some((t) => t.id === tabParam) ? tabParam : "Task lists";
+function resolveHomeTab(pathname: string, search: string): { tab: string | null; view: string | null } {
+  if (pathname !== "/home") return { tab: null, view: null };
+  const params = new URLSearchParams(search);
+  const tabParam = params.get("tab");
+  const viewParam = params.get("view");
+  const isLegacyRem = tabParam?.trim().toLowerCase() === "reminders";
+  return {
+    tab: normalizeHomeTabId(tabParam) ?? "TaskFlow",
+    view: isLegacyRem && !viewParam ? "reminders" : viewParam,
+  };
 }
 
 function RouterLocationReader({
@@ -168,7 +174,14 @@ export default function OrbContextSheet({
   const isThoughtTrain = activeOverlays.thoughtTrain || overlays.thoughtTrain;
   const isAssistantChat = activeOverlays.assistantChat || overlays.assistantChat;
   const isGlobalSearch = activeOverlays.globalSearch || overlays.globalSearch;
-  const currentTab = resolveHomeTab(routeLoc.pathname, routeLoc.search);
+  const homeCtx = resolveHomeTab(routeLoc.pathname, routeLoc.search);
+  const currentTab = homeCtx.tab;
+  const isRemindersContext =
+    currentTab === "TaskFlow" &&
+    (homeCtx.view === "reminders" ||
+      homeCtx.view === "today" ||
+      homeCtx.view === "overdue" ||
+      homeCtx.view === "upcoming");
 
   let screenLabel = "This screen";
   let actions: ContextActionItem[] = [];
@@ -553,14 +566,20 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("notes", "delete_note"),
       },
     ];
-  } else if (currentTab === "Task lists") {
-    screenLabel = "Tasks actions";
+  } else if (currentTab === "TaskFlow" && !isRemindersContext) {
+    screenLabel = "TaskFlow actions";
     actions = [
       {
         id: "add_task",
         label: "Add task",
         sublabel: "Focus the new task input",
         run: () => dispatchDomainAction("tasks", "add_task"),
+      },
+      {
+        id: "add_reminder",
+        label: "Add reminder",
+        sublabel: "Open Reminders and add a reminder",
+        run: () => dispatchDomainAction("reminders", "add_reminder"),
       },
       {
         id: "new_list",
@@ -615,7 +634,7 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("lists", "back_to_lists"),
       },
     ];
-  } else if (currentTab === "Reminders") {
+  } else if (currentTab === "TaskFlow" && isRemindersContext) {
     screenLabel = "Reminders actions";
     actions = [
       {

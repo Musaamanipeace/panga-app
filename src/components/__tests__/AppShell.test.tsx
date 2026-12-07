@@ -93,7 +93,8 @@ describe("AppShell header, menus and shortcuts", () => {
   it("renders slim header with Menu (moving Shortcuts into Menu) and hides old Search/Exit/Settings/Guest/Local only chrome", async () => {
     await mount("/home");
     const header = host.querySelector("header.app-header")!;
-    expect(header.textContent).toContain("TaskFlow");
+    expect(header.textContent).toContain("Panga");
+    expect(header.textContent).not.toContain("TaskFlow");
     expect(header.textContent).not.toContain("Search");
     expect(header.textContent).toContain("Paste");
     expect(header.textContent).toContain("Thoughts");
@@ -110,7 +111,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(header.textContent).not.toContain("Local only");
   });
 
-  it("opens Tabs dropdown to Home + all 9 tab routes, navigates on selection, and keeps Thoughts & Orb", async () => {
+  it("opens Tabs dropdown to Home + all 8 tab routes without keyboard shortcut labels, navigates on selection, and keeps Thoughts & Orb", async () => {
     await mount("/settings");
 
     // Thoughts header button & floating Orb are present (replaces standalone .assistant-fab).
@@ -124,16 +125,17 @@ describe("AppShell header, menus and shortcuts", () => {
     const items = [...tabsMenu!.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
     expect(items.map((a) => a.querySelector("span")?.textContent)).toEqual([
       "Home",
-      "Task lists",
+      "TaskFlow",
+      "Notes",
       "Lists",
       "Links",
-      "Notes",
-      "Reminders",
       "Clipboard",
       "Media",
       "Daily insights",
       "Track record",
     ]);
+    expect(tabsMenu!.querySelectorAll(".header-tab-kbd")).toHaveLength(0);
+    expect(tabsMenu!.textContent).not.toContain("Alt+");
 
     const mediaLink = items.find((a) => a.textContent?.includes("Media"));
     await click(mediaLink);

@@ -191,7 +191,7 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(tiles[4].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
 
     await click(tiles[3].querySelector(".shortcuts-tile-link"));
-    expect(currentRoute).toBe(`/home?tab=Task%20lists&list=${encodeURIComponent(list.id)}`);
+    expect(currentRoute).toBe(`/home?tab=TaskFlow&list=${encodeURIComponent(list.id)}`);
 
     await click(tiles[4].querySelector(".shortcuts-tile-link"));
     expect(currentRoute).toBe(`/home?tab=Notes&folder=${encodeURIComponent(folder.id)}`);

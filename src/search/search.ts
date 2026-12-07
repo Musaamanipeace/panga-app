@@ -99,7 +99,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: "Task list folder",
           workspaceId: wsId,
           workspaceName: label,
-          route: `/home?tab=Task lists&folder=${f.id}`,
+          route: `/home?tab=TaskFlow&folder=${f.id}`,
         });
       }
     }
@@ -117,8 +117,8 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           workspaceId: wsId,
           workspaceName: label,
           route: archived
-            ? `/home?tab=Task lists&list=${tl.id}&view=archived`
-            : `/home?tab=Task lists&list=${tl.id}`,
+            ? `/home?tab=TaskFlow&list=${tl.id}&view=archived`
+            : `/home?tab=TaskFlow&list=${tl.id}`,
         });
       }
     }
@@ -171,8 +171,8 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           workspaceId: wsId,
           workspaceName: label,
           route: t.listId
-            ? `/home?tab=Task lists&list=${t.listId}&task=${t.id}`
-            : `/home?tab=Task lists&task=${t.id}`,
+            ? `/home?tab=TaskFlow&list=${t.listId}&task=${t.id}`
+            : `/home?tab=TaskFlow&task=${t.id}`,
         });
       }
     }
@@ -259,7 +259,9 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceId: activeWsId,
         workspaceName: "Account · Reminders",
         skipWorkspaceSwitch: true,
-        route: r.folderId ? `/home?tab=Reminders&folder=${r.folderId}` : "/home?tab=Reminders",
+        route: r.folderId
+          ? `/home?tab=TaskFlow&view=reminders&folder=${r.folderId}`
+          : "/home?tab=TaskFlow&view=reminders",
       });
     }
   }

@@ -292,7 +292,7 @@ export default function HomeDailyInsightsTab() {
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
             aria-label={`Open tasks: ${openTasksCount}. Open all tasks across workspaces in Main (Global)`}
-            onClick={() => void openInGlobalWorkspace("/home?tab=Task+lists&view=all")}
+            onClick={() => void openInGlobalWorkspace("/home?tab=TaskFlow&view=all")}
           >
             <span className="insights-stat-label">Open tasks</span>
             <span className="insights-stat-foot">
@@ -352,7 +352,7 @@ export default function HomeDailyInsightsTab() {
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
             aria-label={`Reminders today: ${dueTodayCount}. Go to Today reminders in Main (Global)`}
-            onClick={() => void openInGlobalWorkspace("/home?tab=Reminders&view=today")}
+            onClick={() => void openInGlobalWorkspace("/home?tab=TaskFlow&view=today")}
           >
             <span className="insights-stat-label">Reminders today</span>
             <span className="insights-stat-foot">
@@ -364,7 +364,7 @@ export default function HomeDailyInsightsTab() {
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
             aria-label={`Overdue reminders: ${overdueCount}. Go to Overdue reminders in Main (Global)`}
-            onClick={() => void openInGlobalWorkspace("/home?tab=Reminders&view=overdue")}
+            onClick={() => void openInGlobalWorkspace("/home?tab=TaskFlow&view=overdue")}
           >
             <span className="insights-stat-label">Overdue reminders</span>
             <span className="insights-stat-foot">

@@ -33,7 +33,7 @@ async function mountTasks(initialListId?: string | null, initialView?: string | 
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      <MemoryRouter initialEntries={["/home?tab=Task%20lists"]}>
+      <MemoryRouter initialEntries={["/home?tab=TaskFlow"]}>
         <TaskListsHome initialListId={initialListId} initialView={initialView} />
         <ConfirmDialogHost />
         <ToastContainer />
@@ -132,8 +132,12 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(host.querySelectorAll(".sk-card")).toHaveLength(0);
 
     await click(host.querySelector("button.sk-back-btn"));
-    await click(host.querySelector('button[aria-label="Tasks actions"]'));
-    await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Archived"));
+    await click(host.querySelector('button[aria-label="TaskFlow actions"]'));
+    await click(
+      [...document.body.querySelectorAll('[role="menu"] button')].find((b) =>
+        b.textContent?.trim().startsWith("Archived")
+      )
+    );
 
     expect(host.querySelector(".sk-page-title")?.textContent).toBe("Archived");
     expect(host.textContent).toContain("Deploy hotfix");
@@ -233,7 +237,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     const openSearchSpy = vi.fn();
     window.addEventListener("panga-open-search", openSearchSpy);
     try {
-      await click(host.querySelector('button[aria-label="Search Tasks"]'));
+      await click(host.querySelector('button[aria-label="Search TaskFlow"]'));
       const searchInput = host.querySelector<HTMLInputElement>("input.sk-inline-search-input")!;
       expect(searchInput).not.toBeNull();
       await type(searchInput, "apples");
@@ -307,5 +311,31 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     const restoredAll = await listAllTasks({ includeArchived: true });
     expect(restoredAll.find((t) => t.title === "AI prioritized")?.priority).toBe("low");
     expect(restoredAll.find((t) => t.id === activeTask.id)?.archivedAt).toBeTypeOf("number");
+  });
+
+  it("renders TaskFlow BottomNavBar with 4 tabs (Tasks, Calendar, Reminders, Priority), omits Settings, and switches to embedded Reminders in-place", async () => {
+    await createReminder({
+      message: "Check fused reminders tab",
+      triggerAt: Date.now() + 60_000,
+      timed: false,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+    await mountTasks();
+
+    const bottomTabs = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].map((b) =>
+      b.textContent?.trim()
+    );
+    expect(bottomTabs).toEqual(["Tasks", "Calendar", "Reminders", "Priority"]);
+    expect(bottomTabs).not.toContain("Settings");
+
+    const remindersTabBtn = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].find(
+      (b) => b.textContent?.trim() === "Reminders"
+    );
+    await click(remindersTabBtn);
+
+    expect(remindersTabBtn?.getAttribute("aria-selected")).toBe("true");
+    expect(host.querySelector('[role="tablist"][aria-label="Reminder views"]')).not.toBeNull();
+    expect(host.textContent).toContain("Check fused reminders tab");
   });
 });

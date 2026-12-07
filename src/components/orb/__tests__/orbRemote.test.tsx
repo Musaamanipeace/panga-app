@@ -421,16 +421,23 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     });
 
     const goDialog = document.body.querySelector('[role="dialog"][aria-label="Go to section or workspace"]')!;
-    expect(goDialog.textContent).toContain("Task lists");
+    expect(goDialog.textContent).toContain("TaskFlow");
+    expect(goDialog.textContent).toContain("Links");
     expect(goDialog.textContent).toContain("Track record");
     expect(goDialog.textContent).toContain("Settings");
     expect(goDialog.textContent).toContain("Work Beta");
+    expect(goDialog.textContent).not.toContain("Alt+");
 
-    const remBtn = [...goDialog.querySelectorAll("button")].find((b) => b.textContent?.includes("Reminders"))!;
+    const goSearch = goDialog.querySelector<HTMLInputElement>('input[aria-label="Search Go to destinations"]')!;
     await act(async () => {
-      remBtn.click();
+      inputSetter.call(goSearch, "Reminders");
+      goSearch.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(currentRoute).toBe("/home?tab=Reminders");
+    const taskFlowResult = [...goDialog.querySelectorAll("button")].find((b) => b.textContent?.includes("TaskFlow"))!;
+    await act(async () => {
+      taskFlowResult.click();
+    });
+    expect(currentRoute).toBe("/home");
   });
 
   it("supports long-press push-to-talk, Forward/Back selection without mutating saved order, green Execute, and Settings vs Customize Orb separation", async () => {

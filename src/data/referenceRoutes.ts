@@ -3,7 +3,7 @@
 // cited count, takeaway, overdue task, audit bullet, or item name jumps cleanly
 // to the right workspace, tab, filter view, and exact item.
 
-import { HOME_TABS, homeTabRoute, type HomeTabId } from "../shortcuts";
+import { homeTabRoute, normalizeHomeTabId, type HomeTabId } from "../shortcuts";
 import {
   readWorkspaceTablesForSearch,
   type DailyInsightItemType,
@@ -113,35 +113,39 @@ function entityKey(type: string, id: string): string {
 }
 
 function normalizeTabId(raw?: string | null): HomeTabId | null {
-  if (!raw) return null;
-  const trimmed = raw.trim().toLowerCase();
-  const match = HOME_TABS.find((t) => t.id.toLowerCase() === trimmed);
-  return match ? match.id : null;
+  return normalizeHomeTabId(raw);
 }
 
 function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
   switch (type) {
     case "task":
     case "task_list":
-      return "Task lists";
+    case "reminder":
+    case "thought":
+      return "TaskFlow";
     case "list":
       return "Lists";
     case "note":
       return "Notes";
     case "link":
       return "Links";
-    case "reminder":
-      return "Reminders";
     case "media":
       return "Media";
-    case "thought":
-      return "Task lists";
     default:
-      return "Task lists";
+      return "TaskFlow";
   }
 }
 
 export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
+  const rawTabLower = target.targetTab?.trim().toLowerCase() ?? "";
+  const isReminderTarget =
+    target.itemType === "reminder" ||
+    Boolean(target.reminderId) ||
+    rawTabLower === "reminders" ||
+    target.view === "today" ||
+    target.view === "overdue" ||
+    target.view === "upcoming";
+
   const tabId =
     normalizeTabId(target.targetTab) ??
     inferTabFromType(target.itemType);
@@ -159,12 +163,19 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
       target.itemId
   );
 
-  if (tabId !== "Task lists" || hasDetailParams) {
+  if (tabId !== "TaskFlow" || hasDetailParams || isReminderTarget) {
     params.set("tab", tabId);
   }
 
-  if (target.view && tabId === "Reminders") {
-    params.set("view", target.view);
+  if (isReminderTarget && tabId === "TaskFlow") {
+    if (target.view === "today" || target.view === "overdue" || target.view === "upcoming") {
+      params.set("view", target.view);
+    } else if (target.view === "all") {
+      params.set("view", "reminders");
+      params.set("rview", "all");
+    } else {
+      params.set("view", "reminders");
+    }
   }
   if (target.folderId) params.set("folder", target.folderId);
   if (target.listId) params.set("list", target.listId);
@@ -242,7 +253,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       label: workspace.name,
       workspaceId: workspace.id,
       workspaceName: label,
-      targetTab: "Task lists",
+      targetTab: "TaskFlow",
       listId: firstListWithOpen,
     });
     if (label !== workspace.name) {
@@ -252,7 +263,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         label,
         workspaceId: workspace.id,
         workspaceName: label,
-        targetTab: "Task lists",
+        targetTab: "TaskFlow",
         listId: firstListWithOpen,
       });
     }
@@ -264,7 +275,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         label: tl.title,
         workspaceId: workspace.id,
         workspaceName: label,
-        targetTab: "Task lists",
+        targetTab: "TaskFlow",
         folderId: tl.folderId,
         listId: tl.id,
       });
@@ -277,7 +288,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         label: t.title,
         workspaceId: workspace.id,
         workspaceName: label,
-        targetTab: "Task lists",
+        targetTab: "TaskFlow",
         listId: t.listId,
       });
     }
@@ -362,7 +373,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         label: firstLine.slice(0, 80),
         workspaceId: workspace.id,
         workspaceName: label,
-        targetTab: "Task lists",
+        targetTab: "TaskFlow",
         secondaryText: th.text,
       });
     }
@@ -376,7 +387,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       label: r.message,
       workspaceId: r.workspaceId ?? null,
       workspaceName: ws?.label ?? "Reminders",
-      targetTab: "Reminders",
+      targetTab: "TaskFlow",
       folderId: r.folderId,
       view: viewOf(r, nowMs),
     });
@@ -446,7 +457,7 @@ export function resolveReferenceTargetFromIndex(
     return {
       workspaceId: hint.workspaceId ?? null,
       workspaceName: hint.workspaceName ?? null,
-      targetTab: normalizeTabId(hint.targetTab) ?? "Task lists",
+      targetTab: normalizeTabId(hint.targetTab) ?? "TaskFlow",
       view: hint.view ?? null,
       folderId: hint.folderId ?? null,
       listId: hint.listId ?? null,
@@ -532,12 +543,13 @@ export function resolveReferenceTargetFromIndex(
 
   if (!inferredTab && combinedLower) {
     if (combinedLower.includes("overdue reminder")) {
-      inferredTab = "Reminders";
+      inferredTab = "TaskFlow";
       inferredView = inferredView ?? "overdue";
     } else if (combinedLower.includes("reminder")) {
-      inferredTab = "Reminders";
+      inferredTab = "TaskFlow";
       if (combinedLower.includes("overdue")) inferredView = inferredView ?? "overdue";
       else if (combinedLower.includes("today")) inferredView = inferredView ?? "today";
+      else inferredView = inferredView ?? "today";
     } else if (combinedLower.includes("note")) {
       inferredTab = "Notes";
     } else if (combinedLower.includes("track record")) {
@@ -556,7 +568,7 @@ export function resolveReferenceTargetFromIndex(
   if (hint.itemId && !index.entities.some((e) => e.id === hint.itemId)) {
     return {
       workspaceId,
-      targetTab: inferredTab ?? "Task lists",
+      targetTab: inferredTab ?? "TaskFlow",
       view: inferredView,
       missingItemLabel: hint.text ?? "Referenced item",
     };
@@ -564,7 +576,7 @@ export function resolveReferenceTargetFromIndex(
 
   return {
     workspaceId,
-    targetTab: inferredTab ?? "Task lists",
+    targetTab: inferredTab ?? "TaskFlow",
     view: inferredView,
     folderId: hint.folderId ?? null,
     listId: hint.listId ?? null,
@@ -627,11 +639,12 @@ interface SpanMatch {
 }
 
 const TAB_PHRASES: Array<{ phrase: string; target: ReferenceRouteTarget }> = [
-  { phrase: "Overdue reminders", target: { targetTab: "Reminders", view: "overdue" } },
-  { phrase: "Reminders today", target: { targetTab: "Reminders", view: "today" } },
+  { phrase: "Overdue reminders", target: { targetTab: "TaskFlow", view: "overdue" } },
+  { phrase: "Reminders today", target: { targetTab: "TaskFlow", view: "today" } },
   { phrase: "Daily insights", target: { targetTab: "Daily insights" } },
   { phrase: "Track record", target: { targetTab: "Track record" } },
-  { phrase: "Task lists", target: { targetTab: "Task lists" } },
+  { phrase: "TaskFlow", target: { targetTab: "TaskFlow" } },
+  { phrase: "Task lists", target: { targetTab: "TaskFlow" } },
 ];
 
 /**
@@ -669,7 +682,7 @@ export function extractReferenceSegments(
           start: tm.index,
           end: tokenRe.lastIndex,
           label: explicitLabel || ws.label,
-          target: { workspaceId: ws.id, workspaceName: ws.label, targetTab: "Task lists", listId: ws.firstOpenListId },
+          target: { workspaceId: ws.id, workspaceName: ws.label, targetTab: "TaskFlow", listId: ws.firstOpenListId },
           weight: 1000 + tm[0].length,
         });
       }
@@ -812,8 +825,8 @@ export function extractExplicitHypertextSegments(
     } else if (rawType === "workspace") {
       const ws = index?.workspaces.find((w) => w.id === rawId);
       target = ws
-        ? { workspaceId: ws.id, workspaceName: ws.label, targetTab: "Task lists", listId: ws.firstOpenListId }
-        : { workspaceId: rawId, targetTab: "Task lists" };
+        ? { workspaceId: ws.id, workspaceName: ws.label, targetTab: "TaskFlow", listId: ws.firstOpenListId }
+        : { workspaceId: rawId, targetTab: "TaskFlow" };
     } else if (rawType === "thought") {
       target = { action: "open_thoughts", itemId: rawId, itemType: "thought" };
     } else {
