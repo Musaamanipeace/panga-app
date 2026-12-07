@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { resetGuestSession } from "../../auth/session";
 import { stopDailyInsightsScheduler } from "../../data/dailyInsights";
 import { ensureSeedData } from "../../data/db";
@@ -18,6 +18,12 @@ import PangaHome from "../../pages/PangaHome";
 const originalFetch = globalThis.fetch;
 let root: Root | null = null;
 let host: HTMLElement;
+let navTo: ((to: string) => void) | null = null;
+
+function NavBridge() {
+  navTo = useNavigate();
+  return null;
+}
 
 async function settle(ms = 80) {
   await act(async () => {
@@ -32,6 +38,7 @@ async function mountHome(initialUrl: string, withSwitcher = false) {
   await act(async () => {
     root!.render(
       <MemoryRouter initialEntries={[initialUrl]}>
+        <NavBridge />
         {withSwitcher && <WorkspaceSwitcher onChanged={() => {}} />}
         <Routes>
           <Route path="/home" element={<PangaHome />} />
@@ -114,26 +121,39 @@ describe("Daily insights and Track record tabs UI", () => {
     expect(host.textContent).toContain("Staging task done");
     expect(host.textContent).toContain("Deploy staging build");
 
-    // Switch to Track record tab via the section chip.
-    const trackChip = [...host.querySelectorAll(".chip")].find(
-      (b) => b.textContent?.trim() === "Track record"
-    ) as HTMLButtonElement | undefined;
-    expect(trackChip).toBeDefined();
+    // Navigate to Track record tab.
     await act(async () => {
-      trackChip!.click();
+      navTo!("/home?tab=Track%20record");
     });
 
     await vi.waitFor(
       () => {
-        expect(host.textContent).toContain("Check against Daily Insights");
+        expect(host.textContent).toContain("Daily Insights check");
         expect(host.textContent).toContain("Completed");
-        expect(host.textContent).toContain("Deploy staging build");
       },
       { timeout: 3000 }
     );
 
-    // Reopen the completed task directly from Track record and verify update.
-    const reopenBtn = [...host.querySelectorAll("button")].find(
+    // Switch to Completed tab via BottomNavBar and reopen the task via CardActionMenu.
+    const completedTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
+      b.textContent?.includes("Completed")
+    ) as HTMLButtonElement | undefined;
+    expect(completedTab).toBeDefined();
+    await act(async () => {
+      completedTab!.click();
+    });
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("Deploy staging build");
+    });
+
+    const completedCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
+      b.textContent?.includes("Deploy staging build")
+    ) as HTMLButtonElement | undefined;
+    expect(completedCardBtn).toBeDefined();
+    await act(async () => {
+      completedCardBtn!.click();
+    });
+    const reopenBtn = [...document.body.querySelectorAll('[role="menu"] button')].find(
       (b) => b.textContent?.trim() === "Reopen"
     ) as HTMLButtonElement | undefined;
     expect(reopenBtn).toBeDefined();
@@ -141,6 +161,13 @@ describe("Daily insights and Track record tabs UI", () => {
       reopenBtn!.click();
     });
 
+    // Switch back to Overview to see "Still open" status in Daily Insights check
+    const overviewTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
+      b.textContent?.includes("Overview")
+    ) as HTMLButtonElement;
+    await act(async () => {
+      overviewTab.click();
+    });
     await vi.waitFor(
       () => {
         expect(host.textContent).toContain("Still open");
@@ -283,11 +310,8 @@ describe("Daily insights and Track record tabs UI", () => {
     expect(host.textContent).toContain("Pay domain invoice");
 
     // Go back to Daily insights and tap "Reminders today" stat card -> pre-selects Today view
-    const insightsChip = [...host.querySelectorAll<HTMLButtonElement>(".pg-chips .chip")].find(
-      (b) => b.textContent?.trim() === "Daily insights"
-    )!;
     await act(async () => {
-      insightsChip.click();
+      navTo!("/home?tab=Daily%20insights");
     });
     await settle();
     const todayStatBtn = host.querySelector<HTMLButtonElement>(
@@ -304,41 +328,42 @@ describe("Daily insights and Track record tabs UI", () => {
     expect(todayTab?.getAttribute("aria-selected")).toBe("true");
     expect(host.textContent).toContain("Morning standup");
 
-    // Return to Daily insights and click inline reference link on Rotate staging certificates -> switches to WorkOps & expands parent task
-    const insightsChip2 = [...host.querySelectorAll<HTMLButtonElement>(".pg-chips .chip")].find(
-      (b) => b.textContent?.trim() === "Daily insights"
-    )!;
+    // Return to Daily insights and tap card for Rotate staging certificates -> switches to WorkOps & expands parent task
     await act(async () => {
-      insightsChip2.click();
+      navTo!("/home?tab=Daily%20insights");
     });
     await settle();
 
-    const inlineTaskLink = [...host.querySelectorAll<HTMLButtonElement>(".ref-inline-link")].find(
-      (b) => b.textContent?.trim() === "Rotate staging certificates"
+    const taskActionCardBtn = [...host.querySelectorAll<HTMLButtonElement>(".sk-card button.sk-card-body")].find(
+      (b) => b.textContent?.includes("Rotate staging certificates")
     );
-    expect(inlineTaskLink).toBeDefined();
+    expect(taskActionCardBtn).toBeDefined();
     await act(async () => {
-      inlineTaskLink!.click();
+      taskActionCardBtn!.click();
     });
-    await settle(100);
-    expect(host.textContent).toContain("Release Pipeline");
-    const highlightedTask = host.querySelector(".tl-task-row-highlight");
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("Release Pipeline");
+    });
+    const highlightedTask = host.querySelector(".sk-card-highlight");
     expect(highlightedTask).not.toBeNull();
     expect(highlightedTask!.textContent).toContain("Rotate staging certificates");
 
-    // Test Track record Overdue Open + AI check inline clickable links
+    // Test Track record Overdue Open + AI check inline clickable links (via pencil menu)
     await switchWorkspace(DEFAULT_WORKSPACE_ID);
-    const trackChip = [...host.querySelectorAll<HTMLButtonElement>(".pg-chips .chip")].find(
-      (b) => b.textContent?.trim() === "Track record"
-    )!;
     await act(async () => {
-      trackChip.click();
+      navTo!("/home?tab=Track%20record");
     });
     await settle();
 
-    const aiCheckBtn = [...host.querySelectorAll("button")].find(
+    const pencilBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Track record options"]')!;
+    expect(pencilBtn).not.toBeNull();
+    await act(async () => {
+      pencilBtn.click();
+    });
+    const aiCheckBtn = [...document.body.querySelectorAll('[role="menu"] button')].find(
       (b) => b.textContent?.trim() === "AI check"
-    )!;
+    ) as HTMLButtonElement;
+    expect(aiCheckBtn).toBeDefined();
     await act(async () => {
       aiCheckBtn.click();
     });
@@ -346,11 +371,11 @@ describe("Daily insights and Track record tabs UI", () => {
     const auditLink = host.querySelector<HTMLButtonElement>(".tr-audit-card .ref-inline-link");
     expect(auditLink).not.toBeNull();
 
-    // Direct deep link to Links item highlights target link row inside its folder
+    // Direct deep link to Links item highlights target link card inside its folder
     await act(async () => root?.unmount());
     host.remove();
     await mountHome(`/home?tab=Links&folder=${linkFolder.id}&link=${targetLink.id}`);
-    const highlightedLink = host.querySelector(".link-row-highlight");
+    const highlightedLink = host.querySelector(".sk-card-highlight");
     expect(highlightedLink).not.toBeNull();
     expect(highlightedLink!.textContent).toContain("Gateway Runbook");
   });

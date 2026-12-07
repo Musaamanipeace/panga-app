@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   deleteDailyInsight,
@@ -20,8 +20,8 @@ import {
 } from "../../data/globalWorkspace";
 import { getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
-import ReferenceText from "../ReferenceText";
 import { confirmDelete, showToast } from "../ui";
+import { SectionShell, SkeletonCard, type SkeletonMenuItem } from "../skeleton";
 
 function formatNext10Am(nextUpdateAt: number): string {
   const target = new Date(nextUpdateAt);
@@ -48,8 +48,8 @@ export default function HomeDailyInsightsTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
-  const activeWorkspaceId = getActiveWorkspaceId();
 
   const reload = useCallback(async () => {
     try {
@@ -185,6 +185,29 @@ export default function HomeDailyInsightsTab() {
       })
     : null;
 
+  const q = searchQuery.trim().toLowerCase();
+  const visibleTakeaways = useMemo(() => {
+    if (!latest) return [];
+    if (!q) return latest.keyTakeaways;
+    return latest.keyTakeaways.filter(
+      (i) =>
+        i.title.toLowerCase().includes(q) ||
+        (i.detail ?? "").toLowerCase().includes(q) ||
+        i.workspaceName.toLowerCase().includes(q)
+    );
+  }, [latest, q]);
+
+  const visibleActions = useMemo(() => {
+    if (!latest) return [];
+    if (!q) return latest.doRightNow;
+    return latest.doRightNow.filter(
+      (a) =>
+        a.action.toLowerCase().includes(q) ||
+        (a.reason ?? "").toLowerCase().includes(q) ||
+        a.workspaceName.toLowerCase().includes(q)
+    );
+  }, [latest, q]);
+
   const totals = snapshot?.totals;
   const workspacesCount = totals?.workspaces ?? latest?.stats.workspacesAnalyzed ?? 0;
   const openTasksCount = totals?.openTasks ?? latest?.stats.openTasks ?? 0;
@@ -195,29 +218,43 @@ export default function HomeDailyInsightsTab() {
   const dueTodayCount = totals?.dueTodayReminders ?? latest?.stats.dueTodayReminders ?? 0;
   const overdueCount = totals?.overdueReminders ?? latest?.stats.overdueReminders ?? 0;
 
-  return (
-    <div className="insights-tab">
-      <div className="tl-pane-head">
-        <div className="insights-title-block">
-          <h2>Daily insights</h2>
-          <p className="insights-subtitle">
-            {latest
-              ? `Updated ${new Date(latest.generatedAt).toLocaleString()} · Next 10 AM update: ${formatNext10Am(nextWindow.nextUpdateAt)}`
-              : `Auto-updates daily at 10:00 AM across all workspaces · Next: ${formatNext10Am(nextWindow.nextUpdateAt)}`}
-          </p>
-        </div>
-        <div className="tl-head-actions">
-          <button
-            type="button"
-            className="btn-primary btn-small clickable"
-            onClick={() => void handleRefresh()}
-            disabled={refreshing}
-          >
-            {refreshing ? "Analyzing..." : latest ? "Refresh now" : "Generate insights"}
-          </button>
-        </div>
-      </div>
+  const pageActions: SkeletonMenuItem[] = [
+    {
+      id: "refresh",
+      label: refreshing ? "Analyzing..." : latest ? "Refresh now" : "Generate insights",
+      disabled: refreshing,
+      onSelect: () => void handleRefresh(),
+    },
+    ...(past.length > 0
+      ? [
+          {
+            id: "history",
+            label: historyOpen ? "Hide past briefings" : `Past briefings (${past.length})`,
+            onSelect: () => setHistoryOpen((o) => !o),
+          },
+        ]
+      : []),
+    { id: "cancel", label: "Cancel", onSelect: () => {} },
+  ];
 
+  const pageSubtitle = latest
+    ? `Updated ${new Date(latest.generatedAt).toLocaleString()} · Next 10 AM: ${formatNext10Am(nextWindow.nextUpdateAt)}`
+    : `Auto-updates daily at 10:00 AM · Next: ${formatNext10Am(nextWindow.nextUpdateAt)}`;
+
+  return (
+    <SectionShell
+      sectionName="Daily insights"
+      onWorkspaceChanged={reload}
+      searchQuery={searchQuery}
+      onSearchChange={setSearchQuery}
+      searchPlaceholder="Filter insights…"
+      pageTitle="Daily insights"
+      pageSubtitle={pageSubtitle}
+      pageActions={pageActions}
+      pencilAriaLabel="Refresh daily insights"
+      hasAddFab={false}
+      hasBottomBar={false}
+    >
       {!online && (
         <div className="insights-banner insights-banner-warn" role="status">
           You are offline. Reconnect to refresh Daily insights with AI.
@@ -339,11 +376,11 @@ export default function HomeDailyInsightsTab() {
       )}
 
       {loading ? (
-        <p className="tl-empty">Loading daily insights...</p>
+        <p className="empty-state">Loading daily insights...</p>
       ) : !latest ? (
         <div className="insights-empty">
           <p className="tl-empty">
-            No briefing generated for today yet. Generate a cross-workspace summary to get key takeaways and concrete next actions.
+            No briefing generated for today yet. Use the pencil menu or tap below for a cross-workspace summary.
           </p>
           <button
             type="button"
@@ -355,182 +392,105 @@ export default function HomeDailyInsightsTab() {
           </button>
         </div>
       ) : (
-        <>
+        <div className="sk-cards-stack">
+          <SkeletonCard
+            highlighted
+            title={latest.headline}
+            subtitle="Today's focus"
+            onPress={headlineTarget ? () => void openReference(headlineTarget) : undefined}
+          />
 
-          <section className="insights-headline" aria-label="Daily focus">
-            <div className="insights-row-head">
-              <span className="insights-kicker">Today's focus</span>
-              {headlineTarget && (
-                <button
-                  type="button"
-                  className="btn-secondary btn-small clickable"
-                  onClick={() => void openReference(headlineTarget)}
-                >
-                  Open
-                </button>
-              )}
+          <div className="sk-cards-stack" role="region" aria-label="Key takeaways">
+            <div className="sk-group-header">
+              <span>Key takeaways</span>
+              <span>{visibleTakeaways.length}</span>
             </div>
-            <p className="insights-headline-text">
-              <ReferenceText
-                text={latest.headline}
-                index={refIndex}
-                activeWorkspaceId={activeWorkspaceId}
-                onOpenReference={openReference}
-              />
-            </p>
-          </section>
-
-          <section className="insights-section" aria-label="Key takeaways">
-            <h3 className="insights-section-title">Key takeaways</h3>
-            {latest.keyTakeaways.length === 0 ? (
-              <p className="tl-empty">No takeaways returned for this briefing.</p>
+            {visibleTakeaways.length === 0 ? (
+              <p className="empty-state">
+                {q ? "No takeaways match your filter." : "No takeaways returned for this briefing."}
+              </p>
             ) : (
-              <ul className="insights-list">
-                {latest.keyTakeaways.map((item, idx) => {
-                  const target = resolveTakeawayTarget(item);
-                  return (
-                    <li key={`${item.title}-${idx}`} className="insights-row insights-action-row">
-                      <div className="insights-row-main">
-                        <div className="insights-row-head">
-                          <strong className="insights-row-title">
-                            <ReferenceText
-                              text={item.title}
-                              index={refIndex}
-                              activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
-                              onOpenReference={openReference}
-                            />
-                          </strong>
-                          <span className="insights-meta-label">{item.workspaceName}</span>
-                        </div>
-                        {item.detail && (
-                          <p className="insights-row-detail">
-                            <ReferenceText
-                              text={item.detail}
-                              index={refIndex}
-                              activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
-                              onOpenReference={openReference}
-                            />
-                          </p>
-                        )}
-                      </div>
-                      <div className="insights-row-actions">
-                        <button
-                          type="button"
-                          className="btn-secondary btn-small clickable"
-                          aria-label={`Open ${item.title}`}
-                          onClick={() => void openReference(target)}
-                        >
-                          Open
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <section className="insights-section" aria-label="What to do right now">
-            <h3 className="insights-section-title">What to do right now</h3>
-            {latest.doRightNow.length === 0 ? (
-              <p className="tl-empty">No immediate action items suggested.</p>
-            ) : (
-              <ul className="insights-list">
-                {latest.doRightNow.map((act, idx) => {
-                  const target = resolveActionTarget(act);
-                  return (
-                    <li key={`${act.action}-${idx}`} className="insights-row insights-action-row">
-                      <div className="insights-row-main">
-                        <div className="insights-row-head">
-                          <span className={`insights-urgency insights-urgency-${act.urgency}`}>
-                            {urgencyLabel(act.urgency)}
-                          </span>
-                          <span className="insights-meta-label">
-                            {act.workspaceName} · {target.targetTab ?? act.targetTab}
-                          </span>
-                        </div>
-                        <strong className="insights-row-title">
-                          <ReferenceText
-                            text={act.action}
-                            index={refIndex}
-                            activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
-                            onOpenReference={openReference}
-                          />
-                        </strong>
-                        {act.reason && (
-                          <p className="insights-row-detail">
-                            <ReferenceText
-                              text={act.reason}
-                              index={refIndex}
-                              activeWorkspaceId={target.workspaceId ?? activeWorkspaceId}
-                              onOpenReference={openReference}
-                            />
-                          </p>
-                        )}
-                      </div>
-                      <div className="insights-row-actions">
-                        <button
-                          type="button"
-                          className="btn-secondary btn-small clickable"
-                          aria-label={`Open ${act.action}`}
-                          onClick={() => void openReference(target)}
-                        >
-                          Open
-                        </button>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <div className="insights-footer-row">
-            <span className="insights-meta-quiet">
-              Cycle {latest.cycleKey} · {latest.provider} / {latest.model}
-            </span>
-            {past.length > 0 && (
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                aria-expanded={historyOpen}
-                onClick={() => setHistoryOpen((o) => !o)}
-              >
-                {historyOpen ? "Hide past briefings" : `Past briefings (${past.length})`}
-              </button>
+              visibleTakeaways.map((item, idx) => {
+                const target = resolveTakeawayTarget(item);
+                const meta = [item.workspaceName, item.detail].filter(Boolean).join(" · ");
+                return (
+                  <SkeletonCard
+                    key={`${item.title}-${idx}`}
+                    title={item.title}
+                    subtitle={meta || undefined}
+                    onPress={() => void openReference(target)}
+                  />
+                );
+              })
             )}
           </div>
 
+          <div className="sk-cards-stack" role="region" aria-label="What to do right now">
+            <div className="sk-group-header">
+              <span>What to do right now</span>
+              <span>{visibleActions.length}</span>
+            </div>
+            {visibleActions.length === 0 ? (
+              <p className="empty-state">
+                {q ? "No actions match your filter." : "No immediate action items suggested."}
+              </p>
+            ) : (
+              visibleActions.map((act, idx) => {
+                const target = resolveActionTarget(act);
+                const meta = [
+                  urgencyLabel(act.urgency),
+                  act.workspaceName,
+                  target.targetTab ?? act.targetTab,
+                  act.reason,
+                ]
+                  .filter(Boolean)
+                  .join(" · ");
+                return (
+                  <SkeletonCard
+                    key={`${act.action}-${idx}`}
+                    title={act.action}
+                    subtitle={meta || undefined}
+                    onPress={() => void openReference(target)}
+                  />
+                );
+              })
+            )}
+          </div>
+
+          <div className="sk-group-header">
+            <span>
+              Cycle {latest.cycleKey} · {latest.provider} / {latest.model}
+            </span>
+          </div>
+
           {historyOpen && past.length > 0 && (
-            <section className="insights-section" aria-label="Past daily briefings">
-              <ul className="insights-list">
-                {past.map((rep) => (
-                  <li key={rep.id} className="insights-row insights-action-row">
-                    <div className="insights-row-main">
-                      <div className="insights-row-head">
-                        <strong className="insights-row-title">{rep.cycleKey}</strong>
-                        <span className="insights-meta-label">
-                          {new Date(rep.generatedAt).toLocaleString()}
-                        </span>
-                      </div>
-                      <p className="insights-row-detail">{rep.headline}</p>
-                    </div>
-                    <div className="insights-row-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small tl-danger clickable"
-                        onClick={() => void handleDeleteReport(rep.id, rep.cycleKey)}
-                      >
-                        Delete
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
+            <div className="sk-cards-stack" role="region" aria-label="Past daily briefings">
+              <div className="sk-group-header">
+                <span>Past briefings</span>
+                <span>{past.length}</span>
+              </div>
+              {past.map((rep) => (
+                <SkeletonCard
+                  key={rep.id}
+                  title={rep.cycleKey}
+                  subtitle={`${new Date(rep.generatedAt).toLocaleString()} · ${rep.headline}`}
+                  menuTriggerMode="dots"
+                  menuAriaLabel={`Briefing ${rep.cycleKey} actions`}
+                  menuItems={[
+                    {
+                      id: "delete",
+                      label: "Delete",
+                      danger: true,
+                      onSelect: () => void handleDeleteReport(rep.id, rep.cycleKey),
+                    },
+                    { id: "cancel", label: "Cancel", onSelect: () => {} },
+                  ]}
+                />
+              ))}
+            </div>
           )}
-        </>
+        </div>
       )}
-    </div>
+    </SectionShell>
   );
 }

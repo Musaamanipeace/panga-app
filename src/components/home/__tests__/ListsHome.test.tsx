@@ -154,95 +154,94 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     });
     await settle();
 
-    // Create a list via UI
-    const newBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "New");
+    // Create a list via + button (BottomPanel)
+    const newBtn = host.querySelector('button[aria-label="New list"]');
     await click(newBtn);
-    const listTitleInput = host.querySelector<HTMLInputElement>('input[aria-label="New list name"]')!;
+    const listTitleInput = document.body.querySelector<HTMLInputElement>('input[aria-label="New list name"]')!;
     await type(listTitleInput, "Quick Replies");
     const addListForm = listTitleInput.closest("form")!;
     await click(addListForm.querySelector('button[type="submit"]'));
 
     expect(host.textContent).toContain("Quick Replies");
-    expect(host.textContent).toContain("0 items");
+    expect(host.textContent).not.toContain("0 items");
 
-    // Add two items
-    const itemInput = host.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
+    // Add two items via + button (BottomPanel stays open for multi-add)
+    const addItemBtn = host.querySelector('button[aria-label="Add a list item"]');
+    await click(addItemBtn);
+    const itemInput = document.body.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
     await type(itemInput, "On my way!");
     await click(itemInput.closest("form")!.querySelector('button[type="submit"]'));
 
     await type(itemInput, "Call you in 5 mins");
     await click(itemInput.closest("form")!.querySelector('button[type="submit"]'));
+    await click(document.body.querySelector('button[aria-label^="Close Add to"]'));
 
     expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
+    expect(host.querySelectorAll(".sk-card")).toHaveLength(2);
+    await click(host.querySelector('button[aria-label="Back to lists"]'));
     expect(host.textContent).toContain("2 items");
+    await click([...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) => b.textContent?.includes("Quick Replies")));
 
-    // Copy individual item
-    const itemCopyBtn = host.querySelector<HTMLButtonElement>('.pl-item-actions button[title="Copy On my way!"]');
-    expect(itemCopyBtn).not.toBeNull();
-    await click(itemCopyBtn);
+    const openItemMenu = async (matchText: string) => {
+      const card = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes(matchText));
+      await click(card?.querySelector("button.sk-card-body"));
+      const menu = document.body.querySelector('[role="menu"]');
+      expect(menu).not.toBeNull();
+      return menu!;
+    };
+
+    // Copy individual item via CardActionMenu
+    const menu1 = await openItemMenu("On my way!");
+    await click([...menu1.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("On my way!");
 
-    const secondCopyBtn = host.querySelector<HTMLButtonElement>('.pl-item-actions button[title="Copy Call you in 5 mins"]');
-    expect(secondCopyBtn).not.toBeNull();
-    await click(secondCopyBtn);
+    const menu2 = await openItemMenu("Call you in 5 mins");
+    await click([...menu2.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("Call you in 5 mins");
 
-    // Add an optional title to the first item after it has been added
-    const firstRow = [...host.querySelectorAll(".pl-item-row")][0];
-    const addTitleBtn = [...firstRow.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add title")!;
-    await click(addTitleBtn);
-    const titleInput = host.querySelector<HTMLInputElement>('input[aria-label="List item title"]')!;
-    expect(document.activeElement).toBe(titleInput);
+    // Add an optional title to the first item via CardActionMenu -> Edit
+    const menu3 = await openItemMenu("On my way!");
+    await click([...menu3.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit"));
+    const titleInput = document.body.querySelector<HTMLInputElement>('[aria-label="Edit list item"] input[aria-label="List item title"]')!;
     await type(titleInput, "ETA reply");
-    await act(async () => {
-      titleInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    await settle();
-    expect(host.querySelector(".pl-item-title")?.textContent).toBe("ETA reply");
-    // Once titled, "Add title" button is replaced by "Edit"
-    const updatedFirstRow = [...host.querySelectorAll(".pl-item-row")][0];
-    expect([...updatedFirstRow.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Add title")).toBe(false);
+    await click([...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Save")!);
+    expect(host.textContent).toContain("ETA reply");
 
     // Copying a titled item still copies ONLY its body/content, not the title
     writeText.mockClear();
-    await click(updatedFirstRow.querySelector<HTMLButtonElement>('.pl-item-actions button[title="Copy On my way!"]'));
+    const menu4 = await openItemMenu("ETA reply");
+    await click([...menu4.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("On my way!");
 
     // Global search matches by item title as well as body
     const titleHits = await globalSearch("ETA reply");
     expect(titleHits.some((h) => h.title === "ETA reply" && h.subtitle === "List · Quick Replies")).toBe(true);
 
-    // Copy entire list (titles are not carried)
-    const listCopyBtn = host.querySelector<HTMLButtonElement>('.tl-head-actions button[title="Copy Quick Replies"]');
-    expect(listCopyBtn).not.toBeNull();
-    await click(listCopyBtn);
+    // Copy entire list via pencil menu (titles are not carried)
+    await click(host.querySelector('button[aria-label="Quick Replies actions"]'));
+    const listMenu = document.body.querySelector('[role="menu"][aria-label="Quick Replies actions"]')!;
+    await click([...listMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("# Quick Replies\n- On my way!\n- Call you in 5 mins");
 
-    // Edit second item inline
-    const secondRow = [...host.querySelectorAll(".pl-item-row")][1];
-    const editBtn = [...secondRow.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit")!;
-    await click(editBtn);
-    const editInput = host.querySelector<HTMLInputElement>('input[aria-label="List item text"]')!;
+    // Edit second item via CardActionMenu -> Edit
+    const menu5 = await openItemMenu("Call you in 5 mins");
+    await click([...menu5.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit"));
+    const editInput = document.body.querySelector<HTMLInputElement>('[aria-label="Edit list item"] input[aria-label="List item text"]')!;
     await type(editInput, "Call you shortly");
-    await act(async () => {
-      editInput.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-    });
-    await settle();
+    await click([...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Save")!);
     expect(host.textContent).toContain("Call you shortly");
 
     // Clear title on first item back to plain item
-    const firstEditBtn = [...[...host.querySelectorAll(".pl-item-row")][0].querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Edit"
-    )!;
-    await click(firstEditBtn);
-    const clearTitleInput = host.querySelector<HTMLInputElement>('input[aria-label="List item title"]')!;
+    const menu6 = await openItemMenu("ETA reply");
+    await click([...menu6.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit"));
+    const clearTitleInput = document.body.querySelector<HTMLInputElement>('[aria-label="Edit list item"] input[aria-label="List item title"]')!;
     await type(clearTitleInput, "");
-    await click([...host.querySelectorAll(".pl-item-edit-actions button")].find((b) => b.textContent?.trim() === "Save")!);
-    expect(host.querySelectorAll(".pl-item-title")).toHaveLength(0);
+    await click([...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Save")!);
+    expect(host.textContent).not.toContain("ETA reply");
 
-    // Delete first item via confirmation modal
-    const deleteItemBtn = [...host.querySelectorAll(".pl-item-row")][0].querySelector<HTMLButtonElement>(".tl-danger")!;
-    await click(deleteItemBtn);
+    // Delete first item via CardActionMenu -> Delete -> confirmation modal
+    const menu7 = await openItemMenu("On my way!");
+    await click([...menu7.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete"));
     const confirmModal = document.body.querySelector(".confirm-dialog")!;
     const confirmDeleteBtn = [...confirmModal.querySelectorAll("button")].find((b) =>
       b.textContent?.trim() === "Yes, Delete"
@@ -250,6 +249,8 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     await click(confirmDeleteBtn);
     await settle();
     expect(host.textContent).not.toContain("On my way!");
+    expect(host.querySelectorAll(".sk-card")).toHaveLength(1);
+    await click(host.querySelector('button[aria-label="Back to lists"]'));
     expect(host.textContent).toContain("1 item");
   });
 
@@ -306,7 +307,8 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     expect(found).toBe(true);
     await click(document.body.querySelector('[data-testid="panga-orb-execute"]'));
 
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
+    const input = document.body.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
+    expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
     expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).not.toBeNull();
   });

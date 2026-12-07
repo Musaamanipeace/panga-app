@@ -6,7 +6,7 @@ import Orb from "./orb/Orb";
 import ThoughtTrain from "./ThoughtTrain";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
-import WorkspaceSwitcher from "./WorkspaceSwitcher";
+import { IconMenu, IconPaste, IconTabs, IconThoughts } from "./skeleton/SkeletonIcons";
 import { captureAccountSettings } from "../data/workspaces";
 import { getTheme, toggleTheme, type ThemeId } from "../theme/theme";
 import { pasteWithFeedback } from "./quickPaste";
@@ -53,12 +53,24 @@ export default function AppShell() {
     });
   }, [syncNow]);
   const activeTabParam = new URLSearchParams(location.search).get("tab");
+  const isHomeOverview = location.pathname === "/home" && activeTabParam === "Home";
   const activeHomeTab =
     location.pathname === "/home"
-      ? HOME_TABS.some((t) => t.id === activeTabParam)
+      ? isHomeOverview
+        ? "Home"
+        : HOME_TABS.some((t) => t.id === activeTabParam)
         ? (activeTabParam as string)
         : "Task lists"
       : null;
+
+  const headerSectionTitle = (() => {
+    if (location.pathname === "/apps") return "Panga apps";
+    if (location.pathname === "/settings") return "Settings";
+    if (location.pathname === "/customize") return "Customize Orb";
+    if (isHomeOverview) return "Home";
+    if (activeHomeTab === "Task lists" || !activeHomeTab) return "TaskFlow";
+    return activeHomeTab;
+  })();
 
   useEffect(() => {
     let cancelled = false;
@@ -84,11 +96,7 @@ export default function AppShell() {
     };
   }, []);
 
-  function handleWorkspaceChanged() {
-    notifyWorkspaceUpdated();
-    setWorkspaceEpoch((n) => n + 1);
-    void migrateStash();
-  }
+  // Sync indicator stays active via AppShell polling; workspace switches trigger Outlet refresh.
 
   // Reading belongs to the page it started on; never let it follow navigation.
   useEffect(() => {
@@ -309,325 +317,352 @@ export default function AppShell() {
 
   return (
     <div className="app-shell">
-      <header className="app-header">
-        <Link to="/home" className="app-logo clickable" data-tip="Home" data-tip-pos="bottom" data-tip-align="left">
-          Panga
-        </Link>
-
-        <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} />
-
-        <div className="header-popover-wrap" ref={menuRef}>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable header-btn"
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-            onClick={() => {
-              if (!menuOpen) {
-                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_menu" } }));
-              }
-              setTabsOpen(false);
-              setShortcutsOpen(false);
-              setMenuOpen((o) => !o);
-            }}
+      <header className="app-header sk-header">
+        <div className="sk-header-inner">
+          <Link
+            to="/home?tab=Home"
+            className="sk-header-section-link clickable"
+            aria-label={`${headerSectionTitle} — open Home`}
+            data-tip="Open Home"
+            data-tip-pos="bottom"
+            data-tip-align="left"
           >
-            Menu
-          </button>
-          {menuOpen && (
-            <div className="header-popover dropdown-anim" role="menu" aria-label="App menu">
-              <div className="panel-head-row">
-                <strong className="panel-head-title">Menu</strong>
-                <button
-                  type="button"
-                  className="modal-close-x clickable"
-                  aria-label="Close menu"
-                  onClick={() => setMenuOpen(false)}
-                >
-                  ×
-                </button>
-              </div>
-              <Link
-                to="/apps"
-                className="header-menu-item clickable"
-                role="menuitem"
-                onClick={() => setMenuOpen(false)}
-              >
-                Panga apps
-              </Link>
-              <Link
-                to="/settings"
-                className="header-menu-item clickable"
-                role="menuitem"
-                onClick={() => setMenuOpen(false)}
-              >
-                Settings
-              </Link>
-              <button
-                type="button"
-                className="header-menu-item clickable"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setShortcutsOpen(true);
-                }}
-              >
-                Shortcuts
-              </button>
-              <button
-                type="button"
-                className="header-menu-item clickable"
-                role="menuitem"
-                onClick={() => setThemeState(toggleTheme())}
-              >
-                Theme: {theme === "dark" ? "Dark" : "Light"}
-              </button>
-              <button
-                type="button"
-                className="header-menu-item clickable"
-                role="menuitem"
-                onClick={() => {
-                  setMenuOpen(false);
-                  jsonInputRef.current?.click();
-                }}
-              >
-                Upload JSON
-              </button>
-              <button
-                type="button"
-                className="header-menu-item header-menu-danger clickable"
-                role="menuitem"
-                onClick={() => void handleMenuStartAfresh()}
-              >
-                Start afresh
-              </button>
-              <div className="header-menu-status" title={drive.auth.user?.email ?? undefined} aria-live="polite">
-                {drive.auth.user
-                  ? `Google Drive: ${drive.auth.user.email || drive.auth.user.displayName || "Signed in"}${drive.auth.needsAuth ? " (reconnect)" : ""}`
-                  : "Google Drive: Signed out"}
-              </div>
-              {!drive.auth.user ? (
-                <button
-                  type="button"
-                  className="header-menu-item clickable"
-                  role="menuitem"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void drive.openSyncReview();
-                  }}
-                >
-                  Sign in with Google
-                </button>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void drive.openSyncReview();
-                    }}
-                  >
-                    {drive.auth.needsAuth ? "Reconnect Google Drive" : "Sync Google Drive"}
-                  </button>
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void drive.handleSignOut();
-                    }}
-                  >
-                    Sign out of Google
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                className="header-menu-item clickable"
-                role="menuitem"
-                style={{ whiteSpace: "nowrap" }}
-                onClick={() => {
-                  setMenuOpen(false);
-                  void shareApp();
-                }}
-              >
-                Share this app
-              </button>
-              <a
-                className="header-menu-item clickable"
-                role="menuitem"
-                href="/privacy.html"
-                target="_blank"
-                rel="noopener noreferrer"
-                style={{ display: "block", textDecoration: "none", color: "inherit" }}
-                onClick={() => setMenuOpen(false)}
-              >
-                Privacy Policy
-              </a>
-              <button
-                type="button"
-                className="header-menu-item header-menu-status clickable"
-                role="menuitem"
-                aria-live="polite"
-                title={`${sync.detail} Click to continue syncing.`}
-                disabled={sync.state === "syncing"}
-                onClick={() => {
-                  setMenuOpen(false);
-                  handleContinueSync();
-                }}
-              >
-                <span>Sync: {sync.label}</span>
-                {drive.auth.user && (
-                  <span style={{ display: "block", fontSize: 11, color: "var(--color-text-muted)", fontWeight: 400 }}>
-                    {sync.relativeSummary}
-                  </span>
-                )}
-              </button>
-              <div className="header-menu-install">
-                <InstallButton />
-              </div>
-              <button
-                type="button"
-                className="header-menu-item header-menu-danger clickable"
-                role="menuitem"
-                onClick={() => void handleExit()}
-                style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
-              >
-                <span>Exit</span>
-                {sync.waitingChanges > 0 && (
-                  <span
-                    className="pg-exit-badge"
-                    aria-label={`${sync.waitingChanges} changes waiting`}
-                    style={{
-                      fontSize: 11,
-                      fontWeight: 700,
-                      padding: "1px 6px",
-                      borderRadius: 999,
-                      background: "var(--color-accent-issue, #dc2626)",
-                      color: "#fff",
-                    }}
-                  >
-                    {sync.waitingChanges}
-                  </span>
-                )}
-              </button>
-              <div className="panel-foot-row">
-                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMenuOpen(false)}>
-                  Close
-                </button>
-              </div>
-            </div>
-          )}
-          {shortcutsOpen && (
-            <div className="header-popover dropdown-anim" role="dialog" aria-label="Keyboard shortcuts">
-              <div className="panel-head-row">
-                <span className="header-popover-title" style={{ margin: 0 }}>Keyboard shortcuts</span>
-                <button
-                  type="button"
-                  className="modal-close-x clickable"
-                  aria-label="Close shortcuts"
-                  onClick={() => setShortcutsOpen(false)}
-                >
-                  ×
-                </button>
-              </div>
-              <ul className="shortcut-list">
-                {SHORTCUT_ENTRIES.map((entry) => (
-                  <li key={`${entry.keys}-${entry.action}`} className="shortcut-row">
-                    <span>{entry.action}</span>
-                    <kbd>{entry.keys}</kbd>
-                  </li>
-                ))}
-              </ul>
-              <div className="panel-foot-row">
-                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setShortcutsOpen(false)}>
-                  Close
-                </button>
-              </div>
-            </div>
-          )}
-        </div>
+            {headerSectionTitle}
+          </Link>
 
-        <button
-          type="button"
-          className="btn-secondary btn-small clickable header-btn"
-          onClick={() => void pasteWithFeedback()}
-          data-tip="Save what is on your clipboard"
-          data-tip-pos="bottom"
-        >
-          📋 Paste
-        </button>
+          <div className="sk-header-actions">
+            <button
+              type="button"
+              className="sk-hdr-btn clickable"
+              aria-label="Paste"
+              onClick={() => void pasteWithFeedback()}
+              data-tip="Save what is on your clipboard"
+              data-tip-pos="bottom"
+            >
+              <IconPaste />
+              <span className="sk-hdr-label">Paste</span>
+            </button>
 
-        <div className="header-popover-wrap" ref={tabsRef}>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable header-btn"
-            aria-expanded={tabsOpen}
-            aria-haspopup="menu"
-            onClick={() => {
-              if (!tabsOpen) {
-                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_tabs" } }));
-              }
-              setMenuOpen(false);
-              setShortcutsOpen(false);
-              setTabsOpen((o) => !o);
-            }}
-          >
-            Tabs ▾
-          </button>
-          {tabsOpen && (
-            <div className="header-popover dropdown-anim" role="menu" aria-label="Tab routes">
-              <div className="panel-head-row">
-                <strong className="panel-head-title">Tabs</strong>
-                <button
-                  type="button"
-                  className="modal-close-x clickable"
-                  aria-label="Close tabs"
-                  onClick={() => setTabsOpen(false)}
-                >
-                  ×
-                </button>
-              </div>
-              {HOME_TABS.map((t) => {
-                const isActive = activeHomeTab === t.id;
-                return (
+            <button
+              type="button"
+              className="sk-hdr-btn clickable"
+              aria-label="Thoughts"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
+                setThoughtsOpen(true);
+              }}
+              data-tip="Thought train — capture notes quickly"
+              data-tip-pos="bottom"
+            >
+              <IconThoughts />
+              <span className="sk-hdr-label">Thoughts</span>
+            </button>
+
+            <div className="header-popover-wrap" ref={tabsRef}>
+              <button
+                type="button"
+                className="sk-hdr-btn clickable"
+                aria-label="Tabs"
+                aria-expanded={tabsOpen}
+                aria-haspopup="menu"
+                onClick={() => {
+                  if (!tabsOpen) {
+                    window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_tabs" } }));
+                  }
+                  setMenuOpen(false);
+                  setShortcutsOpen(false);
+                  setTabsOpen((o) => !o);
+                }}
+              >
+                <IconTabs />
+                <span className="sk-hdr-label">Tabs</span>
+              </button>
+              {tabsOpen && (
+                <div className="header-popover dropdown-anim" role="menu" aria-label="Tab routes">
+                  <div className="panel-head-row">
+                    <strong className="panel-head-title">Tabs</strong>
+                    <button
+                      type="button"
+                      className="modal-close-x clickable"
+                      aria-label="Close tabs"
+                      onClick={() => setTabsOpen(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
                   <Link
-                    key={t.id}
-                    to={homeTabRoute(t.id)}
-                    className={`header-menu-item header-tab-item clickable${isActive ? " header-menu-item-active" : ""}`}
+                    to="/home?tab=Home"
+                    className={`header-menu-item header-tab-item clickable${activeHomeTab === "Home" ? " header-menu-item-active" : ""}`}
                     role="menuitem"
-                    aria-current={isActive ? "page" : undefined}
+                    aria-current={activeHomeTab === "Home" ? "page" : undefined}
                     onClick={() => setTabsOpen(false)}
                   >
-                    <span>{t.id}</span>
-                    <kbd className="header-tab-kbd">{t.shortcut}</kbd>
+                    <span>Home</span>
                   </Link>
-                );
-              })}
-              <div className="panel-foot-row">
-                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setTabsOpen(false)}>
-                  Close
-                </button>
-              </div>
+                  {HOME_TABS.map((t) => {
+                    const isActive = activeHomeTab === t.id;
+                    return (
+                      <Link
+                        key={t.id}
+                        to={homeTabRoute(t.id)}
+                        className={`header-menu-item header-tab-item clickable${isActive ? " header-menu-item-active" : ""}`}
+                        role="menuitem"
+                        aria-current={isActive ? "page" : undefined}
+                        onClick={() => setTabsOpen(false)}
+                      >
+                        <span>{t.id}</span>
+                        <kbd className="header-tab-kbd">{t.shortcut}</kbd>
+                      </Link>
+                    );
+                  })}
+                  <div className="panel-foot-row">
+                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => setTabsOpen(false)}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
-          )}
-        </div>
 
-        <button
-          type="button"
-          className="btn-secondary btn-small clickable header-btn"
-          onClick={() => {
-            window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
-            setThoughtsOpen(true);
-          }}
-          data-tip="Thought train — capture notes quickly"
-          data-tip-pos="bottom"
-        >
-          💭 Thoughts
-        </button>
+            <div className="header-popover-wrap" ref={menuRef}>
+              <button
+                type="button"
+                className="sk-hdr-btn clickable"
+                aria-label="Menu"
+                aria-expanded={menuOpen}
+                aria-haspopup="menu"
+                onClick={() => {
+                  if (!menuOpen) {
+                    window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_menu" } }));
+                  }
+                  setTabsOpen(false);
+                  setShortcutsOpen(false);
+                  setMenuOpen((o) => !o);
+                }}
+              >
+                <IconMenu />
+                <span className="sk-hdr-label">Menu</span>
+              </button>
+              {menuOpen && (
+                <div className="header-popover dropdown-anim" role="menu" aria-label="App menu">
+                  <div className="panel-head-row">
+                    <strong className="panel-head-title">Menu</strong>
+                    <button
+                      type="button"
+                      className="modal-close-x clickable"
+                      aria-label="Close menu"
+                      onClick={() => setMenuOpen(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <Link
+                    to="/apps"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Panga apps
+                  </Link>
+                  <Link
+                    to="/settings"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Settings
+                  </Link>
+                  <button
+                    type="button"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      setShortcutsOpen(true);
+                    }}
+                  >
+                    Shortcuts
+                  </button>
+                  <button
+                    type="button"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    onClick={() => setThemeState(toggleTheme())}
+                  >
+                    Theme: {theme === "dark" ? "Dark" : "Light"}
+                  </button>
+                  <button
+                    type="button"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      jsonInputRef.current?.click();
+                    }}
+                  >
+                    Upload JSON
+                  </button>
+                  <button
+                    type="button"
+                    className="header-menu-item header-menu-danger clickable"
+                    role="menuitem"
+                    onClick={() => void handleMenuStartAfresh()}
+                  >
+                    Start afresh
+                  </button>
+                  <div className="header-menu-status" title={drive.auth.user?.email ?? undefined} aria-live="polite">
+                    {drive.auth.user
+                      ? `Google Drive: ${drive.auth.user.email || drive.auth.user.displayName || "Signed in"}${drive.auth.needsAuth ? " (reconnect)" : ""}`
+                      : "Google Drive: Signed out"}
+                  </div>
+                  {!drive.auth.user ? (
+                    <button
+                      type="button"
+                      className="header-menu-item clickable"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void drive.openSyncReview();
+                      }}
+                    >
+                      Sign in with Google
+                    </button>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="header-menu-item clickable"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void drive.openSyncReview();
+                        }}
+                      >
+                        {drive.auth.needsAuth ? "Reconnect Google Drive" : "Sync Google Drive"}
+                      </button>
+                      <button
+                        type="button"
+                        className="header-menu-item clickable"
+                        role="menuitem"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          void drive.handleSignOut();
+                        }}
+                      >
+                        Sign out of Google
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    style={{ whiteSpace: "nowrap" }}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      void shareApp();
+                    }}
+                  >
+                    Share this app
+                  </button>
+                  <a
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    href="/privacy.html"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{ display: "block", textDecoration: "none", color: "inherit" }}
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Privacy Policy
+                  </a>
+                  <button
+                    type="button"
+                    className="header-menu-item header-menu-status clickable"
+                    role="menuitem"
+                    aria-live="polite"
+                    title={`${sync.detail} Click to continue syncing.`}
+                    disabled={sync.state === "syncing"}
+                    onClick={() => {
+                      setMenuOpen(false);
+                      handleContinueSync();
+                    }}
+                  >
+                    <span>Sync: {sync.label}</span>
+                    {drive.auth.user && (
+                      <span style={{ display: "block", fontSize: 11, color: "var(--color-text-muted)", fontWeight: 400 }}>
+                        {sync.relativeSummary}
+                      </span>
+                    )}
+                  </button>
+                  <div className="header-menu-install">
+                    <InstallButton />
+                  </div>
+                  <button
+                    type="button"
+                    className="header-menu-item header-menu-danger clickable"
+                    role="menuitem"
+                    onClick={() => void handleExit()}
+                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+                  >
+                    <span>Exit</span>
+                    {sync.waitingChanges > 0 && (
+                      <span
+                        className="pg-exit-badge"
+                        aria-label={`${sync.waitingChanges} changes waiting`}
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 700,
+                          padding: "1px 6px",
+                          borderRadius: 999,
+                          background: "var(--color-accent-issue, #dc2626)",
+                          color: "#fff",
+                        }}
+                      >
+                        {sync.waitingChanges}
+                      </span>
+                    )}
+                  </button>
+                  <div className="panel-foot-row">
+                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMenuOpen(false)}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
+              {shortcutsOpen && (
+                <div className="header-popover dropdown-anim" role="dialog" aria-label="Keyboard shortcuts">
+                  <div className="panel-head-row">
+                    <span className="header-popover-title" style={{ margin: 0 }}>Keyboard shortcuts</span>
+                    <button
+                      type="button"
+                      className="modal-close-x clickable"
+                      aria-label="Close shortcuts"
+                      onClick={() => setShortcutsOpen(false)}
+                    >
+                      ×
+                    </button>
+                  </div>
+                  <ul className="shortcut-list">
+                    {SHORTCUT_ENTRIES.map((entry) => (
+                      <li key={`${entry.keys}-${entry.action}`} className="shortcut-row">
+                        <span>{entry.action}</span>
+                        <kbd>{entry.keys}</kbd>
+                      </li>
+                    ))}
+                  </ul>
+                  <div className="panel-foot-row">
+                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => setShortcutsOpen(false)}>
+                      Close
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </header>
+      <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} hideTrigger />
       <input
         ref={jsonInputRef}
         type="file"
@@ -640,7 +675,6 @@ export default function AppShell() {
           e.target.value = "";
         }}
       />
-      <WorkspaceSwitcher onChanged={handleWorkspaceChanged} />
       <main className="app-main">
         <Outlet key={workspaceEpoch} />
       </main>

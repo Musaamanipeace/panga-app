@@ -88,12 +88,23 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
     expect(host.textContent).toContain("Yes");
     expect(host.textContent).toContain("No");
 
-    const shareBtn = [...host.querySelectorAll("button")].find((b) =>
+    const openPencilMenu = async () => {
+      const pencilBtn = host.querySelector('button[aria-label="Panga apps actions"]');
+      await click(pencilBtn);
+      const menu = document.body.querySelector('[role="menu"][aria-label="Panga apps actions"]');
+      expect(menu).not.toBeNull();
+      return menu!;
+    };
+
+    const menu1 = await openPencilMenu();
+    const shareBtn = [...menu1.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Share & vote")
     );
     await click(shareBtn);
     const modal = document.body.querySelector('[aria-label="Share and vote status"]');
     expect(modal?.textContent?.toLowerCase()).toContain("pending user profile accounts");
+    const closeShareBtn = modal?.querySelector("button[aria-label='Close Share and vote'], button");
+    if (closeShareBtn) await click(closeShareBtn);
 
     const susTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
       b.textContent?.includes("Sus-app")
@@ -103,15 +114,18 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
     expect(host.textContent).toContain("Miracle charger");
 
     const vocabTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
-      b.textContent?.includes("Vocabulary & Dictionary")
+      (b.getAttribute("aria-label") ?? b.textContent ?? "").includes("Vocabulary & Dictionary")
     );
     await click(vocabTab);
     expect(currentRoute).toBe("/apps?app=vocabulary");
     expect(host.textContent).toContain("Dictionary search");
     expect(host.textContent).not.toContain("347 built-in core words");
 
-    const guideBtn = host.querySelector('button[aria-label="What each tab does"]');
-    expect(guideBtn).not.toBeNull();
+    const menu2 = await openPencilMenu();
+    const guideBtn = [...menu2.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("What each tab does")
+    );
+    expect(guideBtn).toBeDefined();
     await click(guideBtn);
     const guideModal = document.body.querySelector('[aria-label="What each Panga app does"]');
     expect(guideModal).not.toBeNull();

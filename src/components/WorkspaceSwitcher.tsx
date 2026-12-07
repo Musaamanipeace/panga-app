@@ -96,7 +96,13 @@ function isDescendantOf(candidateParentId: string, nodeId: string, items: Worksp
 }
 
 /** Top-level workspace bar: switcher tree button ("workspace dive") + dedicated Add workspace button. */
-export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void }) {
+export default function WorkspaceSwitcher({
+  onChanged,
+  compact = false,
+}: {
+  onChanged: () => void;
+  compact?: boolean;
+}) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [managing, setManaging] = useState(false);
@@ -474,11 +480,12 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
   }
 
   return (
-    <div className="workspace-bar" ref={wrapRef}>
-      <div className="workspace-bar-controls">
+    <div className={compact ? "workspace-bar-compact" : "workspace-bar"} ref={wrapRef}>
+      {compact ? (
         <button
           type="button"
-          className="workspace-trigger clickable"
+          className="workspace-trigger workspace-trigger-compact clickable"
+          aria-label={`Workspace: ${formatWorkspaceLabel(active, allWorkspaces)}`}
           aria-haspopup="menu"
           aria-expanded={switcherOpen}
           onClick={() => {
@@ -490,31 +497,52 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
           }}
         >
           <span className="workspace-trigger-label">
-            Workspace: <strong>{formatWorkspaceLabel(active, allWorkspaces)}</strong>
+            <strong>{formatWorkspaceLabel(active, allWorkspaces)}</strong>
           </span>
           <span className={`workspace-caret${switcherOpen ? " workspace-caret-open" : ""}`} aria-hidden="true" />
         </button>
+      ) : (
+        <div className="workspace-bar-controls">
+          <button
+            type="button"
+            className="workspace-trigger clickable"
+            aria-haspopup="menu"
+            aria-expanded={switcherOpen}
+            onClick={() => {
+              if (!switcherOpen) {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
+              }
+              setAddOpen(false);
+              setSwitcherOpen((o) => !o);
+            }}
+          >
+            <span className="workspace-trigger-label">
+              Workspace: <strong>{formatWorkspaceLabel(active, allWorkspaces)}</strong>
+            </span>
+            <span className={`workspace-caret${switcherOpen ? " workspace-caret-open" : ""}`} aria-hidden="true" />
+          </button>
 
-        <button
-          type="button"
-          className="btn-secondary workspace-add-btn clickable"
-          aria-haspopup="dialog"
-          aria-expanded={addOpen}
-          onClick={() => {
-            if (!addOpen) {
-              window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
-            }
-            setSwitcherOpen(false);
-            setManaging(false);
-            setShowArchived(false);
-            setNewParentId("");
-            setCreateError(null);
-            setAddOpen((o) => !o);
-          }}
-        >
-          + Add workspace
-        </button>
-      </div>
+          <button
+            type="button"
+            className="btn-secondary workspace-add-btn clickable"
+            aria-haspopup="dialog"
+            aria-expanded={addOpen}
+            onClick={() => {
+              if (!addOpen) {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
+              }
+              setSwitcherOpen(false);
+              setManaging(false);
+              setShowArchived(false);
+              setNewParentId("");
+              setCreateError(null);
+              setAddOpen((o) => !o);
+            }}
+          >
+            + Add workspace
+          </button>
+        </div>
+      )}
 
       {switcherOpen && (
         <div className="workspace-menu dropdown-anim sweep-on-mount" role="menu" aria-label="Workspaces">
@@ -587,6 +615,23 @@ export default function WorkspaceSwitcher({ onChanged }: { onChanged: () => void
           />
           {(!showArchived || archivedWorkspaces.length > 0 || managing) && (
             <div className="workspace-actions">
+              {compact && !showArchived && (
+                <button
+                  type="button"
+                  className="workspace-item clickable"
+                  role="menuitem"
+                  onClick={() => {
+                    setSwitcherOpen(false);
+                    setManaging(false);
+                    setShowArchived(false);
+                    setNewParentId("");
+                    setCreateError(null);
+                    setAddOpen(true);
+                  }}
+                >
+                  + Add workspace
+                </button>
+              )}
               <button
                 type="button"
                 className={`workspace-item clickable${managing ? " workspace-item-on" : ""}`}

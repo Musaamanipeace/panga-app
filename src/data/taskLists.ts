@@ -1,14 +1,15 @@
 // src/data/taskLists.ts
-import { db, notifyLocalDataMutated, type TaskList } from "./db";
+import { db, isTaskListArchived, notifyLocalDataMutated, type TaskList } from "./db";
 import { emitGlobalItemPrompt } from "./workspaceMove";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
 
 export type { TaskList };
 
-export async function listTaskLists(): Promise<TaskList[]> {
+export async function listTaskLists(options?: { includeArchived?: boolean }): Promise<TaskList[]> {
   if (!db.isOpen()) await db.open();
-  return db.taskLists.orderBy("order").toArray();
+  const rows = await db.taskLists.orderBy("order").toArray();
+  return options?.includeArchived ? rows : rows.filter((l) => !isTaskListArchived(l));
 }
 
 export async function getTaskList(id: string): Promise<TaskList | undefined> {
@@ -21,6 +22,7 @@ export async function createTaskList(input: {
   description?: string;
   order?: number;
   folderId?: string | null;
+  archivedAt?: number | null;
 }): Promise<TaskList> {
   if (!db.isOpen()) await db.open();
   const t = now();
@@ -31,6 +33,7 @@ export async function createTaskList(input: {
     folderId: input.folderId ?? null,
     title: input.title.trim(),
     description: input.description,
+    ...(input.archivedAt ? { archivedAt: input.archivedAt } : {}),
     order,
     createdAt: t,
     updatedAt: t,
@@ -45,12 +48,23 @@ export async function createTaskList(input: {
 
 export async function updateTaskList(
   id: string,
-  changes: Partial<Pick<TaskList, "title" | "description" | "order" | "folderId">>
+  changes: Partial<Pick<TaskList, "title" | "description" | "order" | "folderId" | "archivedAt">>
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();
   await db.taskLists.update(id, { ...changes, updatedAt, syncStatus: "pending" });
   notifyLocalDataMutated();
+}
+
+export async function archiveTaskList(id: string, archived = true): Promise<void> {
+  const archivedAt = archived ? now() : null;
+  await updateTaskList(id, { archivedAt });
+  void logActivity({
+    entityType: "taskList",
+    entityId: id,
+    action: archived ? "archived" : "restored",
+    description: `${archived ? "Archived" : "Restored"} task list`,
+  });
 }
 
 export async function renameTaskList(id: string, title: string): Promise<void> {

@@ -113,11 +113,12 @@ function measureOrbVerticalBounds(
   }
 
   let maxBottom = viewportH - 12;
-  const nav = document.querySelector("nav.pg-chips");
+  const nav = document.querySelector(".sk-bottom-bar, nav.pg-chips");
   if (nav) {
     const nr = nav.getBoundingClientRect();
     const cs = window.getComputedStyle(nav);
-    const isFixedBottom = cs.position === "fixed" || viewportW <= 640;
+    const isFixedBottom =
+      cs.position === "fixed" || nav.classList.contains("sk-bottom-bar") || viewportW <= 640;
     if (isFixedBottom && cs.display !== "none") {
       if (nr.height > 0 && nr.top > 0) {
         maxBottom = Math.min(maxBottom, Math.floor(nr.top) - 10);
@@ -142,7 +143,7 @@ function measureOrbVerticalBounds(
 function measureBlockingPanelRects(): PanelRect[] {
   if (typeof document === "undefined") return [];
   const candidates = document.querySelectorAll<HTMLElement>(
-    '.workspace-menu, .header-popover, .notes-folders-panel[data-open="true"], .shortcuts-picker',
+    '.workspace-menu, .header-popover, .notes-folders-panel[data-open="true"], .shortcuts-picker, .sk-bottom-bar, .sk-add-fab, [data-orb-avoid="true"]',
   );
   const out: PanelRect[] = [];
   for (const el of candidates) {
@@ -303,6 +304,8 @@ export default function Orb() {
   } | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const idleTimerRef = useRef<number | null>(null);
+  const highlightScanTimerRef = useRef<number | null>(null);
+  const mountedRef = useRef(true);
   const routerNavRef = useRef<((path: string) => void) | null>(null);
   const orbBtnRef = useRef<HTMLButtonElement | null>(null);
   const highlightTargetsRef = useRef<ScreenHighlightTarget[]>([]);
@@ -313,9 +316,15 @@ export default function Orb() {
 
   // Claim voice and selection-copy hosting while Orb is mounted.
   useEffect(() => {
+    mountedRef.current = true;
     window.dispatchEvent(new CustomEvent("panga-orb-voice-host", { detail: true }));
     window.dispatchEvent(new CustomEvent("panga-orb-selection-host", { detail: true }));
     return () => {
+      mountedRef.current = false;
+      if (highlightScanTimerRef.current !== null && typeof window !== "undefined") {
+        window.clearTimeout(highlightScanTimerRef.current);
+        highlightScanTimerRef.current = null;
+      }
       window.dispatchEvent(new CustomEvent("panga-orb-voice-host", { detail: false }));
       window.dispatchEvent(new CustomEvent("panga-orb-selection-host", { detail: false }));
     };
@@ -1127,7 +1136,13 @@ export default function Orb() {
       const nextIdx = (highlightIndex + delta + n) % n;
       setHighlightIndex(nextIdx);
       highlightTargets[nextIdx]?.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
-      window.setTimeout(refreshHighlightPositions, 0);
+      if (highlightScanTimerRef.current !== null) {
+        window.clearTimeout(highlightScanTimerRef.current);
+      }
+      highlightScanTimerRef.current = window.setTimeout(() => {
+        highlightScanTimerRef.current = null;
+        if (mountedRef.current) refreshHighlightPositions();
+      }, 0);
       return;
     }
     const n = Math.max(1, ringBaseItems.length);
@@ -1151,8 +1166,12 @@ export default function Orb() {
       }
       el.focus?.();
       el.click();
-      window.setTimeout(() => {
-        refreshHighlightScan(el);
+      if (highlightScanTimerRef.current !== null) {
+        window.clearTimeout(highlightScanTimerRef.current);
+      }
+      highlightScanTimerRef.current = window.setTimeout(() => {
+        highlightScanTimerRef.current = null;
+        if (mountedRef.current) refreshHighlightScan(el);
       }, 20);
       return;
     }

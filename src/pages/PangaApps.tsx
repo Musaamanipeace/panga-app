@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import GreengoPanel from "../components/apps/GreengoPanel";
 import SusAppPanel from "../components/apps/SusAppPanel";
 import VocabDictionaryPanel from "../components/apps/VocabDictionaryPanel";
@@ -13,30 +13,49 @@ import {
   listVocabEntries,
   PANGA_APPS_UPDATED_EVENT,
 } from "../data/pangaApps";
+import {
+  AddFab,
+  BottomNavBar,
+  IconBell,
+  IconNotes,
+  IconOverview,
+  IconPriority,
+  SectionShell,
+  type SkeletonMenuItem,
+} from "../components/skeleton";
 
 export type PangaAppTab = "greengo" | "sus" | "vocabulary" | "offended";
 
-const APP_TABS: ReadonlyArray<{ id: PangaAppTab; label: string; description: string }> = [
+const APP_TABS: ReadonlyArray<{
+  id: PangaAppTab;
+  shortLabel: string;
+  label: string;
+  description: string;
+}> = [
   {
     id: "greengo",
+    shortLabel: "Greengo",
     label: "Greengo",
     description:
       "Frame a problem statement with Green (Go) and Red (Cut it) option cards across Yes/No, Entire solutions, or Pick-one modes. Open any option to weigh supporting and denouncing cases and ask AI for suggestions and an overall verdict.",
   },
   {
     id: "sus",
+    shortLabel: "Sus-app",
     label: "Sus-app",
     description:
       "Put a suspect person, product, or situation on record with supporting (sus) and mitigating (not-sus) arguments, then run AI to score it from 0 (blue, low concern) to 100 (red flag).",
   },
   {
     id: "vocabulary",
+    shortLabel: "Vocabulary",
     label: "Vocabulary & Dictionary",
     description:
       "Log words, acronyms, trends, coined terms, and new meanings each day, edit definitions anytime, and search or expand your offline dictionary with AI.",
   },
   {
     id: "offended",
+    shortLabel: "Offended",
     label: "Offended",
     description:
       "Record people who offended you, what they did, severity, and boundaries, and track whether each incident is unresolved, addressed, or let go.",
@@ -45,7 +64,6 @@ const APP_TABS: ReadonlyArray<{ id: PangaAppTab; label: string; description: str
 
 export default function PangaApps() {
   const [params, setParams] = useSearchParams();
-  const navigate = useNavigate();
 
   const rawApp = params.get("app");
   const activeTab: PangaAppTab =
@@ -55,6 +73,7 @@ export default function PangaApps() {
   const [susCases, setSusCases] = useState<SusCase[]>([]);
   const [vocabEntries, setVocabEntries] = useState<VocabEntry[]>([]);
   const [offendedEntries, setOffendedEntries] = useState<OffendedEntry[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedProblemId, setSelectedProblemId] = useState<string | null>(params.get("id"));
   const [selectedSusId, setSelectedSusId] = useState<string | null>(params.get("id"));
   const [selectedOffendedId, setSelectedOffendedId] = useState<string | null>(params.get("id"));
@@ -67,7 +86,9 @@ export default function PangaApps() {
   const [vocabFocusSignal, setVocabFocusSignal] = useState(0);
   const [dictSearchFocusSignal, setDictSearchFocusSignal] = useState(0);
   const [offendedComposeSignal, setOffendedComposeSignal] = useState(0);
-  const [offendedExternalFilter, setOffendedExternalFilter] = useState<"all" | OffendedStatus | undefined>(undefined);
+  const [offendedExternalFilter, setOffendedExternalFilter] = useState<
+    "all" | OffendedStatus | undefined
+  >(undefined);
   const [guideOpen, setGuideOpen] = useState(false);
   const [loading, setLoading] = useState(true);
 
@@ -107,7 +128,8 @@ export default function PangaApps() {
 
   useEffect(() => {
     const onContextAction = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ domain?: string; action?: string; actionId?: string }>).detail;
+      const detail = (ev as CustomEvent<{ domain?: string; action?: string; actionId?: string }>)
+        .detail;
       if (!detail || detail.domain !== "panga_apps") return;
       const act = detail.action ?? detail.actionId;
       if (act === "switch_greengo") setParams({}, { replace: true });
@@ -153,87 +175,202 @@ export default function PangaApps() {
     return () => window.removeEventListener("panga-context-action", onContextAction);
   }, [setParams]);
 
+  const q = searchQuery.trim().toLowerCase();
+
+  const filteredProblems = useMemo(() => {
+    if (!q) return problems;
+    return problems.filter(
+      (p) =>
+        p.statement.toLowerCase().includes(q) ||
+        (p.context ?? "").toLowerCase().includes(q) ||
+        p.options.some((o) => o.title.toLowerCase().includes(q))
+    );
+  }, [problems, q]);
+
+  const filteredSusCases = useMemo(() => {
+    if (!q) return susCases;
+    return susCases.filter(
+      (c) =>
+        c.subject.toLowerCase().includes(q) ||
+        c.claim.toLowerCase().includes(q) ||
+        c.subjectType.toLowerCase().includes(q)
+    );
+  }, [susCases, q]);
+
+  const filteredVocab = useMemo(() => {
+    if (!q) return vocabEntries;
+    return vocabEntries.filter(
+      (e) =>
+        e.word.toLowerCase().includes(q) ||
+        e.meaning.toLowerCase().includes(q) ||
+        (e.notes ?? "").toLowerCase().includes(q)
+    );
+  }, [vocabEntries, q]);
+
+  const filteredOffended = useMemo(() => {
+    if (!q) return offendedEntries;
+    return offendedEntries.filter(
+      (e) =>
+        e.person.toLowerCase().includes(q) ||
+        e.whatHappened.toLowerCase().includes(q) ||
+        (e.relationship ?? "").toLowerCase().includes(q)
+    );
+  }, [offendedEntries, q]);
+
+  const activeTabMeta = APP_TABS.find((t) => t.id === activeTab) ?? APP_TABS[0];
+
+  const pageActions: SkeletonMenuItem[] = [
+    ...(activeTab === "greengo"
+      ? [
+          {
+            id: "analyze-greengo",
+            label: "Evaluate with AI",
+            disabled: filteredProblems.length === 0,
+            onSelect: () => setGreengoAnalyzeSignal((n) => n + 1),
+          },
+          {
+            id: "share-greengo",
+            label: "Share & vote",
+            disabled: filteredProblems.length === 0,
+            onSelect: () => setGreengoShareSignal((n) => n + 1),
+          },
+        ]
+      : activeTab === "sus"
+        ? [
+            {
+              id: "analyze-sus",
+              label: "Run Sus-score AI",
+              disabled: filteredSusCases.length === 0,
+              onSelect: () => setSusAnalyzeSignal((n) => n + 1),
+            },
+          ]
+        : activeTab === "vocabulary"
+          ? [
+              {
+                id: "focus-dict",
+                label: "Dictionary search",
+                onSelect: () => setDictSearchFocusSignal((n) => n + 1),
+              },
+            ]
+          : [
+              {
+                id: "filter-unresolved",
+                label: "Show unresolved",
+                onSelect: () => setOffendedExternalFilter("unresolved"),
+              },
+              {
+                id: "filter-all",
+                label: "Show all",
+                onSelect: () => setOffendedExternalFilter("all"),
+              },
+            ]),
+    {
+      id: "what-tabs-do",
+      label: "What each tab does",
+      onSelect: () => setGuideOpen(true),
+    },
+    { id: "cancel", label: "Cancel", onSelect: () => {} },
+  ];
+
+  function handleFabClick() {
+    if (activeTab === "greengo") {
+      setGreengoComposeSignal((n) => n + 1);
+    } else if (activeTab === "sus") {
+      setSusComposeSignal((n) => n + 1);
+    } else if (activeTab === "vocabulary") {
+      setVocabFocusSignal((n) => n + 1);
+    } else {
+      setOffendedComposeSignal((n) => n + 1);
+    }
+  }
+
+  const fabLabel =
+    activeTab === "greengo"
+      ? "New Greengo problem"
+      : activeTab === "sus"
+        ? "New Sus case"
+        : activeTab === "vocabulary"
+          ? "Add vocabulary word"
+          : "Log offended entry";
+
+  function appIcon(id: PangaAppTab) {
+    switch (id) {
+      case "greengo":
+        return <IconPriority />;
+      case "sus":
+        return <IconOverview />;
+      case "vocabulary":
+        return <IconNotes />;
+      case "offended":
+        return <IconBell />;
+    }
+  }
+
   return (
-    <div className="page pa-page" data-testid="panga-apps-page">
-      <header className="pa-top-header">
-        <div className="pa-title-block">
-          <h1>Panga apps</h1>
-          <p>AI-assisted tools for clear decisions, skepticism checks, daily vocabulary, and offended log.</p>
-        </div>
-        <div className="pg-actions">
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => setGuideOpen(true)}
-            aria-label="What each tab does"
-          >
-            ? What tabs do
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => navigate("/home")}
-          >
-            ← Back to Home
-          </button>
-        </div>
-      </header>
+    <div className="page pa-page sk-home-shell" data-testid="panga-apps-page">
+      <SectionShell
+        sectionName="Panga apps"
+        showWorkspaceSwitcher={false}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder={`Filter ${activeTabMeta.shortLabel.toLowerCase()}…`}
+        pageTitle={activeTabMeta.label}
+        pageActions={pageActions}
+        pencilAriaLabel="Panga apps actions"
+        hasAddFab
+        hasBottomBar
+      >
+        {loading ? (
+          <p className="empty-state">Loading Panga apps…</p>
+        ) : activeTab === "greengo" ? (
+          <GreengoPanel
+            problems={filteredProblems}
+            selectedId={selectedProblemId}
+            onSelectProblem={setSelectedProblemId}
+            composeSignal={greengoComposeSignal}
+            addOptionSignal={greengoAddOptionSignal}
+            analyzeSignal={greengoAnalyzeSignal}
+            shareSignal={greengoShareSignal}
+          />
+        ) : activeTab === "sus" ? (
+          <SusAppPanel
+            cases={filteredSusCases}
+            selectedId={selectedSusId}
+            onSelectCase={setSelectedSusId}
+            composeSignal={susComposeSignal}
+            analyzeSignal={susAnalyzeSignal}
+          />
+        ) : activeTab === "vocabulary" ? (
+          <VocabDictionaryPanel
+            entries={filteredVocab}
+            focusWordSignal={vocabFocusSignal}
+            focusDictSearchSignal={dictSearchFocusSignal}
+          />
+        ) : (
+          <OffendedPanel
+            entries={filteredOffended}
+            selectedId={selectedOffendedId}
+            onSelectEntry={setSelectedOffendedId}
+            composeSignal={offendedComposeSignal}
+            externalFilter={offendedExternalFilter}
+          />
+        )}
+      </SectionShell>
 
-      <nav className="pa-suite-tabs" role="tablist" aria-label="Panga apps">
-        {APP_TABS.map((t) => {
-          const active = activeTab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              className={`pa-suite-tab clickable${active ? " pa-suite-tab-active" : ""}`}
-              onClick={() => setParams(t.id === "greengo" ? {} : { app: t.id }, { replace: true })}
-            >
-              {t.label}
-            </button>
-          );
-        })}
-      </nav>
+      <AddFab ariaLabel={fabLabel} hasBottomBar onClick={handleFabClick} />
 
-      {loading ? (
-        <div className="pg-card">
-          <p className="pg-muted" style={{ margin: 0 }}>Loading Panga apps…</p>
-        </div>
-      ) : activeTab === "greengo" ? (
-        <GreengoPanel
-          problems={problems}
-          selectedId={selectedProblemId}
-          onSelectProblem={setSelectedProblemId}
-          composeSignal={greengoComposeSignal}
-          addOptionSignal={greengoAddOptionSignal}
-          analyzeSignal={greengoAnalyzeSignal}
-          shareSignal={greengoShareSignal}
-        />
-      ) : activeTab === "sus" ? (
-        <SusAppPanel
-          cases={susCases}
-          selectedId={selectedSusId}
-          onSelectCase={setSelectedSusId}
-          composeSignal={susComposeSignal}
-          analyzeSignal={susAnalyzeSignal}
-        />
-      ) : activeTab === "vocabulary" ? (
-        <VocabDictionaryPanel
-          entries={vocabEntries}
-          focusWordSignal={vocabFocusSignal}
-          focusDictSearchSignal={dictSearchFocusSignal}
-        />
-      ) : (
-        <OffendedPanel
-          entries={offendedEntries}
-          selectedId={selectedOffendedId}
-          onSelectEntry={setSelectedOffendedId}
-          composeSignal={offendedComposeSignal}
-          externalFilter={offendedExternalFilter}
-        />
-      )}
+      <BottomNavBar
+        ariaLabel="Panga apps"
+        items={APP_TABS.map((t) => ({
+          id: t.id,
+          label: t.shortLabel,
+          ariaLabel: t.label,
+          className: "pa-tab-btn",
+          icon: appIcon(t.id),
+          active: activeTab === t.id,
+          onClick: () => setParams(t.id === "greengo" ? {} : { app: t.id }, { replace: true }),
+        }))}
+      />
 
       <TabGuideModal
         open={guideOpen}

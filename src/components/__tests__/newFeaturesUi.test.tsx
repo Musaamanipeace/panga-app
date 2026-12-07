@@ -54,13 +54,20 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     vi.restoreAllMocks();
   });
 
-  it("defaults NotesPanel to an open editor and restores unsaved draft state across unmount/remount", async () => {
+  it("opens NotesPanel card list when clean and restores unsaved draft straight into editor across unmount/remount", async () => {
     await renderNode(
       <MemoryRouter>
         <NotesPanel />
         <ConfirmDialogHost />
       </MemoryRouter>
     );
+
+    expect(host!.querySelector('input[aria-label="Note title"]')).toBeNull();
+    const addNoteBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!;
+    expect(addNoteBtn).not.toBeNull();
+    await act(async () => {
+      addNoteBtn.click();
+    });
 
     const titleInput = host!.querySelector<HTMLInputElement>('input[aria-label="Note title"]');
     const bodyInput = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]');

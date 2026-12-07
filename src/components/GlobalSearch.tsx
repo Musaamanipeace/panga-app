@@ -16,9 +16,10 @@ const TYPE_LABEL: Record<SearchResult["type"], string> = {
 interface Props {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
+  hideTrigger?: boolean;
 }
 
-export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Props = {}) {
+export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideTrigger = false }: Props = {}) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -135,21 +136,23 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange }: Pro
 
   return (
     <>
-      <button
-        type="button"
-        className="global-search-trigger clickable"
-        data-tip="Search across all workspaces"
-        data-tip-pos="bottom"
-        onClick={() => {
-          if (!open) {
-            window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "search" } }));
-          }
-          setOpen(true);
-        }}
-      >
-        <span>Search</span>
-        <kbd>Ctrl+K</kbd>
-      </button>
+      {!hideTrigger && (
+        <button
+          type="button"
+          className="global-search-trigger clickable"
+          data-tip="Search across all workspaces"
+          data-tip-pos="bottom"
+          onClick={() => {
+            if (!open) {
+              window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "search" } }));
+            }
+            setOpen(true);
+          }}
+        >
+          <span>Search</span>
+          <kbd>Ctrl+K</kbd>
+        </button>
+      )}
 
       {open && (
         <div

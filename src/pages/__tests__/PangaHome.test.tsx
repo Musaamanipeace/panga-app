@@ -74,21 +74,23 @@ afterEach(async () => {
 describe("Panga home (smoke)", () => {
   it("saves a categorised note", async () => {
     await mount("/home?tab=Notes");
-    await settle(1000);
-    await click(byText("Add note"));
+    await settle(120);
+    await click(host.querySelector('button[aria-label="Add note"]'));
     await settle(50);
     const body = host.querySelector('textarea[placeholder="Write your note"]') as HTMLTextAreaElement;
     await type(body, "remember the meeting agenda");
     await click(byText("Save note"));
     await settle(100);
-    // After saving, going back shows the note in the list.
-    await click(byText("Back"));
+    // After saving, going back shows the note card in the list.
+    await click(host.querySelector('button[aria-label="Back to notes"]'));
     expect(host.textContent).toContain("remember the meeting agenda");
   });
 
   it("saves pasted text into the Clipboard tab", async () => {
     await mount("/home?tab=Clipboard");
-    const box = host.querySelector("textarea.pg-wide") as HTMLTextAreaElement;
+    await click(host.querySelector('button[aria-label="Paste from clipboard"]'));
+    const box = document.body.querySelector('textarea[aria-label="Clipboard text"]') as HTMLTextAreaElement;
+    expect(box).not.toBeNull();
     await act(async () => {
       const ev = new Event("paste", { bubbles: true, cancelable: true }) as any;
       ev.clipboardData = { getData: () => "copied snippet 123" };
@@ -98,7 +100,7 @@ describe("Panga home (smoke)", () => {
     expect(host.textContent).toContain("copied snippet 123");
   });
 
-  it("shows flat task lists (no folders), opens a list's tasks, and provides Copy buttons for the list and each task item", async () => {
+  it("shows flat task lists (no folders), opens a list's tasks, and provides Copy actions for the list and each task item", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -120,28 +122,39 @@ describe("Panga home (smoke)", () => {
     expect(host.querySelector(".folder-card")).toBeNull();
     expect(byText("Add folder")).toBeUndefined();
 
-    const row = [...host.querySelectorAll(".tl-row")].find((b) => b.textContent?.includes("compound"));
-    await click(row);
+    const listCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
+      b.textContent?.includes("compound")
+    );
+    await click(listCardBtn);
     await settle(80);
     expect(host.textContent).toContain("sweep");
     expect(host.textContent).toContain("mop");
     expect(host.textContent).toContain("dig");
 
-    const listCopyBtn = host.querySelector('.tl-head-actions button[title="Copy compound"]');
-    expect(listCopyBtn).not.toBeNull();
-    await click(listCopyBtn);
+    // Copy entire list via pencil menu ("Actions for compound")
+    await click(host.querySelector('button[aria-label="Actions for compound"]'));
+    const listMenu = document.body.querySelector('[role="menu"][aria-label="Actions for compound"]')!;
+    expect(listMenu).not.toBeNull();
+    await click([...listMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith(
       "# compound\n- [ ] sweep\n  - [ ] broom porch\n- [ ] mop\n- [ ] dig"
     );
 
-    const mopCopyBtn = host.querySelector('.tl-task-actions button[title="Copy mop"]');
-    expect(mopCopyBtn).not.toBeNull();
-    await click(mopCopyBtn);
+    // Copy individual tasks via CardActionMenu
+    const mopCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
+      b.textContent?.includes("mop")
+    );
+    await click(mopCardBtn);
+    const mopMenu = document.body.querySelector('[role="menu"]')!;
+    await click([...mopMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("mop");
 
-    const sweepCopyBtn = host.querySelector('.tl-task-actions button[title="Copy sweep"]');
-    expect(sweepCopyBtn).not.toBeNull();
-    await click(sweepCopyBtn);
+    const sweepCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
+      b.textContent?.includes("sweep")
+    );
+    await click(sweepCardBtn);
+    const sweepMenu = document.body.querySelector('[role="menu"]')!;
+    await click([...sweepMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
   });
 
@@ -156,49 +169,43 @@ describe("Panga home (smoke)", () => {
     const list = await createSavedList({ title: "Addresses" });
     await addSavedListItem({ listId: list.id, text: "221B Baker St" });
 
-    await mount("/home");
-    const listsChip = [...host.querySelectorAll("nav.pg-chips .chip")].find(
-      (b) => b.textContent?.trim() === "Lists"
-    );
-    expect(listsChip).toBeDefined();
-    await click(listsChip);
+    await mount("/home?tab=Lists");
     await settle(80);
 
     expect(host.textContent).toContain("Addresses");
-    await click([...host.querySelectorAll(".tl-row")].find((b) => b.textContent?.includes("Addresses")));
+    await click([...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) => b.textContent?.includes("Addresses")));
     expect(host.textContent).toContain("221B Baker St");
     expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
 
-    const itemCopyBtn = host.querySelector('.pl-item-actions button[title="Copy 221B Baker St"]');
-    expect(itemCopyBtn).not.toBeNull();
-    await click(itemCopyBtn);
+    const itemCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
+      b.textContent?.includes("221B Baker St")
+    );
+    await click(itemCardBtn);
+    const itemMenu = document.body.querySelector('[role="menu"]')!;
+    await click([...itemMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("221B Baker St");
   });
 
   it("no longer has a Proofread tab; Grammar & Spelling is offered inside Notes", async () => {
     await mount("/home?tab=Notes");
-    await settle(300);
+    await settle(150);
     expect(byText("Proofread", ".chip")).toBeUndefined();
-    await click(byText("Add note"));
+    await click(host.querySelector('button[aria-label="Add note"]'));
     expect(byText("Grammar & Spelling")).toBeDefined();
   });
 
-  it("places Quick links statically atop /home, omits inline Thought tracker and AI CommandBox, and wires ?capture=1 to Thought train", async () => {
+  it("renders Quick links and section cards on Home overview, omits inline Thought tracker and AI CommandBox, and wires ?capture=1 to Thought train", async () => {
     const openThoughtsListener = vi.fn();
     window.addEventListener("panga-open-thoughts", openThoughtsListener);
     try {
-      await mount("/home?capture=1");
+      await mount("/home?tab=Home&capture=1");
       await settle(180);
 
-      const children = [...host.querySelectorAll(".pg-home > *")];
-      const headIdx = children.findIndex((el) => el.classList.contains("pg-head"));
-      const quickLinksIdx = children.findIndex((el) => el.getAttribute("aria-label") === "Quick links");
-      const chipsIdx = children.findIndex((el) => el.classList.contains("pg-chips"));
-
-      expect(headIdx).toBe(0);
-      expect(quickLinksIdx).toBe(1);
-      expect(chipsIdx).toBeGreaterThan(quickLinksIdx);
-      expect(children[quickLinksIdx].querySelector(".shortcuts-title")?.textContent).toBe("Quick links");
+      expect(host.querySelector(".pg-chips")).toBeNull();
+      expect(host.querySelector('[aria-label="All sections"]')).not.toBeNull();
+      const quickLinks = host.querySelector('[aria-label="Quick links"]');
+      expect(quickLinks).not.toBeNull();
+      expect(quickLinks?.querySelector(".shortcuts-title")?.textContent).toBe("Quick links");
 
       // Inline homepage Thought tracker & AI CommandBox are no longer rendered on /home.
       expect(host.querySelector('textarea[placeholder*="Tell Panga what to do"]')).toBeNull();
@@ -209,15 +216,14 @@ describe("Panga home (smoke)", () => {
     }
   });
 
-  it("replaces the duplicate Panga heading and Online/Offline label with live Sync status", async () => {
-    await mount("/home");
-    const head = host.querySelector(".pg-head");
-    expect(head).not.toBeNull();
-    expect(head!.querySelector("h1")).toBeNull();
-    const status = head!.querySelector(".pg-connection-status");
-    expect(status).not.toBeNull();
-    expect(status!.textContent).toContain("Local only");
-    expect(status!.getAttribute("data-sync")).toBe("local");
+  it("replaces the duplicate Panga heading and Online/Offline label with live Sync status card on Home overview", async () => {
+    await mount("/home?tab=Home");
+    const statusCard = [...host.querySelectorAll(".sk-card")].find((el) =>
+      el.textContent?.includes("Sync:")
+    );
+    expect(statusCard).toBeDefined();
+    expect(statusCard!.textContent).toContain("Local only");
+    expect(statusCard!.querySelector(".pg-status-dot")?.getAttribute("data-sync")).toBe("local");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -240,49 +246,55 @@ describe("Panga home (smoke)", () => {
       error: null,
     });
 
-    await mount("/home");
-    const signedInStatus = host.querySelector(".pg-head .pg-connection-status");
-    expect(signedInStatus).not.toBeNull();
-    expect(signedInStatus!.textContent).toContain("Synced");
-    expect(signedInStatus!.getAttribute("data-sync")).toBe("synced");
+    await mount("/home?tab=Home");
+    const signedInCard = [...host.querySelectorAll(".sk-card")].find((el) =>
+      el.textContent?.includes("Sync:")
+    )!;
+    const dot = signedInCard.querySelector(".pg-status-dot")!;
+    expect(signedInCard.textContent).toContain("Synced");
+    expect(dot.getAttribute("data-sync")).toBe("synced");
 
     await act(async () => {
       localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
       window.dispatchEvent(new Event("panga-local-mutated"));
     });
-    expect(signedInStatus!.textContent).toContain("Pending sync");
-    expect(signedInStatus!.getAttribute("data-sync")).toBe("pending");
+    expect(signedInCard.textContent).toContain("Pending sync");
+    expect(dot.getAttribute("data-sync")).toBe("pending");
 
     const onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await act(async () => {
       window.dispatchEvent(new Event("offline"));
     });
-    expect(signedInStatus!.textContent).toContain("Sync offline");
-    expect(signedInStatus!.getAttribute("data-sync")).toBe("offline");
+    expect(signedInCard.textContent).toContain("Sync offline");
+    expect(dot.getAttribute("data-sync")).toBe("offline");
 
     onlineSpy.mockReturnValue(true);
     await act(async () => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(signedInStatus!.textContent).toContain("Pending sync");
-    expect(signedInStatus!.tagName).toBe("BUTTON");
+    expect(signedInCard.textContent).toContain("Pending sync");
 
     const syncRequestSpy = vi.fn();
     window.addEventListener("panga-drive-sync-request", syncRequestSpy);
     try {
-      await act(async () => {
-        (signedInStatus as HTMLButtonElement).click();
-      });
+      await click(signedInCard.querySelector("button.sk-card-body"));
       expect(syncRequestSpy).toHaveBeenCalledTimes(1);
     } finally {
       window.removeEventListener("panga-drive-sync-request", syncRequestSpy);
     }
   });
 
-  it("opens What each tab does popup from Home header and explains all Home tabs and Panga apps", async () => {
-    await mount("/home");
-    const guideBtn = host.querySelector('button[aria-label="What each tab does"]');
-    expect(guideBtn).not.toBeNull();
+  it("opens What each tab does popup from Home pencil menu and explains all Home tabs and Panga apps", async () => {
+    await mount("/home?tab=Home");
+    const pageActionsBtn = host.querySelector('button[aria-label="Page actions"]');
+    expect(pageActionsBtn).not.toBeNull();
+    await click(pageActionsBtn);
+
+    const menu = document.body.querySelector('[role="menu"][aria-label="Page actions"]')!;
+    const guideBtn = [...menu.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("What each tab does")
+    );
+    expect(guideBtn).toBeDefined();
     await click(guideBtn);
 
     const dialog = document.body.querySelector('[role="dialog"][aria-label="What each tab does"]');

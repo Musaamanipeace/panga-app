@@ -4,6 +4,8 @@
 import { chatCompletion } from "../ai/chat";
 import { accountDb, ensureAccountDbReady } from "./accountDb";
 import {
+  isTaskArchived,
+  isTaskListArchived,
   notifyLocalDataMutated,
   readWorkspaceTablesForSearch,
   type DailyInsightAction,
@@ -104,7 +106,7 @@ export interface CrossWorkspaceDigest {
     name: string;
     openTasksCount: number;
     completedTasksCount: number;
-    openTasks: Array<{ id: string; listId: string | null; title: string; listName: string; dueDate: string | null; overdue: boolean }>;
+    openTasks: Array<{ id: string; listId: string | null; title: string; listName: string; dueDate: string | null; priority?: "high" | "medium" | "low" | null; overdue: boolean }>;
     recentlyCompleted: Array<{ id: string; listId: string | null; title: string; listName: string }>;
     recentNotes: Array<{ id: string; folderId: string | null; title: string; preview: string }>;
     lists: Array<{ id: string; title: string }>;
@@ -140,9 +142,11 @@ export async function collectAllWorkspacesDigest(nowMs = Date.now()): Promise<Cr
   let totalThoughts = 0;
 
   const workspaces = workspaceRows.map(({ workspace, label, tables }) => {
-    const listNameById = new Map(tables.taskLists.map((l) => [l.id, l.title]));
-    const active = tables.tasks.filter((t) => !t.completed);
-    const done = tables.tasks
+    const archivedListIds = new Set(tables.taskLists.filter(isTaskListArchived).map((l) => l.id));
+    const listNameById = new Map(tables.taskLists.filter((l) => !isTaskListArchived(l)).map((l) => [l.id, l.title]));
+    const visibleTasks = tables.tasks.filter((t) => !isTaskArchived(t, archivedListIds));
+    const active = visibleTasks.filter((t) => !t.completed);
+    const done = visibleTasks
       .filter((t) => t.completed)
       .sort((a, b) => (b.completedAt ?? b.updatedAt) - (a.completedAt ?? a.updatedAt));
 
@@ -172,6 +176,7 @@ export async function collectAllWorkspacesDigest(nowMs = Date.now()): Promise<Cr
         title: t.title,
         listName: t.listId ? listNameById.get(t.listId) ?? "Task list" : "Inbox",
         dueDate: t.dueDate ? toLocalDateKey(t.dueDate) : null,
+        ...(t.priority ? { priority: t.priority } : {}),
         overdue: Boolean(t.dueDate && t.dueDate < todayStart),
       })),
       recentlyCompleted: done.slice(0, 6).map((t) => ({

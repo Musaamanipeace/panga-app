@@ -65,54 +65,54 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(header!.querySelector('button[aria-label="Close assistant"]')).not.toBeNull();
   });
 
-  it("renders HomeLinksTab with responsive split-pane classes and no fixed flex sidebar on outer root", async () => {
+  it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar and AddFab", async () => {
     await mountNode(<HomeLinksTab />);
-    const rootEl = host.querySelector(".home-links-tab") as HTMLElement | null;
-    expect(rootEl).not.toBeNull();
-    expect(rootEl!.classList.contains("split-pane")).toBe(true);
-    expect(rootEl!.style.flex).toBe("");
-    expect(rootEl!.querySelector(".split-sidebar")).not.toBeNull();
-    expect(rootEl!.querySelector(".split-main")).not.toBeNull();
-  });
+    expect(host.querySelector(".sk-section")).not.toBeNull();
+    expect(host.querySelector(".sk-section-row")).not.toBeNull();
+    expect(host.querySelector(".sk-bottom-bar")).not.toBeNull();
+    expect(host.querySelector(".sk-add-fab")).not.toBeNull();
 
-  it("renders HomeRemindersTab with responsive split-pane classes", async () => {
+    await act(async () => root?.unmount());
+    host.remove();
     await mountNode(<HomeRemindersTab />);
-    const pane = host.querySelector(".split-pane");
-    expect(pane).not.toBeNull();
-    expect(pane!.querySelector(".split-sidebar")).not.toBeNull();
-    expect(pane!.querySelector(".split-main")).not.toBeNull();
+    expect(host.querySelector(".sk-section")).not.toBeNull();
+    expect(host.querySelector(".sk-bottom-bar")).not.toBeNull();
+    expect(host.querySelector(".sk-add-fab")).not.toBeNull();
   });
 
-  it("closes NotesPanel folder dropdown on outside click and Escape", async () => {
+  it("switches NotesPanel between Notes and Folders via bottom bar and closes BottomPanel on Escape", async () => {
     await mountNode(<NotesPanel />);
-    const trigger = host.querySelector(".notes-folders-trigger") as HTMLButtonElement | null;
-    const panel = host.querySelector(".notes-folders-panel") as HTMLElement | null;
-    expect(trigger).not.toBeNull();
-    expect(panel).not.toBeNull();
-    expect(panel!.getAttribute("data-open")).toBe("false");
+    const foldersTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
+      b.textContent?.includes("Folders")
+    ) as HTMLButtonElement | undefined;
+    expect(foldersTab).toBeDefined();
 
     await act(async () => {
-      trigger!.click();
+      foldersTab!.click();
     });
-    expect(panel!.getAttribute("data-open")).toBe("true");
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Folders");
 
+    const notesActionsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Notes actions"]');
+    expect(notesActionsBtn).not.toBeNull();
     await act(async () => {
-      document.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      notesActionsBtn!.click();
     });
-    expect(panel!.getAttribute("data-open")).toBe("false");
-
+    const newFolderItem = [...document.body.querySelectorAll('[role="menu"] button')].find(
+      (b) => b.textContent?.trim() === "New folder"
+    ) as HTMLButtonElement | undefined;
+    expect(newFolderItem).toBeDefined();
     await act(async () => {
-      trigger!.click();
+      newFolderItem!.click();
     });
-    expect(panel!.getAttribute("data-open")).toBe("true");
+    expect(document.body.querySelector('[role="dialog"][aria-label="New folder"]')).not.toBeNull();
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
-    expect(panel!.getAttribute("data-open")).toBe("false");
+    expect(document.body.querySelector('[role="dialog"][aria-label="New folder"]')).toBeNull();
   });
 
-  it("enforces z-index hierarchy and narrow-viewport wrapping in panga-ui.css & index.css", () => {
+  it("enforces z-index hierarchy, skeleton rules, and narrow-viewport wrapping in panga-ui.css & index.css", () => {
     const pangaCss = fs.readFileSync(path.resolve("src/styles/panga-ui.css"), "utf8");
     const indexCss = fs.readFileSync(path.resolve("src/index.css"), "utf8");
 
@@ -130,6 +130,8 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(".pg-connection-status");
     expect(pangaCss).toContain(".assistant-sheet-backdrop { z-index: 64; }");
     expect(pangaCss).toContain(".move-workspace-backdrop,\n.ref-picker-backdrop {\n  z-index: 145;\n}");
+    expect(pangaCss).toContain(".sk-bottom-bar");
+    expect(pangaCss).toContain(".sk-add-fab");
     expect(indexCss).toContain('[data-tip-edge="left"]::after');
     expect(indexCss).toContain(":not(.shortcuts-tile-remove)");
   });

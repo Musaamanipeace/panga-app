@@ -43,6 +43,8 @@ const LAYER_SELECTOR = [
   ".workspace-menu",
   ".header-popover",
   '.notes-folders-panel[data-open="true"]',
+  ".sk-bottom-panel",
+  ".sk-card-menu",
   ".shortcuts-picker",
   ".modal",
   ".drawer-panel",
@@ -131,11 +133,12 @@ function layerSemanticPriority(el: HTMLElement): number {
     el.classList.contains("workspace-menu") ||
     el.classList.contains("header-popover") ||
     el.classList.contains("notes-folders-panel") ||
+    el.classList.contains("sk-card-menu") ||
     el.classList.contains("shortcuts-picker")
   ) {
     return 250;
   }
-  if (el.getAttribute("aria-modal") === "true" || el.classList.contains("modal")) return 200;
+  if (el.getAttribute("aria-modal") === "true" || el.classList.contains("sk-bottom-panel") || el.classList.contains("modal")) return 200;
   return 150;
 }
 
@@ -340,7 +343,7 @@ function getViewportSegmentBand(
         visTop = Math.max(visTop, Math.round(hr.bottom));
       }
     }
-    const nav = document.querySelector<HTMLElement>("nav.pg-chips");
+    const nav = document.querySelector<HTMLElement>(".sk-bottom-bar, nav.pg-chips");
     if (nav) {
       const nr = nav.getBoundingClientRect();
       const cs = getSafeComputedStyle(nav);

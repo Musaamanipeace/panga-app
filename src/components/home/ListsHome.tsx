@@ -20,18 +20,25 @@ import {
 } from "../../data/lists";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
-import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
+import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
-import { CopyButton, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
+import { confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import {
+  AddFab,
+  BottomPanel,
+  SectionShell,
+  SkeletonCard,
+  type SkeletonMenuItem,
+} from "../skeleton";
 
 interface SelectedPlainListRef {
   workspaceId: string;
   listId: string;
 }
 
-/** Plain, reusable lists with per-item copy controls (no checkboxes or due dates). */
+/** Plain, reusable lists with card menus (no checkboxes or due dates). */
 export default function ListsHome({ initialListId }: { initialListId?: string | null }) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -67,11 +74,26 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
   }, [reload]);
 
   const [sel, setSel] = useState<SelectedPlainListRef | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [addPanelOpen, setAddPanelOpen] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
-  const [renaming, setRenaming] = useState<string | null>(null);
-  const [renameDraft, setRenameDraft] = useState("");
+  const [newItemTitle, setNewItemTitle] = useState("");
   const [newItemText, setNewItemText] = useState("");
+
+  const [renameOpen, setRenameOpen] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<{ workspaceId: string; list: SavedList } | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+
+  const [moveListTarget, setMoveListTarget] = useState<{ workspaceId: string; list: SavedList } | null>(null);
+
+  const [editItemTarget, setEditItemTarget] = useState<{ workspaceId: string; item: SavedListItem } | null>(null);
+  const [editItemTitle, setEditItemTitle] = useState("");
+  const [editItemText, setEditItemText] = useState("");
+
+  const [moveItemTarget, setMoveItemTarget] = useState<{ workspaceId: string; item: SavedListItem } | null>(null);
+
+  const newListInputRef = useRef<HTMLInputElement>(null);
+  const newItemInputRef = useRef<HTMLInputElement>(null);
 
   const godMode = data?.godMode ?? false;
   const groups: GlobalSavedListGroup[] = useMemo(() => data?.groups ?? [], [data]);
@@ -109,6 +131,33 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
       .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
   }, [selectedGroup, list]);
 
+  const q = searchQuery.trim().toLowerCase();
+
+  const filteredItems = useMemo(() => {
+    if (!q) return activeItems;
+    return activeItems.filter(
+      (item) =>
+        item.text.toLowerCase().includes(q) || (item.title ?? "").toLowerCase().includes(q)
+    );
+  }, [activeItems, q]);
+
+  const filteredGroups = useMemo(() => {
+    if (!q) return groups;
+    return groups
+      .map((g) => ({
+        ...g,
+        lists: g.lists.filter((l) => {
+          if (l.title.toLowerCase().includes(q)) return true;
+          return g.items.some(
+            (i) =>
+              i.listId === l.id &&
+              (i.text.toLowerCase().includes(q) || (i.title ?? "").toLowerCase().includes(q))
+          );
+        }),
+      }))
+      .filter((g) => g.lists.length > 0);
+  }, [groups, q]);
+
   async function handleAddList(e: React.FormEvent) {
     e.preventDefault();
     const title = newListTitle.trim();
@@ -117,16 +166,19 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
       ? await createSavedListInWorkspace(DEFAULT_WORKSPACE_ID, { title })
       : await createSavedList({ title });
     setNewListTitle("");
-    setAdding(false);
+    setAddPanelOpen(false);
     await reload();
     if (created?.id) setSel({ workspaceId: getActiveWorkspaceId(), listId: created.id });
   }
 
-  async function commitRename(workspaceId: string, id: string) {
+  async function commitRename(e: React.FormEvent) {
+    e.preventDefault();
+    if (!renameTarget) return;
     const next = renameDraft.trim();
-    setRenaming(null);
     if (!next) return;
-    await renameSavedListInWorkspace(workspaceId, id, next);
+    await renameSavedListInWorkspace(renameTarget.workspaceId, renameTarget.list.id, next);
+    setRenameOpen(false);
+    setRenameTarget(null);
     await reload();
   }
 
@@ -142,33 +194,76 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
     if (!list || !selectedGroup) return;
     const text = newItemText.trim();
     if (!text) return;
-    await addSavedListItemInWorkspace(selectedGroup.workspace.id, { listId: list.id, text });
+    const title = newItemTitle.trim();
+    await addSavedListItemInWorkspace(selectedGroup.workspace.id, {
+      listId: list.id,
+      text,
+      ...(title ? { title } : {}),
+    });
+    setNewItemTitle("");
     setNewItemText("");
     await reload();
+    newItemInputRef.current?.focus();
+  }
+
+  async function handleSaveItemEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editItemTarget) return;
+    const nextText = editItemText.trim();
+    if (!nextText) return;
+    await updateSavedListItemInWorkspace(editItemTarget.workspaceId, editItemTarget.item.id, {
+      text: nextText,
+      title: editItemTitle.trim(),
+    });
+    setEditItemTarget(null);
+    await reload();
+  }
+
+  async function handleMoveItemToList(targetListId: string) {
+    if (!moveItemTarget) return;
+    const { workspaceId, item } = moveItemTarget;
+    if (targetListId === item.listId) {
+      setMoveItemTarget(null);
+      return;
+    }
+    await addSavedListItemInWorkspace(workspaceId, {
+      listId: targetListId,
+      text: item.text,
+      ...(item.title ? { title: item.title } : {}),
+    });
+    await deleteSavedListItemInWorkspace(workspaceId, item.id);
+    setMoveItemTarget(null);
+    await reload();
+    showToast("Item moved.", "success");
   }
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
     if (action === "add_item") {
-      if (list) {
-        const input = document.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]');
-        if (input) {
-          focusComposerSync(input, { caretToEnd: true, label: "List item" });
-          return;
-        }
-      }
-      setAdding(true);
+      setAddPanelOpen(true);
       window.setTimeout(() => {
-        const input = document.querySelector<HTMLInputElement>('input[aria-label="New list name"]');
-        focusComposerSync(input, { label: "List" });
+        if (list) {
+          focusComposerSync(
+            document.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]'),
+            { caretToEnd: true, label: "List item" }
+          );
+        } else {
+          focusComposerSync(
+            document.querySelector<HTMLInputElement>('input[aria-label="New list name"]'),
+            { label: "List" }
+          );
+        }
       }, 20);
       return;
     }
     if (action === "new_list") {
-      setAdding(true);
+      setSel(null);
+      setAddPanelOpen(true);
       window.setTimeout(() => {
-        const input = document.querySelector<HTMLInputElement>('input[aria-label="New list name"]');
-        focusComposerSync(input, { label: "List" });
+        focusComposerSync(
+          document.querySelector<HTMLInputElement>('input[aria-label="New list name"]'),
+          { label: "List" }
+        );
       }, 20);
       return;
     }
@@ -202,56 +297,197 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
   if (loading && !data) return <div className="empty-state">Loading lists…</div>;
 
-  const totalLists = groups.reduce((s, g) => s + g.lists.length, 0);
+  const canMoveWs = canMoveAcrossWorkspaces();
+
+  function listMenuItems(workspaceId: string, targetList: SavedList): SkeletonMenuItem[] {
+    const itemsInList =
+      groups
+        .find((g) => g.workspace.id === workspaceId)
+        ?.items.filter((i) => i.listId === targetList.id) ?? [];
+    const menu: SkeletonMenuItem[] = [
+      {
+        id: "open",
+        label: "Open",
+        onSelect: () => setSel({ workspaceId, listId: targetList.id }),
+      },
+      {
+        id: "copy",
+        label: "Copy",
+        onSelect: () => void copyToClipboard(formatSavedListForCopy(targetList.title, itemsInList)),
+      },
+      {
+        id: "rename",
+        label: "Rename",
+        onSelect: () => {
+          setRenameTarget({ workspaceId, list: targetList });
+          setRenameDraft(targetList.title);
+          setRenameOpen(true);
+        },
+      },
+    ];
+    if (canMoveWs) {
+      menu.push({
+        id: "move",
+        label: "Move",
+        onSelect: () => setMoveListTarget({ workspaceId, list: targetList }),
+      });
+    }
+    menu.push(
+      {
+        id: "delete",
+        label: "Delete",
+        danger: true,
+        onSelect: () => void handleDeleteList(workspaceId, targetList),
+      },
+      { id: "cancel", label: "Cancel", onSelect: () => {} }
+    );
+    return menu;
+  }
+
+  function itemMenuItems(workspaceId: string, item: SavedListItem): SkeletonMenuItem[] {
+    const sameWsLists = groups.find((g) => g.workspace.id === workspaceId)?.lists ?? [];
+    const otherLists = sameWsLists.filter((l) => l.id !== item.listId);
+    const menu: SkeletonMenuItem[] = [
+      {
+        id: "copy",
+        label: "Copy",
+        onSelect: () => void copyToClipboard(item.text),
+      },
+      {
+        id: "edit",
+        label: "Edit",
+        onSelect: () => {
+          setEditItemTarget({ workspaceId, item });
+          setEditItemTitle(item.title ?? "");
+          setEditItemText(item.text);
+        },
+      },
+    ];
+    if (otherLists.length > 0) {
+      menu.push({
+        id: "move",
+        label: "Move",
+        onSelect: () => setMoveItemTarget({ workspaceId, item }),
+      });
+    }
+    menu.push(
+      {
+        id: "delete",
+        label: "Delete",
+        danger: true,
+        onSelect: async () => {
+          if (!(await confirmDelete({ kind: "list item", name: item.title ?? item.text }))) return;
+          await deleteSavedListItemInWorkspace(workspaceId, item.id);
+          await reload();
+        },
+      },
+      { id: "cancel", label: "Cancel", onSelect: () => {} }
+    );
+    return menu;
+  }
+
+  const pageActions: SkeletonMenuItem[] | undefined =
+    list && selectedGroup
+      ? [
+          {
+            id: "copy",
+            label: "Copy",
+            onSelect: () => void copyToClipboard(formatSavedListForCopy(list.title, activeItems)),
+          },
+          {
+            id: "rename",
+            label: "Rename",
+            onSelect: () => {
+              setRenameTarget({ workspaceId: selectedGroup.workspace.id, list });
+              setRenameDraft(list.title);
+              setRenameOpen(true);
+            },
+          },
+          ...(canMoveWs
+            ? [
+                {
+                  id: "move",
+                  label: "Move",
+                  onSelect: () =>
+                    setMoveListTarget({ workspaceId: selectedGroup.workspace.id, list }),
+                },
+              ]
+            : []),
+          {
+            id: "delete",
+            label: "Delete",
+            danger: true,
+            onSelect: () => void handleDeleteList(selectedGroup.workspace.id, list),
+          },
+          { id: "cancel", label: "Cancel", onSelect: () => {} },
+        ]
+      : [
+          {
+            id: "new-list",
+            label: "New list",
+            onSelect: () => {
+              setAddPanelOpen(true);
+              window.setTimeout(() => newListInputRef.current?.focus(), 20);
+            },
+          },
+          { id: "cancel", label: "Cancel", onSelect: () => {} },
+        ];
+
+  const moveItemChoices = moveItemTarget
+    ? (groups.find((g) => g.workspace.id === moveItemTarget.workspaceId)?.lists ?? []).filter(
+        (l) => l.id !== moveItemTarget.item.listId
+      )
+    : [];
 
   return (
-    <div className="tl-home" data-view={list ? "items" : "lists"}>
-      <section className="tl-lists-pane" aria-label="Lists">
-        <header className="tl-pane-head">
-          <h2>Lists</h2>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => setAdding((a) => !a)}
-            aria-expanded={adding}
-          >
-            {adding ? "Cancel" : "New"}
-          </button>
-        </header>
-
-        {adding && (
-          <form className="tl-add-form" onSubmit={handleAddList}>
-            <input
-              autoFocus
-              value={newListTitle}
-              onFocus={(e) => publishComposeTarget(e.currentTarget, "List")}
-              onChange={(e) => setNewListTitle(e.target.value)}
-              placeholder="New list name"
-              aria-label="New list name"
-              {...spellInput}
-            />
-            <button type="submit" className="btn-primary btn-small clickable" disabled={!newListTitle.trim()}>
-              Add
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={() => setAdding(false)}
-            >
-              Close
-            </button>
-          </form>
-        )}
-
-        {totalLists === 0 ? (
-          <p className="tl-empty">No lists yet. Use New to create one.</p>
+    <>
+      <SectionShell
+        sectionName="Lists"
+        onWorkspaceChanged={() => {
+          setSel(null);
+          void reload();
+        }}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder={list ? `Filter “${list.title}”…` : "Filter lists…"}
+        pageTitle={list ? list.title : "Lists"}
+        pageSubtitle={list && godMode && selectedGroup ? selectedGroup.label : undefined}
+        onPageBack={list ? () => setSel(null) : undefined}
+        pageBackLabel="Back to lists"
+        pageActions={pageActions}
+        pencilAriaLabel={list ? `${list.title} actions` : "Lists actions"}
+        hasAddFab
+        hasBottomBar={false}
+      >
+        {list && selectedGroup ? (
+          filteredItems.length === 0 ? (
+            <p className="empty-state">
+              {q ? "No matching items." : "No items yet. Tap + to add one."}
+            </p>
+          ) : (
+            <div className="sk-cards-stack">
+              {filteredItems.map((item) => (
+                <SkeletonCard
+                  key={item.id}
+                  title={item.title || item.text}
+                  subtitle={item.title ? item.text : undefined}
+                  menuTriggerMode="card"
+                  menuAriaLabel={`Actions for ${item.title ?? item.text}`}
+                  menuItems={itemMenuItems(selectedGroup.workspace.id, item)}
+                />
+              ))}
+            </div>
+          )
+        ) : filteredGroups.every((g) => g.lists.length === 0) ? (
+          <p className="empty-state">
+            {q ? "No matching lists." : "No lists yet. Tap + to create one."}
+          </p>
         ) : godMode ? (
-          <div className="god-ws-sections">
-            {groups.map((g) => (
-              <section key={g.workspace.id} className="god-ws-group" aria-label={`Lists in ${g.label}`}>
-                <header className="god-ws-head">
-                  <strong className="god-ws-title">{g.label}</strong>
-                  <span className="god-ws-count">{g.lists.length}</span>
+          <div className="sk-cards-stack">
+            {filteredGroups.map((g) => (
+              <div key={g.workspace.id} className="sk-cards-stack">
+                <div className="sk-group-header">
+                  <span>{g.label}</span>
                   {!g.isMain && (
                     <button
                       type="button"
@@ -261,347 +497,246 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
                       Open workspace
                     </button>
                   )}
-                </header>
-                {g.lists.length === 0 ? (
-                  <p className="tl-empty">No lists in this workspace.</p>
-                ) : (
-                  <ul className="tl-list">
-                    {g.lists.map((l) => {
-                      const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
-                      const isActive = sel?.workspaceId === g.workspace.id && sel.listId === l.id;
-                      return (
-                        <li key={l.id}>
-                          <button
-                            type="button"
-                            className={`tl-row clickable${isActive ? " tl-row-active" : ""}`}
-                            aria-current={isActive ? "true" : undefined}
-                            onClick={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
-                          >
-                            <span className="tl-row-title">{l.title}</span>
-                            <span className="tl-row-meta">
-                              {count} {count === 1 ? "item" : "items"}
-                            </span>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                )}
-              </section>
+                </div>
+                {g.lists.map((l) => {
+                  const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
+                  return (
+                    <SkeletonCard
+                      key={`${g.workspace.id}:${l.id}`}
+                      title={l.title}
+                      subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
+                      onPress={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
+                      menuTriggerMode="dots"
+                      menuAriaLabel={`Actions for ${l.title}`}
+                      menuItems={listMenuItems(g.workspace.id, l)}
+                    />
+                  );
+                })}
+              </div>
             ))}
           </div>
         ) : (
-          <ul className="tl-list">
-            {(mainGroup?.lists ?? []).map((l) => {
-              const wsId = mainGroup?.workspace.id ?? getActiveWorkspaceId();
+          <div className="sk-cards-stack">
+            {(filteredGroups[0]?.lists ?? mainGroup?.lists ?? []).map((l) => {
+              const wsId = filteredGroups[0]?.workspace.id ?? mainGroup?.workspace.id ?? getActiveWorkspaceId();
               const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
-              const isActive = sel?.workspaceId === wsId && sel.listId === l.id;
               return (
-                <li key={l.id}>
-                  <button
-                    type="button"
-                    className={`tl-row clickable${isActive ? " tl-row-active" : ""}`}
-                    aria-current={isActive ? "true" : undefined}
-                    onClick={() => setSel({ workspaceId: wsId, listId: l.id })}
-                  >
-                    <span className="tl-row-title">{l.title}</span>
-                    <span className="tl-row-meta">
-                      {count} {count === 1 ? "item" : "items"}
-                    </span>
-                  </button>
-                </li>
+                <SkeletonCard
+                  key={l.id}
+                  title={l.title}
+                  subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
+                  onPress={() => setSel({ workspaceId: wsId, listId: l.id })}
+                  menuTriggerMode="dots"
+                  menuAriaLabel={`Actions for ${l.title}`}
+                  menuItems={listMenuItems(wsId, l)}
+                />
               );
             })}
-          </ul>
-        )}
-      </section>
-
-      <section className="tl-tasks-pane sweep-on-mount" key={list ? `${selectedGroup?.workspace.id}:${list.id}` : "none"} aria-label="List items">
-        {!list || !selectedGroup ? (
-          <p className="tl-empty tl-empty-pane">Select a list to see its items.</p>
-        ) : (
-          <>
-            <header className="tl-pane-head">
-              <button type="button" className="btn-secondary btn-small clickable tl-back" onClick={() => setSel(null)}>
-                Back
-              </button>
-              {renaming === list.id ? (
-                <input
-                  autoFocus
-                  className="tl-rename"
-                  value={renameDraft}
-                  aria-label="List name"
-                  onChange={(e) => setRenameDraft(e.target.value)}
-                  onBlur={() => void commitRename(selectedGroup.workspace.id, list.id)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") void commitRename(selectedGroup.workspace.id, list.id);
-                    if (e.key === "Escape") setRenaming(null);
-                  }}
-                  {...spellInput}
-                />
-              ) : (
-                <h2 className="tl-title">{list.title}</h2>
-              )}
-              {godMode && <span className="god-ws-badge">{selectedGroup.label}</span>}
-              <div className="tl-head-actions">
-                <CopyButton
-                  text={() => formatSavedListForCopy(list.title, activeItems)}
-                  tooltip="Copy list"
-                  title={`Copy ${list.title}`}
-                />
-                <MoveToWorkspaceButton
-                  kind="list"
-                  id={list.id}
-                  itemLabel={list.title}
-                  sourceWorkspaceId={selectedGroup.workspace.id}
-                  onMoved={async (targetWsId) => {
-                    await reload();
-                    if (godMode) {
-                      setSel({ workspaceId: targetWsId, listId: list.id });
-                    } else {
-                      setSel(null);
-                    }
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn-secondary btn-small clickable"
-                  onClick={() => {
-                    setRenameDraft(list.title);
-                    setRenaming(list.id);
-                  }}
-                >
-                  Rename
-                </button>
-                <button
-                  type="button"
-                  className="btn-secondary btn-small clickable tl-danger"
-                  onClick={() => void handleDeleteList(selectedGroup.workspace.id, list)}
-                >
-                  Delete
-                </button>
-              </div>
-            </header>
-
-            <form className="tl-add-form" onSubmit={handleAddItem}>
-              <input
-                value={newItemText}
-                onFocus={(e) => publishComposeTarget(e.currentTarget, "List item")}
-                onChange={(e) => setNewItemText(e.target.value)}
-                placeholder="Add an item"
-                aria-label="Add a list item"
-                {...spellInput}
-              />
-              {newItemText.trim() && <ProofreadTrigger value={newItemText} onApply={setNewItemText} />}
-              <button type="submit" className="btn-primary btn-small clickable" disabled={!newItemText.trim()}>
-                Add
-              </button>
-            </form>
-
-            {activeItems.length === 0 ? (
-              <p className="tl-empty">No items yet. Add one above.</p>
-            ) : (
-              <ul className="pl-items">
-                {activeItems.map((item) => (
-                  <PlainListItemRow
-                    key={item.id}
-                    item={item}
-                    onEdit={async (changes) => {
-                      await updateSavedListItemInWorkspace(selectedGroup.workspace.id, item.id, changes);
-                      await reload();
-                    }}
-                    onDelete={async () => {
-                      if (!(await confirmDelete({ kind: "list item", name: item.title ?? item.text }))) return;
-                      await deleteSavedListItemInWorkspace(selectedGroup.workspace.id, item.id);
-                      await reload();
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
-          </>
-        )}
-      </section>
-    </div>
-  );
-}
-
-function PlainListItemRow({
-  item,
-  onEdit,
-  onDelete,
-}: {
-  item: SavedListItem;
-  onEdit: (changes: { text: string; title?: string }) => void | Promise<void>;
-  onDelete: () => void | Promise<void>;
-}) {
-  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
-  const spellInput = spellCheckInputProps(spellCheckEnabled);
-  const [editing, setEditing] = useState(false);
-  const [focusField, setFocusField] = useState<"title" | "text">("text");
-  const [titleDraft, setTitleDraft] = useState(item.title ?? "");
-  const [draft, setDraft] = useState(item.text);
-  const titleInputRef = useRef<HTMLInputElement>(null);
-  const textInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    if (!editing) {
-      setTitleDraft(item.title ?? "");
-      setDraft(item.text);
-    }
-  }, [item.title, item.text, editing]);
-
-  useEffect(() => {
-    if (!editing) return;
-    const target = focusField === "title" ? titleInputRef.current : textInputRef.current;
-    target?.focus();
-  }, [editing, focusField]);
-
-  function startEdit(target: "title" | "text") {
-    setTitleDraft(item.title ?? "");
-    setDraft(item.text);
-    setFocusField(target);
-    setEditing(true);
-  }
-
-  function cancelEdit() {
-    setTitleDraft(item.title ?? "");
-    setDraft(item.text);
-    setEditing(false);
-  }
-
-  function commitEdit() {
-    setEditing(false);
-    const nextText = draft.trim();
-    const nextTitle = titleDraft.trim();
-    const prevTitle = (item.title ?? "").trim();
-    if (!nextText) {
-      setTitleDraft(item.title ?? "");
-      setDraft(item.text);
-      return;
-    }
-    if (nextText !== item.text || nextTitle !== prevTitle) {
-      void onEdit({ text: nextText, title: nextTitle });
-    } else {
-      setTitleDraft(item.title ?? "");
-      setDraft(item.text);
-    }
-  }
-
-  return (
-    <li className="pl-item-row">
-      {editing ? (
-        <div
-          className="pl-item-edit-group"
-          onBlur={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-              commitEdit();
-            }
-          }}
-        >
-          <input
-            ref={titleInputRef}
-            autoFocus={focusField === "title"}
-            className="pl-item-title-edit"
-            value={titleDraft}
-            placeholder="Title (optional)"
-            aria-label="List item title"
-            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item title", { onSave: commitEdit })}
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitEdit();
-              }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                cancelEdit();
-              }
-            }}
-            {...spellInput}
-          />
-          <input
-            ref={textInputRef}
-            autoFocus={focusField === "text"}
-            className="pl-item-edit"
-            value={draft}
-            placeholder="Item content"
-            aria-label="List item text"
-            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item", { onSave: commitEdit })}
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                e.preventDefault();
-                commitEdit();
-              }
-              if (e.key === "Escape") {
-                e.preventDefault();
-                cancelEdit();
-              }
-            }}
-            {...spellInput}
-          />
-          <div className="pl-item-edit-actions">
-            <button
-              type="button"
-              className="btn-primary btn-small clickable"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={commitEdit}
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={cancelEdit}
-            >
-              Cancel
-            </button>
           </div>
-        </div>
-      ) : (
-        <>
-          <div
-            className="pl-item-content"
-            onDoubleClick={() => startEdit("text")}
-            title="Double-click to edit"
-          >
-            {item.title && <span className="pl-item-title">{item.title}</span>}
-            <span className="pl-item-text">{item.text}</span>
-          </div>
-          <span className="pl-item-actions">
-            <CopyButton
-              text={() => item.text}
-              tooltip="Copy item"
-              title={`Copy ${item.text}`}
+        )}
+      </SectionShell>
+
+      <AddFab
+        ariaLabel={list ? "Add a list item" : "New list"}
+        hasBottomBar={false}
+        onClick={() => setAddPanelOpen(true)}
+      />
+
+      <BottomPanel
+        open={addPanelOpen}
+        title={list ? `Add to ${list.title}` : "New list"}
+        onClose={() => setAddPanelOpen(false)}
+      >
+        {list ? (
+          <form className="sk-cards-stack" onSubmit={(e) => void handleAddItem(e)}>
+            <input
+              ref={newItemInputRef}
+              autoFocus
+              value={newItemText}
+              onFocus={(e) => publishComposeTarget(e.currentTarget, "List item")}
+              onChange={(e) => setNewItemText(e.target.value)}
+              placeholder="Add an item"
+              aria-label="Add a list item"
+              {...spellInput}
             />
-            {!item.title && (
+            <input
+              value={newItemTitle}
+              onChange={(e) => setNewItemTitle(e.target.value)}
+              placeholder="Title (optional)"
+              aria-label="List item title"
+              {...spellInput}
+            />
+            <div className="panel-foot-row">
+              {newItemText.trim() && (
+                <ProofreadTrigger value={newItemText} onApply={setNewItemText} />
+              )}
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
-                onClick={() => startEdit("title")}
+                onClick={() => setAddPanelOpen(false)}
               >
-                Add title
+                Close
               </button>
+              <button
+                type="submit"
+                className="btn-primary btn-small clickable"
+                disabled={!newItemText.trim()}
+              >
+                Add
+              </button>
+            </div>
+          </form>
+        ) : (
+          <form className="sk-cards-stack" onSubmit={(e) => void handleAddList(e)}>
+            <input
+              ref={newListInputRef}
+              autoFocus
+              value={newListTitle}
+              onFocus={(e) => publishComposeTarget(e.currentTarget, "List")}
+              onChange={(e) => setNewListTitle(e.target.value)}
+              placeholder="New list name"
+              aria-label="New list name"
+              {...spellInput}
+            />
+            <div className="panel-foot-row">
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => setAddPanelOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                className="btn-primary btn-small clickable"
+                disabled={!newListTitle.trim()}
+              >
+                Create list
+              </button>
+            </div>
+          </form>
+        )}
+      </BottomPanel>
+
+      <BottomPanel
+        open={renameOpen && Boolean(renameTarget)}
+        title="Rename list"
+        onClose={() => {
+          setRenameOpen(false);
+          setRenameTarget(null);
+        }}
+      >
+        <form className="sk-cards-stack" onSubmit={(e) => void commitRename(e)}>
+          <input
+            autoFocus
+            value={renameDraft}
+            aria-label="List name"
+            onChange={(e) => setRenameDraft(e.target.value)}
+            {...spellInput}
+          />
+          <div className="panel-foot-row">
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => {
+                setRenameOpen(false);
+                setRenameTarget(null);
+              }}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn-primary btn-small clickable"
+              disabled={!renameDraft.trim()}
+            >
+              Save
+            </button>
+          </div>
+        </form>
+      </BottomPanel>
+
+      <BottomPanel
+        open={Boolean(editItemTarget)}
+        title="Edit list item"
+        onClose={() => setEditItemTarget(null)}
+      >
+        <form className="sk-cards-stack" onSubmit={(e) => void handleSaveItemEdit(e)}>
+          <input
+            autoFocus
+            value={editItemText}
+            placeholder="Item content"
+            aria-label="List item text"
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item")}
+            onChange={(e) => setEditItemText(e.target.value)}
+            {...spellInput}
+          />
+          <input
+            value={editItemTitle}
+            placeholder="Title (optional)"
+            aria-label="List item title"
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "List item title")}
+            onChange={(e) => setEditItemTitle(e.target.value)}
+            {...spellInput}
+          />
+          <div className="panel-foot-row">
+            {editItemText.trim() && (
+              <ProofreadTrigger value={editItemText} onApply={setEditItemText} />
             )}
             <button
               type="button"
               className="btn-secondary btn-small clickable"
-              onClick={() => startEdit("text")}
+              onClick={() => setEditItemTarget(null)}
             >
-              Edit
+              Cancel
             </button>
             <button
-              type="button"
-              className="btn-secondary btn-small clickable tl-danger"
-              onClick={() => void onDelete()}
+              type="submit"
+              className="btn-primary btn-small clickable"
+              disabled={!editItemText.trim()}
             >
-              Delete
+              Save
             </button>
-          </span>
-        </>
+          </div>
+        </form>
+      </BottomPanel>
+
+      <BottomPanel
+        open={Boolean(moveItemTarget)}
+        title="Move item to list"
+        onClose={() => setMoveItemTarget(null)}
+      >
+        <div className="sk-cards-stack">
+          {moveItemChoices.map((target) => (
+            <SkeletonCard
+              key={target.id}
+              title={target.title}
+              onPress={() => void handleMoveItemToList(target.id)}
+            />
+          ))}
+        </div>
+      </BottomPanel>
+
+      {moveListTarget && (
+        <MoveWorkspaceModal
+          open
+          kind="list"
+          id={moveListTarget.list.id}
+          itemLabel={moveListTarget.list.title}
+          sourceWorkspaceId={moveListTarget.workspaceId}
+          onMoved={async (targetWsId) => {
+            const movedListId = moveListTarget.list.id;
+            setMoveListTarget(null);
+            await reload();
+            if (godMode && sel?.listId === movedListId) {
+              setSel({ workspaceId: targetWsId, listId: movedListId });
+            } else if (sel?.listId === movedListId) {
+              setSel(null);
+            }
+          }}
+          onClose={() => setMoveListTarget(null)}
+        />
       )}
-    </li>
+    </>
   );
 }

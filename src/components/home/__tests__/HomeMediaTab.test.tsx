@@ -77,19 +77,33 @@ describe("HomeMediaTab text file support", () => {
       textTab.click();
     });
 
-    const cards = Array.from(host!.querySelectorAll(".media-card"));
+    const cards = Array.from(host!.querySelectorAll(".sk-card"));
     expect(cards).toHaveLength(4);
 
     // HTML file must be rendered strictly as escaped plain text, never executed as DOM nodes.
-    expect(host!.querySelector(".media-card script")).toBeNull();
+    expect(host!.querySelector(".sk-card script")).toBeNull();
     expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
-    expect(host!.textContent).toContain("<h1>Hello</h1><script>");
 
-    // Open text preview modal via the View button on the deploy script card.
-    const deployCard = cards.find((c) => c.textContent?.includes("deploy.sh"))!;
-    const viewBtn = Array.from(deployCard.querySelectorAll("button")).find((b) => b.textContent?.trim() === "View")!;
+    const htmlCard = cards.find((c) => c.textContent?.includes("snippet"))!;
     await act(async () => {
-      viewBtn.click();
+      (htmlCard.querySelector("button.sk-card-body") as HTMLButtonElement).click();
+    });
+    const htmlDialog = host!.querySelector('[role="dialog"]')!;
+    expect(htmlDialog).not.toBeNull();
+    expect(htmlDialog.querySelector("script")).toBeNull();
+    expect((window as unknown as { __xss?: boolean }).__xss).toBeUndefined();
+    expect(htmlDialog.querySelector(".media-lightbox-text")?.textContent).toContain("<h1>Hello</h1><script>");
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(host!.querySelector('[role="dialog"]')).toBeNull();
+
+    // Tap the deploy.sh card directly to open text preview modal.
+    const deployCard = cards.find((c) => c.textContent?.includes("deploy"))!;
+    const cardBtn = deployCard.querySelector("button.sk-card-body") as HTMLButtonElement;
+    expect(cardBtn).not.toBeNull();
+    await act(async () => {
+      cardBtn.click();
     });
 
     const dialog = host!.querySelector('[role="dialog"]');

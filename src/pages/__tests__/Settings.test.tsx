@@ -37,6 +37,17 @@ async function unmountSettings() {
   host = null;
 }
 
+async function openAiGroup() {
+  const cardBtn = host!.querySelector<HTMLButtonElement>('[data-testid="settings-group-ai"] button.sk-card-body');
+  if (!cardBtn) throw new Error("AI assistant settings card not found");
+  await act(async () => {
+    cardBtn.click();
+  });
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, 30));
+  });
+}
+
 beforeEach(() => {
   localStorage.clear();
 });
@@ -50,6 +61,7 @@ afterEach(async () => {
 describe("Settings AI configuration", () => {
   it("renders all providers with individual text boxes and persistent Saved state without a dropdown", async () => {
     await mountSettings();
+    await openAiGroup();
 
     expect(host!.textContent).not.toContain("Select a model");
     expect(host!.textContent).not.toContain("Free only");
@@ -102,6 +114,7 @@ describe("Settings AI configuration", () => {
     // Remount Settings and confirm both keys stay Saved persistently
     await unmountSettings();
     await mountSettings();
+    await openAiGroup();
 
     const reloadedSection = host!.querySelector("section.settings-section")!;
     expect(reloadedSection.querySelector('[data-testid="ai-status-gemini"]')?.textContent).toBe("Saved");
@@ -125,6 +138,7 @@ describe("Settings AI configuration", () => {
 
   it("starts inputs empty without autofill and reveals saved keys via 1-click eye toggle that auto-hides", async () => {
     await mountSettings();
+    await openAiGroup();
 
     const aiSection = host!.querySelector("section.settings-section")!;
     for (const id of AI_PROVIDER_IDS) {

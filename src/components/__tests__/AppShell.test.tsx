@@ -90,19 +90,19 @@ afterEach(async () => {
 });
 
 describe("AppShell header, menus and shortcuts", () => {
-  it("renders slim header with Menu (moving Shortcuts into Menu) and hides old Exit/Settings/Guest/Local only text", async () => {
+  it("renders slim header with Menu (moving Shortcuts into Menu) and hides old Search/Exit/Settings/Guest/Local only chrome", async () => {
     await mount("/home");
     const header = host.querySelector("header.app-header")!;
-    expect(header.textContent).toContain("Panga");
-    expect(header.textContent).toContain("Search");
-    expect(header.textContent).toContain("💭 Thoughts");
-    expect(header.textContent).toContain("📋 Paste");
+    expect(header.textContent).toContain("TaskFlow");
+    expect(header.textContent).not.toContain("Search");
+    expect(header.textContent).toContain("Paste");
+    expect(header.textContent).toContain("Thoughts");
     expect(header.textContent).toContain("Tabs");
     expect(header.textContent).toContain("Menu");
-    const headerButtons = [...header.querySelectorAll("button")].map((b) => b.textContent?.trim() ?? "");
-    expect(headerButtons.indexOf("Menu")).toBeGreaterThan(-1);
-    expect(headerButtons.indexOf("Menu")).toBeLessThan(headerButtons.indexOf("📋 Paste"));
-    expect(headerButtons.indexOf("Tabs ▾")).toBeLessThan(headerButtons.indexOf("💭 Thoughts"));
+    const headerButtons = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "");
+    expect(headerButtons).toEqual(["Paste", "Thoughts", "Tabs", "Menu"]);
+    const sectionLink = header.querySelector<HTMLAnchorElement>("a.sk-header-section-link");
+    expect(sectionLink?.getAttribute("href")).toBe("/home?tab=Home");
     expect(header.textContent).not.toContain("Shortcuts");
     expect(header.textContent).not.toContain("Settings");
     expect(header.textContent).not.toContain("Exit");
@@ -110,11 +110,11 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(header.textContent).not.toContain("Local only");
   });
 
-  it("opens Tabs dropdown to all tab routes, navigates on selection, and keeps Thoughts & AI assistant buttons", async () => {
+  it("opens Tabs dropdown to Home + all 9 tab routes, navigates on selection, and keeps Thoughts & Orb", async () => {
     await mount("/settings");
 
     // Thoughts header button & floating Orb are present (replaces standalone .assistant-fab).
-    expect(buttonByText("💭 Thoughts")).toBeDefined();
+    expect(buttonByText("Thoughts")).toBeDefined();
     expect(document.body.querySelector('[data-testid="panga-orb"]')).not.toBeNull();
     expect(host.querySelector(".assistant-fab")).toBeNull();
 
@@ -123,6 +123,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(tabsMenu).not.toBeNull();
     const items = [...tabsMenu!.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
     expect(items.map((a) => a.querySelector("span")?.textContent)).toEqual([
+      "Home",
       "Task lists",
       "Lists",
       "Links",

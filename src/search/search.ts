@@ -2,7 +2,7 @@
 // Cross-workspace search across all workspaces & subworkspaces plus account-wide reminders.
 // Clicking a result switches into the item's workspace (when needed) and navigates directly to it.
 
-import { readWorkspaceTablesForSearch } from "../data/db";
+import { isTaskArchived, isTaskListArchived, readWorkspaceTablesForSearch } from "../data/db";
 import { listGreengoProblems, listOffendedEntries, listSusCases, listVocabEntries } from "../data/pangaApps";
 import { formatReminderSummaryWhen, listReminders } from "../data/reminders";
 import {
@@ -104,16 +104,21 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
       }
     }
 
+    const archivedListIds = new Set(data.taskLists.filter(isTaskListArchived).map((l) => l.id));
+
     for (const tl of data.taskLists) {
       if (matches(q, tl.title, tl.description)) {
+        const archived = isTaskListArchived(tl);
         results.push({
           type: "taskList",
           key: `ws-${wsId}-taskList-${tl.id}`,
           title: tl.title,
-          subtitle: "Task list",
+          subtitle: archived ? "Archived task list" : "Task list",
           workspaceId: wsId,
           workspaceName: label,
-          route: `/home?tab=Task lists&list=${tl.id}`,
+          route: archived
+            ? `/home?tab=Task lists&list=${tl.id}&view=archived`
+            : `/home?tab=Task lists&list=${tl.id}`,
         });
       }
     }
@@ -151,14 +156,23 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
 
     for (const t of data.tasks) {
       if (matches(q, t.title, t.notes, t.tags)) {
+        const archived = isTaskArchived(t, archivedListIds);
         results.push({
           type: "file",
           key: `ws-${wsId}-task-${t.id}`,
           title: t.title,
-          subtitle: t.completed ? "Completed task" : "Task",
+          subtitle: archived
+            ? t.completed
+              ? "Archived · Completed task"
+              : "Archived task"
+            : t.completed
+            ? "Completed task"
+            : "Task",
           workspaceId: wsId,
           workspaceName: label,
-          route: t.listId ? `/home?tab=Task lists&list=${t.listId}` : "/home?tab=Task lists",
+          route: t.listId
+            ? `/home?tab=Task lists&list=${t.listId}&task=${t.id}`
+            : `/home?tab=Task lists&task=${t.id}`,
         });
       }
     }

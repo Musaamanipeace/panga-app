@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { resetGuestSession } from "../../auth/session";
 import { addClip, listClips } from "../../data/clips";
 import { stopDailyInsightsScheduler } from "../../data/dailyInsights";
@@ -27,10 +27,13 @@ import WorkspaceSwitcher from "../WorkspaceSwitcher";
 let root: Root | null = null;
 let host: HTMLElement;
 let latestLocation = "";
+let testNavigate: ((to: string) => void) | null = null;
 
 function LocationTracker() {
   const loc = useLocation();
+  const nav = useNavigate();
   latestLocation = `${loc.pathname}${loc.search}`;
+  testNavigate = nav;
   return null;
 }
 
@@ -165,7 +168,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
       expect(latestLocation).toContain("/home");
       expect(latestLocation).toContain("view=all");
-      expect(host.textContent).toContain("All tasks across workspaces");
+      expect(host.querySelector(".sk-page-title")?.textContent).toBe("All tasks");
       expect(host.textContent).toContain("Main audit task");
       expect(host.textContent).toContain("Ship Alpha milestone");
       expect(host.textContent).toContain("Review Beta mocks");
@@ -173,11 +176,11 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     expect(host.textContent).not.toContain("Hidden archived task");
 
     // Toggle the Client Alpha task directly from Main's God view
-    const shipTaskLi = [...host.querySelectorAll(".tl-task-row")].find((li) =>
+    const shipTaskCard = [...host.querySelectorAll(".sk-card")].find((li) =>
       li.textContent?.includes("Ship Alpha milestone")
     );
-    expect(shipTaskLi).toBeDefined();
-    const checkbox = shipTaskLi!.querySelector('input[type="checkbox"]') as HTMLInputElement;
+    expect(shipTaskCard).toBeDefined();
+    const checkbox = shipTaskCard!.querySelector('input[type="checkbox"]') as HTMLInputElement;
     await act(async () => {
       checkbox.click();
     });
@@ -210,14 +213,13 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     await vi.waitFor(() => {
       expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
       expect(latestLocation).toContain("browse=1");
-      expect(host.querySelector('.notes-shell[data-mode="browse"]')).not.toBeNull();
       expect(host.textContent).toContain("Alpha kickoff note");
       expect(host.textContent).toContain("Beta storyboard");
       expect(host.textContent).toContain("Main summary note");
     });
     expect(host.textContent).not.toContain("Hidden archived note");
 
-    const alphaNoteCard = [...host.querySelectorAll(".notes-card")].find((el) =>
+    const alphaNoteCard = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((el) =>
       el.textContent?.includes("Alpha kickoff note")
     ) as HTMLButtonElement;
     await act(async () => alphaNoteCard.click());
@@ -244,10 +246,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
 
     // 2. Navigate to Daily insights and click Links -> categorized Links view & mutate child link
     await switchWorkspace(alphaWs.id);
-    const insightsChip = [...host.querySelectorAll(".chip")].find((c) =>
-      c.textContent?.includes("Daily insights")
-    ) as HTMLButtonElement;
-    await act(async () => insightsChip.click());
+    await act(async () => testNavigate!("/home?tab=Daily%20insights"));
     await vi.waitFor(() => {
       expect(host.textContent).toContain("Links2");
     });
@@ -264,22 +263,25 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(host.textContent).toContain("Client Alpha");
     });
 
-    const alphaLinkRow = [...host.querySelectorAll("li.item")].find((c) =>
+    const alphaLinkCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((c) =>
       c.textContent?.includes("Alpha Portal")
-    )!;
-    expect(alphaLinkRow).toBeDefined();
-    const editLinkBtn = [...alphaLinkRow.querySelectorAll("button")].find((b) =>
-      b.textContent?.trim() === "Edit"
     ) as HTMLButtonElement;
+    expect(alphaLinkCardBtn).toBeDefined();
+    await act(async () => alphaLinkCardBtn.click());
+    const editLinkBtn = [...document.body.querySelectorAll('[role="menu"] button')].find(
+      (b) => b.textContent?.trim() === "Edit"
+    ) as HTMLButtonElement;
+    expect(editLinkBtn).toBeDefined();
     await act(async () => editLinkBtn.click());
-    const linkTitleInput = host.querySelector("#link-title") as HTMLInputElement;
+
+    const linkTitleInput = document.body.querySelector("#link-title") as HTMLInputElement;
     expect(linkTitleInput).not.toBeNull();
     await act(async () => {
       setter.call(linkTitleInput, "Alpha Portal v2");
       linkTitleInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const saveLinkBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.trim() === "Save changes"
+    const saveLinkBtn = [...document.body.querySelectorAll('.sk-bottom-panel button')].find(
+      (b) => b.textContent?.trim() === "Save changes"
     ) as HTMLButtonElement;
     expect(saveLinkBtn).toBeDefined();
     await act(async () => saveLinkBtn.click());
@@ -292,10 +294,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     expect(mainLinks.map((l) => l.title)).toEqual(["Main Link"]);
 
     // 3. Daily insights -> Clipboard -> categorized by workspace & delete child clip
-    const insightsChip2 = [...host.querySelectorAll(".chip")].find((c) =>
-      c.textContent?.includes("Daily insights")
-    ) as HTMLButtonElement;
-    await act(async () => insightsChip2.click());
+    await act(async () => testNavigate!("/home?tab=Daily%20insights"));
     await vi.waitFor(() => {
       expect(host.textContent).toContain("Clipboard2");
     });
@@ -308,12 +307,13 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(host.textContent).toContain("Main snippet");
       expect(host.textContent).toContain("Alpha clipboard token");
     });
-    const alphaClipRow = [...host.querySelectorAll("li.pg-note")].find((el) =>
+    const alphaClipBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((el) =>
       el.textContent?.includes("Alpha clipboard token")
-    )!;
-    expect(alphaClipRow).toBeDefined();
-    const delClipBtn = [...alphaClipRow.querySelectorAll("button")].find((b) =>
-      b.textContent?.trim() === "Delete"
+    ) as HTMLButtonElement;
+    expect(alphaClipBtn).toBeDefined();
+    await act(async () => alphaClipBtn.click());
+    const delClipBtn = [...document.body.querySelectorAll('[role="menu"] button')].find(
+      (b) => b.textContent?.trim() === "Delete"
     ) as HTMLButtonElement;
     await act(async () => delClipBtn.click());
 
@@ -325,10 +325,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     expect(mainClips).toHaveLength(1);
 
     // 4. Daily insights -> Media -> categorized across Main & Client Alpha
-    const insightsChip3 = [...host.querySelectorAll(".chip")].find((c) =>
-      c.textContent?.includes("Daily insights")
-    ) as HTMLButtonElement;
-    await act(async () => insightsChip3.click());
+    await act(async () => testNavigate!("/home?tab=Daily%20insights"));
     await vi.waitFor(() => {
       expect(host.textContent).toContain("Media2");
     });
@@ -344,10 +341,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
 
     // 5. Daily insights from Client Alpha -> Overdue reminders -> switches to Main + Overdue view
     await switchWorkspace(alphaWs.id);
-    const insightsChip4 = [...host.querySelectorAll(".chip")].find((c) =>
-      c.textContent?.includes("Daily insights")
-    ) as HTMLButtonElement;
-    await act(async () => insightsChip4.click());
+    await act(async () => testNavigate!("/home?tab=Daily%20insights"));
     await vi.waitFor(() => {
       expect(host.textContent).toContain("Overdue reminders1");
     });
@@ -443,7 +437,8 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     expect(fullEditor).not.toBeNull();
     expect(fullEditor!.value).toContain("Draft before expand");
 
-    // Insert hypertext link token in Notes composer and verify clickable Preview navigation to Release Checklist
+    // Open Notes composer via + button, insert hypertext link token, and verify clickable Preview navigation
+    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click());
     const noteBody = host.querySelector<HTMLTextAreaElement>(".notes-body-input")!;
     await act(async () => {
       taSetter.call(noteBody, `Review [[ref:list:${alphaList.id}|release checklist]] soon`);

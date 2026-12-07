@@ -12,6 +12,7 @@ import { newId } from "./utils";
 
 export type TaskStatus = "active" | "inactive" | "completed";
 export type TaskHorizon = "short" | "long";
+export type TaskPriority = "high" | "medium" | "low";
 export type ProjectStatus = "active" | "archived";
 export type IssueSeverity = "low" | "medium" | "high";
 export type IssueStatus = "open" | "resolved";
@@ -94,6 +95,8 @@ export interface Task {
   status: "active" | "completed" | "inactive";
   completed: boolean;         // primary check state
   dueDate: number | null;
+  priority?: TaskPriority | null;
+  archivedAt?: number | null;
   order: number;              // sibling order under same parent / list
   tags: string[];
   completedAt?: number | null;
@@ -116,11 +119,25 @@ export interface TaskList {
   folderId: string | null;    // null = unfiled (shows at root)
   title: string;
   description?: string;
+  archivedAt?: number | null;
   order: number;
   createdAt: number;
   updatedAt: number;
   syncStatus: SyncStatus;
   userId?: string; // when logged in
+}
+
+export function isTaskListArchived(list: Pick<TaskList, "archivedAt"> | null | undefined): boolean {
+  return Boolean(list?.archivedAt);
+}
+
+export function isTaskArchived(
+  task: Pick<Task, "archivedAt" | "listId">,
+  archivedListIds?: ReadonlySet<string>
+): boolean {
+  if (task.archivedAt) return true;
+  if (task.listId && archivedListIds?.has(task.listId)) return true;
+  return false;
 }
 
 // Plain lists — reusable non-task lists with individually copyable items.
@@ -1196,6 +1213,12 @@ export class PangaDB extends Dexie {
     this.version(17).stores({
       lists: "id, order, updatedAt, syncStatus",
       listItems: "id, listId, order, updatedAt, syncStatus",
+    });
+
+    // v18: Task priority and Task/TaskList archive support.
+    this.version(18).stores({
+      taskLists: "id, folderId, order, archivedAt, updatedAt, syncStatus",
+      tasks: "id, listId, parentId, projectId, scheduledAt, status, dueDate, completed, priority, archivedAt, order, updatedAt, syncStatus, *tags",
     });
   }
 }

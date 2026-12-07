@@ -7,15 +7,22 @@ import {
   saveClipAsNoteInWorkspace,
   saveClipAsTaskInWorkspace,
 } from "../../data/globalWorkspace";
-import { type Resource } from "../../data/resources";
+import type { Resource } from "../../data/resources";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { confirmAction, copyToClipboard, showToast } from "../ui";
-import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
+import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../Proofread";
 import { pasteWithFeedback } from "../quickPaste";
 import { publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import {
+  AddFab,
+  BottomPanel,
+  SectionShell,
+  SkeletonCard,
+  type SkeletonMenuItem,
+} from "../skeleton";
 
 interface WorkspaceClipGroup {
   workspaceId: string;
@@ -30,8 +37,10 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
   const [godMode, setGodMode] = useState(false);
   const [groups, setGroups] = useState<WorkspaceClipGroup[]>([]);
   const [clips, setClips] = useState<Resource[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [pastePanelOpen, setPastePanelOpen] = useState(false);
   const [box, setBox] = useState("");
-  const [open, setOpen] = useState<string | null>(null);
+  const [moveTarget, setMoveTarget] = useState<{ workspaceId: string; clip: Resource } | null>(null);
 
   const reload = useCallback(async () => {
     if (isGodWorkspaceMode()) {
@@ -131,11 +140,17 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
     };
   }, [reload]);
 
-  // Ctrl/Cmd+V anywhere on this screen (outside text boxes) saves the clipboard. No permission prompt needed.
+  // Ctrl/Cmd+V anywhere on this screen (outside text boxes) saves the clipboard.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const t = e.target;
-      if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || (t instanceof HTMLElement && t.isContentEditable)) return;
+      if (
+        t instanceof HTMLInputElement ||
+        t instanceof HTMLTextAreaElement ||
+        (t instanceof HTMLElement && t.isContentEditable)
+      ) {
+        return;
+      }
       const text = e.clipboardData?.getData("text") ?? "";
       if (text.trim()) {
         e.preventDefault();
@@ -146,117 +161,146 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
     return () => document.removeEventListener("paste", onPaste);
   }, []);
 
-  const totalClips = godMode ? allScopedClips.length : clips.length;
+  const q = searchQuery.trim().toLowerCase();
+  const filteredGroups = useMemo(() => {
+    return groups
+      .map((g) => ({
+        ...g,
+        clips: q
+          ? g.clips.filter((c) => (c.body ?? "").toLowerCase().includes(q))
+          : g.clips,
+      }))
+      .filter((g) => g.clips.length > 0);
+  }, [groups, q]);
 
-  function renderClipRow(c: Resource, workspaceId: string) {
+  const totalClips = filteredGroups.reduce((s, g) => s + g.clips.length, 0);
+  const canMoveWs = canMoveAcrossWorkspaces();
+
+  function clipMenuItems(c: Resource, workspaceId: string): SkeletonMenuItem[] {
+    const items: SkeletonMenuItem[] = [
+      {
+        id: "copy",
+        label: "Copy",
+        onSelect: () => void copyToClipboard(c.body ?? ""),
+      },
+      {
+        id: "save-note",
+        label: "Save as note",
+        onSelect: async () => {
+          await saveClipAsNoteInWorkspace(workspaceId, c);
+          showToast("Saved as a note", "success");
+        },
+      },
+      {
+        id: "save-task",
+        label: "Save as task",
+        onSelect: async () => {
+          await saveClipAsTaskInWorkspace(workspaceId, c);
+          showToast("Saved as a task", "success");
+        },
+      },
+    ];
+    if (canMoveWs) {
+      items.push({
+        id: "move",
+        label: "Move",
+        onSelect: () => setMoveTarget({ workspaceId, clip: c }),
+      });
+    }
+    items.push(
+      {
+        id: "delete",
+        label: "Delete",
+        danger: true,
+        onSelect: async () => {
+          if (godMode) {
+            await removeClipInWorkspace(workspaceId, c.id);
+          } else {
+            await removeClip(c.id);
+          }
+          await reload();
+        },
+      },
+      { id: "cancel", label: "Cancel", onSelect: () => {} }
+    );
+    return items;
+  }
+
+  function renderClipCard(c: Resource, workspaceId: string) {
+    const stamp = new Date(c.createdAt).toLocaleString(undefined, {
+      month: "short",
+      day: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
     return (
-      <li key={`${workspaceId}:${c.id}`} className="pg-note">
-        <p className="pg-body pg-clip" onClick={() => setOpen(open === c.id ? null : c.id)}>
-          {open === c.id ? c.body : (c.body ?? "").slice(0, 160) + ((c.body ?? "").length > 160 ? "…" : "")}
-        </p>
-        <div className="pg-actions">
-          <time className="pg-muted">{new Date(c.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
-          <button type="button" className="btn-secondary btn-small" onClick={() => void copyToClipboard(c.body ?? "")}>
-            Copy
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={async () => {
-              await saveClipAsNoteInWorkspace(workspaceId, c);
-              showToast("Saved as a note", "success");
-            }}
-          >
-            Save as note
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={async () => {
-              await saveClipAsTaskInWorkspace(workspaceId, c);
-              showToast("Saved as a task", "success");
-            }}
-          >
-            Save as task
-          </button>
-          <MoveToWorkspaceButton
-            kind="clip"
-            id={c.id}
-            itemLabel={(c.body ?? "").slice(0, 40) || "Clip"}
-            sourceWorkspaceId={workspaceId}
-            onMoved={() => reload()}
-          />
-          <button
-            type="button"
-            className="btn-secondary btn-small"
-            onClick={async () => {
-              if (godMode) {
-                await removeClipInWorkspace(workspaceId, c.id);
-              } else {
-                await removeClip(c.id);
-              }
-              await reload();
-            }}
-          >
-            Delete
-          </button>
-        </div>
-      </li>
+      <SkeletonCard
+        key={`${workspaceId}:${c.id}`}
+        title={c.body ?? ""}
+        subtitle={stamp}
+        menuTriggerMode="card"
+        menuAriaLabel="Clipboard item actions"
+        menuItems={clipMenuItems(c, workspaceId)}
+      />
     );
   }
 
-  return (
-    <div>
-      <div className="pg-capture-row">
-        <button type="button" className="btn-primary" onClick={() => void pasteWithFeedback()}>
-          📋 Paste from clipboard
-        </button>
-        <span className="pg-muted pg-grow">Or press Ctrl/Cmd+V here. Clips stay on this device.</span>
-      </div>
-      <textarea
-        className="pg-wide"
-        value={box}
-        rows={2}
-        onFocus={(e) => publishComposeTarget(e.currentTarget, "Clipboard")}
-        onChange={(e) => setBox(e.target.value)}
-        onPaste={(e) => {
-          const text = e.clipboardData.getData("text");
-          if (text.trim()) {
-            e.preventDefault();
-            void addClip(text);
-            setBox("");
-          }
-        }}
-        placeholder="Fallback: long-press here and choose Paste (or type something to keep)"
-        {...spellInput}
-      />
-      {box.trim() && (
-        <div className="pg-actions">
-          <ProofreadTrigger value={box} onApply={setBox} />
-          <button
-            type="button"
-            className="btn-secondary btn-small"
-            onClick={() => {
-              void addClip(box);
-              setBox("");
-            }}
-          >
-            Save as clip
-          </button>
-        </div>
-      )}
+  const pageActions: SkeletonMenuItem[] = [
+    {
+      id: "paste",
+      label: "Paste from clipboard",
+      onSelect: () => {
+        void pasteWithFeedback();
+      },
+    },
+    {
+      id: "clear",
+      label: "Clear all",
+      danger: true,
+      disabled: allScopedClips.length === 0,
+      onSelect: async () => {
+        if (
+          await confirmAction({
+            title: "Clear clipboard history?",
+            message: "All saved clips will be removed.",
+            confirmLabel: "Clear all",
+            danger: true,
+          })
+        ) {
+          await clearClips();
+          await reload();
+        }
+      },
+    },
+    { id: "cancel", label: "Cancel", onSelect: () => {} },
+  ];
 
-      {totalClips === 0 ? (
-        <p className="pg-muted">Nothing saved yet. Text you copy inside Panga also appears here.</p>
-      ) : godMode ? (
-        <div className="god-ws-sections" style={{ marginTop: 12 }}>
-          {groups
-            .filter((g) => g.clips.length > 0)
-            .map((g) => (
-              <section key={g.workspaceId} className="god-ws-group" aria-label={`Clipboard in ${g.workspaceName}`}>
-                <header className="god-ws-head">
-                  <strong className="god-ws-title">{g.workspaceName}</strong>
-                  <span className="god-ws-count">{g.clips.length}</span>
+  return (
+    <>
+      <SectionShell
+        sectionName="Clipboard"
+        onWorkspaceChanged={reload}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Filter clipboard…"
+        pageTitle="Clipboard"
+        pageActions={pageActions}
+        pencilAriaLabel="Clipboard actions"
+        hasAddFab
+        hasBottomBar={false}
+      >
+        {totalClips === 0 ? (
+          <p className="empty-state">
+            {q
+              ? "No matching clips."
+              : "Nothing saved yet. Tap + or press Ctrl/Cmd+V to save clipboard text."}
+          </p>
+        ) : godMode ? (
+          <div className="sk-cards-stack">
+            {filteredGroups.map((g) => (
+              <div key={g.workspaceId} className="sk-cards-stack">
+                <div className="sk-group-header">
+                  <span>{g.workspaceName}</span>
                   {!g.isMain && (
                     <button
                       type="button"
@@ -266,31 +310,100 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
                       Open workspace
                     </button>
                   )}
-                </header>
-                <ul className="pg-list">
-                  {g.clips.map((c) => renderClipRow(c, g.workspaceId))}
-                </ul>
-              </section>
+                </div>
+                {g.clips.map((c) => renderClipCard(c, g.workspaceId))}
+              </div>
             ))}
-        </div>
-      ) : (
-        <>
-          <div className="pg-actions">
+          </div>
+        ) : (
+          <div className="sk-cards-stack">
+            {filteredGroups[0]?.clips.map((c) => renderClipCard(c, filteredGroups[0].workspaceId))}
+          </div>
+        )}
+      </SectionShell>
+
+      <AddFab
+        ariaLabel="Paste from clipboard"
+        hasBottomBar={false}
+        onClick={() => setPastePanelOpen(true)}
+      />
+
+      <BottomPanel
+        open={pastePanelOpen}
+        title="Paste or add clip"
+        onClose={() => setPastePanelOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          <button
+            type="button"
+            className="btn-primary clickable"
+            onClick={async () => {
+              const saved = await pasteWithFeedback();
+              if (saved) setPastePanelOpen(false);
+            }}
+          >
+            Paste from clipboard
+          </button>
+
+          <textarea
+            autoFocus
+            value={box}
+            rows={3}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Clipboard")}
+            onChange={(e) => setBox(e.target.value)}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData("text");
+              if (text.trim()) {
+                e.preventDefault();
+                void addClip(text);
+                setBox("");
+                setPastePanelOpen(false);
+              }
+            }}
+            placeholder="Or paste / type text to keep (Ctrl/Cmd+V also works anywhere on Clipboard)"
+            aria-label="Clipboard text"
+            {...spellInput}
+          />
+
+          <div className="panel-foot-row">
+            {box.trim() && <ProofreadTrigger value={box} onApply={setBox} />}
             <button
               type="button"
-              className="btn-secondary btn-small"
-              onClick={async () => {
-                if (await confirmAction({ title: "Clear clipboard history?", message: "All saved clips will be removed.", confirmLabel: "Clear all", danger: true })) await clearClips();
+              className="btn-secondary btn-small clickable"
+              onClick={() => setPastePanelOpen(false)}
+            >
+              Close
+            </button>
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              disabled={!box.trim()}
+              onClick={() => {
+                void addClip(box);
+                setBox("");
+                setPastePanelOpen(false);
               }}
             >
-              Clear all
+              Save as clip
             </button>
           </div>
-          <ul className="pg-list">
-            {clips.map((c) => renderClipRow(c, getActiveWorkspaceId()))}
-          </ul>
-        </>
+        </div>
+      </BottomPanel>
+
+      {moveTarget && (
+        <MoveWorkspaceModal
+          open
+          kind="clip"
+          id={moveTarget.clip.id}
+          itemLabel={(moveTarget.clip.body ?? "").slice(0, 40) || "Clip"}
+          sourceWorkspaceId={moveTarget.workspaceId}
+          onMoved={async () => {
+            setMoveTarget(null);
+            await reload();
+          }}
+          onClose={() => setMoveTarget(null)}
+        />
       )}
-    </div>
+    </>
   );
 }

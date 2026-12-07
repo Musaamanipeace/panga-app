@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { DailyInsightAction } from "../../data/db";
 import {
@@ -25,6 +25,15 @@ import {
 } from "../../data/workspaces";
 import ReferenceText from "../ReferenceText";
 import { showToast } from "../ui";
+import {
+  BottomNavBar,
+  BottomPanel,
+  IconCheckCircle,
+  IconOverview,
+  SectionShell,
+  SkeletonCard,
+  type SkeletonMenuItem,
+} from "../skeleton";
 
 const PERIODS: Array<{ id: TrackRecordPeriod; label: string }> = [
   { id: "today", label: "Today" },
@@ -35,10 +44,13 @@ const PERIODS: Array<{ id: TrackRecordPeriod; label: string }> = [
 
 export default function HomeTrackRecordTab() {
   const navigate = useNavigate();
+  const [tab, setTab] = useState<"overview" | "completed">("overview");
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>(() => listWorkspaces());
   const [workspaceFilter, setWorkspaceFilter] = useState<string>("__all__");
   const [period, setPeriod] = useState<TrackRecordPeriod>("all");
-  const [search, setSearch] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+
   const [report, setReport] = useState<TrackRecordReport | null>(null);
   const [activityLog, setActivityLog] = useState<GlobalActivityEntry[]>([]);
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
@@ -48,10 +60,9 @@ export default function HomeTrackRecordTab() {
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
-  const overdueSectionRef = useRef<HTMLElement>(null);
-  const completedSectionRef = useRef<HTMLElement>(null);
-  const listChecksSectionRef = useRef<HTMLElement>(null);
-  const workspaceSectionRef = useRef<HTMLElement>(null);
+  const overdueSectionRef = useRef<HTMLDivElement>(null);
+  const listChecksSectionRef = useRef<HTMLDivElement>(null);
+  const workspaceSectionRef = useRef<HTMLDivElement>(null);
   const activeWorkspaceId = getActiveWorkspaceId();
 
   const reload = useCallback(async () => {
@@ -61,7 +72,7 @@ export default function HomeTrackRecordTab() {
         buildTrackRecord({
           workspaceId: workspaceFilter,
           period,
-          query: search,
+          query: searchQuery,
         }),
         loadReferenceIndex(),
         collectGlobalActivityLog(100, workspaceFilter),
@@ -72,7 +83,7 @@ export default function HomeTrackRecordTab() {
     } finally {
       setLoading(false);
     }
-  }, [workspaceFilter, period, search]);
+  }, [workspaceFilter, period, searchQuery]);
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
@@ -181,494 +192,482 @@ export default function HomeTrackRecordTab() {
   }
 
   const scopedAuditWsId = workspaceFilter !== "__all__" ? workspaceFilter : activeWorkspaceId;
+  const periodLabel = PERIODS.find((p) => p.id === period)?.label ?? "All time";
+  const wsFilterLabel =
+    workspaceFilter === "__all__"
+      ? "All workspaces"
+      : formatWorkspaceLabel(
+          workspaces.find((w) => w.id === workspaceFilter) ?? { id: workspaceFilter, name: workspaceFilter },
+          workspaces
+        );
+
+  const pageActions: SkeletonMenuItem[] = [
+    {
+      id: "ai-check",
+      label: aiLoading ? "Checking..." : "AI check",
+      disabled: aiLoading || !report,
+      onSelect: () => void handleRunAiCheck(),
+    },
+    {
+      id: "filters",
+      label: "Filter workspace & window",
+      onSelect: () => setFiltersOpen(true),
+    },
+    { id: "cancel", label: "Cancel", onSelect: () => {} },
+  ];
+
+  const q = searchQuery.trim().toLowerCase();
+  const filteredHistory = useMemo(() => {
+    if (!q) return activityLog;
+    return activityLog.filter(
+      ({ entry, workspaceLabel }) =>
+        entry.description.toLowerCase().includes(q) ||
+        entry.entityType.toLowerCase().includes(q) ||
+        workspaceLabel.toLowerCase().includes(q)
+    );
+  }, [activityLog, q]);
 
   return (
-    <div className="track-record-tab">
-      <div className="tl-pane-head">
-        <div className="insights-title-block">
-          <h2>Track record</h2>
-          <p className="insights-subtitle">
-            Progress and daily suggestions verified against completed tasks across workspaces
-          </p>
-        </div>
-        <div className="tl-head-actions">
-          <select
-            aria-label="Filter by workspace"
-            value={workspaceFilter}
-            onChange={(e) => {
-              setWorkspaceFilter(e.target.value);
-              setAiAudit(null);
-            }}
-          >
-            <option value="__all__">All workspaces</option>
-            {workspaces.map((w) => (
-              <option key={w.id} value={w.id}>
-                {formatWorkspaceLabel(w, workspaces)}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="btn-primary btn-small clickable"
-            onClick={() => void handleRunAiCheck()}
-            disabled={aiLoading || !report}
-          >
-            {aiLoading ? "Checking..." : "AI check"}
-          </button>
-        </div>
-      </div>
-
-      <div className="tr-controls-row">
-        <div className="rem-view-tabs" role="tablist" aria-label="Completed tasks window">
-          {PERIODS.map((p) => (
+    <>
+      <SectionShell
+        sectionName="Track record"
+        onWorkspaceChanged={reload}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Filter track record…"
+        pageTitle={tab === "overview" ? "Overview" : "Completed"}
+        pageSubtitle={`${wsFilterLabel} · ${periodLabel}`}
+        pageActions={pageActions}
+        pencilAriaLabel="Track record options"
+        hasAddFab={false}
+        hasBottomBar
+      >
+        {aiError && (
+          <div className="insights-banner insights-banner-error" role="alert">
+            <span>{aiError}</span>
             <button
-              key={p.id}
               type="button"
-              role="tab"
-              aria-selected={period === p.id}
-              className={`rem-view-tab clickable ${period === p.id ? "rem-view-tab-active" : ""}`}
-              onClick={() => setPeriod(p.id)}
+              className="btn-secondary btn-small clickable"
+              onClick={() => navigate("/settings")}
             >
-              {p.label}
+              Open AI Settings
             </button>
-          ))}
-        </div>
-      </div>
-
-      {aiError && (
-        <div className="insights-banner insights-banner-error" role="alert">
-          <span>{aiError}</span>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => navigate("/settings")}
-          >
-            Open AI Settings
-          </button>
-        </div>
-      )}
-
-      {aiAudit && (
-        <section className="insights-headline tr-audit-card" aria-label="AI track record audit">
-          <div className="insights-row-head">
-            <span className="insights-kicker">AI track record check</span>
-            <span className="insights-meta-quiet">
-              {aiAudit.provider} / {aiAudit.model}
-            </span>
           </div>
-          <p className="insights-headline-text">
-            <ReferenceText
-              text={aiAudit.verdict}
-              index={refIndex}
-              activeWorkspaceId={scopedAuditWsId}
-              onOpenReference={openReference}
-            />
-          </p>
-          <div className="tr-audit-columns">
-            {aiAudit.wins.length > 0 && (
-              <div>
-                <strong className="tr-audit-heading">Verified wins</strong>
-                <ul className="tr-compact-list">
-                  {aiAudit.wins.map((w, i) => (
-                    <li key={i}>
-                      <ReferenceText
-                        text={w}
-                        index={refIndex}
-                        activeWorkspaceId={scopedAuditWsId}
-                        onOpenReference={openReference}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {aiAudit.gaps.length > 0 && (
-              <div>
-                <strong className="tr-audit-heading">Unfinished gaps</strong>
-                <ul className="tr-compact-list">
-                  {aiAudit.gaps.map((g, i) => (
-                    <li key={i}>
-                      <ReferenceText
-                        text={g}
-                        index={refIndex}
-                        activeWorkspaceId={scopedAuditWsId}
-                        onOpenReference={openReference}
-                      />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </div>
-          {aiAudit.nextMove && (
-            <p className="insights-row-detail">
-              <strong>Next move:</strong>{" "}
+        )}
+
+        {aiAudit && (
+          <section className="insights-headline tr-audit-card" aria-label="AI track record audit">
+            <div className="insights-row-head">
+              <span className="insights-kicker">AI track record check</span>
+              <span className="insights-meta-quiet">
+                {aiAudit.provider} / {aiAudit.model}
+              </span>
+            </div>
+            <p className="insights-headline-text">
               <ReferenceText
-                text={aiAudit.nextMove}
+                text={aiAudit.verdict}
                 index={refIndex}
                 activeWorkspaceId={scopedAuditWsId}
                 onOpenReference={openReference}
               />
             </p>
-          )}
-        </section>
-      )}
+            <div className="tr-audit-columns">
+              {aiAudit.wins.length > 0 && (
+                <div>
+                  <strong className="tr-audit-heading">Verified wins</strong>
+                  <ul className="tr-compact-list">
+                    {aiAudit.wins.map((w, i) => (
+                      <li key={i}>
+                        <ReferenceText
+                          text={w}
+                          index={refIndex}
+                          activeWorkspaceId={scopedAuditWsId}
+                          onOpenReference={openReference}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+              {aiAudit.gaps.length > 0 && (
+                <div>
+                  <strong className="tr-audit-heading">Unfinished gaps</strong>
+                  <ul className="tr-compact-list">
+                    {aiAudit.gaps.map((g, i) => (
+                      <li key={i}>
+                        <ReferenceText
+                          text={g}
+                          index={refIndex}
+                          activeWorkspaceId={scopedAuditWsId}
+                          onOpenReference={openReference}
+                        />
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </div>
+            {aiAudit.nextMove && (
+              <p className="insights-row-detail">
+                <strong>Next move:</strong>{" "}
+                <ReferenceText
+                  text={aiAudit.nextMove}
+                  index={refIndex}
+                  activeWorkspaceId={scopedAuditWsId}
+                  onOpenReference={openReference}
+                />
+              </p>
+            )}
+          </section>
+        )}
 
-      {loading || !report ? (
-        <p className="tl-empty">Calculating track record...</p>
-      ) : (
-        <>
-          <div className="insights-stats-grid" aria-label="Completion metrics">
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Completed ${report.summary.completedTasks} of ${report.summary.totalTasks} tasks. Jump to Completed tasks`}
-              onClick={() => scrollSectionIntoView(completedSectionRef.current)}
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Completed</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">
-                {report.summary.completedTasks} / {report.summary.totalTasks}
-              </strong>
-            </button>
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Completion rate ${report.summary.completionRate}%. Jump to Task lists or Workspaces breakdown`}
-              onClick={() =>
-                scrollSectionIntoView(
-                  listChecksSectionRef.current ?? workspaceSectionRef.current ?? completedSectionRef.current
-                )
-              }
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Completion rate</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">{report.summary.completionRate}%</strong>
-            </button>
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Streak ${report.summary.currentStreakDays} days. Show today's completions`}
-              onClick={() => {
-                setPeriod("today");
-                scrollSectionIntoView(completedSectionRef.current);
-              }}
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Streak</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">{report.summary.currentStreakDays}d</strong>
-            </button>
-            <button
-              type="button"
-              className="insights-stat-card insights-stat-button clickable"
-              aria-label={`Overdue tasks: ${report.summary.overdueActive}. Jump to overdue items`}
-              onClick={() => {
-                if (report.openOverdueTasks.length > 0) {
-                  scrollSectionIntoView(overdueSectionRef.current);
-                } else {
-                  void openReference({ targetTab: "Reminders", view: "overdue" });
+        {loading || !report ? (
+          <p className="empty-state">Calculating track record...</p>
+        ) : tab === "overview" ? (
+          <div className="sk-cards-stack">
+            <div className="insights-stats-grid" aria-label="Completion metrics">
+              <button
+                type="button"
+                className="insights-stat-card insights-stat-button clickable"
+                aria-label={`Completed ${report.summary.completedTasks} of ${report.summary.totalTasks} tasks. Jump to Completed tasks`}
+                onClick={() => setTab("completed")}
+              >
+                <span className="insights-stat-head">
+                  <span className="insights-stat-label">Completed</span>
+                  <span className="insights-stat-arrow" aria-hidden="true">→</span>
+                </span>
+                <strong className="insights-stat-value">
+                  {report.summary.completedTasks} / {report.summary.totalTasks}
+                </strong>
+              </button>
+              <button
+                type="button"
+                className="insights-stat-card insights-stat-button clickable"
+                aria-label={`Completion rate ${report.summary.completionRate}%. Jump to Task lists or Workspaces breakdown`}
+                onClick={() =>
+                  scrollSectionIntoView(listChecksSectionRef.current ?? workspaceSectionRef.current)
                 }
-              }}
-            >
-              <span className="insights-stat-head">
-                <span className="insights-stat-label">Overdue</span>
-                <span className="insights-stat-arrow" aria-hidden="true">→</span>
-              </span>
-              <strong className="insights-stat-value">{report.summary.overdueActive}</strong>
-            </button>
-          </div>
+              >
+                <span className="insights-stat-head">
+                  <span className="insights-stat-label">Completion rate</span>
+                  <span className="insights-stat-arrow" aria-hidden="true">→</span>
+                </span>
+                <strong className="insights-stat-value">{report.summary.completionRate}%</strong>
+              </button>
+              <button
+                type="button"
+                className="insights-stat-card insights-stat-button clickable"
+                aria-label={`Streak ${report.summary.currentStreakDays} days. Show today's completions`}
+                onClick={() => {
+                  setPeriod("today");
+                  setTab("completed");
+                }}
+              >
+                <span className="insights-stat-head">
+                  <span className="insights-stat-label">Streak</span>
+                  <span className="insights-stat-arrow" aria-hidden="true">→</span>
+                </span>
+                <strong className="insights-stat-value">{report.summary.currentStreakDays}d</strong>
+              </button>
+              <button
+                type="button"
+                className="insights-stat-card insights-stat-button clickable"
+                aria-label={`Overdue tasks: ${report.summary.overdueActive}. Jump to overdue items`}
+                onClick={() => {
+                  if (report.openOverdueTasks.length > 0) {
+                    scrollSectionIntoView(overdueSectionRef.current);
+                  } else {
+                    void openReference({ targetTab: "Reminders", view: "overdue" });
+                  }
+                }}
+              >
+                <span className="insights-stat-head">
+                  <span className="insights-stat-label">Overdue</span>
+                  <span className="insights-stat-arrow" aria-hidden="true">→</span>
+                </span>
+                <strong className="insights-stat-value">{report.summary.overdueActive}</strong>
+              </button>
+            </div>
 
-          {report.insightChecks.length > 0 && (
-            <section className="insights-section" aria-label="Daily insights check against completed tasks">
-              <h3 className="insights-section-title">
-                Check against Daily Insights {report.insightCycleKey ? `(${report.insightCycleKey})` : ""}
-              </h3>
-              <ul className="insights-list">
-                {report.insightChecks.map((check, idx) => (
-                  <li key={`${check.action.action}-${idx}`} className="insights-row insights-action-row">
-                    <div className="insights-row-main">
-                      <div className="insights-row-head">
-                        <span
-                          className={`tr-status ${
-                            check.status === "completed" ? "tr-status-done" : "tr-status-open"
-                          }`}
-                        >
-                          {check.status === "completed" ? "Completed" : "Still open"}
-                        </span>
-                        <span className="insights-meta-label">{check.action.workspaceName}</span>
-                      </div>
-                      <strong className="insights-row-title">{check.action.action}</strong>
-                      {check.matchedTaskTitle && (
-                        <p className="insights-row-detail">
-                          Matched completed task: "{check.matchedTaskTitle}"
-                          {check.matchedWorkspaceName ? ` in ${check.matchedWorkspaceName}` : ""}
-                        </p>
-                      )}
-                    </div>
-                    <div className="insights-row-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => void handleOpenInsightAction(check.action, check.matchedTaskTitle)}
-                      >
-                        Open
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+            {report.insightChecks.length > 0 && (
+              <div
+                className="sk-cards-stack"
+                role="region"
+                aria-label="Daily insights check against completed tasks"
+              >
+                <div className="sk-group-header">
+                  <span>
+                    Daily Insights check {report.insightCycleKey ? `(${report.insightCycleKey})` : ""}
+                  </span>
+                  <span>{report.insightChecks.length}</span>
+                </div>
+                {report.insightChecks.map((check, idx) => {
+                  const meta = [
+                    check.status === "completed" ? "Completed" : "Still open",
+                    check.action.workspaceName,
+                    check.matchedTaskTitle ? `Matched: "${check.matchedTaskTitle}"` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+                  return (
+                    <SkeletonCard
+                      key={`${check.action.action}-${idx}`}
+                      title={check.action.action}
+                      subtitle={meta}
+                      onPress={() => void handleOpenInsightAction(check.action, check.matchedTaskTitle)}
+                    />
+                  );
+                })}
+              </div>
+            )}
 
-          {workspaceFilter === "__all__" && report.workspaceBreakdown.length > 0 && (
-            <section
-              ref={workspaceSectionRef}
-              className="insights-section"
-              aria-label="Workspace completion breakdown"
-            >
-              <h3 className="insights-section-title">Workspaces</h3>
-              <ul className="insights-list">
+            {workspaceFilter === "__all__" && report.workspaceBreakdown.length > 0 && (
+              <div
+                ref={workspaceSectionRef}
+                className="sk-cards-stack"
+                role="region"
+                aria-label="Workspace completion breakdown"
+              >
+                <div className="sk-group-header">
+                  <span>Workspaces</span>
+                  <span>{report.workspaceBreakdown.length}</span>
+                </div>
                 {report.workspaceBreakdown.map((ws) => (
-                  <li key={ws.workspaceId} className="insights-row insights-action-row">
-                    <div className="insights-row-main">
-                      <div className="insights-row-head">
-                        <strong className="insights-row-title">{ws.workspaceName}</strong>
-                        <span className="insights-meta-label tr-nums">
-                          {ws.completedTasks}/{ws.totalTasks} ({ws.completionRate}%)
-                          {ws.overdueActive > 0 ? ` · ${ws.overdueActive} overdue` : ""}
-                        </span>
-                      </div>
-                      <div className="tr-progress-track" aria-hidden="true">
-                        <div className="tr-progress-fill" style={{ width: `${ws.completionRate}%` }} />
-                      </div>
-                    </div>
-                    <div className="insights-row-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => setWorkspaceFilter(ws.workspaceId)}
-                      >
-                        Filter
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        aria-label={`Open ${ws.workspaceName}`}
-                        onClick={() => void handleOpenWorkspaceList(ws.workspaceId)}
-                      >
-                        Open
-                      </button>
-                    </div>
-                  </li>
+                  <SkeletonCard
+                    key={ws.workspaceId}
+                    title={ws.workspaceName}
+                    subtitle={`${ws.completedTasks}/${ws.totalTasks} (${ws.completionRate}%)${ws.overdueActive > 0 ? ` · ${ws.overdueActive} overdue` : ""}`}
+                    menuTriggerMode="card"
+                    menuAriaLabel={`Actions for ${ws.workspaceName}`}
+                    menuItems={[
+                      {
+                        id: "open",
+                        label: "Open tasks",
+                        onSelect: () => void handleOpenWorkspaceList(ws.workspaceId),
+                      },
+                      {
+                        id: "filter",
+                        label: "Filter by workspace",
+                        onSelect: () => setWorkspaceFilter(ws.workspaceId),
+                      },
+                      { id: "cancel", label: "Cancel", onSelect: () => {} },
+                    ]}
+                  />
                 ))}
-              </ul>
-            </section>
-          )}
+              </div>
+            )}
 
-          {report.listChecks.length > 0 && (
-            <section
-              ref={listChecksSectionRef}
-              className="insights-section"
-              aria-label="Task list completion checks"
-            >
-              <h3 className="insights-section-title">Task lists</h3>
-              <ul className="insights-list">
+            {report.listChecks.length > 0 && (
+              <div
+                ref={listChecksSectionRef}
+                className="sk-cards-stack"
+                role="region"
+                aria-label="Task list completion checks"
+              >
+                <div className="sk-group-header">
+                  <span>Task lists</span>
+                  <span>{report.listChecks.length}</span>
+                </div>
                 {report.listChecks.map((lc) => (
-                  <li key={`${lc.workspaceId}:${lc.listId || "inbox"}`} className="insights-row insights-action-row">
-                    <div className="insights-row-main">
-                      <div className="insights-row-head">
-                        <strong className="insights-row-title">{lc.listTitle}</strong>
-                        <span className="insights-meta-label tr-nums">
-                          {lc.workspaceName} · {lc.completedTasks}/{lc.totalTasks} ({lc.completionRate}%)
-                          {lc.stalled ? " · Stalled" : ""}
-                        </span>
-                      </div>
-                      <div className="tr-progress-track" aria-hidden="true">
-                        <div className="tr-progress-fill" style={{ width: `${lc.completionRate}%` }} />
-                      </div>
-                    </div>
-                    <div className="insights-row-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => void handleOpenWorkspaceList(lc.workspaceId, lc.listId)}
-                      >
-                        Open list
-                      </button>
-                    </div>
-                  </li>
+                  <SkeletonCard
+                    key={`${lc.workspaceId}:${lc.listId || "inbox"}`}
+                    title={lc.listTitle}
+                    subtitle={`${lc.workspaceName} · ${lc.completedTasks}/${lc.totalTasks} (${lc.completionRate}%)${lc.stalled ? " · Stalled" : ""}`}
+                    onPress={() => void handleOpenWorkspaceList(lc.workspaceId, lc.listId)}
+                  />
                 ))}
-              </ul>
-            </section>
-          )}
+              </div>
+            )}
 
-          {report.openOverdueTasks.length > 0 && (
-            <section
-              ref={overdueSectionRef}
-              className="insights-section"
-              aria-label="Overdue tasks still open"
-            >
-              <h3 className="insights-section-title">Overdue tasks still open</h3>
-              <ul className="insights-list">
+            {report.openOverdueTasks.length > 0 && (
+              <div
+                ref={overdueSectionRef}
+                className="sk-cards-stack"
+                role="region"
+                aria-label="Overdue tasks still open"
+              >
+                <div className="sk-group-header">
+                  <span className="sk-meta-overdue">Overdue tasks still open</span>
+                  <span>{report.openOverdueTasks.length}</span>
+                </div>
                 {report.openOverdueTasks.slice(0, 10).map((item) => (
-                  <li key={`${item.workspaceId}:${item.task.id}`} className="insights-row insights-action-row">
-                    <div className="insights-row-main">
-                      <strong className="insights-row-title">{item.task.title}</strong>
-                      <p className="insights-row-detail">
-                        {item.workspaceName} · {item.listTitle}
-                        {item.task.dueDate ? ` · Due ${new Date(item.task.dueDate).toLocaleDateString()}` : ""}
-                      </p>
-                    </div>
-                    <div className="insights-row-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() =>
+                  <SkeletonCard
+                    key={`${item.workspaceId}:${item.task.id}`}
+                    title={item.task.title}
+                    subtitle={`${item.workspaceName} · ${item.listTitle}${item.task.dueDate ? ` · Due ${new Date(item.task.dueDate).toLocaleDateString()}` : ""}`}
+                    menuTriggerMode="card"
+                    menuAriaLabel={`Actions for ${item.task.title}`}
+                    menuItems={[
+                      {
+                        id: "open",
+                        label: "Open",
+                        onSelect: () =>
                           void handleOpenWorkspaceList(
                             item.workspaceId,
                             item.task.listId ?? undefined,
                             item.task.id
-                          )
-                        }
-                      >
-                        Open
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        disabled={busyTaskId === item.task.id}
-                        onClick={() => void handleToggleTask(item.workspaceId, item.task.id, false)}
-                      >
-                        Tick off
-                      </button>
-                    </div>
-                  </li>
+                          ),
+                      },
+                      {
+                        id: "tick",
+                        label: "Tick off",
+                        disabled: busyTaskId === item.task.id,
+                        onSelect: () => void handleToggleTask(item.workspaceId, item.task.id, false),
+                      },
+                      { id: "cancel", label: "Cancel", onSelect: () => {} },
+                    ]}
+                  />
                 ))}
-              </ul>
-            </section>
-          )}
+              </div>
+            )}
 
-          <section
-            ref={completedSectionRef}
-            className="insights-section"
-            aria-label="Completed tasks log"
-          >
-            <div className="tr-log-head">
-              <h3 className="insights-section-title">Completed tasks ({report.completedLog.length})</h3>
-              <input
-                type="search"
-                className="tr-search-input"
-                placeholder="Search completed tasks..."
-                aria-label="Search completed tasks"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+            <div className="sk-cards-stack" role="region" aria-label="Workspace history">
+              <div className="sk-group-header">
+                <span>Workspace history</span>
+                <span>{filteredHistory.length}</span>
+              </div>
+              {filteredHistory.length === 0 ? (
+                <p className="empty-state">No activity recorded for this workspace filter yet.</p>
+              ) : (
+                filteredHistory.slice(0, 60).map(({ entry, workspaceId: wsId, workspaceLabel }) => (
+                  <SkeletonCard
+                    key={`${wsId}:${entry.id}`}
+                    title={entry.description}
+                    subtitle={`${workspaceLabel} · ${entry.entityType} · ${new Date(entry.timestamp).toLocaleString()}`}
+                    onPress={() => {
+                      const resolved = resolveReferenceTargetFromIndex(refIndex, {
+                        workspaceId: wsId,
+                        workspaceName: workspaceLabel,
+                        itemId: entry.entityId ?? null,
+                        text: entry.description,
+                      });
+                      void openReference(resolved);
+                    }}
+                  />
+                ))
+              )}
             </div>
-
+          </div>
+        ) : (
+          <div className="sk-cards-stack" role="region" aria-label="Completed tasks log">
+            <div className="sk-group-header">
+              <span>Completed tasks</span>
+              <span>{report.completedLog.length}</span>
+            </div>
             {report.completedLog.length === 0 ? (
-              <p className="tl-empty">
+              <p className="empty-state">
                 No completed tasks match this workspace and time window yet.
               </p>
             ) : (
-              <ul className="insights-list">
-                {report.completedLog.map((entry) => (
-                  <li key={`${entry.workspaceId}:${entry.task.id}`} className="insights-row insights-action-row">
-                    <div className="insights-row-main">
-                      <strong className="insights-row-title">{entry.task.title}</strong>
-                      <p className="insights-row-detail tr-nums">
-                        {entry.workspaceName} · {entry.listTitle} · Completed{" "}
-                        {new Date(entry.completedAt).toLocaleString()}
-                      </p>
-                    </div>
-                    <div className="insights-row-actions">
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        disabled={busyTaskId === entry.task.id}
-                        onClick={() => void handleToggleTask(entry.workspaceId, entry.task.id, true)}
-                      >
-                        Reopen
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() =>
-                          void handleOpenWorkspaceList(
-                            entry.workspaceId,
-                            entry.task.listId ?? undefined,
-                            entry.task.id
-                          )
-                        }
-                      >
-                        Open
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ul>
+              report.completedLog.map((entry) => (
+                <SkeletonCard
+                  key={`${entry.workspaceId}:${entry.task.id}`}
+                  title={entry.task.title}
+                  subtitle={`${entry.workspaceName} · ${entry.listTitle} · Completed ${new Date(entry.completedAt).toLocaleString()}`}
+                  menuTriggerMode="card"
+                  menuAriaLabel={`Actions for ${entry.task.title}`}
+                  menuItems={[
+                    {
+                      id: "open",
+                      label: "Open",
+                      onSelect: () =>
+                        void handleOpenWorkspaceList(
+                          entry.workspaceId,
+                          entry.task.listId ?? undefined,
+                          entry.task.id
+                        ),
+                    },
+                    {
+                      id: "reopen",
+                      label: "Reopen",
+                      disabled: busyTaskId === entry.task.id,
+                      onSelect: () => void handleToggleTask(entry.workspaceId, entry.task.id, true),
+                    },
+                    { id: "cancel", label: "Cancel", onSelect: () => {} },
+                  ]}
+                />
+              ))
             )}
-          </section>
+          </div>
+        )}
+      </SectionShell>
 
-          <section className="insights-section" aria-label="Workspace history">
-            <h3 className="insights-section-title">Workspace history</h3>
-            {(() => {
-              const q = search.trim().toLowerCase();
-              const filteredHistory = activityLog.filter(({ entry, workspaceLabel }) => {
-                if (!q) return true;
-                return (
-                  entry.description.toLowerCase().includes(q) ||
-                  entry.entityType.toLowerCase().includes(q) ||
-                  workspaceLabel.toLowerCase().includes(q)
-                );
-              });
-              if (filteredHistory.length === 0) {
-                return (
-                  <p className="tl-empty">
-                    No activity recorded for this workspace filter yet.
-                  </p>
-                );
-              }
-              return (
-                <ul className="insights-list">
-                  {filteredHistory.slice(0, 60).map(({ entry, workspaceId: wsId, workspaceLabel }) => (
-                    <li key={`${wsId}:${entry.id}`} className="insights-row insights-action-row">
-                      <div className="insights-row-main">
-                        <strong className="insights-row-title">{entry.description}</strong>
-                        <p className="insights-row-detail tr-nums">
-                          {workspaceLabel} · {entry.entityType} · {new Date(entry.timestamp).toLocaleString()}
-                        </p>
-                      </div>
-                      <div className="insights-row-actions">
-                        <button
-                          type="button"
-                          className="btn-secondary btn-small clickable"
-                          onClick={() => {
-                            const resolved = resolveReferenceTargetFromIndex(refIndex, {
-                              workspaceId: wsId,
-                              workspaceName: workspaceLabel,
-                              itemId: entry.entityId ?? null,
-                              text: entry.description,
-                            });
-                            void openReference(resolved);
-                          }}
-                        >
-                          Open
-                        </button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              );
-            })()}
-          </section>
-        </>
-      )}
-    </div>
+      <BottomNavBar
+        ariaLabel="Track record views"
+        items={[
+          {
+            id: "overview",
+            label: "Overview",
+            icon: <IconOverview />,
+            active: tab === "overview",
+            onClick: () => setTab("overview"),
+          },
+          {
+            id: "completed",
+            label: "Completed",
+            icon: <IconCheckCircle />,
+            active: tab === "completed",
+            onClick: () => setTab("completed"),
+          },
+        ]}
+      />
+
+      <BottomPanel
+        open={filtersOpen}
+        title="Filter track record"
+        onClose={() => setFiltersOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          <div>
+            <label htmlFor="tr-workspace-filter" className="sk-field-label">
+              Workspace
+            </label>
+            <select
+              id="tr-workspace-filter"
+              aria-label="Filter by workspace"
+              value={workspaceFilter}
+              onChange={(e) => {
+                setWorkspaceFilter(e.target.value);
+                setAiAudit(null);
+              }}
+            >
+              <option value="__all__">All workspaces</option>
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {formatWorkspaceLabel(w, workspaces)}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <span className="sk-field-label">Time window</span>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {PERIODS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  aria-pressed={period === p.id}
+                  className={`chip clickable${period === p.id ? " chip-active" : ""}`}
+                  onClick={() => setPeriod(p.id)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="panel-foot-row">
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              onClick={() => setFiltersOpen(false)}
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </BottomPanel>
+    </>
   );
 }

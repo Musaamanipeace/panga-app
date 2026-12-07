@@ -4,7 +4,14 @@
 
 import { chatCompletion } from "../ai/chat";
 import { getLatestDailyInsight, toLocalDateKey } from "./dailyInsights";
-import { readWorkspaceTablesForSearch, toggleTaskCompletionInWorkspace, type DailyInsightAction, type Task } from "./db";
+import {
+  isTaskArchived,
+  isTaskListArchived,
+  readWorkspaceTablesForSearch,
+  toggleTaskCompletionInWorkspace,
+  type DailyInsightAction,
+  type Task,
+} from "./db";
 import { startOfLocalDay } from "./reminders";
 import { findConfiguredAIProvider, getAIApiKey, getAIProvider } from "./settings";
 import { formatWorkspaceLabel, listWorkspaces } from "./workspaceState";
@@ -180,6 +187,7 @@ export async function buildTrackRecord(options?: {
   const openOverdueTasks: TrackRecordReport["openOverdueTasks"] = [];
 
   for (const { workspace, label, tables } of datasets) {
+    const archivedListIds = new Set(tables.taskLists.filter(isTaskListArchived).map((l) => l.id));
     const listTitleById = new Map(tables.taskLists.map((l) => [l.id, l.title]));
     let wsTotal = 0;
     let wsDone = 0;
@@ -192,6 +200,7 @@ export async function buildTrackRecord(options?: {
       { listTitle: string; total: number; done: number; active: number; lastCompletedAt: number | null }
     >();
     for (const tl of tables.taskLists) {
+      if (isTaskListArchived(tl)) continue;
       listStatsMap.set(tl.id, {
         listTitle: tl.title,
         total: 0,
@@ -202,10 +211,16 @@ export async function buildTrackRecord(options?: {
     }
 
     for (const t of tables.tasks) {
+      const archived = isTaskArchived(t, archivedListIds);
+      // Open/incomplete archived tasks stay out of active, stalled, and overdue totals;
+      // completed archived tasks still count toward the finished record.
+      if (!t.completed && archived) continue;
+
       wsTotal++;
       const listId = t.listId ?? "__inbox__";
       const listTitle = t.listId ? listTitleById.get(t.listId) ?? "Task list" : "Inbox";
-      if (!listStatsMap.has(listId)) {
+      const listArchived = Boolean(t.listId && archivedListIds.has(t.listId));
+      if (!listArchived && !listStatsMap.has(listId)) {
         listStatsMap.set(listId, {
           listTitle,
           total: 0,
@@ -214,15 +229,15 @@ export async function buildTrackRecord(options?: {
           lastCompletedAt: null,
         });
       }
-      const ls = listStatsMap.get(listId)!;
-      ls.total++;
+      const ls = !listArchived ? listStatsMap.get(listId) : undefined;
+      if (ls) ls.total++;
 
       if (t.completed) {
         wsDone++;
-        ls.done++;
+        if (ls) ls.done++;
         const doneAt = effectiveCompletedAt(t);
         if (wsLastCompleted === null || doneAt > wsLastCompleted) wsLastCompleted = doneAt;
-        if (ls.lastCompletedAt === null || doneAt > ls.lastCompletedAt) ls.lastCompletedAt = doneAt;
+        if (ls && (ls.lastCompletedAt === null || doneAt > ls.lastCompletedAt)) ls.lastCompletedAt = doneAt;
         allCompletedEntries.push({
           task: t,
           workspaceId: workspace.id,
@@ -232,7 +247,7 @@ export async function buildTrackRecord(options?: {
         });
       } else {
         wsActive++;
-        ls.active++;
+        if (ls) ls.active++;
         if (t.dueDate && t.dueDate < todayStart) {
           wsOverdue++;
           if (!workspaceFilter || workspace.id === workspaceFilter) {

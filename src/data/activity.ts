@@ -22,7 +22,7 @@ export type ActivityEntityType =
   | "clip"
   | "media";
 
-export type ActivityAction = "created" | "updated" | "deleted" | "status_changed";
+export type ActivityAction = "created" | "updated" | "deleted" | "status_changed" | "archived" | "restored";
 
 export async function logActivity(input: {
   entityType: ActivityEntityType;

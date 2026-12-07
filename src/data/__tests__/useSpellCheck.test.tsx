@@ -61,15 +61,32 @@ describe("spellCheckInputProps & app-wide Spellcheck toggle", () => {
     });
     await settle();
 
+    // Open inline section search and verify spellcheck props
+    const searchBtn = host.querySelector('button[aria-label="Search Notes"]') as HTMLButtonElement;
+    expect(searchBtn).not.toBeNull();
+    await act(async () => {
+      searchBtn.click();
+    });
+    await settle();
+    const searchInput = host.querySelector("input.sk-inline-search-input") as HTMLInputElement;
+    expect(searchInput).not.toBeNull();
+    expect(searchInput.getAttribute("spellcheck")).toBe("false");
+
+    // Open the full-screen note editor via the + button
+    const newNoteBtn = host.querySelector('button[aria-label="Add note"]') as HTMLButtonElement;
+    expect(newNoteBtn).not.toBeNull();
+    await act(async () => {
+      newNoteBtn.click();
+    });
+    await settle();
+
     const bodyArea = host.querySelector("textarea.notes-body-input") as HTMLTextAreaElement;
     const titleInput = host.querySelector("input.notes-title-input") as HTMLInputElement;
-    const searchInput = host.querySelector("input.notes-search") as HTMLInputElement;
 
     expect(bodyArea).not.toBeNull();
     expect(bodyArea.getAttribute("lang")).toBeNull();
     expect(bodyArea.getAttribute("spellcheck")).toBe("false");
     expect(titleInput.getAttribute("spellcheck")).toBe("false");
-    expect(searchInput.getAttribute("spellcheck")).toBe("false");
     expect(bodyArea.getAttribute("autocorrect")).toBe("off");
 
     const toggleBtn = [...host.querySelectorAll("button")].find((b) =>
@@ -89,7 +106,6 @@ describe("spellCheckInputProps & app-wide Spellcheck toggle", () => {
     expect(toggleBtn.getAttribute("aria-pressed")).toBe("true");
     expect(bodyArea.getAttribute("spellcheck")).toBe("true");
     expect(titleInput.getAttribute("spellcheck")).toBe("true");
-    expect(searchInput.getAttribute("spellcheck")).toBe("true");
     expect(bodyArea.getAttribute("autocorrect")).toBe("on");
   });
 });

@@ -275,6 +275,10 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       );
     });
 
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click();
+    });
+
     await openOrbThisScreen();
     const bodyRes = await stepHighlightUntil(
       ({ label, kind }) => kind === "input" && /write your note|note text/i.test(label),
@@ -487,6 +491,10 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       await new Promise((r) => setTimeout(r, 30));
     });
 
+    // Open the clipboard card action menu and isolate 'This screen' highlights to it
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>(".sk-card button.sk-card-body")!.click();
+    });
     await openOrbThisScreen();
     const saveNoteRes = await stepHighlightUntil(({ label }) => /save as note/i.test(label));
     expect(saveNoteRes.found).toBe(true);
@@ -582,12 +590,12 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await openOrbThisScreen();
-    const addLinkRes = await stepHighlightUntil(({ label }) => /add link/i.test(label) && !/folder/i.test(label));
+    const addLinkRes = await stepHighlightUntil(({ label }) => /add a link/i.test(label));
     expect(addLinkRes.found).toBe(true);
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
-    expect(host.querySelector("#link-url")).not.toBeNull();
+    expect(document.body.querySelector("#link-url")).not.toBeNull();
 
     // Media
     await act(async () => root!.unmount());
@@ -633,7 +641,7 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(Number(insightsOverlay.dataset.hlTotal || "0")).toBeGreaterThan(0);
     expect(insightsOverlay.querySelectorAll(".pg-orb-hl-box")).toHaveLength(1);
 
-    // Track record
+    // Track record: verify bottom tab highlight + Filter BottomPanel Today selection
     await act(async () => root!.unmount());
     root = createRoot(host);
     await act(async () => {
@@ -649,15 +657,42 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       await new Promise((r) => setTimeout(r, 30));
     });
     await openOrbThisScreen();
+    const completedTabRes = await stepHighlightUntil(({ label }) => /^Completed$/i.test(label));
+    expect(completedTabRes.found).toBe(true);
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+    });
+    const activeTrTab = host.querySelector('[aria-label="Track record views"] [aria-selected="true"]');
+    expect(activeTrTab?.textContent).toContain("Completed");
+
+    // Exit Orb highlight mode before opening pencil menu -> Filter BottomPanel
+    await act(async () => {
+      const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    expect(document.body.querySelector('[aria-label="This screen highlights"]')).toBeNull();
+
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Track record options"]')!.click();
+    });
+    const filterItem = [...document.body.querySelectorAll('[role="menu"] button')].find((b) =>
+      b.textContent?.includes("Filter workspace")
+    ) as HTMLButtonElement;
+    await act(async () => {
+      filterItem.click();
+    });
+    await openOrbThisScreen();
     const todayRes = await stepHighlightUntil(({ label }) => /^Today$/i.test(label));
     expect(todayRes.found).toBe(true);
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
-    const activeTrTab = host.querySelector('[aria-label="Completed tasks window"] [aria-selected="true"]');
-    expect(activeTrTab?.textContent).toContain("Today");
+    expect(
+      [...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Today")?.getAttribute("aria-pressed")
+    ).toBe("true");
 
-    // Settings
+    // Settings (open Floating Orb card group then highlight controls)
     await act(async () => root!.unmount());
     root = createRoot(host);
     await act(async () => {
@@ -672,6 +707,9 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="settings-group-orb"] button.sk-card-body')!.click();
+    });
     await openOrbThisScreen();
     const settingsScan = await stepHighlightUntil(() => false);
     expect(settingsScan.labels.some((l) => /Customize Orb/i.test(l))).toBe(true);
@@ -682,6 +720,7 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(uiCss).toContain("--tap-min: 52px;");
     expect(uiCss).toContain("--tap-min-primary: 56px;");
     expect(uiCss).toContain("--orb-ring-btn-size: 64px;");
+    expect(uiCss).toContain(':root[data-remote-only="true"] .sk-bottom-bar');
     expect(uiCss).toContain(':root[data-remote-only="true"] nav.pg-chips');
   });
 });

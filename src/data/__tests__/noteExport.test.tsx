@@ -174,6 +174,13 @@ describe("free note export (Downloads & Google Drive)", () => {
     });
     await settle();
 
+    const addFab = host.querySelector('button[aria-label="Add note"]') as HTMLButtonElement;
+    expect(addFab).not.toBeNull();
+    await act(async () => {
+      addFab.click();
+    });
+    await settle();
+
     const titleInput = host.querySelector("input.notes-title-input") as HTMLInputElement;
     const bodyArea = host.querySelector("textarea.notes-body-input") as HTMLTextAreaElement;
     const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
@@ -187,9 +194,17 @@ describe("free note export (Downloads & Google Drive)", () => {
     });
     await settle();
 
-    const exportBtn = [...host.querySelectorAll("button")].find(
+    const noteActionsBtn = host.querySelector('button[aria-label="Note actions"]') as HTMLButtonElement;
+    expect(noteActionsBtn).not.toBeNull();
+    await act(async () => {
+      noteActionsBtn.click();
+    });
+    await settle();
+
+    const exportBtn = [...document.body.querySelectorAll('[role="menu"] button')].find(
       (b) => b.textContent?.trim() === "Export"
     ) as HTMLButtonElement;
+    expect(exportBtn).toBeDefined();
     expect(exportBtn.disabled).toBe(false);
 
     await act(async () => {
@@ -197,7 +212,7 @@ describe("free note export (Downloads & Google Drive)", () => {
     });
     await settle();
 
-    const dialog = host.querySelector('[role="dialog"][aria-label="Export note"]')!;
+    const dialog = document.body.querySelector('[role="dialog"][aria-label="Export note"]')!;
     expect(dialog).not.toBeNull();
     expect(dialog.textContent).not.toContain("Upgrade");
 

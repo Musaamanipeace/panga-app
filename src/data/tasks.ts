@@ -1,28 +1,45 @@
 // src/data/tasks.ts
-import { db, notifyLocalDataMutated, type Task, type TaskStatus, type SyncStatus } from "./db";
+import {
+  db,
+  isTaskArchived,
+  notifyLocalDataMutated,
+  type SyncStatus,
+  type Task,
+  type TaskPriority,
+  type TaskStatus,
+} from "./db";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
 
-export type { Task, TaskStatus };
+export type { Task, TaskPriority, TaskStatus };
 
 export interface TaskNode {
   task: Task;
   children: TaskNode[];
 }
 
-export async function listTasksForList(listId: string): Promise<Task[]> {
-  if (!db.isOpen()) await db.open();
-  return db.tasks.where("listId").equals(listId).toArray();
+export function normalizeTaskPriority(value: unknown): TaskPriority | null {
+  if (typeof value !== "string") return null;
+  const lower = value.trim().toLowerCase();
+  if (lower === "high" || lower === "medium" || lower === "low") return lower;
+  return null;
 }
 
-export async function listSubtasks(parentId: string): Promise<Task[]> {
+export async function listTasksForList(listId: string, options?: { includeArchived?: boolean }): Promise<Task[]> {
   if (!db.isOpen()) await db.open();
-  return db.tasks.where("parentId").equals(parentId).toArray();
+  const rows = await db.tasks.where("listId").equals(listId).toArray();
+  return options?.includeArchived ? rows : rows.filter((t) => !isTaskArchived(t));
+}
+
+export async function listSubtasks(parentId: string, options?: { includeArchived?: boolean }): Promise<Task[]> {
+  if (!db.isOpen()) await db.open();
+  const rows = await db.tasks.where("parentId").equals(parentId).toArray();
+  return options?.includeArchived ? rows : rows.filter((t) => !isTaskArchived(t));
 }
 
 export async function listRootTasks(): Promise<Task[]> {
   if (!db.isOpen()) await db.open();
-  return db.tasks.filter((t) => t.parentId === null).toArray();
+  return db.tasks.filter((t) => t.parentId === null && !isTaskArchived(t)).toArray();
 }
 
 export async function getTask(id: string): Promise<Task | undefined> {
@@ -36,6 +53,8 @@ export async function createTask(input: {
   title: string;
   notes?: string;
   dueDate?: number | null;
+  priority?: TaskPriority | null;
+  archivedAt?: number | null;
   tags?: string[];
   order?: number;
 }): Promise<Task> {
@@ -47,6 +66,7 @@ export async function createTask(input: {
       ? await db.tasks.where("listId").equals(input.listId).and((task) => task.parentId === null).toArray()
       : await db.tasks.filter((task) => task.listId === null && task.parentId === null).toArray();
   const order = input.order ?? (siblings.length ? Math.max(...siblings.map((s) => s.order)) + 1 : 0);
+  const priority = normalizeTaskPriority(input.priority);
   const task: Task = {
     id: newId(),
     listId: input.listId ?? null,
@@ -56,6 +76,8 @@ export async function createTask(input: {
     status: "active",
     completed: false,
     dueDate: input.dueDate ?? null,
+    ...(priority ? { priority } : {}),
+    ...(input.archivedAt ? { archivedAt: input.archivedAt } : {}),
     order,
     tags: input.tags ?? [],
     createdAt: t,
@@ -76,11 +98,14 @@ export async function addSubtask(parentId: string, title: string): Promise<Task>
 
 export async function updateTask(
   id: string,
-  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "tags" | "completedAt">>
+  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "priority" | "archivedAt" | "tags" | "completedAt">>
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();
   const next: Partial<Task> & { updatedAt: number; syncStatus: SyncStatus } = { ...changes, updatedAt, syncStatus: "pending" };
+  if ("priority" in changes) {
+    next.priority = normalizeTaskPriority(changes.priority);
+  }
   if (changes.status !== undefined) next.completed = changes.status === "completed";
   if (changes.completed !== undefined) next.status = changes.completed ? "completed" : "active";
   if (next.completed === true && next.completedAt === undefined) {
@@ -90,6 +115,32 @@ export async function updateTask(
   }
   await db.tasks.update(id, next);
   notifyLocalDataMutated();
+}
+
+export async function archiveTask(id: string, archived = true): Promise<void> {
+  if (!db.isOpen()) await db.open();
+  const updatedAt = now();
+  const archivedAt = archived ? updatedAt : null;
+  const toUpdate: string[] = [];
+  const queue = [id];
+  while (queue.length) {
+    const current = queue.shift()!;
+    toUpdate.push(current);
+    const children = await db.tasks.where("parentId").equals(current).toArray();
+    for (const child of children) queue.push(child.id);
+  }
+  await db.transaction("rw", db.tasks, async () => {
+    for (const taskId of toUpdate) {
+      await db.tasks.update(taskId, { archivedAt, updatedAt, syncStatus: "pending" });
+    }
+  });
+  notifyLocalDataMutated();
+  void logActivity({
+    entityType: "task",
+    entityId: id,
+    action: archived ? "archived" : "restored",
+    description: `${archived ? "Archived" : "Restored"} task`,
+  });
 }
 
 export async function toggleTaskCompleted(id: string): Promise<void> {
@@ -112,7 +163,6 @@ export async function toggleTaskCompleted(id: string): Promise<void> {
 
 export async function deleteTask(id: string): Promise<void> {
   if (!db.isOpen()) await db.open();
-  // Collect the whole subtask subtree so everything is deleted in one transaction.
   const toDelete: string[] = [];
   const queue = [id];
   while (queue.length) {
@@ -148,9 +198,13 @@ export async function reorderTasks(orderedIds: string[]): Promise<void> {
 }
 
 /** Build a nested task tree for a task list (roots = parentId === null). */
-export async function getTaskTree(listId: string): Promise<TaskNode[]> {
+export async function getTaskTree(
+  listId: string,
+  options?: { includeArchived?: boolean }
+): Promise<TaskNode[]> {
   if (!db.isOpen()) await db.open();
-  const all = await db.tasks.where("listId").equals(listId).toArray();
+  const raw = await db.tasks.where("listId").equals(listId).toArray();
+  const all = options?.includeArchived ? raw : raw.filter((t) => !isTaskArchived(t));
   const byId = new Map<string, TaskNode>();
   const roots: TaskNode[] = [];
   for (const task of all) {
@@ -172,14 +226,15 @@ export async function getTaskTree(listId: string): Promise<TaskNode[]> {
   return roots;
 }
 
-export async function listAllTasks(): Promise<Task[]> {
+export async function listAllTasks(options?: { includeArchived?: boolean }): Promise<Task[]> {
   if (!db.isOpen()) await db.open();
-  return db.tasks.toArray();
+  const rows = await db.tasks.toArray();
+  return options?.includeArchived ? rows : rows.filter((t) => !isTaskArchived(t));
 }
 
 export async function listAllActiveTasks(): Promise<Task[]> {
   if (!db.isOpen()) await db.open();
-  return db.tasks.filter((t) => !t.completed).toArray();
+  return db.tasks.filter((t) => !t.completed && !isTaskArchived(t)).toArray();
 }
 
 export async function restoreTask(task: Task): Promise<void> {

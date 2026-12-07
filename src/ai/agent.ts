@@ -4,8 +4,8 @@
 // - Every write action (including copy/paste writes) requires user confirmation
 //   and returns an Undo callback.
 
-import { db, runInWorkspaceDb, type Link, type LinkFolder, type Note, type NoteFolder, type PangaDB, type Reminder, type Resource, type SavedList, type Task, type TaskList, type TaskListFolder } from "../data/db";
-import { listAllTasks, moveTask, restoreTask, updateTask } from "../data/tasks";
+import { db, isTaskArchived, isTaskListArchived, runInWorkspaceDb, type Link, type LinkFolder, type Note, type NoteFolder, type PangaDB, type Reminder, type Resource, type SavedList, type Task, type TaskList, type TaskListFolder } from "../data/db";
+import { listAllTasks, moveTask, normalizeTaskPriority, restoreTask, updateTask } from "../data/tasks";
 import { createTaskList, listTaskLists, updateTaskList } from "../data/taskLists";
 import { listSavedLists } from "../data/lists";
 import { createTaskListFolder, deleteTaskListFolder, listTaskListFolders, updateTaskListFolder } from "../data/taskListFolders";
@@ -28,6 +28,8 @@ import { addClip, clearClips, clipTitle, CLIPBOARD_CATEGORY, listClips } from ".
 import {
   addSavedListItemInWorkspace,
   addThoughtInWorkspace,
+  archiveTaskInWorkspace,
+  archiveTaskListInWorkspace,
   collectGlobalWorkspaceSnapshot,
   createLinkInWorkspace,
   createSavedListInWorkspace,
@@ -356,15 +358,20 @@ export async function buildAgentSystemInstruction(currentRoute = "/home"): Promi
     for (const f of g.tables.linkFolders) {
       folderLines.push(`- ${wsTag} LinkFolder id=${f.id} title="${f.title}" parent=${f.parentFolderId ?? "root"}`);
     }
+    const archivedListIds = new Set(
+      g.tables.taskLists.filter((l) => isTaskListArchived(l)).map((l) => l.id)
+    );
     for (const l of g.tables.taskLists) {
+      if (isTaskListArchived(l)) continue;
       taskListLines.push(
         `- ${wsTag} TaskList id=${l.id} title="${l.title}" folder="${l.folderId ? taskListFolderById.get(l.folderId) ?? l.folderId : "root"}"`
       );
     }
     for (const t of g.tables.tasks) {
+      if (isTaskArchived(t, archivedListIds)) continue;
       taskRows.push({
         createdAt: t.createdAt,
-        line: `- ${wsTag} Task id=${t.id} list="${t.listId ? listById.get(t.listId) ?? t.listId : "unsorted"}"${t.parentId ? ` parent=${t.parentId}` : ""} [${t.completed ? "done" : "active"}] "${t.title}"${t.dueDate ? ` due=${new Date(t.dueDate).toISOString().slice(0, 10)}` : ""}`,
+        line: `- ${wsTag} Task id=${t.id} list="${t.listId ? listById.get(t.listId) ?? t.listId : "unsorted"}"${t.parentId ? ` parent=${t.parentId}` : ""} [${t.completed ? "done" : "active"}] "${t.title}"${t.dueDate ? ` due=${new Date(t.dueDate).toISOString().slice(0, 10)}` : ""}${t.priority ? ` priority=${t.priority}` : ""}`,
       });
     }
     for (const l of g.tables.lists) {
@@ -497,11 +504,11 @@ ACTION:{"type":"create_task_list_folder","description":"Create task list folder 
 ACTION:{"type":"update_task_list_folder","description":"Rename/move task list folder '...'","data":{"id":"...","title":"..."}}
 ACTION:{"type":"delete_task_list_folder","description":"Delete task list folder '...'","data":{"id":"..."}}
 ACTION:{"type":"create_task_list","description":"Create task list '...'","data":{"title":"...","folderId":null,"folderName":null,"workspaceId":"main"}}
-ACTION:{"type":"update_task_list","description":"Update task list '...'","data":{"id":"...","title":"...","folderId":null,"folderName":null}}
+ACTION:{"type":"update_task_list","description":"Update/archive task list '...'","data":{"id":"...","title":"...","folderId":null,"folderName":null,"archived":false}}
 ACTION:{"type":"delete_task_list","description":"Delete task list '...'","data":{"id":"..."}}
 Tasks & subtasks:
-ACTION:{"type":"create_task","description":"Add task '...'","data":{"listId":null,"listName":null,"parentId":null,"parentTaskTitle":null,"title":"...","notes":"","dueDate":null,"tags":[],"workspaceId":"main"}}
-ACTION:{"type":"update_task","description":"Update task '...'","data":{"id":"...","title":"...","notes":"...","completed":false,"dueDate":null,"listId":"...","listName":null}}
+ACTION:{"type":"create_task","description":"Add task '...'","data":{"listId":null,"listName":null,"parentId":null,"parentTaskTitle":null,"title":"...","notes":"","dueDate":null,"priority":null,"tags":[],"workspaceId":"main"}}
+ACTION:{"type":"update_task","description":"Update/archive task '...'","data":{"id":"...","title":"...","notes":"...","completed":false,"dueDate":null,"priority":"high"|"medium"|"low"|null,"archived":false,"listId":"...","listName":null}}
 ACTION:{"type":"toggle_task","description":"Toggle completion of '...'","data":{"id":"..."}}
 ACTION:{"type":"delete_task","description":"Delete task '...'","data":{"id":"..."}}
 Plain Lists & items:
@@ -940,13 +947,34 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
                 links.push({ id: l.id, title: l.title, url: l.url, folderId: l.folderId, ...wsMeta });
               }
             }
+            const archivedListIds = new Set(
+              g.tables.taskLists.filter((l) => isTaskListArchived(l)).map((l) => l.id)
+            );
             for (const t of g.tables.tasks) {
               if (t.title.toLowerCase().includes(q) || t.notes.toLowerCase().includes(q)) {
-                tasks.push({ id: t.id, title: t.title, listId: t.listId, completed: t.completed, ...wsMeta });
+                const archived = isTaskArchived(t, archivedListIds);
+                tasks.push({
+                  id: t.id,
+                  title: t.title,
+                  listId: t.listId,
+                  completed: t.completed,
+                  ...(t.priority ? { priority: t.priority } : {}),
+                  ...(archived ? { archived: true } : {}),
+                  ...wsMeta,
+                } as typeof tasks[number]);
               }
             }
             for (const l of g.tables.taskLists) {
-              if (l.title.toLowerCase().includes(q)) taskLists.push({ id: l.id, title: l.title, folderId: l.folderId, ...wsMeta });
+              if (l.title.toLowerCase().includes(q)) {
+                const archived = isTaskListArchived(l);
+                taskLists.push({
+                  id: l.id,
+                  title: l.title,
+                  folderId: l.folderId,
+                  ...(archived ? { archived: true } : {}),
+                  ...wsMeta,
+                } as typeof taskLists[number]);
+              }
             }
             for (const l of g.tables.lists) {
               if (l.title.toLowerCase().includes(q)) savedLists.push({ id: l.id, title: l.title, ...wsMeta });
@@ -1090,8 +1118,19 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
         }
         case "list_tasks": {
           const folders = groups.flatMap((g) => g.tables.taskListFolders.map((f) => ({ ...f, workspaceId: g.workspace.id, workspaceName: g.label })));
-          const lists = groups.flatMap((g) => g.tables.taskLists.map((l) => ({ ...l, workspaceId: g.workspace.id, workspaceName: g.label })));
-          const all = groups.flatMap((g) => g.tables.tasks.map((t) => ({ ...t, workspaceId: g.workspace.id, workspaceName: g.label })));
+          const lists = groups.flatMap((g) =>
+            g.tables.taskLists
+              .filter((l) => !isTaskListArchived(l))
+              .map((l) => ({ ...l, workspaceId: g.workspace.id, workspaceName: g.label }))
+          );
+          const all = groups.flatMap((g) => {
+            const archivedListIds = new Set(
+              g.tables.taskLists.filter((l) => isTaskListArchived(l)).map((l) => l.id)
+            );
+            return g.tables.tasks
+              .filter((t) => !isTaskArchived(t, archivedListIds))
+              .map((t) => ({ ...t, workspaceId: g.workspace.id, workspaceName: g.label }));
+          });
           const filtered = call.listId !== undefined ? all.filter((t) => t.listId === call.listId) : all;
           sections.push(`list_tasks:\n${JSON.stringify({ folders, lists, tasks: filtered.slice(0, 100) })}`);
           break;
@@ -1827,30 +1866,35 @@ export async function executeAgentAction(
           "Task list folder"
         );
       }
-      if (ownerWsId === getActiveWorkspaceId()) {
-        await updateTaskList(prev.id, changes);
-      } else {
-        await runInWorkspaceDb(
-          ownerWsId,
-          async (conn) => {
-            await conn.taskLists.update(prev.id, { ...changes, updatedAt: now(), syncStatus: "pending" });
-          },
-          { mutate: true }
-        );
+      if (Object.keys(changes).length > 0) {
+        if (ownerWsId === getActiveWorkspaceId()) {
+          await updateTaskList(prev.id, changes);
+        } else {
+          await runInWorkspaceDb(
+            ownerWsId,
+            async (conn) => {
+              await conn.taskLists.update(prev.id, { ...changes, updatedAt: now(), syncStatus: "pending" });
+            },
+            { mutate: true }
+          );
+        }
       }
+      if (typeof d.archived === "boolean") {
+        await archiveTaskListInWorkspace(ownerWsId, prev.id, d.archived);
+      }
+      const actionVerb =
+        typeof d.archived === "boolean" && Object.keys(changes).length === 0
+          ? d.archived
+            ? "Archived"
+            : "Restored"
+          : "Updated";
       res = {
-        summary: `Updated task list "${changes.title ?? prev.title}"`,
+        summary: `${actionVerb} task list "${changes.title ?? prev.title}"`,
         undo: async () => {
           await runInWorkspaceDb(
             ownerWsId,
             async (conn) => {
-              await conn.taskLists.update(prev.id, {
-                title: prev.title,
-                description: prev.description,
-                folderId: prev.folderId,
-                updatedAt: now(),
-                syncStatus: "pending",
-              });
+              await conn.taskLists.put(prev);
             },
             { mutate: true }
           );
@@ -1909,6 +1953,7 @@ export async function executeAgentAction(
         parentId,
         notes: typeof d.notes === "string" ? d.notes : "",
         dueDate: parseWhen(d.dueDate),
+        priority: normalizeTaskPriority(d.priority),
         tags: Array.isArray(d.tags) ? d.tags.map(String) : [],
       });
       if (!created) throw new Error("Could not create task.");
@@ -1924,6 +1969,7 @@ export async function executeAgentAction(
       const found = await locateInWorkspaces((conn) => conn.tasks.get(String(d.id ?? "")));
       if (!found) throw new Error("Task not found.");
       const { workspaceId: ownerWsId, item: prev } = found;
+      const prevSubtree = typeof d.archived === "boolean" ? await collectTaskSubtree(prev.id, ownerWsId) : [prev];
       const changes: Parameters<typeof updateTask>[1] = {};
       const nextTitle = typeof d.title === "string" ? d.title : typeof d.name === "string" ? d.name : "";
       if (nextTitle.trim()) changes.title = nextTitle.trim();
@@ -1931,8 +1977,11 @@ export async function executeAgentAction(
       if (typeof d.completed === "boolean") changes.completed = d.completed;
       if (d.status === "active" || d.status === "inactive" || d.status === "completed") changes.status = d.status;
       if ("dueDate" in d) changes.dueDate = parseWhen(d.dueDate);
+      if ("priority" in d) changes.priority = normalizeTaskPriority(d.priority);
       if (Array.isArray(d.tags)) changes.tags = d.tags.map(String);
-      await updateTaskInWorkspace(ownerWsId, prev.id, changes);
+      if (Object.keys(changes).length > 0) {
+        await updateTaskInWorkspace(ownerWsId, prev.id, changes);
+      }
       if ("listId" in d || "listName" in d || "parentId" in d || "parentTaskTitle" in d) {
         const nextListId =
           "listId" in d || "listName" in d
@@ -1962,10 +2011,27 @@ export async function executeAgentAction(
           );
         }
       }
+      if (typeof d.archived === "boolean") {
+        await archiveTaskInWorkspace(ownerWsId, prev.id, d.archived);
+      }
+      const taskActionVerb =
+        typeof d.archived === "boolean" && Object.keys(changes).length === 0
+          ? d.archived
+            ? "Archived"
+            : "Restored"
+          : "Updated";
       res = {
-        summary: `Updated task "${changes.title ?? prev.title}"`,
+        summary: `${taskActionVerb} task "${changes.title ?? prev.title}"`,
         undo: async () => {
-          if (ownerWsId === getActiveWorkspaceId()) {
+          if (prevSubtree.length > 1) {
+            await runInWorkspaceDb(
+              ownerWsId,
+              async (conn) => {
+                await conn.tasks.bulkPut(prevSubtree);
+              },
+              { mutate: true }
+            );
+          } else if (ownerWsId === getActiveWorkspaceId()) {
             await restoreTask(prev);
           } else {
             await runInWorkspaceDb(ownerWsId, async (conn) => {

@@ -13,6 +13,8 @@ import {
 } from "./media";
 import { CLIPBOARD_CATEGORY, clipTitle, removeClip } from "./clips";
 import {
+  isTaskArchived,
+  isTaskListArchived,
   readWorkspaceTablesForSearch,
   runInWorkspaceDb,
   toggleTaskCompletionInWorkspace,
@@ -25,6 +27,7 @@ import {
   type SavedList,
   type SavedListItem,
   type Task,
+  type TaskPriority,
   type ThoughtEntry,
   type WorkspaceSearchTables,
 } from "./db";
@@ -39,12 +42,14 @@ import {
 } from "./lists";
 import { createNote, deleteNote, updateNote } from "./notes";
 import { isReminderOpen, listReminders, viewOf } from "./reminders";
-import { deleteTaskList, renameTaskList } from "./taskLists";
+import { archiveTaskList, deleteTaskList, renameTaskList } from "./taskLists";
 import {
   addSubtask,
+  archiveTask,
   createTask,
   deleteTask,
   getTaskTree,
+  normalizeTaskPriority,
   updateTask,
   type TaskNode,
 } from "./tasks";
@@ -125,9 +130,11 @@ export async function collectGlobalWorkspaceSnapshot(
   let thoughts = 0;
 
   for (const g of groupRows) {
-    openTasks += g.tables.tasks.filter((t) => !t.completed).length;
-    completedTasks += g.tables.tasks.filter((t) => t.completed).length;
-    taskLists += g.tables.taskLists.length;
+    const archivedListIds = new Set(g.tables.taskLists.filter(isTaskListArchived).map((l) => l.id));
+    const activeTasks = g.tables.tasks.filter((t) => !isTaskArchived(t, archivedListIds));
+    openTasks += activeTasks.filter((t) => !t.completed).length;
+    completedTasks += activeTasks.filter((t) => t.completed).length;
+    taskLists += g.tables.taskLists.filter((l) => !isTaskListArchived(l)).length;
     notes += g.tables.notes.length;
     links += g.tables.links.length;
     clips += g.tables.clips.length;
@@ -182,15 +189,18 @@ function buildTaskTreeFromList(all: Task[]): TaskNode[] {
 
 export async function getTaskTreeInWorkspace(
   workspaceId: string,
-  listId: string
+  listId: string,
+  options?: { includeArchived?: boolean }
 ): Promise<TaskNode[]> {
   if (workspaceId === getActiveWorkspaceId()) {
-    return getTaskTree(listId);
+    return getTaskTree(listId, options);
   }
   const rows = await runInWorkspaceDb(workspaceId, async (conn) =>
     conn.tasks.where("listId").equals(listId).toArray()
   );
-  return rows ? buildTaskTreeFromList(rows) : [];
+  if (!rows) return [];
+  const visible = options?.includeArchived ? rows : rows.filter((t) => !isTaskArchived(t));
+  return buildTaskTreeFromList(visible);
 }
 
 export async function createTaskInWorkspace(
@@ -201,6 +211,8 @@ export async function createTaskInWorkspace(
     title: string;
     notes?: string;
     dueDate?: number | null;
+    priority?: TaskPriority | null;
+    archivedAt?: number | null;
     tags?: string[];
   }
 ): Promise<Task | null> {
@@ -223,6 +235,7 @@ export async function createTaskInWorkspace(
               .filter((task) => task.listId === null && task.parentId === null)
               .toArray();
       const order = siblings.length ? Math.max(...siblings.map((s) => s.order)) + 1 : 0;
+      const priority = normalizeTaskPriority(input.priority);
       const task: Task = {
         id: newId(),
         listId: input.listId ?? null,
@@ -232,6 +245,8 @@ export async function createTaskInWorkspace(
         status: "active",
         completed: false,
         dueDate: input.dueDate ?? null,
+        ...(priority ? { priority } : {}),
+        ...(input.archivedAt ? { archivedAt: input.archivedAt } : {}),
         order,
         tags: input.tags ?? [],
         createdAt: t,
@@ -261,7 +276,7 @@ export async function addSubtaskInWorkspace(
 export async function updateTaskInWorkspace(
   workspaceId: string,
   taskId: string,
-  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "tags" | "completedAt">>
+  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "priority" | "archivedAt" | "tags" | "completedAt">>
 ): Promise<void> {
   if (workspaceId === getActiveWorkspaceId()) {
     await updateTask(taskId, changes);
@@ -276,6 +291,9 @@ export async function updateTaskInWorkspace(
         updatedAt,
         syncStatus: "pending",
       };
+      if ("priority" in changes) {
+        next.priority = normalizeTaskPriority(changes.priority);
+      }
       if (changes.status !== undefined) next.completed = changes.status === "completed";
       if (changes.completed !== undefined) next.status = changes.completed ? "completed" : "active";
       if (next.completed === true && next.completedAt === undefined) {
@@ -284,6 +302,60 @@ export async function updateTaskInWorkspace(
         next.completedAt = null;
       }
       await conn.tasks.update(taskId, next);
+    },
+    { mutate: true }
+  );
+}
+
+export async function archiveTaskInWorkspace(
+  workspaceId: string,
+  taskId: string,
+  archived = true
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await archiveTask(taskId, archived);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const updatedAt = now();
+      const archivedAt = archived ? updatedAt : null;
+      const toUpdate: string[] = [];
+      const queue = [taskId];
+      while (queue.length) {
+        const current = queue.shift()!;
+        toUpdate.push(current);
+        const children = await conn.tasks.where("parentId").equals(current).toArray();
+        for (const child of children) queue.push(child.id);
+      }
+      await conn.transaction("rw", conn.tasks, async () => {
+        for (const id of toUpdate) {
+          await conn.tasks.update(id, { archivedAt, updatedAt, syncStatus: "pending" });
+        }
+      });
+    },
+    { mutate: true }
+  );
+}
+
+export async function archiveTaskListInWorkspace(
+  workspaceId: string,
+  listId: string,
+  archived = true
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await archiveTaskList(listId, archived);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      await conn.taskLists.update(listId, {
+        archivedAt: archived ? now() : null,
+        updatedAt: now(),
+        syncStatus: "pending",
+      });
     },
     { mutate: true }
   );

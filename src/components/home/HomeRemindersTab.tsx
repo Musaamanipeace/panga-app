@@ -27,10 +27,11 @@ import {
   type ReminderFolder,
 } from "../../data/reminderFolders";
 import { getActiveWorkspaceId, listWorkspaces } from "../../data/workspaces";
-import MoveToWorkspaceButton from "../MoveToWorkspaceButton";
+import { MoveWorkspaceModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
 import {
   confirmAction,
   confirmDelete,
+  copyToClipboard,
   ErrorNote,
   Loading,
   showToast,
@@ -40,6 +41,18 @@ import { importCalendarFiles } from "../../data/icsImport";
 import FolderTree from "./FolderTree";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import {
+  AddFab,
+  BottomNavBar,
+  BottomPanel,
+  IconBell,
+  IconCalendar,
+  IconCheckCircle,
+  IconOverview,
+  SectionShell,
+  SkeletonCard,
+  type SkeletonMenuItem,
+} from "../skeleton";
 
 const DAY_MS = 86_400_000;
 
@@ -243,13 +256,55 @@ export default function HomeRemindersTab({
     return { reminders, folders };
   }, []);
 
+  const validInitialView = parseReminderView(initialView);
+  const [view, setView] = useState<ReminderView>(() => validInitialView ?? "today");
+  const [folderFilter, setFolderFilter] = useState<string>("__all__");
+  const [selFolderId, setSelFolderId] = useState<string | null>(null);
+  const [foldersPanelOpen, setFoldersPanelOpen] = useState(false);
+  const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState("");
+
+  // Add / Edit BottomPanel state
+  const [formOpen, setFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [showMore, setShowMore] = useState(false);
+  const [message, setMessage] = useState("");
+  const [dateStr, setDateStr] = useState(() => toLocalDateInput(Date.now()));
+  const [timed, setTimed] = useState(false);
+  const [timeStr, setTimeStr] = useState("09:00");
+  const [toneId, setToneId] = useState("default");
+  const [repeatPreset, setRepeatPreset] = useState<RepeatPreset>("none");
+  const [customFreq, setCustomFreq] = useState<ReminderRepeatFreq>("daily");
+  const [customInterval, setCustomInterval] = useState("2");
+  const [customWeekdays, setCustomWeekdays] = useState<number[]>(() => [new Date().getDay()]);
+  const [endMode, setEndMode] = useState<EndMode>("never");
+  const [endDateStr, setEndDateStr] = useState("");
+  const [endCountStr, setEndCountStr] = useState("5");
+  const [formFolderId, setFormFolderId] = useState<string | null>(null);
+  const [location, setLocation] = useState("");
+  const [notes, setNotes] = useState("");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [importingIcs, setImportingIcs] = useState(false);
+
+  // Move sheet & cross-workspace modal
+  const [moveTarget, setMoveTarget] = useState<Reminder | null>(null);
+  const [moveWorkspaceTarget, setMoveWorkspaceTarget] = useState<Reminder | null>(null);
+
+  const inputRef = useRef<HTMLInputElement>(null);
+  const icsInputRef = useRef<HTMLInputElement>(null);
+
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
     if (action === "add_reminder") {
-      focusComposerSync(inputRef.current, { caretToEnd: true, label: "Reminder" });
+      resetForm(false);
+      setFormOpen(true);
+      window.setTimeout(() => {
+        focusComposerSync(inputRef.current, { caretToEnd: true, label: "Reminder" });
+      }, 20);
       return;
     }
     if (action === "toggle_more") {
+      setFormOpen(true);
       if (editingId) {
         showToast("Reminder details are already expanded while editing.", "info");
         return;
@@ -259,8 +314,11 @@ export default function HomeRemindersTab({
       return;
     }
     if (action === "add_folder") {
-      const folderInput = document.getElementById("new-reminder-folder-input") as HTMLInputElement | null;
-      focusComposerSync(folderInput, { label: "Reminder folder" });
+      setFoldersPanelOpen(true);
+      window.setTimeout(() => {
+        const folderInput = document.getElementById("new-reminder-folder-input") as HTMLInputElement | null;
+        focusComposerSync(folderInput, { label: "Reminder folder" });
+      }, 30);
       return;
     }
     if (action === "cycle_view") {
@@ -291,37 +349,9 @@ export default function HomeRemindersTab({
     };
   }, [reload]);
 
-  const validInitialView = parseReminderView(initialView);
-  const [view, setView] = useState<ReminderView>(() => validInitialView ?? "today");
-  const [folderFilter, setFolderFilter] = useState<string>("__all__");
-  const [selFolderId, setSelFolderId] = useState<string | null>(null);
-  const [highlightedId, setHighlightedId] = useState<string | null>(null);
-
-  // Add / Edit form state
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [showMore, setShowMore] = useState(false);
-  const [message, setMessage] = useState("");
-  const [dateStr, setDateStr] = useState(() => toLocalDateInput(Date.now()));
-  const [timed, setTimed] = useState(false);
-  const [timeStr, setTimeStr] = useState("09:00");
-  const [toneId, setToneId] = useState("default");
-  const [repeatPreset, setRepeatPreset] = useState<RepeatPreset>("none");
-  const [customFreq, setCustomFreq] = useState<ReminderRepeatFreq>("daily");
-  const [customInterval, setCustomInterval] = useState("2");
-  const [customWeekdays, setCustomWeekdays] = useState<number[]>(() => [new Date().getDay()]);
-  const [endMode, setEndMode] = useState<EndMode>("never");
-  const [endDateStr, setEndDateStr] = useState("");
-  const [endCountStr, setEndCountStr] = useState("5");
-  const [formFolderId, setFormFolderId] = useState<string | null>(null);
-  const [location, setLocation] = useState("");
-  const [notes, setNotes] = useState("");
-  const [formError, setFormError] = useState<string | null>(null);
-  const [importingIcs, setImportingIcs] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
-  const icsInputRef = useRef<HTMLInputElement>(null);
-
   const folders: ReminderFolder[] = useMemo(() => data?.folders ?? [], [data]);
   const openReminders: Reminder[] = useMemo(() => data?.reminders ?? [], [data]);
+  const folderById = useMemo(() => new Map(folders.map((f) => [f.id, f.title])), [folders]);
 
   const workspaces = listWorkspaces();
   const workspaceNames = {
@@ -329,7 +359,7 @@ export default function HomeRemindersTab({
     map: new Map(workspaces.map((w) => [w.id, w.name])),
   };
 
-  // Deep link from header Search, Quick links, or Daily insights
+  // Deep link from header Search, Quick links, Calendar, or Daily insights
   useEffect(() => {
     if (initialReminderId) {
       const target = openReminders.find((r) => r.id === initialReminderId);
@@ -379,10 +409,18 @@ export default function HomeRemindersTab({
     };
   }, [openReminders, resolvedFolderArg]);
 
-  const visibleItems = useMemo(
-    () => filterRemindersForView(openReminders, view, resolvedFolderArg, Date.now()),
-    [openReminders, view, resolvedFolderArg]
-  );
+  const q = searchQuery.trim().toLowerCase();
+  const visibleItems = useMemo(() => {
+    const base = filterRemindersForView(openReminders, view, resolvedFolderArg, Date.now());
+    if (!q) return base;
+    return base.filter(
+      (r) =>
+        r.message.toLowerCase().includes(q) ||
+        (r.notes ?? "").toLowerCase().includes(q) ||
+        (r.location ?? "").toLowerCase().includes(q) ||
+        (r.folderId ? (folderById.get(r.folderId) ?? "").toLowerCase().includes(q) : false)
+    );
+  }, [folderById, openReminders, q, resolvedFolderArg, view]);
 
   const upcomingGroups = useMemo(() => {
     if (view !== "upcoming" && view !== "all") return [];
@@ -405,8 +443,8 @@ export default function HomeRemindersTab({
   }, [view, visibleItems]);
 
   const selectedFolderObj = useMemo(
-    () => folders.find((f) => f.id === selFolderId) ?? null,
-    [folders, selFolderId]
+    () => (folderFilter !== "__all__" && folderFilter !== "__unfiled__" ? folders.find((f) => f.id === folderFilter) ?? null : null),
+    [folderFilter, folders]
   );
 
   const nowMs = Date.now();
@@ -434,6 +472,14 @@ export default function HomeRemindersTab({
     if (collapse) setShowMore(false);
   }
 
+  function openAddPanel() {
+    resetForm(false);
+    setFormOpen(true);
+    window.setTimeout(() => {
+      focusComposerSync(inputRef.current, { label: "Reminder" });
+    }, 20);
+  }
+
   function startEdit(r: Reminder) {
     const rTimed = isReminderTimed(r);
     const parsed = presetFromRecurrence(r.recurrence);
@@ -455,7 +501,10 @@ export default function HomeRemindersTab({
     setLocation(r.location ?? "");
     setNotes(r.notes ?? "");
     setFormError(null);
-    inputRef.current?.focus();
+    setFormOpen(true);
+    window.setTimeout(() => {
+      focusComposerSync(inputRef.current, { caretToEnd: true, label: "Reminder" });
+    }, 20);
   }
 
   function handlePresetChange(nextPreset: RepeatPreset) {
@@ -599,6 +648,8 @@ export default function HomeRemindersTab({
       });
       resetForm(false);
       await reload();
+      showToast("Reminder added", "success");
+      window.setTimeout(() => focusComposerSync(inputRef.current, { label: "Reminder" }), 10);
       return;
     }
 
@@ -612,6 +663,7 @@ export default function HomeRemindersTab({
       const existing = openReminders.find((r) => r.id === editingId);
       if (!existing) {
         resetForm(true);
+        setFormOpen(false);
         return;
       }
       const dateOrTimeChanged =
@@ -642,6 +694,7 @@ export default function HomeRemindersTab({
         ...(dateOrTimeChanged ? { lastAlertedAt: null } : {}),
       });
       resetForm(true);
+      setFormOpen(false);
       await reload();
       return;
     }
@@ -661,8 +714,10 @@ export default function HomeRemindersTab({
       linkedEntityType: null,
       linkedEntityId: null,
     });
-    resetForm(true);
+    resetForm(false);
     await reload();
+    showToast("Reminder added", "success");
+    window.setTimeout(() => focusComposerSync(inputRef.current, { label: "Reminder" }), 10);
   }
 
   async function handleTick(r: Reminder) {
@@ -689,6 +744,7 @@ export default function HomeRemindersTab({
     }
     if (editingId === r.id) {
       resetForm(true);
+      setFormOpen(false);
     }
     await reload();
   }
@@ -706,8 +762,18 @@ export default function HomeRemindersTab({
       if (!(await confirmDelete({ kind: "reminder", name: r.message }))) return;
     }
     await deleteReminder(r.id);
-    if (editingId === r.id) resetForm(true);
+    if (editingId === r.id) {
+      resetForm(true);
+      setFormOpen(false);
+    }
     await reload();
+  }
+
+  async function handleMoveToFolder(r: Reminder, nextFolderId: string | null) {
+    await updateReminder(r.id, { folderId: nextFolderId });
+    setMoveTarget(null);
+    await reload();
+    showToast("Reminder moved", "success");
   }
 
   async function handleIcsImport(files: FileList) {
@@ -767,81 +833,80 @@ export default function HomeRemindersTab({
     await reload();
   }
 
-  function renderReminderRow(r: Reminder, bucket: ReminderDayBucket) {
+  function renderReminderCard(r: Reminder, bucket: ReminderDayBucket) {
     const rTimed = isReminderTimed(r);
-    const metaParts: string[] = [];
+    const folderName = r.folderId ? folderById.get(r.folderId) : null;
+    const metaNodes: Array<React.ReactElement> = [];
     if (rTimed) {
-      metaParts.push(formatTimeOnly(r.triggerAt));
+      metaNodes.push(<span key="time">{formatTimeOnly(r.triggerAt)}</span>);
     }
     if (bucket === "overdue") {
-      metaParts.push(formatDueOverdue(r.triggerAt, nowMs));
+      metaNodes.push(
+        <span key="due" className="sk-meta-overdue">
+          {formatDueOverdue(r.triggerAt, nowMs)}
+        </span>
+      );
     }
     if (r.recurrence) {
-      metaParts.push(describeRecurrence(r.recurrence));
+      metaNodes.push(<span key="rec">{describeRecurrence(r.recurrence)}</span>);
+    }
+    if (folderName && folderFilter === "__all__") {
+      metaNodes.push(<span key="fld">{folderName}</span>);
     }
     if (r.location) {
-      metaParts.push(r.location);
+      metaNodes.push(<span key="loc">{r.location}</span>);
     }
     if (r.source === "ics") {
-      metaParts.push("Imported");
+      metaNodes.push(<span key="ics">Imported</span>);
     }
     if (workspaceNames.count > 1 && r.workspaceId) {
       const wsName = workspaceNames.map.get(r.workspaceId);
-      if (wsName) metaParts.push(`Created in ${wsName}`);
+      if (wsName) metaNodes.push(<span key="ws">{wsName}</span>);
+    }
+    if (r.notes) {
+      metaNodes.push(<span key="note">{r.notes.slice(0, 48)}{r.notes.length > 48 ? "…" : ""}</span>);
     }
 
+    const menuItems: SkeletonMenuItem[] = [
+      { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(r.message) },
+      { id: "edit", label: "Edit", onSelect: () => startEdit(r) },
+      { id: "move", label: "Move", onSelect: () => setMoveTarget(r) },
+      { id: "delete", label: "Delete", danger: true, onSelect: () => void handleDelete(r) },
+      { id: "cancel", label: "Cancel", onSelect: () => {} },
+    ];
+
     return (
-      <li
+      <SkeletonCard
         key={r.id}
-        className={`item rem-row${highlightedId === r.id ? " rem-row-highlight" : ""}`}
-      >
-        <label className="rem-tick-wrap">
-          <input
-            type="checkbox"
-            className="rem-tick"
-            checked={false}
-            aria-label={`Tick off "${r.message}"`}
-            onChange={() => void handleTick(r)}
-          />
-        </label>
-        <div className="rem-row-body">
-          <div className="rem-row-title">{r.message}</div>
-          {metaParts.length > 0 && (
-            <div className="rem-row-meta">
-              {metaParts.map((part, idx) => (
-                <span key={idx}>
-                  {idx > 0 && <span aria-hidden="true"> · </span>}
-                  <span>{part}</span>
+        highlighted={highlightedId === r.id}
+        leading={
+          <label className="sk-card-checkbox-wrap">
+            <input
+              type="checkbox"
+              className="sk-card-checkbox"
+              checked={false}
+              aria-label={`Tick off "${r.message}"`}
+              onChange={() => void handleTick(r)}
+            />
+          </label>
+        }
+        title={r.message}
+        subtitle={
+          metaNodes.length > 0 ? (
+            <>
+              {metaNodes.map((node, idx) => (
+                <span key={node.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  {idx > 0 && <span aria-hidden="true">·</span>}
+                  {node}
                 </span>
               ))}
-            </div>
-          )}
-          {r.notes && <div className="rem-row-notes">{r.notes}</div>}
-        </div>
-        <div className="rem-row-actions">
-          <MoveToWorkspaceButton
-            kind="reminder"
-            id={r.id}
-            itemLabel={r.message}
-            sourceWorkspaceId={r.workspaceId ?? getActiveWorkspaceId()}
-            onMoved={() => reload()}
-          />
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => startEdit(r)}
-          >
-            Edit
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable tl-danger"
-            onClick={() => void handleDelete(r)}
-          >
-            Delete
-          </button>
-        </div>
-      </li>
+            </>
+          ) : undefined
+        }
+        menuTriggerMode="card"
+        menuAriaLabel={`Actions for ${r.message}`}
+        menuItems={menuItems}
+      />
     );
   }
 
@@ -852,483 +917,603 @@ export default function HomeRemindersTab({
   const overdueItems = view === "all" ? visibleItems.filter((r) => viewOf(r, nowMs) === "overdue") : [];
   const todayItems = view === "all" ? visibleItems.filter((r) => viewOf(r, nowMs) === "today") : [];
 
+  const activeTabMeta = VIEW_TABS.find((t) => t.id === view) ?? VIEW_TABS[0];
+  const pageTitle = selectedFolderObj
+    ? selectedFolderObj.title
+    : folderFilter === "__unfiled__"
+    ? "Unfiled reminders"
+    : activeTabMeta.label;
+  const pageSubtitle = selectedFolderObj ? activeTabMeta.label : undefined;
+
+  const pageActions: SkeletonMenuItem[] = [
+    {
+      id: "folders",
+      label: folders.length > 0 ? `Folders (${folders.length})` : "Folders",
+      onSelect: () => setFoldersPanelOpen(true),
+    },
+    {
+      id: "import",
+      label: importingIcs ? "Importing…" : "Import .ics / .zip",
+      onSelect: () => icsInputRef.current?.click(),
+    },
+    { id: "cancel", label: "Cancel", onSelect: () => {} },
+  ];
+
+  const navIconFor = (id: ReminderView) => {
+    switch (id) {
+      case "today":
+        return <IconBell />;
+      case "overdue":
+        return <IconCheckCircle />;
+      case "upcoming":
+        return <IconCalendar />;
+      case "all":
+        return <IconOverview />;
+    }
+  };
+
   return (
-    <div className="split-pane rem-split-pane">
-      <aside className="split-sidebar rem-folders-sidebar">
-        <div className="rem-folders-head">
-          <h2>Reminder folders</h2>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => document.getElementById("new-reminder-folder-input")?.focus()}
-            data-tip="New reminder folder"
-            data-tip-align="right"
-          >
-            New
-          </button>
-        </div>
-        <FolderTree
-          foldersAsGrid
-          rootInputId="new-reminder-folder-input"
-          folders={folders}
-          items={openReminders}
-          folderId={(f) => f.id}
-          folderParentId={(f) => f.parentFolderId}
-          folderTitle={(f) => f.title}
-          itemId={(r) => r.id}
-          itemFolderId={(r) => r.folderId}
-          itemTitle={(r) => r.message}
-          selectedId={selFolderId}
-          onSelectFolder={(id) => {
-            if (folderFilter === id) {
-              setFolderFilter("__all__");
-              setSelFolderId(null);
-            } else {
-              setFolderFilter(id);
-              setSelFolderId(id);
-            }
-          }}
-          onSelectItem={(id) => {
-            const target = openReminders.find((r) => r.id === id);
-            if (target) {
-              setView(viewOf(target, nowMs));
-              setHighlightedId(target.id);
-            }
-          }}
-          onCreateFolder={handleCreateFolder}
-          onRenameFolder={handleRenameFolder}
-          onDeleteFolder={handleDeleteFolder}
-          newFolderPlaceholder={
-            selectedFolderObj ? `New folder under "${selectedFolderObj.title}"…` : "New folder…"
-          }
-          renderItemTitle={(r) => (
-            <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{r.message}</span>
-          )}
-          renderFolderMeta={(f) => {
-            const n = openReminders.filter((r) => r.folderId === f.id).length;
-            return n > 0 ? <span className="item-meta">{n}</span> : null;
-          }}
-        />
-      </aside>
+    <>
+      <input
+        ref={icsInputRef}
+        type="file"
+        accept=".ics,.zip,text/calendar,application/zip"
+        multiple
+        aria-label="Import calendar .ics or .zip file"
+        style={{ display: "none" }}
+        onChange={(e) => {
+          if (e.target.files?.length) void handleIcsImport(e.target.files);
+          e.target.value = "";
+        }}
+      />
 
-      <main className="split-main rem-main">
-        {/* 2. View switcher & Folder filter */}
-        <div className="rem-toolbar">
-          <div className="rem-view-tabs" role="tablist" aria-label="Reminder views">
-            {VIEW_TABS.map((t) => {
-              const c = counts[t.id];
-              const isOverdueNonEmpty = t.id === "overdue" && c > 0;
-              return (
-                <button
-                  key={t.id}
-                  type="button"
-                  role="tab"
-                  aria-selected={view === t.id}
-                  className={`rem-view-tab${view === t.id ? " rem-view-tab-active" : ""}${
-                    isOverdueNonEmpty ? " rem-view-tab-overdue" : ""
-                  }`}
-                  onClick={() => setView(t.id)}
-                >
-                  {t.label} <span className="rem-view-count">({c})</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="rem-filter-wrap">
-            <label htmlFor="rem-folder-filter" className="rem-filter-label">
-              Folder
-            </label>
-            <select
-              id="rem-folder-filter"
-              aria-label="Folder"
-              value={folderFilter}
-              onChange={(e) => {
-                const val = e.target.value;
-                setFolderFilter(val);
-                setSelFolderId(val !== "__all__" && val !== "__unfiled__" ? val : null);
-              }}
-            >
-              <option value="__all__">All folders</option>
-              <option value="__unfiled__">Unfiled</option>
-              {folders.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.title}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              disabled={importingIcs}
-              onClick={() => icsInputRef.current?.click()}
-            >
-              {importingIcs ? "Importing…" : "Import .ics / .zip"}
-            </button>
-            <input
-              ref={icsInputRef}
-              type="file"
-              accept=".ics,.zip,text/calendar,application/zip"
-              multiple
-              aria-label="Import calendar .ics or .zip file"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                if (e.target.files?.length) void handleIcsImport(e.target.files);
-                e.target.value = "";
-              }}
-            />
-          </div>
-        </div>
-
-        {/* 3. Add / edit reminder form */}
-        <section className="dashboard-section rem-form-section">
-          {editingId && <h3 className="section-heading">Edit reminder</h3>}
-          <form onSubmit={(e) => void handleSubmit(e)} noValidate>
-            <div className="rem-form-top">
-              <input
-                ref={inputRef}
-                type="text"
-                value={message}
-                onFocus={(e) => publishComposeTarget(e.currentTarget, "Reminder")}
-                onChange={(e) => {
-                  setMessage(e.target.value);
-                  if (formError) setFormError(null);
-                }}
-                placeholder="Add a reminder"
-                aria-label="Add a reminder"
-                maxLength={300}
-                className="rem-message-input"
-                {...spellInput}
-              />
-              {message.trim() && <ProofreadTrigger value={message} onApply={setMessage} />}
-              {!expanded && (
-                <button type="submit" className="btn-primary clickable">
-                  Add
-                </button>
-              )}
-              {!editingId && (
-                <button
-                  type="button"
-                  className="btn-secondary clickable"
-                  aria-expanded={showMore}
-                  onClick={() => {
-                    setShowMore((v) => !v);
-                    setFormError(null);
-                  }}
-                >
-                  {showMore ? "Fewer options" : "More options"}
-                </button>
-              )}
-            </div>
-
-            {expanded && (
-              <div className="rem-options">
-                <div className="rem-option-row">
-                  <div className="rem-field">
-                    <label htmlFor="rem-date">Date</label>
-                    <input
-                      id="rem-date"
-                      type="date"
-                      value={dateStr}
-                      onChange={(e) => {
-                        setDateStr(e.target.value);
-                        setFormError(null);
-                      }}
-                    />
-                  </div>
-
-                  <div className="rem-field rem-field-check">
-                    <label className="rem-checkbox-label">
-                      <input
-                        type="checkbox"
-                        checked={timed}
-                        onChange={(e) => {
-                          setTimed(e.target.checked);
-                          setFormError(null);
-                        }}
-                      />
-                      <span>Add a time</span>
-                    </label>
-                  </div>
-
-                  {timed && (
-                    <>
-                      <div className="rem-field">
-                        <label htmlFor="rem-time">Time</label>
-                        <input
-                          id="rem-time"
-                          type="time"
-                          value={timeStr}
-                          onChange={(e) => {
-                            setTimeStr(e.target.value);
-                            setFormError(null);
-                          }}
-                        />
-                      </div>
-                      <div className="rem-field">
-                        <label htmlFor="rem-tone">Tone</label>
-                        <select
-                          id="rem-tone"
-                          value={toneId}
-                          onChange={(e) => setToneId(e.target.value)}
-                        >
-                          {TONE_PRESETS.map((t) => (
-                            <option key={t.id} value={t.id}>
-                              {t.label}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    </>
-                  )}
-                </div>
-
-                <div className="rem-option-row">
-                  <div className="rem-field">
-                    <label htmlFor="rem-repeat">Repeat</label>
-                    <select
-                      id="rem-repeat"
-                      value={repeatPreset}
-                      onChange={(e) => handlePresetChange(e.target.value as RepeatPreset)}
-                    >
-                      <option value="none">Does not repeat</option>
-                      <option value="daily_1">Every day</option>
-                      <option value="daily_2">Every 2 days</option>
-                      <option value="daily_3">Every 3 days</option>
-                      <option value="weekly_1">Every week</option>
-                      <option value="monthly_1">Every month</option>
-                      <option value="yearly_1">Every year</option>
-                      <option value="custom">Custom…</option>
-                    </select>
-                  </div>
-
-                  {repeatPreset === "custom" && (
-                    <div className="rem-custom-repeat">
-                      <span>Every</span>
-                      <input
-                        type="number"
-                        min={1}
-                        step={1}
-                        aria-label="Repeat interval"
-                        value={customInterval}
-                        onChange={(e) => {
-                          setCustomInterval(e.target.value);
-                          setFormError(null);
-                        }}
-                        className="rem-number-input"
-                      />
-                      <select
-                        aria-label="Repeat unit"
-                        value={customFreq}
-                        onChange={(e) => handleCustomFreqChange(e.target.value as ReminderRepeatFreq)}
-                      >
-                        <option value="daily">days</option>
-                        <option value="weekly">weeks</option>
-                        <option value="monthly">months</option>
-                        <option value="yearly">years</option>
-                      </select>
-                    </div>
-                  )}
-
-                  {repeatPreset !== "none" && (
-                    <div className="rem-ends-row">
-                      <div className="rem-field">
-                        <label htmlFor="rem-ends">Ends</label>
-                        <select
-                          id="rem-ends"
-                          value={endMode}
-                          onChange={(e) => {
-                            setEndMode(e.target.value as EndMode);
-                            setFormError(null);
-                          }}
-                        >
-                          <option value="never">Never</option>
-                          <option value="until">On date</option>
-                          <option value="count">After N times</option>
-                        </select>
-                      </div>
-                      {endMode === "until" && (
-                        <div className="rem-field">
-                          <label htmlFor="rem-end-date">End date</label>
-                          <input
-                            id="rem-end-date"
-                            type="date"
-                            value={endDateStr}
-                            onChange={(e) => {
-                              setEndDateStr(e.target.value);
-                              setFormError(null);
-                            }}
-                          />
-                        </div>
-                      )}
-                      {endMode === "count" && (
-                        <div className="rem-field">
-                          <label htmlFor="rem-end-count">Times</label>
-                          <input
-                            id="rem-end-count"
-                            type="number"
-                            min={1}
-                            step={1}
-                            value={endCountStr}
-                            onChange={(e) => {
-                              setEndCountStr(e.target.value);
-                              setFormError(null);
-                            }}
-                            className="rem-number-input"
-                          />
-                        </div>
-                      )}
-                    </div>
-                  )}
-                </div>
-
-                {repeatPreset === "custom" && customFreq === "weekly" && (
-                  <div className="rem-weekday-chips" role="group" aria-label="Repeat weekdays">
-                    {WEEKDAY_CHIPS.map((w) => {
-                      const active = customWeekdays.includes(w.day);
-                      return (
-                        <button
-                          key={w.day}
-                          type="button"
-                          aria-pressed={active}
-                          className={`chip${active ? " chip-active" : ""}`}
-                          onClick={() => toggleWeekday(w.day)}
-                        >
-                          {w.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="rem-option-row">
-                  <div className="rem-field">
-                    <label htmlFor="rem-folder">Folder</label>
-                    <select
-                      id="rem-folder"
-                      value={formFolderId ?? ""}
-                      onChange={(e) => setFormFolderId(e.target.value || null)}
-                    >
-                      <option value="">None (unfiled)</option>
-                      {folders.map((f) => (
-                        <option key={f.id} value={f.id}>
-                          {f.title}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="rem-field rem-field-grow">
-                    <label htmlFor="rem-location">Location</label>
-                    <input
-                      id="rem-location"
-                      type="text"
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      placeholder="Optional"
-                      {...spellInput}
-                    />
-                  </div>
-                </div>
-
-                <div className="rem-field">
-                  <div className="rem-notes-label-row">
-                    <label htmlFor="rem-notes">Notes</label>
-                    {notes.trim() && <ProofreadTrigger value={notes} onApply={setNotes} />}
-                  </div>
-                  <textarea
-                    id="rem-notes"
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    maxLength={2000}
-                    rows={3}
-                    placeholder="Optional notes (up to 2000 characters)"
-                    {...spellInput}
-                  />
-                </div>
-
-                <div className="rem-form-actions">
-                  <button type="submit" className="btn-primary clickable">
-                    {editingId ? "Save" : "Add"}
-                  </button>
-                  {editingId && (
-                    <button
-                      type="button"
-                      className="btn-secondary clickable"
-                      onClick={() => resetForm(true)}
-                    >
-                      Cancel
-                    </button>
-                  )}
-                </div>
-              </div>
-            )}
-
-            {formError && (
-              <p className="rem-form-error" role="alert">
-                {formError}
-              </p>
-            )}
-          </form>
-        </section>
-
-        {/* 4. List for selected view */}
-        <section className="dashboard-section rem-list-section" aria-live="polite">
+      <SectionShell
+        sectionName="Reminders"
+        onWorkspaceChanged={reload}
+        searchQuery={searchQuery}
+        onSearchChange={setSearchQuery}
+        searchPlaceholder="Filter reminders…"
+        pageTitle={pageTitle}
+        pageSubtitle={pageSubtitle}
+        onPageBack={
+          folderFilter !== "__all__"
+            ? () => {
+                setFolderFilter("__all__");
+                setSelFolderId(null);
+              }
+            : undefined
+        }
+        pageActions={pageActions}
+        pencilAriaLabel="Reminders actions"
+        hasAddFab
+        hasBottomBar
+      >
+        <div aria-live="polite">
           {visibleItems.length === 0 ? (
-            <p className="empty-state">{emptyStateText(view)}</p>
+            <p className="empty-state">{q ? "No matching reminders." : emptyStateText(view)}</p>
           ) : view === "today" ? (
-            <ul className="item-list">
-              {visibleItems.map((r) => renderReminderRow(r, "today"))}
-            </ul>
+            <div className="sk-cards-stack">
+              {visibleItems.map((r) => renderReminderCard(r, "today"))}
+            </div>
           ) : view === "overdue" ? (
-            <ul className="item-list">
-              {visibleItems.map((r) => renderReminderRow(r, "overdue"))}
-            </ul>
+            <div className="sk-cards-stack">
+              {visibleItems.map((r) => renderReminderCard(r, "overdue"))}
+            </div>
           ) : view === "upcoming" ? (
-            <div className="rem-groups">
+            <div className="sk-cards-stack">
               {upcomingGroups.map((g) => (
-                <div key={g.dayKey} className="rem-day-group">
-                  <h3 className="section-heading">{g.heading}</h3>
-                  <ul className="item-list">
-                    {g.items.map((r) => renderReminderRow(r, "upcoming"))}
-                  </ul>
+                <div key={g.dayKey} className="sk-cards-stack">
+                  <div className="sk-group-header">
+                    <span>{g.heading}</span>
+                    <span>{g.items.length}</span>
+                  </div>
+                  {g.items.map((r) => renderReminderCard(r, "upcoming"))}
                 </div>
               ))}
             </div>
           ) : (
-            <div className="rem-groups">
+            <div className="sk-cards-stack">
               {overdueItems.length > 0 && (
-                <div className="rem-day-group">
-                  <h3 className="section-heading">Overdue</h3>
-                  <ul className="item-list">
-                    {overdueItems.map((r) => renderReminderRow(r, "overdue"))}
-                  </ul>
+                <div className="sk-cards-stack">
+                  <div className="sk-group-header">
+                    <span className="sk-meta-overdue">Overdue</span>
+                    <span>{overdueItems.length}</span>
+                  </div>
+                  {overdueItems.map((r) => renderReminderCard(r, "overdue"))}
                 </div>
               )}
               {todayItems.length > 0 && (
-                <div className="rem-day-group">
-                  <h3 className="section-heading">Today</h3>
-                  <ul className="item-list">
-                    {todayItems.map((r) => renderReminderRow(r, "today"))}
-                  </ul>
+                <div className="sk-cards-stack">
+                  <div className="sk-group-header">
+                    <span>Today</span>
+                    <span>{todayItems.length}</span>
+                  </div>
+                  {todayItems.map((r) => renderReminderCard(r, "today"))}
                 </div>
               )}
               {upcomingGroups.length > 0 && (
-                <div className="rem-day-group">
-                  <h3 className="section-heading">Upcoming</h3>
+                <div className="sk-cards-stack">
                   {upcomingGroups.map((g) => (
-                    <div key={g.dayKey} className="rem-sub-day-group">
-                      <h4 className="rem-day-subheading">{g.heading}</h4>
-                      <ul className="item-list">
-                        {g.items.map((r) => renderReminderRow(r, "upcoming"))}
-                      </ul>
+                    <div key={g.dayKey} className="sk-cards-stack">
+                      <div className="sk-group-header">
+                        <span>{g.heading}</span>
+                        <span>{g.items.length}</span>
+                      </div>
+                      {g.items.map((r) => renderReminderCard(r, "upcoming"))}
                     </div>
                   ))}
                 </div>
               )}
             </div>
           )}
-        </section>
-      </main>
-    </div>
+        </div>
+      </SectionShell>
+
+      <AddFab
+        ariaLabel="Add a reminder"
+        hasBottomBar
+        onClick={openAddPanel}
+      />
+
+      <BottomNavBar
+        ariaLabel="Reminder views"
+        items={VIEW_TABS.map((t) => ({
+          id: t.id,
+          label: `${t.label} (${counts[t.id]})`,
+          className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
+          icon: navIconFor(t.id),
+          active: view === t.id,
+          onClick: () => setView(t.id),
+        }))}
+      />
+
+      {/* Add / Edit Reminder Bottom Panel */}
+      <BottomPanel
+        open={formOpen}
+        title={editingId ? "Edit reminder" : "Add a reminder"}
+        onClose={() => {
+          setFormOpen(false);
+          resetForm(true);
+        }}
+      >
+        <form className="sk-cards-stack" onSubmit={(e) => void handleSubmit(e)} noValidate>
+          <input
+            ref={inputRef}
+            autoFocus
+            type="text"
+            value={message}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Reminder")}
+            onChange={(e) => {
+              setMessage(e.target.value);
+              if (formError) setFormError(null);
+            }}
+            placeholder="Add a reminder"
+            aria-label="Add a reminder"
+            maxLength={300}
+            {...spellInput}
+          />
+
+          <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+            {message.trim() && <ProofreadTrigger value={message} onApply={setMessage} />}
+            {!editingId && (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                aria-expanded={showMore}
+                onClick={() => {
+                  setShowMore((v) => !v);
+                  setFormError(null);
+                }}
+              >
+                {showMore ? "Fewer options" : "More options"}
+              </button>
+            )}
+          </div>
+
+          {expanded && (
+            <div className="rem-options">
+              <div className="rem-option-row">
+                <div className="rem-field">
+                  <label htmlFor="rem-date">Date</label>
+                  <input
+                    id="rem-date"
+                    type="date"
+                    value={dateStr}
+                    onChange={(e) => {
+                      setDateStr(e.target.value);
+                      setFormError(null);
+                    }}
+                  />
+                </div>
+
+                <div className="rem-field rem-field-check">
+                  <label className="rem-checkbox-label">
+                    <input
+                      type="checkbox"
+                      checked={timed}
+                      onChange={(e) => {
+                        setTimed(e.target.checked);
+                        setFormError(null);
+                      }}
+                    />
+                    <span>Add a time</span>
+                  </label>
+                </div>
+
+                {timed && (
+                  <>
+                    <div className="rem-field">
+                      <label htmlFor="rem-time">Time</label>
+                      <input
+                        id="rem-time"
+                        type="time"
+                        value={timeStr}
+                        onChange={(e) => {
+                          setTimeStr(e.target.value);
+                          setFormError(null);
+                        }}
+                      />
+                    </div>
+                    <div className="rem-field">
+                      <label htmlFor="rem-tone">Tone</label>
+                      <select
+                        id="rem-tone"
+                        value={toneId}
+                        onChange={(e) => setToneId(e.target.value)}
+                      >
+                        {TONE_PRESETS.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
+              </div>
+
+              <div className="rem-option-row">
+                <div className="rem-field">
+                  <label htmlFor="rem-repeat">Repeat</label>
+                  <select
+                    id="rem-repeat"
+                    value={repeatPreset}
+                    onChange={(e) => handlePresetChange(e.target.value as RepeatPreset)}
+                  >
+                    <option value="none">Does not repeat</option>
+                    <option value="daily_1">Every day</option>
+                    <option value="daily_2">Every 2 days</option>
+                    <option value="daily_3">Every 3 days</option>
+                    <option value="weekly_1">Every week</option>
+                    <option value="monthly_1">Every month</option>
+                    <option value="yearly_1">Every year</option>
+                    <option value="custom">Custom…</option>
+                  </select>
+                </div>
+
+                {repeatPreset === "custom" && (
+                  <div className="rem-custom-repeat">
+                    <span>Every</span>
+                    <input
+                      type="number"
+                      min={1}
+                      step={1}
+                      aria-label="Repeat interval"
+                      value={customInterval}
+                      onChange={(e) => {
+                        setCustomInterval(e.target.value);
+                        setFormError(null);
+                      }}
+                      className="rem-number-input"
+                    />
+                    <select
+                      aria-label="Repeat unit"
+                      value={customFreq}
+                      onChange={(e) => handleCustomFreqChange(e.target.value as ReminderRepeatFreq)}
+                    >
+                      <option value="daily">days</option>
+                      <option value="weekly">weeks</option>
+                      <option value="monthly">months</option>
+                      <option value="yearly">years</option>
+                    </select>
+                  </div>
+                )}
+
+                {repeatPreset !== "none" && (
+                  <div className="rem-ends-row">
+                    <div className="rem-field">
+                      <label htmlFor="rem-ends">Ends</label>
+                      <select
+                        id="rem-ends"
+                        value={endMode}
+                        onChange={(e) => {
+                          setEndMode(e.target.value as EndMode);
+                          setFormError(null);
+                        }}
+                      >
+                        <option value="never">Never</option>
+                        <option value="until">On date</option>
+                        <option value="count">After N times</option>
+                      </select>
+                    </div>
+                    {endMode === "until" && (
+                      <div className="rem-field">
+                        <label htmlFor="rem-end-date">End date</label>
+                        <input
+                          id="rem-end-date"
+                          type="date"
+                          value={endDateStr}
+                          onChange={(e) => {
+                            setEndDateStr(e.target.value);
+                            setFormError(null);
+                          }}
+                        />
+                      </div>
+                    )}
+                    {endMode === "count" && (
+                      <div className="rem-field">
+                        <label htmlFor="rem-end-count">Times</label>
+                        <input
+                          id="rem-end-count"
+                          type="number"
+                          min={1}
+                          step={1}
+                          value={endCountStr}
+                          onChange={(e) => {
+                            setEndCountStr(e.target.value);
+                            setFormError(null);
+                          }}
+                          className="rem-number-input"
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {repeatPreset === "custom" && customFreq === "weekly" && (
+                <div className="rem-weekday-chips" role="group" aria-label="Repeat weekdays">
+                  {WEEKDAY_CHIPS.map((w) => {
+                    const active = customWeekdays.includes(w.day);
+                    return (
+                      <button
+                        key={w.day}
+                        type="button"
+                        aria-pressed={active}
+                        className={`chip${active ? " chip-active" : ""}`}
+                        onClick={() => toggleWeekday(w.day)}
+                      >
+                        {w.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="rem-option-row">
+                <div className="rem-field">
+                  <label htmlFor="rem-folder">Folder</label>
+                  <select
+                    id="rem-folder"
+                    value={formFolderId ?? ""}
+                    onChange={(e) => setFormFolderId(e.target.value || null)}
+                  >
+                    <option value="">None (unfiled)</option>
+                    {folders.map((f) => (
+                      <option key={f.id} value={f.id}>
+                        {f.title}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="rem-field rem-field-grow">
+                  <label htmlFor="rem-location">Location</label>
+                  <input
+                    id="rem-location"
+                    type="text"
+                    value={location}
+                    onChange={(e) => setLocation(e.target.value)}
+                    placeholder="Optional"
+                    {...spellInput}
+                  />
+                </div>
+              </div>
+
+              <div className="rem-field">
+                <div className="rem-notes-label-row">
+                  <label htmlFor="rem-notes">Notes</label>
+                  {notes.trim() && <ProofreadTrigger value={notes} onApply={setNotes} />}
+                </div>
+                <textarea
+                  id="rem-notes"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  maxLength={2000}
+                  rows={3}
+                  placeholder="Optional notes (up to 2000 characters)"
+                  {...spellInput}
+                />
+              </div>
+            </div>
+          )}
+
+          {formError && (
+            <p className="rem-form-error" role="alert">
+              {formError}
+            </p>
+          )}
+
+          <div className="panel-foot-row">
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => {
+                setFormOpen(false);
+                resetForm(true);
+              }}
+            >
+              {editingId ? "Cancel" : "Done"}
+            </button>
+            <button type="submit" className="btn-primary btn-small clickable">
+              {editingId ? "Save" : "Add"}
+            </button>
+          </div>
+        </form>
+      </BottomPanel>
+
+      {/* Reminder Folders Panel */}
+      <BottomPanel
+        open={foldersPanelOpen}
+        title="Reminder folders"
+        onClose={() => setFoldersPanelOpen(false)}
+      >
+        <div className="sk-cards-stack">
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={`btn-secondary btn-small clickable${folderFilter === "__all__" ? " chip-active" : ""}`}
+              onClick={() => {
+                setFolderFilter("__all__");
+                setSelFolderId(null);
+                setFoldersPanelOpen(false);
+              }}
+            >
+              All folders
+            </button>
+            <button
+              type="button"
+              className={`btn-secondary btn-small clickable${folderFilter === "__unfiled__" ? " chip-active" : ""}`}
+              onClick={() => {
+                setFolderFilter("__unfiled__");
+                setSelFolderId(null);
+                setFoldersPanelOpen(false);
+              }}
+            >
+              Unfiled
+            </button>
+          </div>
+
+          <FolderTree
+            foldersAsGrid
+            rootInputId="new-reminder-folder-input"
+            folders={folders}
+            items={openReminders}
+            folderId={(f) => f.id}
+            folderParentId={(f) => f.parentFolderId}
+            folderTitle={(f) => f.title}
+            itemId={(r) => r.id}
+            itemFolderId={(r) => r.folderId}
+            itemTitle={(r) => r.message}
+            selectedId={selFolderId}
+            onSelectFolder={(id) => {
+              if (folderFilter === id) {
+                setFolderFilter("__all__");
+                setSelFolderId(null);
+              } else {
+                setFolderFilter(id);
+                setSelFolderId(id);
+              }
+              setFoldersPanelOpen(false);
+            }}
+            onSelectItem={(id) => {
+              const target = openReminders.find((r) => r.id === id);
+              if (target) {
+                setView(viewOf(target, nowMs));
+                setHighlightedId(target.id);
+              }
+              setFoldersPanelOpen(false);
+            }}
+            onCreateFolder={handleCreateFolder}
+            onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder}
+            newFolderPlaceholder={
+              selectedFolderObj ? `New folder under "${selectedFolderObj.title}"…` : "New folder…"
+            }
+            renderItemTitle={(r) => (
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{r.message}</span>
+            )}
+            renderFolderMeta={(f) => {
+              const n = openReminders.filter((r) => r.folderId === f.id).length;
+              return n > 0 ? <span className="item-meta">{n}</span> : null;
+            }}
+          />
+
+          <div className="panel-foot-row">
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => setFoldersPanelOpen(false)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </BottomPanel>
+
+      {/* Move Reminder Bottom Panel (folder or workspace) */}
+      <BottomPanel
+        open={Boolean(moveTarget)}
+        title="Move reminder"
+        onClose={() => setMoveTarget(null)}
+      >
+        {moveTarget && (
+          <div className="sk-cards-stack">
+            <button
+              type="button"
+              className={`btn-secondary clickable${moveTarget.folderId === null ? " chip-active" : ""}`}
+              style={{ justifyContent: "flex-start" }}
+              onClick={() => void handleMoveToFolder(moveTarget, null)}
+            >
+              Unfiled (no folder)
+            </button>
+            {folders.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                className={`btn-secondary clickable${moveTarget.folderId === f.id ? " chip-active" : ""}`}
+                style={{ justifyContent: "flex-start" }}
+                onClick={() => void handleMoveToFolder(moveTarget, f.id)}
+              >
+                Move to {f.title}
+              </button>
+            ))}
+            {canMoveAcrossWorkspaces() && (
+              <button
+                type="button"
+                className="btn-secondary clickable"
+                onClick={() => {
+                  const target = moveTarget;
+                  setMoveTarget(null);
+                  setMoveWorkspaceTarget(target);
+                }}
+              >
+                Move to another workspace…
+              </button>
+            )}
+            <div className="panel-foot-row">
+              <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMoveTarget(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </BottomPanel>
+
+      {moveWorkspaceTarget && (
+        <MoveWorkspaceModal
+          open
+          kind="reminder"
+          id={moveWorkspaceTarget.id}
+          itemLabel={moveWorkspaceTarget.message}
+          sourceWorkspaceId={moveWorkspaceTarget.workspaceId ?? getActiveWorkspaceId()}
+          onMoved={async () => {
+            setMoveWorkspaceTarget(null);
+            await reload();
+          }}
+          onClose={() => setMoveWorkspaceTarget(null)}
+        />
+      )}
+    </>
   );
 }

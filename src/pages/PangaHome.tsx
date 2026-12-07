@@ -19,25 +19,61 @@ import {
   type VoiceStatus,
 } from "../speech/tts";
 import { useSyncIndicator } from "../sync/syncStatus";
+import { SectionShell, SkeletonCard } from "../components/skeleton";
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
-  "Task lists": "Organize actionable tasks, subtasks, due dates, and checklists inside flat or nested folders.",
-  Lists: "Keep reusable, copy-ready lists without checkboxes (packing lists, addresses, templates).",
-  Links: "Save important bookmarks and web references organized cleanly by folder.",
-  Notes: "Write long-form notes with markdown formatting, grammar/spelling proofreading, read-aloud, and export.",
-  Reminders: "Schedule account-wide dated alerts, recurring reminders, and .ics calendar imports across workspaces.",
-  Clipboard: "Capture snippets pasted from your clipboard and turn any clip into a note, task, or link.",
-  Media: "Store images, audio, and text files locally with optional Google Drive upload.",
-  "Daily insights": "Review daily activity summaries and AI-generated briefings across your workspaces.",
-  "Track record": "Inspect completion trends over time and audit finished tasks against open gaps.",
+  "Task lists": "Tasks, subtasks, due dates, priority, and checklists.",
+  Lists: "Reusable copy-ready lists without checkboxes.",
+  Links: "Saved bookmarks and web references by folder.",
+  Notes: "Long-form notes, proofreading, read-aloud, and export.",
+  Reminders: "Account-wide dated alerts, repeats, and calendar imports.",
+  Clipboard: "Captured clipboard snippets to copy or convert.",
+  Media: "Images, audio, and text files with Drive backup.",
+  "Daily insights": "Daily activity briefings across workspaces.",
+  "Track record": "Completion trends and finished task history.",
 };
 
+interface HomeDestination {
+  id: string;
+  label: string;
+  description: string;
+  route: string;
+}
+
+const HOME_DESTINATIONS: HomeDestination[] = [
+  {
+    id: "tasks",
+    label: "Tasks",
+    description: HOME_TAB_DESCRIPTIONS["Task lists"],
+    route: "/home",
+  },
+  ...HOME_TABS.filter((t) => t.id !== "Task lists").map((t) => ({
+    id: t.id,
+    label: t.id,
+    description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
+    route: homeTabRoute(t.id),
+  })),
+  {
+    id: "apps",
+    label: "Panga apps",
+    description: "Greengo, Sus-app, Vocabulary, and Offended tools.",
+    route: "/apps",
+  },
+  {
+    id: "settings",
+    label: "Settings",
+    description: "AI assistant, themes, Orb, voice, sync, and backups.",
+    route: "/settings",
+  },
+];
+
 export default function PangaHome() {
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams();
   const navigate = useNavigate();
   const raw = params.get("tab");
+  const isHomeOverview = raw === "Home";
   const tab: HomeTabId = HOME_TABS.some((t) => t.id === raw) ? (raw as HomeTabId) : "Task lists";
-  // Optional folder/list/item/view selection from header search, shortcuts, or reference routes.
+
   const folderId = params.get("folder") ?? null;
   const listId = params.get("list") ?? null;
   const taskId = params.get("task") ?? null;
@@ -48,6 +84,7 @@ export default function PangaHome() {
   const mediaId = params.get("media") ?? null;
   const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
   const [tabGuideOpen, setTabGuideOpen] = useState(false);
+  const [homeQuery, setHomeQuery] = useState("");
   const sync = useSyncIndicator();
 
   // Launched from the "Quick capture" app shortcut: open the Thought train drawer.
@@ -80,51 +117,20 @@ export default function PangaHome() {
   }
 
   const browseParam = viewParam === "browse" || params.get("browse") === "1";
+  const filteredDestinations = HOME_DESTINATIONS.filter((d) => {
+    const q = homeQuery.trim().toLowerCase();
+    if (!q) return true;
+    return d.label.toLowerCase().includes(q) || d.description.toLowerCase().includes(q);
+  });
 
   return (
-    <div className="page pg-home">
-      <header className="pg-head">
-        <button
-          type="button"
-          className="pg-connection-status clickable"
-          aria-live="polite"
-          aria-label={`${sync.label} — sync with Google Drive`}
-          data-sync={sync.state}
-          title={`${sync.detail} Click to continue syncing.`}
-          disabled={sync.state === "syncing"}
-          onClick={() => window.dispatchEvent(new Event("panga-drive-sync-request"))}
-        >
-          <span className="pg-status-dot" aria-hidden="true" />
-          <span>{sync.label}</span>
-        </button>
-        <div className="pg-actions">
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => setTabGuideOpen(true)}
-            aria-label="What each tab does"
-          >
-            ? Tab guide
-          </button>
-          <button
-            type="button"
-            className="btn-secondary btn-small clickable"
-            onClick={() => setParams(tab === "Task lists" ? {} : { tab: "Task lists" }, { replace: true })}
-            title="Home"
-          >
-            Home
-          </button>
-        </div>
-      </header>
-
-      <ShortcutsBar />
-
+    <div className="page pg-home sk-home-shell">
       {sync.finishingStartupBackup && (
         <section
           className="pg-card"
           role="status"
           aria-label="Finishing your last backup"
-          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBlock: 10 }}
+          style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, paddingBlock: 10, marginTop: 10 }}
         >
           <span style={{ fontSize: 13 }}>Finishing your last backup...</span>
         </section>
@@ -142,6 +148,7 @@ export default function PangaHome() {
             gap: 12,
             flexWrap: "wrap",
             borderColor: "var(--color-accent-milestone)",
+            marginTop: 10,
           }}
         >
           <div style={{ fontSize: 13 }}>
@@ -159,7 +166,12 @@ export default function PangaHome() {
       )}
 
       {voiceNotice && (
-        <section className="pg-card" role="status" aria-label="Read aloud status notice" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+        <section
+          className="pg-card"
+          role="status"
+          aria-label="Read aloud status notice"
+          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 }}
+        >
           <span style={{ fontSize: 13 }}>
             <strong>Read aloud:</strong>{" "}
             {voiceNotice.kind === "online-only"
@@ -188,56 +200,98 @@ export default function PangaHome() {
         </section>
       )}
 
-      <nav className="pg-chips" aria-label="Sections">
-        {HOME_TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`chip ${tab === t.id ? "chip-active" : ""}`}
-            title={`Shortcut: ${t.shortcut}`}
-            onClick={() => setParams(t.id === "Task lists" ? {} : { tab: t.id }, { replace: true })}
-          >
-            {t.id}
-          </button>
-        ))}
-      </nav>
+      {isHomeOverview ? (
+        <SectionShell
+          sectionName="Home"
+          searchQuery={homeQuery}
+          onSearchChange={setHomeQuery}
+          searchPlaceholder="Filter sections…"
+          pageTitle="Home"
+          pageActions={[
+            {
+              id: "tab-guide",
+              label: "What each tab does",
+              onSelect: () => setTabGuideOpen(true),
+            },
+            {
+              id: "settings",
+              label: "Settings",
+              onSelect: () => navigate("/settings"),
+            },
+            { id: "cancel", label: "Cancel", onSelect: () => {} },
+          ]}
+        >
+          <div className="sk-home-grid" role="navigation" aria-label="All sections">
+            {filteredDestinations.map((dest) => (
+              <SkeletonCard
+                key={dest.id}
+                title={dest.label}
+                subtitle={dest.description}
+                onPress={() => navigate(dest.route)}
+              />
+            ))}
+          </div>
 
-      <section className="pg-card sweep-on-mount" key={tab}>
-        {tab === "Task lists" && (
-          <TaskListsHome
-            initialFolderId={folderId}
-            initialListId={listId}
-            initialTaskId={taskId}
-            initialView={viewParam}
+          <ShortcutsBar />
+
+          <SkeletonCard
+            leading={
+              <span
+                className="pg-status-dot"
+                data-sync={sync.state}
+                style={{ width: 10, height: 10, borderRadius: "50%", display: "inline-block" }}
+                aria-hidden="true"
+              />
+            }
+            title={`Sync: ${sync.label}`}
+            subtitle={sync.detail}
+            onPress={() => {
+              if (sync.state === "conflict") {
+                window.dispatchEvent(new Event("panga-drive-sync-review"));
+              } else {
+                window.dispatchEvent(new Event("panga-drive-sync-request"));
+              }
+            }}
           />
-        )}
-        {tab === "Lists" && <ListsHome initialListId={listId} />}
-        {tab === "Links" && (
-          <HomeLinksTab
-            initialFolderId={folderId}
-            initialLinkId={linkId}
-            initialView={viewParam}
-          />
-        )}
-        {tab === "Notes" && (
-          <NotesPanel
-            initialFolderId={folderId}
-            initialNoteId={noteId}
-            initialBrowse={browseParam}
-          />
-        )}
-        {tab === "Reminders" && (
-          <HomeRemindersTab
-            initialFolderId={folderId}
-            initialReminderId={reminderId}
-            initialView={viewParam}
-          />
-        )}
-        {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} />}
-        {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
-        {tab === "Daily insights" && <HomeDailyInsightsTab />}
-        {tab === "Track record" && <HomeTrackRecordTab />}
-      </section>
+        </SectionShell>
+      ) : (
+        <div className="sweep-on-mount" key={tab}>
+          {tab === "Task lists" && (
+            <TaskListsHome
+              initialFolderId={folderId}
+              initialListId={listId}
+              initialTaskId={taskId}
+              initialView={viewParam}
+            />
+          )}
+          {tab === "Lists" && <ListsHome initialListId={listId} />}
+          {tab === "Links" && (
+            <HomeLinksTab
+              initialFolderId={folderId}
+              initialLinkId={linkId}
+              initialView={viewParam}
+            />
+          )}
+          {tab === "Notes" && (
+            <NotesPanel
+              initialFolderId={folderId}
+              initialNoteId={noteId}
+              initialBrowse={browseParam}
+            />
+          )}
+          {tab === "Reminders" && (
+            <HomeRemindersTab
+              initialFolderId={folderId}
+              initialReminderId={reminderId}
+              initialView={viewParam}
+            />
+          )}
+          {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} />}
+          {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
+          {tab === "Daily insights" && <HomeDailyInsightsTab />}
+          {tab === "Track record" && <HomeTrackRecordTab />}
+        </div>
+      )}
 
       <TabGuideModal
         open={tabGuideOpen}
@@ -249,7 +303,7 @@ export default function PangaHome() {
             title: t.id,
             meta: t.shortcut,
             description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
-            active: tab === t.id,
+            active: !isHomeOverview && tab === t.id,
             onOpen: () => navigate(homeTabRoute(t.id)),
           })),
           {
