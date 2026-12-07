@@ -3375,6 +3375,9 @@ body { background: var(--color-page); color: var(--color-text); }
   gap: 8px;
   width: 100%;
 }
+.thought-input-actions button {
+  min-height: max(44px, var(--tap-min));
+}
 .thought-ws-label {
   font-size: 11px;
   font-weight: 600;

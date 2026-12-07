@@ -498,6 +498,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
           <Routes>
             <Route path="*" element={<RouteSpy />} />
           </Routes>
+          <button type="button">Add note</button>
           <Orb />
           <ToastContainer />
           <ConfirmDialogHost />

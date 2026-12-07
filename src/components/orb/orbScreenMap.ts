@@ -59,6 +59,8 @@ const INTERACTIVE_SELECTOR = [
   '[role="link"]',
   '[role="switch"]',
   '[role="checkbox"]',
+  '[role="menuitem"]',
+  '[role="radio"]',
   '[role="tab"]',
   "[aria-expanded]",
   "[aria-pressed]",

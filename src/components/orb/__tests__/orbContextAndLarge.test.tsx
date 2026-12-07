@@ -336,9 +336,29 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(actionBtns).toEqual(["Add", "Expand"]);
     expect(thoughtPanel.querySelector('button[aria-label="Add link to thought"]')).toBeNull();
 
+    // Typing shows Proofread only inside the bottom action row without changing textarea structure
+    const draftBox = thoughtPanel.querySelector<HTMLTextAreaElement>(".thought-input-row textarea")!;
+    const draftSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+    await act(async () => {
+      draftSetter.call(draftBox, "Quick thought draft");
+      draftBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const typingActionBtns = [...thoughtPanel.querySelectorAll<HTMLButtonElement>(".thought-input-actions button")].map(
+      (b) => b.textContent?.trim()
+    );
+    expect(typingActionBtns).toContain("Add");
+    expect(typingActionBtns).toContain("Expand");
+    expect(typingActionBtns.some((t) => /grammar\s*&\s*spelling|proofread/i.test(t ?? ""))).toBe(true);
+    await act(async () => {
+      draftSetter.call(draftBox, "");
+      draftBox.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+
     const indexCss = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
+    const pangaCss = fs.readFileSync(path.resolve(process.cwd(), "src/styles/panga-ui.css"), "utf8");
     expect(indexCss).toMatch(/\.thought-input-row\s*\{[^}]*flex-direction:\s*column;/);
     expect(indexCss).toMatch(/\.thought-input-row textarea\s*\{[^}]*width:\s*100%;/);
+    expect(pangaCss).toMatch(/\.thought-input-actions button\s*\{[^}]*min-height:\s*max\(44px,/);
 
     await openOrbThisScreen();
     expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
@@ -352,8 +372,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(ttLabels).toContain("Expand thought editor");
     expect(ttLabels.some((l) => /New note folder/i.test(l))).toBe(false);
 
+    // Escape exits highlight mode cleanly and re-opening restores it
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.body.querySelector('[aria-label="This screen highlights"]')).toBeNull();
+    await openOrbThisScreen();
+    const ttOverlayReopened = document.body.querySelector('[aria-label="This screen highlights"]')!;
+    const ttLabelsReopened = [...ttOverlayReopened.querySelectorAll<HTMLElement>("[data-hl-index]")].map(
+      (b) => b.dataset.hlLabel ?? ""
+    );
+
     // Step to Thought textarea and Execute -> focuses Thought textarea and arms Type assist
-    const thoughtIdx = ttLabels.findIndex((l) => /What just crossed your mind/i.test(l));
+    const thoughtIdx = ttLabelsReopened.findIndex((l) => /What just crossed your mind/i.test(l));
     for (let i = 0; i < thoughtIdx; i += 1) {
       await act(async () => {
         document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
@@ -408,9 +439,19 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 40));
-    });
+    for (let attempt = 0; attempt < 15; attempt += 1) {
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      const curOverlay = document.body.querySelector('[aria-label="This screen highlights"]');
+      const hasComposer = Boolean(
+        curOverlay &&
+          [...curOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].some((b) =>
+            /ask panga|message/i.test(b.dataset.hlLabel ?? "")
+          )
+      );
+      if (hasComposer || !curOverlay) break;
+    }
     const activeChatOverlay = document.body.querySelector('[aria-label="This screen highlights"]');
     if (activeChatOverlay) {
       const activeChatLabels = [...activeChatOverlay.querySelectorAll<HTMLElement>("[data-hl-index]")].map(

@@ -602,7 +602,7 @@ export default function Orb() {
             moTimer = window.setTimeout(() => {
               moTimer = null;
               refreshHighlightScan();
-            }, 30);
+            }, 12);
           })
         : null;
     mo?.observe(document.body, {
@@ -1211,6 +1211,7 @@ export default function Orb() {
       const nextIdx = (highlightIndex + delta + n) % n;
       setHighlightIndex(nextIdx);
       highlightTargets[nextIdx]?.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+      window.setTimeout(refreshHighlightPositions, 0);
       return;
     }
     if (showTypingSurrounding) {
@@ -1514,6 +1515,7 @@ export default function Orb() {
       {!prefs.firstRunHintDismissed && !ringOpen && !highlightActive && activeSheet === null && !dragging && !showComposeBar && !showTypingSurrounding && (
         <div
           className="pg-orb-hint"
+          data-orb-ui
           role="region"
           aria-label="Orb hint"
           style={{
