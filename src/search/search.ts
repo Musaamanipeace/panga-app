@@ -131,10 +131,10 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           type: "list",
           key: `ws-${wsId}-list-${lst.id}`,
           title: lst.title,
-          subtitle: "List",
+          subtitle: "Notes · List",
           workspaceId: wsId,
           workspaceName: label,
-          route: `/home?tab=Lists&list=${encodeURIComponent(lst.id)}`,
+          route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(lst.id)}`,
         });
       }
     }
@@ -149,7 +149,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: listTitle ? `List · ${listTitle}` : "List item",
           workspaceId: wsId,
           workspaceName: label,
-          route: `/home?tab=Lists&list=${encodeURIComponent(li.listId)}`,
+          route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(li.listId)}`,
         });
       }
     }
@@ -170,9 +170,9 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
             : "Task",
           workspaceId: wsId,
           workspaceName: label,
-          route: t.listId
-            ? `/home?tab=TaskFlow&list=${t.listId}&task=${t.id}`
-            : `/home?tab=TaskFlow&task=${t.id}`,
+          route: archived
+            ? `/home?tab=TaskFlow&view=archived&task=${encodeURIComponent(t.id)}`
+            : `/home?tab=TaskFlow&task=${encodeURIComponent(t.id)}`,
         });
       }
     }

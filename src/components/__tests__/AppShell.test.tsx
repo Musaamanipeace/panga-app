@@ -111,7 +111,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(header.textContent).not.toContain("Local only");
   });
 
-  it("opens Tabs dropdown to Home + all 8 tab routes without keyboard shortcut labels, navigates on selection, and keeps Thoughts & Orb", async () => {
+  it("opens Tabs dropdown to Home + all 7 tab routes without keyboard shortcut labels, navigates on selection, and keeps Thoughts & Orb", async () => {
     await mount("/settings");
 
     // Thoughts header button & floating Orb are present (replaces standalone .assistant-fab).
@@ -127,7 +127,6 @@ describe("AppShell header, menus and shortcuts", () => {
       "Home",
       "TaskFlow",
       "Notes",
-      "Lists",
       "Links",
       "Clipboard",
       "Media",
@@ -163,7 +162,7 @@ describe("AppShell header, menus and shortcuts", () => {
     const dialog = host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.textContent).toContain("Alt+T");
-    expect(dialog!.textContent).toContain("Alt+U");
+    expect(dialog!.textContent).not.toContain("Alt+U");
     expect(dialog!.textContent).toContain("Alt+L");
     expect(dialog!.textContent).toContain("Alt+N");
     expect(dialog!.textContent).toContain("Alt+R");

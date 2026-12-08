@@ -124,7 +124,6 @@ function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
     case "thought":
       return "TaskFlow";
     case "list":
-      return "Lists";
     case "note":
       return "Notes";
     case "link":
@@ -145,6 +144,8 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
     target.view === "today" ||
     target.view === "overdue" ||
     target.view === "upcoming";
+  const isSavedListTarget =
+    target.itemType === "list" || rawTabLower === "lists";
 
   const tabId =
     normalizeTabId(target.targetTab) ??
@@ -163,7 +164,7 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
       target.itemId
   );
 
-  if (tabId !== "TaskFlow" || hasDetailParams || isReminderTarget) {
+  if (tabId !== "TaskFlow" || hasDetailParams || isReminderTarget || isSavedListTarget) {
     params.set("tab", tabId);
   }
 
@@ -176,9 +177,13 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
     } else {
       params.set("view", "reminders");
     }
+  } else if (isSavedListTarget && tabId === "Notes") {
+    params.set("view", "lists");
   }
   if (target.folderId) params.set("folder", target.folderId);
-  if (target.listId) params.set("list", target.listId);
+  if (target.listId && (!isSavedListTarget ? tabId !== "TaskFlow" : true)) {
+    params.set("list", target.listId);
+  }
   if (target.taskId) params.set("task", target.taskId);
   if (target.noteId) params.set("note", target.noteId);
   if (target.linkId) params.set("link", target.linkId);
@@ -300,7 +305,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         label: sl.title,
         workspaceId: workspace.id,
         workspaceName: label,
-        targetTab: "Lists",
+        targetTab: "Notes",
         listId: sl.id,
       });
     }

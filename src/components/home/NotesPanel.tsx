@@ -62,6 +62,7 @@ import {
   BottomPanel,
   BulkActionBar,
   IconFolder,
+  IconList,
   IconNotes,
   SectionShell,
   SkeletonCard,
@@ -69,6 +70,7 @@ import {
   type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
+import ListsHome, { type EmbeddedListsMeta } from "./ListsHome";
 
 const UNFILED = "__unfiled__";
 const NOTES_STATE_PREFIX = "panga_notes_editor_state";
@@ -183,10 +185,14 @@ function useSafeNavigate(): (to: string) => void {
 export default function NotesPanel({
   initialFolderId,
   initialNoteId,
+  initialListId,
+  initialView,
   initialBrowse,
 }: {
   initialFolderId?: string | null;
   initialNoteId?: string | null;
+  initialListId?: string | null;
+  initialView?: string | null;
   initialBrowse?: boolean;
 }) {
   const navigate = useSafeNavigate();
@@ -195,8 +201,12 @@ export default function NotesPanel({
   const [groups, setGroups] = useState<WorkspaceNoteGroup[]>([]);
   const [godMode, setGodMode] = useState(false);
 
-  const [tab, setTab] = useState<"notes" | "folders">(() =>
-    initialFolderId ? "folders" : "notes"
+  const [tab, setTab] = useState<"notes" | "folders" | "lists">(() =>
+    initialView === "lists" || initialListId
+      ? "lists"
+      : initialView === "folders" || initialFolderId
+        ? "folders"
+        : "notes"
   );
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(() =>
     initialFolderId || null
@@ -204,6 +214,7 @@ export default function NotesPanel({
 
   // Open straight into editor ONLY when an unsaved draft exists (or a specific note was requested).
   const [draft, setDraft] = useState<Draft | null>(() => {
+    if (initialView === "lists" || initialListId) return null;
     if (initialBrowse && !initialNoteId) {
       return draftHasMeaningfulContent(initialSaved?.draft) &&
         initialSaved!.draft!.title !== initialSaved!.draft!.baseTitle ||
@@ -215,6 +226,21 @@ export default function NotesPanel({
       return initialSaved.draft;
     }
     return null;
+  });
+
+  const [listsClearNonce, setListsClearNonce] = useState(0);
+  const [listsAddNonce, setListsAddNonce] = useState(0);
+  const [listsSelectNonce, setListsSelectNonce] = useState(0);
+  const [listsCopyNonce, setListsCopyNonce] = useState(0);
+  const [listsRenameNonce, setListsRenameNonce] = useState(0);
+  const [listsMoveNonce, setListsMoveNonce] = useState(0);
+  const [listsDeleteNonce, setListsDeleteNonce] = useState(0);
+  const [listsMeta, setListsMeta] = useState<EmbeddedListsMeta>({
+    pageTitle: "Lists",
+    selectedListId: null,
+    canMove: false,
+    selectMode: false,
+    visibleCount: 0,
   });
 
   const [noteMode, setNoteMode] = useState<"edit" | "preview">("edit");
@@ -403,6 +429,16 @@ export default function NotesPanel({
     }
     return out.sort((a, b) => b.note.updatedAt - a.note.updatedAt);
   }, [groups]);
+
+  useEffect(() => {
+    if (initialView === "lists" || initialListId) {
+      setDraft(null);
+      setTab("lists");
+    } else if (initialView === "folders") {
+      setDraft(null);
+      setTab("folders");
+    }
+  }, [initialView, initialListId]);
 
   useEffect(() => {
     if (initialNoteId) {
@@ -685,6 +721,13 @@ export default function NotesPanel({
     setLinkPickerOpen(true);
   };
 
+  const openNewList = useCallback(() => {
+    setDraft(null);
+    setTab("lists");
+    setListsClearNonce((n) => n + 1);
+    setListsAddNonce((n) => n + 1);
+  }, []);
+
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
     if (action === "add_note" || action === "new_note") {
@@ -692,6 +735,10 @@ export default function NotesPanel({
       window.setTimeout(() => {
         focusComposerSync(bodyRef.current, { caretToEnd: true, label: "Note" });
       }, 10);
+      return;
+    }
+    if (action === "new_list") {
+      openNewList();
       return;
     }
     if (action === "add_folder") {
@@ -1564,15 +1611,19 @@ export default function NotesPanel({
   }
 
   const pageTitle =
-    tab === "folders"
-      ? selectedFolderId === UNFILED
-        ? "Unfiled"
-        : currentFolder
-          ? currentFolder.title
-          : "Folders"
-      : godMode
-        ? "All notes"
-        : "Notes";
+    tab === "lists"
+      ? listsMeta.selectedListId
+        ? listsMeta.pageTitle
+        : "Lists"
+      : tab === "folders"
+        ? selectedFolderId === UNFILED
+          ? "Unfiled"
+          : currentFolder
+            ? currentFolder.title
+            : "Folders"
+        : godMode
+          ? "All notes"
+          : "Notes";
 
   const selectMenuItem: SkeletonMenuItem | null =
     visibleSelectKeys.length > 0 || selectMode
@@ -1586,33 +1637,85 @@ export default function NotesPanel({
         }
       : null;
 
+  const listsSelectMenuItem: SkeletonMenuItem | null =
+    listsMeta.visibleCount > 0 || listsMeta.selectMode
+      ? {
+          id: "select",
+          label: listsMeta.selectMode ? "Done selecting" : "Select",
+          onSelect: () => setListsSelectNonce((n) => n + 1),
+        }
+      : null;
+
   const browsePageActions: SkeletonMenuItem[] =
-    tab === "folders" && currentFolder
-      ? [
-          ...(selectMenuItem ? [selectMenuItem] : []),
-          { id: "new-note", label: "New note", onSelect: startNew },
-          { id: "new-folder", label: "New subfolder", onSelect: () => setNewFolderOpen(true) },
-          {
-            id: "delete-folder",
-            label: "Delete folder",
-            danger: true,
-            onSelect: () => void handleDeleteFolder(currentFolder),
-          },
-          { id: "cancel", label: "Cancel", onSelect: () => {} },
-        ]
-      : [
-          ...(selectMenuItem ? [selectMenuItem] : []),
-          { id: "new-note", label: "New note", onSelect: startNew },
-          {
-            id: "new-folder",
-            label: "New folder",
-            onSelect: () => {
-              setTab("folders");
-              setNewFolderOpen(true);
+    tab === "lists"
+      ? listsMeta.selectedListId
+        ? [
+            ...(listsSelectMenuItem ? [listsSelectMenuItem] : []),
+            {
+              id: "copy",
+              label: "Copy",
+              onSelect: () => setListsCopyNonce((n) => n + 1),
             },
-          },
-          { id: "cancel", label: "Cancel", onSelect: () => {} },
-        ];
+            {
+              id: "rename",
+              label: "Rename",
+              onSelect: () => setListsRenameNonce((n) => n + 1),
+            },
+            ...(listsMeta.canMove
+              ? [
+                  {
+                    id: "move",
+                    label: "Move",
+                    onSelect: () => setListsMoveNonce((n) => n + 1),
+                  },
+                ]
+              : []),
+            {
+              id: "delete",
+              label: "Delete",
+              danger: true,
+              onSelect: () => setListsDeleteNonce((n) => n + 1),
+            },
+            { id: "cancel", label: "Cancel", onSelect: () => {} },
+          ]
+        : [
+            ...(listsSelectMenuItem ? [listsSelectMenuItem] : []),
+            {
+              id: "new-list",
+              label: "New list",
+              onSelect: () => setListsAddNonce((n) => n + 1),
+            },
+            { id: "new-note", label: "New note", onSelect: startNew },
+            { id: "cancel", label: "Cancel", onSelect: () => {} },
+          ]
+      : tab === "folders" && currentFolder
+        ? [
+            ...(selectMenuItem ? [selectMenuItem] : []),
+            { id: "new-note", label: "New note", onSelect: startNew },
+            { id: "new-list", label: "New list", onSelect: openNewList },
+            { id: "new-folder", label: "New subfolder", onSelect: () => setNewFolderOpen(true) },
+            {
+              id: "delete-folder",
+              label: "Delete folder",
+              danger: true,
+              onSelect: () => void handleDeleteFolder(currentFolder),
+            },
+            { id: "cancel", label: "Cancel", onSelect: () => {} },
+          ]
+        : [
+            ...(selectMenuItem ? [selectMenuItem] : []),
+            { id: "new-note", label: "New note", onSelect: startNew },
+            { id: "new-list", label: "New list", onSelect: openNewList },
+            {
+              id: "new-folder",
+              label: "New folder",
+              onSelect: () => {
+                setTab("folders");
+                setNewFolderOpen(true);
+              },
+            },
+            { id: "cancel", label: "Cancel", onSelect: () => {} },
+          ];
 
   const distinctNoteWs = Array.from(new Set(selectedNoteRows.map((r) => r.workspaceId)));
   const singleNoteWsId = distinctNoteWs.length === 1 ? distinctNoteWs[0] : null;
@@ -1668,58 +1771,106 @@ export default function NotesPanel({
     }))
     .filter((x) => x.items.length > 0);
 
+  const activeFabHidden = tab === "lists" ? listsMeta.selectMode : selectMode;
+
   return (
-    <>
+    <div data-notes-tab={tab}>
       <SectionShell
-        sectionName="Notes"
+        sectionName={tab === "lists" ? "Lists" : "Notes"}
         onWorkspaceChanged={() => {
           exitSelectMode();
           setSelectedFolderId(null);
+          if (tab === "lists") setListsClearNonce((n) => n + 1);
           void reload();
         }}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
-        searchPlaceholder="Filter notes…"
-        pageTitle={pageTitle}
-        onPageBack={
-          tab === "folders" && selectedFolderId
-            ? () => setSelectedFolderId(currentFolder?.parentFolderId ?? null)
-            : undefined
+        searchPlaceholder={
+          tab === "lists"
+            ? listsMeta.selectedListId
+              ? `Filter “${listsMeta.pageTitle}”…`
+              : "Filter lists…"
+            : "Filter notes…"
         }
-        pageBackLabel="Back"
+        pageTitle={pageTitle}
+        pageSubtitle={tab === "lists" && listsMeta.selectedListId ? listsMeta.pageSubtitle : undefined}
+        onPageBack={
+          tab === "lists"
+            ? listsMeta.selectedListId
+              ? () => setListsClearNonce((n) => n + 1)
+              : undefined
+            : tab === "folders" && selectedFolderId
+              ? () => setSelectedFolderId(currentFolder?.parentFolderId ?? null)
+              : undefined
+        }
+        pageBackLabel={tab === "lists" ? "Back to lists" : "Back"}
         pageActions={browsePageActions}
-        pencilAriaLabel="Notes actions"
-        hasAddFab={!selectMode}
+        pencilAriaLabel={
+          tab === "lists"
+            ? listsMeta.selectedListId
+              ? `${listsMeta.pageTitle} actions`
+              : "Lists actions"
+            : "Notes actions"
+        }
+        hasAddFab={!activeFabHidden}
         hasBottomBar
       >
-        {tab === "notes" ? (
-          allTabNotes.length === 0 ? (
-            <p className="empty-state">
-              {q ? "No notes match your search." : "No notes yet. Tap + to start writing."}
-            </p>
-          ) : godMode ? (
-            <div className="sk-cards-stack">
-              {groupedNotesByWs.map(({ group, items }) => (
-                <div key={group.workspaceId} className="sk-cards-stack">
-                  <div className="sk-group-header">
-                    <span>{group.workspaceName}</span>
-                    {!group.isMain && (
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => void switchWorkspace(group.workspaceId)}
-                      >
-                        Open workspace
-                      </button>
-                    )}
+        {tab === "lists" ? (
+          <ListsHome
+            embedded
+            initialListId={initialListId}
+            externalSearchQuery={searchQuery}
+            clearSelectedListNonce={listsClearNonce}
+            openAddNonce={listsAddNonce}
+            toggleSelectNonce={listsSelectNonce}
+            copySelectedNonce={listsCopyNonce}
+            renameSelectedNonce={listsRenameNonce}
+            moveSelectedNonce={listsMoveNonce}
+            deleteSelectedNonce={listsDeleteNonce}
+            onEmbeddedMetaChange={setListsMeta}
+          />
+        ) : tab === "notes" ? (
+          <div className="sk-cards-stack">
+            {!selectMode && (
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  aria-label="New list"
+                  onClick={openNewList}
+                >
+                  + New list
+                </button>
+              </div>
+            )}
+            {allTabNotes.length === 0 ? (
+              <p className="empty-state">
+                {q ? "No notes match your search." : "No notes yet. Tap + to add a note, or create a list."}
+              </p>
+            ) : godMode ? (
+              <div className="sk-cards-stack">
+                {groupedNotesByWs.map(({ group, items }) => (
+                  <div key={group.workspaceId} className="sk-cards-stack">
+                    <div className="sk-group-header">
+                      <span>{group.workspaceName}</span>
+                      {!group.isMain && (
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          onClick={() => void switchWorkspace(group.workspaceId)}
+                        >
+                          Open workspace
+                        </button>
+                      )}
+                    </div>
+                    {items.map((entry) => renderNoteCard(entry))}
                   </div>
-                  {items.map((entry) => renderNoteCard(entry))}
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="sk-cards-stack">{allTabNotes.map((entry) => renderNoteCard(entry))}</div>
-          )
+                ))}
+              </div>
+            ) : (
+              <div className="sk-cards-stack">{allTabNotes.map((entry) => renderNoteCard(entry))}</div>
+            )}
+          </div>
         ) : selectedFolderId ? (
           <div className="sk-cards-stack">
             {visibleFoldersInBranch.map((f) => {
@@ -1815,23 +1966,43 @@ export default function NotesPanel({
         )}
       </SectionShell>
 
-      {!selectMode && <AddFab ariaLabel="Add note" hasBottomBar onClick={startNew} />}
+      {!activeFabHidden && (
+        <AddFab
+          ariaLabel={
+            tab === "lists"
+              ? listsMeta.selectedListId
+                ? "Add a list item"
+                : "New list"
+              : "Add note"
+          }
+          hasBottomBar
+          onClick={() => {
+            if (tab === "lists") {
+              setListsAddNonce((n) => n + 1);
+            } else {
+              startNew();
+            }
+          }}
+        />
+      )}
 
-      <BulkActionBar
-        open={selectMode}
-        selectedCount={activeSelectedCount}
-        totalVisibleCount={visibleSelectKeys.length}
-        allSelected={allVisibleSelected}
-        hasBottomBar
-        busy={bulkBusy}
-        onToggleSelectAll={() => {
-          if (allVisibleSelected) clearSelection();
-          else selectAllKeys(visibleSelectKeys);
-        }}
-        onDone={exitSelectMode}
-        primaryActions={bulkPrimaryActions}
-        moreActions={bulkMoreActions}
-      />
+      {tab !== "lists" && (
+        <BulkActionBar
+          open={selectMode}
+          selectedCount={activeSelectedCount}
+          totalVisibleCount={visibleSelectKeys.length}
+          allSelected={allVisibleSelected}
+          hasBottomBar
+          busy={bulkBusy}
+          onToggleSelectAll={() => {
+            if (allVisibleSelected) clearSelection();
+            else selectAllKeys(visibleSelectKeys);
+          }}
+          onDone={exitSelectMode}
+          primaryActions={bulkPrimaryActions}
+          moreActions={bulkMoreActions}
+        />
+      )}
 
       <BottomNavBar
         ariaLabel="Notes views"
@@ -1842,6 +2013,7 @@ export default function NotesPanel({
             icon: <IconNotes />,
             active: tab === "notes",
             onClick: () => {
+              setListsAddNonce(0);
               setTab("notes");
               setSelectedFolderId(null);
             },
@@ -1851,13 +2023,26 @@ export default function NotesPanel({
             label: "Folders",
             icon: <IconFolder />,
             active: tab === "folders",
-            onClick: () => setTab("folders"),
+            onClick: () => {
+              setListsAddNonce(0);
+              setTab("folders");
+            },
+          },
+          {
+            id: "lists",
+            label: "Lists",
+            icon: <IconList />,
+            active: tab === "lists",
+            onClick: () => {
+              setListsAddNonce(0);
+              setTab("lists");
+            },
           },
         ]}
       />
 
       {renderSharedPanels()}
-    </>
+    </div>
   );
 }
 

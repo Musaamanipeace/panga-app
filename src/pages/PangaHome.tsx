@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ShortcutsBar from "../components/home/ShortcutsBar";
 import TaskListsHome from "../components/home/TaskListsHome";
-import ListsHome from "../components/home/ListsHome";
 import HomeLinksTab from "../components/home/HomeLinksTab";
 import NotesPanel from "../components/home/NotesPanel";
 import ClipboardPanel from "../components/home/ClipboardPanel";
@@ -22,8 +21,7 @@ import { SectionShell, SkeletonCard } from "../components/skeleton";
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
-  Notes: "Long-form notes, proofreading, read-aloud, and export.",
-  Lists: "Reusable copy-ready lists without checkboxes.",
+  Notes: "Notes, reusable lists, proofreading, read-aloud, and export.",
   Links: "Saved bookmarks and web references by folder.",
   Clipboard: "Captured clipboard snippets to copy or convert.",
   Media: "Images, audio, and text files with Drive backup.",
@@ -66,6 +64,7 @@ export default function PangaHome() {
   const isHomeOverview = raw === "Home";
   const tab: HomeTabId = normalizeHomeTabId(raw) ?? "TaskFlow";
   const isLegacyReminders = raw?.trim().toLowerCase() === "reminders";
+  const isLegacyLists = raw?.trim().toLowerCase() === "lists";
 
   const folderId = params.get("folder") ?? null;
   const listId = params.get("list") ?? null;
@@ -275,7 +274,6 @@ export default function PangaHome() {
               }
             />
           )}
-          {tab === "Lists" && <ListsHome initialListId={listId} />}
           {tab === "Links" && (
             <HomeLinksTab
               initialFolderId={folderId}
@@ -287,6 +285,8 @@ export default function PangaHome() {
             <NotesPanel
               initialFolderId={folderId}
               initialNoteId={noteId}
+              initialListId={listId}
+              initialView={isLegacyLists ? "lists" : viewParam}
               initialBrowse={browseParam}
             />
           )}

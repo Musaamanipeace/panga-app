@@ -36,10 +36,17 @@ function resolveHomeTab(pathname: string, search: string): { tab: string | null;
   const params = new URLSearchParams(search);
   const tabParam = params.get("tab");
   const viewParam = params.get("view");
-  const isLegacyRem = tabParam?.trim().toLowerCase() === "reminders";
+  const lowerTab = tabParam?.trim().toLowerCase() ?? "";
+  const isLegacyRem = lowerTab === "reminders";
+  const isLegacyLists = lowerTab === "lists";
   return {
     tab: normalizeHomeTabId(tabParam) ?? "TaskFlow",
-    view: isLegacyRem && !viewParam ? "reminders" : viewParam,
+    view:
+      isLegacyRem && !viewParam
+        ? "reminders"
+        : isLegacyLists && !viewParam
+          ? "lists"
+          : viewParam,
   };
 }
 
@@ -182,6 +189,9 @@ export default function OrbContextSheet({
       homeCtx.view === "today" ||
       homeCtx.view === "overdue" ||
       homeCtx.view === "upcoming");
+  const domListsActive =
+    typeof document !== "undefined" && Boolean(document.querySelector('[data-notes-tab="lists"]'));
+  const isListsContext = currentTab === "Notes" && (homeCtx.view === "lists" || domListsActive);
 
   let screenLabel = "This screen";
   let actions: ContextActionItem[] = [];
@@ -519,6 +529,34 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("settings", "jump_voice"),
       },
     ];
+  } else if (isListsContext) {
+    screenLabel = "Lists actions";
+    actions = [
+      {
+        id: "add_item",
+        label: "Add item",
+        sublabel: "Focus the new item input",
+        run: () => dispatchDomainAction("lists", "add_item"),
+      },
+      {
+        id: "new_list",
+        label: "New list",
+        sublabel: "Create a new reusable list",
+        run: () => dispatchDomainAction("lists", "new_list"),
+      },
+      {
+        id: "copy_list",
+        label: "Copy list",
+        sublabel: "Copy the open list and its items",
+        run: () => dispatchDomainAction("lists", "copy_list"),
+      },
+      {
+        id: "back_to_lists",
+        label: "Back to lists",
+        sublabel: "Return to all saved lists",
+        run: () => dispatchDomainAction("lists", "back_to_lists"),
+      },
+    ];
   } else if (currentTab === "Notes") {
     screenLabel = "Notes actions";
     actions = [
@@ -527,6 +565,12 @@ export default function OrbContextSheet({
         label: "Add note",
         sublabel: "Start a fresh blank note",
         run: () => dispatchDomainAction("notes", "add_note"),
+      },
+      {
+        id: "new_list",
+        label: "New list",
+        sublabel: "Open Lists inside Notes and create a list",
+        run: () => dispatchDomainAction("notes", "new_list"),
       },
       {
         id: "add_folder",
@@ -582,56 +626,10 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("reminders", "add_reminder"),
       },
       {
-        id: "new_list",
-        label: "New task list",
-        sublabel: "Create a new task list",
-        run: () => dispatchDomainAction("tasks", "new_list"),
-      },
-      {
         id: "tick_next",
         label: "Tick next task",
         sublabel: "Complete the next active task",
         run: () => dispatchDomainAction("tasks", "tick_next"),
-      },
-      {
-        id: "copy_list",
-        label: "Copy task list",
-        sublabel: "Copy the open list as Markdown",
-        run: () => dispatchDomainAction("tasks", "copy_list"),
-      },
-      {
-        id: "back_to_lists",
-        label: "Back to lists",
-        sublabel: "Return to all task lists",
-        run: () => dispatchDomainAction("tasks", "back_to_lists"),
-      },
-    ];
-  } else if (currentTab === "Lists") {
-    screenLabel = "Lists actions";
-    actions = [
-      {
-        id: "add_item",
-        label: "Add item",
-        sublabel: "Focus the new item input",
-        run: () => dispatchDomainAction("lists", "add_item"),
-      },
-      {
-        id: "new_list",
-        label: "New list",
-        sublabel: "Create a new reusable list",
-        run: () => dispatchDomainAction("lists", "new_list"),
-      },
-      {
-        id: "copy_list",
-        label: "Copy list",
-        sublabel: "Copy the open list and its items",
-        run: () => dispatchDomainAction("lists", "copy_list"),
-      },
-      {
-        id: "back_to_lists",
-        label: "Back to lists",
-        sublabel: "Return to all saved lists",
-        run: () => dispatchDomainAction("lists", "back_to_lists"),
       },
     ];
   } else if (currentTab === "TaskFlow" && isRemindersContext) {

@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import ShortcutsBar from "../ShortcutsBar";
 import { resetGuestSession } from "../../../auth/session";
-import { createTaskList } from "../../../data/taskLists";
+import { createSavedList } from "../../../data/lists";
 import { createNoteFolder } from "../../../data/noteFolders";
 import { createLink } from "../../../data/links";
 import { autoNameFromUrl, listShortcuts, normalizeLinkUrl, removeShortcut } from "../../../data/shortcuts";
@@ -157,8 +157,8 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(extLink.querySelector(".shortcuts-tile-name")?.textContent).toBe("example.org/notes");
   });
 
-  it("adds task lists, note folders, and saved links via + Add picker, navigates on click, and removes user shortcuts", async () => {
-    const list = await createTaskList({ title: "Compound Chores" });
+  it("adds saved lists, note folders, and saved links via + Add picker, navigates on click, and removes user shortcuts", async () => {
+    const list = await createSavedList({ title: "Packing Checklist" });
     const folder = await createNoteFolder({ title: "Field Notes" });
     await createLink({ folderId: null, title: "Docs Portal", url: "https://docs.example.com" });
 
@@ -167,12 +167,12 @@ describe("ShortcutsBar & shortcuts data", () => {
 
     const picker = host.querySelector('[role="region"][aria-label="Add quick link picker"]');
     expect(picker).not.toBeNull();
-    expect(picker!.textContent).toContain("Compound Chores");
+    expect(picker!.textContent).toContain("Packing Checklist");
     expect(picker!.textContent).toContain("Field Notes");
     expect(picker!.textContent).toContain("Docs Portal");
 
     const listBtn = [...picker!.querySelectorAll("button.shortcuts-picker-item")].find((b) =>
-      b.textContent?.includes("Compound Chores")
+      b.textContent?.includes("Packing Checklist")
     );
     await click(listBtn);
 
@@ -187,11 +187,11 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(tiles[0].querySelector(".shortcuts-tile-name")?.textContent).toBe("Panga apps");
     expect(tiles[1].querySelector(".shortcuts-tile-name")?.textContent).toBe("Global workspace");
     expect(tiles[2].querySelector(".shortcuts-tile-name")?.textContent).toBe("Clipboard");
-    expect(tiles[3].querySelector(".shortcuts-tile-name")?.textContent).toBe("Compound Chores");
+    expect(tiles[3].querySelector(".shortcuts-tile-name")?.textContent).toBe("Packing Checklist");
     expect(tiles[4].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
 
     await click(tiles[3].querySelector(".shortcuts-tile-link"));
-    expect(currentRoute).toBe(`/home?tab=TaskFlow&list=${encodeURIComponent(list.id)}`);
+    expect(currentRoute).toBe(`/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`);
 
     await click(tiles[4].querySelector(".shortcuts-tile-link"));
     expect(currentRoute).toBe(`/home?tab=Notes&folder=${encodeURIComponent(folder.id)}`);

@@ -45,8 +45,43 @@ interface SelectedPlainListRef {
   listId: string;
 }
 
+export interface EmbeddedListsMeta {
+  pageTitle: string;
+  pageSubtitle?: string;
+  selectedListId: string | null;
+  canMove: boolean;
+  selectMode: boolean;
+  visibleCount: number;
+}
+
+export interface ListsHomeProps {
+  initialListId?: string | null;
+  embedded?: boolean;
+  externalSearchQuery?: string;
+  clearSelectedListNonce?: number;
+  openAddNonce?: number;
+  toggleSelectNonce?: number;
+  copySelectedNonce?: number;
+  renameSelectedNonce?: number;
+  moveSelectedNonce?: number;
+  deleteSelectedNonce?: number;
+  onEmbeddedMetaChange?: (meta: EmbeddedListsMeta) => void;
+}
+
 /** Plain, reusable lists with card menus (no checkboxes or due dates). */
-export default function ListsHome({ initialListId }: { initialListId?: string | null }) {
+export default function ListsHome({
+  initialListId,
+  embedded = false,
+  externalSearchQuery = "",
+  clearSelectedListNonce = 0,
+  openAddNonce = 0,
+  toggleSelectNonce = 0,
+  copySelectedNonce = 0,
+  renameSelectedNonce = 0,
+  moveSelectedNonce = 0,
+  deleteSelectedNonce = 0,
+  onEmbeddedMetaChange,
+}: ListsHomeProps) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const { data, error, loading, reload } = useAsync(async () => {
@@ -81,7 +116,9 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
   }, [reload]);
 
   const [sel, setSel] = useState<SelectedPlainListRef | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
+  const [internalSearchQuery, setInternalSearchQuery] = useState("");
+  const searchQuery = embedded ? externalSearchQuery : internalSearchQuery;
+  const setSearchQuery = setInternalSearchQuery;
   const [addPanelOpen, setAddPanelOpen] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
   const [newItemTitle, setNewItemTitle] = useState("");
@@ -456,10 +493,102 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
     return () => window.removeEventListener("panga-context-action", onContextAction);
   }, []);
 
+  const canMoveWs = canMoveAcrossWorkspaces();
+
+  const lastClearRef = useRef(clearSelectedListNonce);
+  useEffect(() => {
+    if (clearSelectedListNonce !== lastClearRef.current) {
+      lastClearRef.current = clearSelectedListNonce;
+      setSel(null);
+      exitSelectMode();
+    }
+  }, [clearSelectedListNonce, exitSelectMode]);
+
+  const lastAddNonceRef = useRef(0);
+  useEffect(() => {
+    if (openAddNonce !== lastAddNonceRef.current) {
+      lastAddNonceRef.current = openAddNonce;
+      setAddPanelOpen(true);
+      window.setTimeout(() => {
+        if (list) newItemInputRef.current?.focus();
+        else newListInputRef.current?.focus();
+      }, 20);
+    }
+  }, [openAddNonce, list]);
+
+  const lastToggleSelectRef = useRef(toggleSelectNonce);
+  useEffect(() => {
+    if (toggleSelectNonce !== lastToggleSelectRef.current) {
+      lastToggleSelectRef.current = toggleSelectNonce;
+      if (selectMode) exitSelectMode();
+      else enterSelectMode();
+    }
+  }, [toggleSelectNonce, selectMode, exitSelectMode, enterSelectMode]);
+
+  const lastCopyNonceRef = useRef(copySelectedNonce);
+  useEffect(() => {
+    if (copySelectedNonce !== lastCopyNonceRef.current) {
+      lastCopyNonceRef.current = copySelectedNonce;
+      if (list) void copyToClipboard(formatSavedListForCopy(list.title, activeItems));
+    }
+  }, [copySelectedNonce, list, activeItems]);
+
+  const lastRenameNonceRef = useRef(renameSelectedNonce);
+  useEffect(() => {
+    if (renameSelectedNonce !== lastRenameNonceRef.current) {
+      lastRenameNonceRef.current = renameSelectedNonce;
+      if (list && selectedGroup) {
+        setRenameTarget({ workspaceId: selectedGroup.workspace.id, list });
+        setRenameDraft(list.title);
+        setRenameOpen(true);
+      }
+    }
+  }, [renameSelectedNonce, list, selectedGroup]);
+
+  const lastMoveNonceRef = useRef(moveSelectedNonce);
+  useEffect(() => {
+    if (moveSelectedNonce !== lastMoveNonceRef.current) {
+      lastMoveNonceRef.current = moveSelectedNonce;
+      if (list && selectedGroup) {
+        setMoveListTarget({ workspaceId: selectedGroup.workspace.id, list });
+      }
+    }
+  }, [moveSelectedNonce, list, selectedGroup]);
+
+  const lastDeleteNonceRef = useRef(deleteSelectedNonce);
+  useEffect(() => {
+    if (deleteSelectedNonce !== lastDeleteNonceRef.current) {
+      lastDeleteNonceRef.current = deleteSelectedNonce;
+      if (list && selectedGroup) {
+        void handleDeleteList(selectedGroup.workspace.id, list);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [deleteSelectedNonce]);
+
+  useEffect(() => {
+    if (!embedded || !onEmbeddedMetaChange) return;
+    onEmbeddedMetaChange({
+      pageTitle: list ? list.title : "Lists",
+      pageSubtitle: list && godMode && selectedGroup ? selectedGroup.label : undefined,
+      selectedListId: list?.id ?? null,
+      canMove: canMoveWs,
+      selectMode,
+      visibleCount: visibleSelectKeys.length,
+    });
+  }, [
+    embedded,
+    onEmbeddedMetaChange,
+    list,
+    godMode,
+    selectedGroup,
+    canMoveWs,
+    selectMode,
+    visibleSelectKeys.length,
+  ]);
+
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
   if (loading && !data) return <div className="empty-state">Loading lists…</div>;
-
-  const canMoveWs = canMoveAcrossWorkspaces();
 
   function listMenuItems(workspaceId: string, targetList: SavedList): SkeletonMenuItem[] {
     const itemsInList =
@@ -627,122 +756,129 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
       )
     : [];
 
-  return (
-    <>
-      <SectionShell
-        sectionName="Lists"
-        onWorkspaceChanged={() => {
-          exitSelectMode();
-          setSel(null);
-          void reload();
-        }}
-        searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
-        searchPlaceholder={list ? `Filter “${list.title}”…` : "Filter lists…"}
-        pageTitle={list ? list.title : "Lists"}
-        pageSubtitle={list && godMode && selectedGroup ? selectedGroup.label : undefined}
-        onPageBack={list ? () => setSel(null) : undefined}
-        pageBackLabel="Back to lists"
-        pageActions={pageActions}
-        pencilAriaLabel={list ? `${list.title} actions` : "Lists actions"}
-        hasAddFab={!selectMode}
-        hasBottomBar={selectMode}
-      >
-        {list && selectedGroup ? (
-          filteredItems.length === 0 ? (
-            <p className="empty-state">
-              {q ? "No matching items." : "No items yet. Tap + to add one."}
-            </p>
-          ) : (
-            <div className="sk-cards-stack">
-              {filteredItems.map((item) => {
-                const itemKey = `item::${selectedGroup.workspace.id}::${item.id}`;
-                return (
-                  <SkeletonCard
-                    key={item.id}
-                    selectable={selectMode}
-                    selected={isSelected(itemKey)}
-                    selectAriaLabel={`Select ${item.title ?? item.text}`}
-                    onToggleSelect={() => toggleKey(itemKey)}
-                    title={item.title || item.text}
-                    subtitle={item.title ? item.text : undefined}
-                    menuTriggerMode="card"
-                    menuAriaLabel={`Actions for ${item.title ?? item.text}`}
-                    menuItems={itemMenuItems(selectedGroup.workspace.id, item)}
-                  />
-                );
-              })}
+  const contentBody =
+    list && selectedGroup ? (
+      filteredItems.length === 0 ? (
+        <p className="empty-state">
+          {q ? "No matching items." : "No items yet. Tap + to add one."}
+        </p>
+      ) : (
+        <div className="sk-cards-stack">
+          {filteredItems.map((item) => {
+            const itemKey = `item::${selectedGroup.workspace.id}::${item.id}`;
+            return (
+              <SkeletonCard
+                key={item.id}
+                selectable={selectMode}
+                selected={isSelected(itemKey)}
+                selectAriaLabel={`Select ${item.title ?? item.text}`}
+                onToggleSelect={() => toggleKey(itemKey)}
+                title={item.title || item.text}
+                subtitle={item.title ? item.text : undefined}
+                menuTriggerMode="card"
+                menuAriaLabel={`Actions for ${item.title ?? item.text}`}
+                menuItems={itemMenuItems(selectedGroup.workspace.id, item)}
+              />
+            );
+          })}
+        </div>
+      )
+    ) : filteredGroups.every((g) => g.lists.length === 0) ? (
+      <p className="empty-state">
+        {q ? "No matching lists." : "No lists yet. Tap + to create one."}
+      </p>
+    ) : godMode ? (
+      <div className="sk-cards-stack">
+        {filteredGroups.map((g) => (
+          <div key={g.workspace.id} className="sk-cards-stack">
+            <div className="sk-group-header">
+              <span>{g.label}</span>
+              {!g.isMain && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => void switchWorkspace(g.workspace.id)}
+                >
+                  Open workspace
+                </button>
+              )}
             </div>
-          )
-        ) : filteredGroups.every((g) => g.lists.length === 0) ? (
-          <p className="empty-state">
-            {q ? "No matching lists." : "No lists yet. Tap + to create one."}
-          </p>
-        ) : godMode ? (
-          <div className="sk-cards-stack">
-            {filteredGroups.map((g) => (
-              <div key={g.workspace.id} className="sk-cards-stack">
-                <div className="sk-group-header">
-                  <span>{g.label}</span>
-                  {!g.isMain && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      onClick={() => void switchWorkspace(g.workspace.id)}
-                    >
-                      Open workspace
-                    </button>
-                  )}
-                </div>
-                {g.lists.map((l) => {
-                  const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
-                  const listKey = `list::${g.workspace.id}::${l.id}`;
-                  return (
-                    <SkeletonCard
-                      key={`${g.workspace.id}:${l.id}`}
-                      selectable={selectMode}
-                      selected={isSelected(listKey)}
-                      selectAriaLabel={`Select list ${l.title}`}
-                      onToggleSelect={() => toggleKey(listKey)}
-                      title={l.title}
-                      subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
-                      onPress={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
-                      menuTriggerMode="dots"
-                      menuAriaLabel={`Actions for ${l.title}`}
-                      menuItems={listMenuItems(g.workspace.id, l)}
-                    />
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="sk-cards-stack">
-            {(filteredGroups[0]?.lists ?? mainGroup?.lists ?? []).map((l) => {
-              const wsId = filteredGroups[0]?.workspace.id ?? mainGroup?.workspace.id ?? getActiveWorkspaceId();
-              const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
-              const listKey = `list::${wsId}::${l.id}`;
+            {g.lists.map((l) => {
+              const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
+              const listKey = `list::${g.workspace.id}::${l.id}`;
               return (
                 <SkeletonCard
-                  key={l.id}
+                  key={`${g.workspace.id}:${l.id}`}
                   selectable={selectMode}
                   selected={isSelected(listKey)}
                   selectAriaLabel={`Select list ${l.title}`}
                   onToggleSelect={() => toggleKey(listKey)}
                   title={l.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
-                  onPress={() => setSel({ workspaceId: wsId, listId: l.id })}
+                  onPress={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
                   menuTriggerMode="dots"
                   menuAriaLabel={`Actions for ${l.title}`}
-                  menuItems={listMenuItems(wsId, l)}
+                  menuItems={listMenuItems(g.workspace.id, l)}
                 />
               );
             })}
           </div>
-        )}
-      </SectionShell>
+        ))}
+      </div>
+    ) : (
+      <div className="sk-cards-stack">
+        {(filteredGroups[0]?.lists ?? mainGroup?.lists ?? []).map((l) => {
+          const wsId = filteredGroups[0]?.workspace.id ?? mainGroup?.workspace.id ?? getActiveWorkspaceId();
+          const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
+          const listKey = `list::${wsId}::${l.id}`;
+          return (
+            <SkeletonCard
+              key={l.id}
+              selectable={selectMode}
+              selected={isSelected(listKey)}
+              selectAriaLabel={`Select list ${l.title}`}
+              onToggleSelect={() => toggleKey(listKey)}
+              title={l.title}
+              subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
+              onPress={() => setSel({ workspaceId: wsId, listId: l.id })}
+              menuTriggerMode="dots"
+              menuAriaLabel={`Actions for ${l.title}`}
+              menuItems={listMenuItems(wsId, l)}
+            />
+          );
+        })}
+      </div>
+    );
 
-      {!selectMode && (
+  return (
+    <>
+      {embedded ? (
+        contentBody
+      ) : (
+        <SectionShell
+          sectionName="Lists"
+          onWorkspaceChanged={() => {
+            exitSelectMode();
+            setSel(null);
+            void reload();
+          }}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          searchPlaceholder={list ? `Filter “${list.title}”…` : "Filter lists…"}
+          pageTitle={list ? list.title : "Lists"}
+          pageSubtitle={list && godMode && selectedGroup ? selectedGroup.label : undefined}
+          onPageBack={list ? () => setSel(null) : undefined}
+          pageBackLabel="Back to lists"
+          pageActions={pageActions}
+          pencilAriaLabel={list ? `${list.title} actions` : "Lists actions"}
+          hasAddFab={!selectMode}
+          hasBottomBar={selectMode}
+        >
+          {contentBody}
+        </SectionShell>
+      )}
+
+      {!embedded && !selectMode && (
         <AddFab
           ariaLabel={list ? "Add a list item" : "New list"}
           hasBottomBar={false}
@@ -813,7 +949,7 @@ export default function ListsHome({ initialListId }: { initialListId?: string | 
             selectedCount={activeSelectedCount}
             totalVisibleCount={visibleSelectKeys.length}
             allSelected={allVisibleSelected}
-            hasBottomBar={false}
+            hasBottomBar={embedded}
             busy={bulkBusy}
             onToggleSelectAll={() => {
               if (allVisibleSelected) clearSelection();

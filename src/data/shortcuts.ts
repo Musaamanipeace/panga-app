@@ -5,8 +5,6 @@
 
 import { getSetting, setSetting } from "./settings";
 import { newId, now } from "./utils";
-import { listTaskLists } from "./taskLists";
-import { listTaskListFolders } from "./taskListFolders";
 import { listSavedLists } from "./lists";
 import { listNoteFolders } from "./noteFolders";
 import { listAllNotes } from "./notes";
@@ -260,8 +258,6 @@ export async function removeShortcut(id: string): Promise<void> {
 
 export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOption[]> {
   const [
-    taskLists,
-    taskListFolders,
     savedLists,
     noteFolders,
     notes,
@@ -270,8 +266,6 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     reminderFolders,
     reminders,
   ] = await Promise.all([
-    listTaskLists(),
-    listTaskListFolders(),
     listSavedLists(),
     listNoteFolders(),
     listAllNotes(),
@@ -283,36 +277,14 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
 
   const options: ShortcutTargetOption[] = [];
 
-  for (const tl of taskLists) {
-    options.push({
-      kind: "taskList",
-      targetId: tl.id,
-      name: tl.title.trim() || "Task list",
-      categoryLabel: "Task list",
-      subtitle: "TaskFlow",
-      route: `/home?tab=TaskFlow&list=${encodeURIComponent(tl.id)}`,
-    });
-  }
-
   for (const l of savedLists) {
     options.push({
       kind: "list",
       targetId: l.id,
       name: l.title.trim() || "Untitled list",
       categoryLabel: "List",
-      subtitle: "Lists",
-      route: `/home?tab=Lists&list=${encodeURIComponent(l.id)}`,
-    });
-  }
-
-  for (const f of taskListFolders) {
-    options.push({
-      kind: "taskListFolder",
-      targetId: f.id,
-      name: f.title.trim() || "Task list folder",
-      categoryLabel: "Task folder",
-      subtitle: "TaskFlow folder",
-      route: `/home?tab=TaskFlow&folder=${encodeURIComponent(f.id)}`,
+      subtitle: "Notes · Lists",
+      route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(l.id)}`,
     });
   }
 
@@ -389,7 +361,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
   const tabs: Array<{ id: string; label: string; route: string }> = [
     { id: "tab:TaskFlow", label: "TaskFlow", route: "/home" },
     { id: "tab:Notes", label: "Notes", route: "/home?tab=Notes" },
-    { id: "tab:Lists", label: "Lists", route: "/home?tab=Lists" },
+    { id: "tab:Lists", label: "Lists", route: "/home?tab=Notes&view=lists" },
     { id: "tab:Links", label: "Links", route: "/home?tab=Links" },
     { id: "tab:Reminders", label: "Reminders", route: "/home?tab=TaskFlow&view=reminders" },
     { id: "tab:Clipboard", label: "Clipboard", route: "/home?tab=Clipboard" },
@@ -421,7 +393,6 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
 
 export const SHORTCUT_KIND_FILTERS: Array<{ id: string; label: string }> = [
   { id: "all", label: "All" },
-  { id: "taskLists", label: "Task lists" },
   { id: "lists", label: "Lists" },
   { id: "notes", label: "Notes" },
   { id: "links", label: "Links" },
@@ -432,8 +403,6 @@ export const SHORTCUT_KIND_FILTERS: Array<{ id: string; label: string }> = [
 
 export function matchesShortcutFilter(kind: ShortcutTargetKind, filter: string): boolean {
   switch (filter) {
-    case "taskLists":
-      return kind === "taskList" || kind === "taskListFolder";
     case "lists":
       return kind === "list";
     case "notes":
@@ -442,7 +411,6 @@ export function matchesShortcutFilter(kind: ShortcutTargetKind, filter: string):
       return kind === "link" || kind === "linkFolder";
     case "folders":
       return (
-        kind === "taskListFolder" ||
         kind === "noteFolder" ||
         kind === "linkFolder" ||
         kind === "reminderFolder"

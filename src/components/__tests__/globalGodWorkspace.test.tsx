@@ -168,7 +168,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
       expect(latestLocation).toContain("/home");
       expect(latestLocation).toContain("view=all");
-      expect(host.querySelector(".sk-page-title")?.textContent).toBe("All tasks");
+      expect(host.querySelector(".sk-page-title")?.textContent).toBe("Tasks");
       expect(host.textContent).toContain("Main audit task");
       expect(host.textContent).toContain("Ship Alpha milestone");
       expect(host.textContent).toContain("Review Beta mocks");
@@ -461,7 +461,8 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
 
     await vi.waitFor(() => {
       expect(getActiveWorkspaceId()).toBe(alphaWs.id);
-      expect(latestLocation).toContain("tab=Lists");
+      expect(latestLocation).toContain("tab=Notes");
+      expect(latestLocation).toContain("view=lists");
       expect(latestLocation).toContain(`list=${alphaList.id}`);
     });
 

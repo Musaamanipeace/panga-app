@@ -102,10 +102,10 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     await renameSavedList(list.id, "Trip Essentials");
 
     const hits = await globalSearch("Essentials");
-    expect(hits.some((h) => h.type === "list" && h.title === "Trip Essentials" && h.route === `/home?tab=Lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
+    expect(hits.some((h) => h.type === "list" && h.title === "Trip Essentials" && h.route === `/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
 
     const itemHits = await globalSearch("Passport");
-    expect(itemHits.some((h) => h.title === "Passport" && h.subtitle === "List · Trip Essentials" && h.route === `/home?tab=Lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
+    expect(itemHits.some((h) => h.title === "Passport" && h.subtitle === "List · Trip Essentials" && h.route === `/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
 
     const targetWs = await createWorkspace("Travel");
     await switchWorkspace(DEFAULT_WORKSPACE_ID);

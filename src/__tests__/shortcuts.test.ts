@@ -28,7 +28,6 @@ describe("shortcuts registry", () => {
     expect(HOME_TABS.map((t) => t.id)).toEqual([
       "TaskFlow",
       "Notes",
-      "Lists",
       "Links",
       "Clipboard",
       "Media",
@@ -48,11 +47,12 @@ describe("shortcuts registry", () => {
     expect(homeTabRoute("TaskFlow")).toBe("/home");
     expect(homeTabRoute("Task lists")).toBe("/home");
     expect(homeTabRoute("Reminders")).toBe("/home?tab=TaskFlow&view=reminders");
-    expect(homeTabRoute("Lists")).toBe("/home?tab=Lists");
+    expect(homeTabRoute("Lists")).toBe("/home?tab=Notes&view=lists");
     expect(homeTabRoute("Links")).toBe("/home?tab=Links");
     expect(homeTabRoute("Notes")).toBe("/home?tab=Notes");
     expect(normalizeHomeTabId("Task lists")).toBe("TaskFlow");
     expect(normalizeHomeTabId("Reminders")).toBe("TaskFlow");
+    expect(normalizeHomeTabId("Lists")).toBe("Notes");
   });
 
   it("matches Ctrl/Cmd+K and Alt+S for search", () => {
@@ -72,7 +72,7 @@ describe("shortcuts registry", () => {
   it("includes Voice dictation and all tabs in SHORTCUT_ENTRIES", () => {
     const keys = SHORTCUT_ENTRIES.map((s) => s.keys);
     expect(keys).toContain("Alt+T");
-    expect(keys).toContain("Alt+U");
+    expect(keys).not.toContain("Alt+U");
     expect(keys).not.toContain("Alt+P");
     expect(keys).toContain("Alt+S");
     expect(keys).toContain("Ctrl/Cmd+K");

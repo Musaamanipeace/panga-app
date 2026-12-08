@@ -432,7 +432,7 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
       navSpy
     );
     expect(navSpy).toHaveBeenNthCalledWith(1, "/home?tab=TaskFlow&view=overdue&reminder=rem-1");
-    expect(navSpy).toHaveBeenNthCalledWith(2, "/home?tab=TaskFlow&list=list-9&task=task-9");
+    expect(navSpy).toHaveBeenNthCalledWith(2, "/home?tab=TaskFlow&task=task-9");
     expect(summaries).toEqual(["Opened Reminders", "Opened TaskFlow"]);
 
     await executeAgentAction({
@@ -483,7 +483,7 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
       { type: "open_item", description: "Open task", data: { kind: "task", id: task.id } },
       { navigate: openNav }
     );
-    expect(openNav).toHaveBeenLastCalledWith(`/home?tab=TaskFlow&list=${list.id}&task=${task.id}`);
+    expect(openNav).toHaveBeenLastCalledWith(`/home?tab=TaskFlow&task=${task.id}`);
 
     await executeAgentAction(
       { type: "open_item", description: "Open reminder", data: { kind: "reminder", id: reminder.id } },
@@ -569,7 +569,7 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
         { navigate: openNav }
       );
       expect(getActiveWorkspaceId()).toBe(clientWs.id);
-      expect(openNav).toHaveBeenLastCalledWith(`/home?tab=TaskFlow&list=${clientList.id}`);
+      expect(openNav).toHaveBeenLastCalledWith("/home?tab=TaskFlow");
     } finally {
       await switchWorkspace(DEFAULT_WORKSPACE_ID);
       await deleteWorkspace(clientWs.id);

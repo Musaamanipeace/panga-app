@@ -204,7 +204,11 @@ function GoToContent({
       ...HOME_TABS.map((tab) => {
         const route = homeTabRoute(tab.id);
         const extraKeywords =
-          tab.id === "TaskFlow" ? "tasks calendar reminders priority task lists" : "";
+          tab.id === "TaskFlow"
+            ? "tasks calendar reminders priority"
+            : tab.id === "Notes"
+              ? "notes folders lists"
+              : "";
         return {
           key: `tab-${tab.id}`,
           kind: "Tab" as const,

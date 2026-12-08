@@ -81,14 +81,14 @@ afterEach(async () => {
 });
 
 describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Priority views", () => {
-  it("supports Due date, Priority, Archive + Undo toast, Archived view + Restore, and CardActionMenu right-click/Escape", async () => {
-    const list = await createTaskList({ title: "Sprint" });
-    await mountTasks(list.id);
+  it("supports Due date, Priority, Archive + Undo toast, Archived view + Restore, and CardActionMenu right-click/Escape directly in Tasks", async () => {
+    await mountTasks();
 
-    // Add task with Today due date & High priority via + AddFab BottomPanel
+    // Add task with Today due date & High priority via + AddFab BottomPanel (directly creates task, no list selector)
     await click(host.querySelector('button[aria-label="Add a task"]'));
     const panel = document.body.querySelector('[role="dialog"][aria-label="Add a task"]')!;
     expect(panel).not.toBeNull();
+    expect(panel.querySelector('select[aria-label="Task list"]')).toBeNull();
     await type(panel.querySelector('input[aria-label="Add a task"]') as HTMLInputElement, "Deploy hotfix");
     const todayIso = new Date().toISOString().slice(0, 10);
     await type(panel.querySelector('input[aria-label="Due date"]') as HTMLInputElement, todayIso);
@@ -125,13 +125,12 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     await click([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Undo"));
     expect(host.querySelectorAll(".sk-card")).toHaveLength(1);
 
-    // Archive permanently and inspect Archived view via Back -> Tasks actions -> Archived -> Restore
+    // Archive permanently and inspect Archived view via TaskFlow actions -> Archived -> Restore
     const cardAgain = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Deploy hotfix"))!;
     await click(cardAgain.querySelector("button.sk-card-body"));
     await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Archive"));
     expect(host.querySelectorAll(".sk-card")).toHaveLength(0);
 
-    await click(host.querySelector("button.sk-back-btn"));
     await click(host.querySelector('button[aria-label="TaskFlow actions"]'));
     await click(
       [...document.body.querySelectorAll('[role="menu"] button')].find((b) =>
@@ -142,15 +141,44 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(host.querySelector(".sk-page-title")?.textContent).toBe("Archived");
     expect(host.textContent).toContain("Deploy hotfix");
 
-    // Restore from Archived view
+    // Restore from Archived view and go Back to Tasks
     const archivedCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
       b.textContent?.includes("Deploy hotfix")
     );
     await click(archivedCardBtn);
     await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Restore"));
     await click(host.querySelector("button.sk-back-btn"));
-    await click([...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) => b.textContent?.includes("Sprint")));
     expect(host.textContent).toContain("Deploy hotfix");
+  });
+
+  it("shows tick and strikethrough instantaneously before moving a completed task to the bottom after delay", async () => {
+    await createTask({ listId: null, title: "First task" });
+    await createTask({ listId: null, title: "Second task" });
+    await createTask({ listId: null, title: "Third task" });
+
+    await mountTasks();
+
+    const getOrder = () =>
+      [...host.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
+    expect(getOrder()).toEqual(["First task", "Second task", "Third task"]);
+
+    const firstBox = host.querySelector<HTMLInputElement>('input[aria-label="Tick off First task"]')!;
+    await act(async () => {
+      firstBox.click();
+    });
+
+    // Immediately after click (before the 550ms settle delay):
+    // 1) Checkbox is already ticked, card is muted, and strikethrough is visible
+    // 2) Task stays in its visual slot before dropping to the bottom
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Tick off First task"]')?.checked).toBe(true);
+    expect(host.querySelector(".sk-card-title-done")?.textContent).toBe("First task");
+    expect(getOrder()).toEqual(["First task", "Second task", "Third task"]);
+
+    // After settle delay (~650ms): completed task smoothly moves to the bottom
+    await settle(650);
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Tick off First task"]')?.checked).toBe(true);
+    expect(host.querySelector(".sk-card-title-done")?.textContent).toBe("First task");
+    expect(getOrder()).toEqual(["Second task", "Third task", "First task"]);
   });
 
   it("renders Calendar week strip, Month toggle, dots, and Overdue pinned on Today", async () => {

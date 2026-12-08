@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { addThought, countThoughts, deleteThought, listThoughts, updateThought, type ThoughtEntry } from "../../data/thoughts";
 import { createTask } from "../../data/tasks";
 import { createNote } from "../../data/notes";
-import { listTaskLists, type TaskList } from "../../data/taskLists";
 import { listNoteFolders, type NoteFolder } from "../../data/noteFolders";
 import { CopyButton, confirmDelete, showToast } from "../ui";
 import ReadAloudButton from "../ReadAloudButton";
@@ -20,25 +19,21 @@ export default function ThoughtStream() {
   const [totalCount, setTotalCount] = useState(0);
   const [draft, setDraft] = useState("");
   const [showAll, setShowAll] = useState(false);
-  const [lists, setLists] = useState<TaskList[]>([]);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [promoting, setPromoting] = useState<{ id: string; text: string } | null>(null);
   const [promoteAs, setPromoteAs] = useState<"task" | "note" | null>(null);
-  const [promoteListId, setPromoteListId] = useState<string | null>(null);
   const [promoteFolderId, setPromoteFolderId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
 
   const reload = useCallback(async () => {
-    const [thoughtsList, total, allLists, allFolders] = await Promise.all([
+    const [thoughtsList, total, allFolders] = await Promise.all([
       listThoughts(showAll ? 200 : THOUGHT_HISTORY_THRESHOLD),
       countThoughts(),
-      listTaskLists(),
       listNoteFolders(),
     ]);
     setThoughts(thoughtsList);
     setTotalCount(total);
-    setLists(allLists);
     setFolders(allFolders);
   }, [showAll]);
 
@@ -81,11 +76,9 @@ export default function ThoughtStream() {
 
   async function toTask(th: ThoughtEntry) {
     const firstLine = th.text.split(/\r?\n/)[0].slice(0, 160);
-    const listId = promoteListId ?? (lists.length ? lists[0].id : null);
-    const task = await createTask({ listId, title: firstLine, notes: th.text.length > firstLine.length ? th.text : "" });
+    const task = await createTask({ listId: null, title: firstLine, notes: th.text.length > firstLine.length ? th.text : "" });
     await updateThought(th.id, { taskId: task.id });
     setPromoting(null);
-    setPromoteListId(null);
     window.dispatchEvent(new CustomEvent("panga-data-updated"));
     showToast("Added to tasks", "success");
   }
@@ -186,21 +179,7 @@ export default function ThoughtStream() {
                           <option value="note">Note</option>
                         </select>
                         {promoteAs === "task" ? (
-                          <>
-                            <select
-                              value={promoteListId ?? ""}
-                              onChange={(e) => setPromoteListId(e.target.value || null)}
-                              style={{ fontSize: "12px", padding: "2px 6px", borderRadius: "var(--radius-sm)", maxWidth: "100%", minWidth: 0 }}
-                            >
-                              <option value="">Inbox</option>
-                              {lists.map((l) => (
-                                <option key={l.id} value={l.id}>
-                                  {l.title}
-                                </option>
-                              ))}
-                            </select>
-                            <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toTask(th)}>Create</button>
-                          </>
+                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toTask(th)}>Create</button>
                         ) : (
                           <>
                             <select
@@ -218,7 +197,7 @@ export default function ThoughtStream() {
                             <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toNote(th)}>Create</button>
                           </>
                         )}
-                        <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting(null); setPromoteAs(null); setPromoteListId(null); setPromoteFolderId(null); }}>Cancel</button>
+                        <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting(null); setPromoteAs(null); setPromoteFolderId(null); }}>Cancel</button>
                       </div>
                     ) : (
                       <>

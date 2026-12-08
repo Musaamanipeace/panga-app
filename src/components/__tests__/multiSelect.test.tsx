@@ -15,7 +15,7 @@ import { createNote, listAllNotes } from "../../data/notes";
 import { createNoteFolder } from "../../data/noteFolders";
 import { createOffendedEntry, listOffendedEntries, saveVocabWord, listVocabEntries } from "../../data/pangaApps";
 import { createReminder, listReminders, stopReminderScheduler } from "../../data/reminders";
-import { createTaskList, listTaskLists } from "../../data/taskLists";
+import { createTaskList } from "../../data/taskLists";
 import { addSubtask, createTask, listAllTasks, toggleTaskCompleted } from "../../data/tasks";
 import { moveItemsToWorkspace } from "../../data/workspaceMove";
 import { createWorkspace, switchWorkspace } from "../../data/workspaces";
@@ -192,22 +192,20 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     expect((await listAllNotes()).some((n) => n.id === noteMain.id)).toBe(true);
   });
 
-  it("TaskListsHome: mass archives & restores lists, and inside TaskTree bulk sets priority, moves between lists, and deletes with subtask dedup", async () => {
-    const listA = await createTaskList({ title: "Alpha" });
-    const listB = await createTaskList({ title: "Beta" });
-    const parent = await createTask({ listId: listA.id, title: "Parent job" });
+  it("TaskListsHome: bulk sets priority, archives & restores tasks, and deletes with subtask dedup directly in Tasks view", async () => {
+    const parent = await createTask({ listId: null, title: "Parent job" });
     await addSubtask(parent.id, "Child step");
-    const taskSolo = await createTask({ listId: listA.id, title: "Solo task" });
+    const taskSolo = await createTask({ listId: null, title: "Solo task" });
 
-    await mount(<TaskListsHome initialListId={listA.id} />);
+    await mount(<TaskListsHome />);
 
-    // Enter select mode inside Alpha via Pencil menu
-    await openPencilAction("Actions for Alpha", "Select");
+    // Enter select mode in unified Tasks view via Pencil menu
+    await openPencilAction("TaskFlow actions", "Select");
     expect(host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')).not.toBeNull();
     // AddFab should stay hidden during select mode
     expect(host!.querySelector('button[aria-label="Add a task"]')).toBeNull();
 
-    // Select both solo task and parent+subtask via Select all -> parent+subtask deduplicates delete cleanly
+    // Select both solo task and parent+subtask via Select all
     const bar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(bar, "Select all"));
     expect(bar.textContent).toContain("3 selected");
@@ -220,41 +218,34 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const updatedTasks = await listAllTasks();
     expect(updatedTasks.every((t) => t.priority === "high")).toBe(true);
 
-    // Move only Solo task to Beta
-    await openPencilAction("Actions for Alpha", "Select");
+    // Archive and restore Solo task cleanly
+    await openPencilAction("TaskFlow actions", "Select");
     const soloBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     const soloCheckbox = host!.querySelector('input[aria-label="Select Solo task"]') as HTMLInputElement;
     await click(soloCheckbox);
-    await click(findButtonByText(soloBar, "Move"));
-    const movePanel = document.body.querySelector('[role="dialog"][aria-label="Move 1 selected"]')!;
-    await click(findButtonByText(movePanel, "Beta", false));
-    const afterMove = await listAllTasks();
-    expect(afterMove.find((t) => t.id === taskSolo.id)?.listId).toBe(listB.id);
-
-    // Delete remaining parent + child cleanly
-    await openPencilAction("Actions for Alpha", "Select");
-    const bar2 = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
-    await click(findButtonByText(bar2, "Select all"));
-    await click(findButtonByText(bar2, "Delete"));
-    await confirmDialog("Yes, Delete");
-    const afterDelete = await listAllTasks();
-    expect(afterDelete.some((t) => t.id === parent.id)).toBe(false);
-    expect(afterDelete.map((t) => t.title)).toEqual(["Solo task"]);
-
-    // Navigate back to Lists overview -> select all lists -> Archive -> view Archived -> Restore all
-    await click(host!.querySelector("button.sk-back-btn"));
-    await openPencilAction("TaskFlow actions", "Select");
-    const listBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
-    await click(findButtonByText(listBar, "Select all"));
-    await click(findButtonByText(listBar, "Archive"));
-    expect((await listTaskLists()).length).toBe(0);
+    await click(findButtonByText(soloBar, "More"));
+    await click(findButtonByText(document.body, "Archive"));
+    expect((await listAllTasks()).some((t) => t.id === taskSolo.id)).toBe(false);
 
     await openPencilAction("TaskFlow actions", "Archived", false);
     await openPencilAction("TaskFlow actions", "Select");
     const archBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(archBar, "Select all"));
     await click(findButtonByText(archBar, "Restore"));
-    expect((await listTaskLists()).length).toBe(2);
+    expect((await listAllTasks()).some((t) => t.id === taskSolo.id)).toBe(true);
+
+    // Return to Tasks and delete parent + child with subtask deduplication, leaving Solo task
+    await click(host!.querySelector("button.sk-back-btn"));
+    await click(host!.querySelector('button[aria-label="0 of 1 subtasks"]'));
+    await openPencilAction("TaskFlow actions", "Select");
+    const bar2 = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    await click(host!.querySelector('input[aria-label="Select Parent job"]') as HTMLInputElement);
+    await click(host!.querySelector('input[aria-label="Select Child step"]') as HTMLInputElement);
+    await click(findButtonByText(bar2, "Delete"));
+    await confirmDialog("Yes, Delete");
+    const afterDelete = await listAllTasks();
+    expect(afterDelete.some((t) => t.id === parent.id)).toBe(false);
+    expect(afterDelete.map((t) => t.title)).toEqual(["Solo task"]);
   });
 
   it("HomeRemindersTab: mass completes with combined Undo and warns when mass deleting repeating reminders", async () => {

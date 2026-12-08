@@ -100,45 +100,28 @@ describe("Panga home (smoke)", () => {
     expect(host.textContent).toContain("copied snippet 123");
   });
 
-  it("shows flat task lists (no folders), opens a list's tasks, and provides Copy actions for the list and each task item", async () => {
+  it("opens TaskFlow directly to unified tasks (no lists or folders) and provides Copy actions for each task item", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
       value: { writeText },
     });
 
-    const { createTaskList } = await import("../../data/taskLists");
     const { addSubtask, createTask } = await import("../../data/tasks");
 
-    const list = await createTaskList({ title: "compound" });
-    const sweep = await createTask({ listId: list.id, title: "sweep" });
+    const sweep = await createTask({ listId: null, title: "sweep" });
     await addSubtask(sweep.id, "broom porch");
-    await createTask({ listId: list.id, title: "mop" });
-    await createTask({ listId: list.id, title: "dig" });
+    await createTask({ listId: null, title: "mop" });
+    await createTask({ listId: null, title: "dig" });
 
     await mount("/home?tab=Task%20lists");
     await settle(120);
-    expect(host.textContent).toContain("compound");
-    expect(host.querySelector(".folder-card")).toBeNull();
-    expect(byText("Add folder")).toBeUndefined();
-
-    const listCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
-      b.textContent?.includes("compound")
-    );
-    await click(listCardBtn);
-    await settle(80);
     expect(host.textContent).toContain("sweep");
     expect(host.textContent).toContain("mop");
     expect(host.textContent).toContain("dig");
-
-    // Copy entire list via pencil menu ("Actions for compound")
-    await click(host.querySelector('button[aria-label="Actions for compound"]'));
-    const listMenu = document.body.querySelector('[role="menu"][aria-label="Actions for compound"]')!;
-    expect(listMenu).not.toBeNull();
-    await click([...listMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
-    expect(writeText).toHaveBeenCalledWith(
-      "# compound\n- [ ] sweep\n  - [ ] broom porch\n- [ ] mop\n- [ ] dig"
-    );
+    expect(host.querySelector(".folder-card")).toBeNull();
+    expect(byText("Add folder")).toBeUndefined();
+    expect(byText("New list")).toBeUndefined();
 
     // Copy individual tasks via CardActionMenu
     const mopCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
@@ -158,7 +141,7 @@ describe("Panga home (smoke)", () => {
     expect(writeText).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
   });
 
-  it("renders a dedicated Lists tab with per-item copy controls and no checkboxes", async () => {
+  it("hosts Lists under the Notes tab where you can add a note or a list, and keeps legacy ?tab=Lists compatible", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -168,6 +151,30 @@ describe("Panga home (smoke)", () => {
     const { createSavedList, addSavedListItem } = await import("../../data/lists");
     const list = await createSavedList({ title: "Addresses" });
     await addSavedListItem({ listId: list.id, text: "221B Baker St" });
+
+    // Inside Notes tab, bottom nav offers Notes, Folders, Lists AND top control lets you create a new list right away
+    await mount("/home?tab=Notes");
+    await settle(80);
+    const notesTabs = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].map((b) =>
+      b.textContent?.trim()
+    );
+    expect(notesTabs).toEqual(["Notes", "Folders", "Lists"]);
+    expect(host.querySelector('button[aria-label="Add note"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="New list"]')).not.toBeNull();
+
+    // Creating a list from Notes via "+ New list" opens the new list inside Notes -> Lists
+    await click(host.querySelector('button[aria-label="New list"]'));
+    const listInput = document.body.querySelector<HTMLInputElement>('input[aria-label="New list name"]')!;
+    expect(listInput).not.toBeNull();
+    await type(listInput, "Weekend Packing");
+    await click(listInput.closest("form")!.querySelector('button[type="submit"]'));
+    await settle(80);
+    expect(host.textContent).toContain("Weekend Packing");
+
+    // Unmount and verify legacy /home?tab=Lists routes into Notes' Lists view with copy and no checkboxes
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
 
     await mount("/home?tab=Lists");
     await settle(80);

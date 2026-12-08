@@ -40,7 +40,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
         listId: "l1",
         taskId: "t1",
       })
-    ).toBe("/home?tab=TaskFlow&list=l1&task=t1");
+    ).toBe("/home?tab=TaskFlow&task=t1");
     expect(
       buildHomeReferenceRoute({
         itemType: "note",
@@ -60,7 +60,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
         itemType: "list",
         itemId: "sl1",
       })
-    ).toBe("/home?tab=Lists&list=sl1");
+    ).toBe("/home?tab=Notes&view=lists&list=sl1");
     expect(
       buildHomeReferenceRoute({
         itemType: "media",
@@ -200,7 +200,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     );
     expect(getActiveWorkspaceId()).toBe(ws.id);
     expect(before).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith("/home?tab=TaskFlow&list=l1&task=t1");
+    expect(navigate).toHaveBeenCalledWith("/home?tab=TaskFlow&task=t1");
 
     const openWsSpy = vi.fn();
     window.addEventListener("panga-open-workspaces", openWsSpy);
