@@ -2944,6 +2944,13 @@ body { background: var(--color-page); color: var(--color-text); }
   outline: 2px solid var(--color-orb-focus);
   outline-offset: 2px;
 }
+.pg-orb-layer-btn {
+  background: var(--color-accent-primary);
+  color: #fff;
+}
+.pg-orb-layer-btn:hover {
+  background: color-mix(in srgb, var(--color-accent-primary) 82%, #000);
+}
 .pg-orb-keyboard-btn {
   min-width: 44px;
   padding: 0 11px;

@@ -241,3 +241,95 @@ describe('Orb "This screen" stays active while driving dropdowns', () => {
     document.body.querySelectorAll('input[aria-label="Filter workspaces"]').forEach((n) => n.remove());
   });
 });
+
+describe("Orb layer jump while using This screen", () => {
+  async function labelsInHighlight(): Promise<string[]> {
+    const overlay = document.body.querySelector<HTMLElement>('[aria-label="This screen highlights"]')!;
+    const total = Math.max(1, Number(overlay.dataset.hlTotal || "1"));
+    const labels: string[] = [];
+    for (let i = 0; i < total; i += 1) {
+      labels.push(overlay.querySelector<HTMLElement>(".pg-orb-hl-box")?.dataset.hlLabel ?? "");
+      if (i < total - 1) {
+        await act(async () => {
+          document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+        });
+      }
+    }
+    return labels;
+  }
+
+  it("shows a layer button only when layers overlap, and jumps between the dropdown and the page", async () => {
+    function LayeredPage({ menuOpen }: { menuOpen: boolean }) {
+      return (
+        <div>
+          <button type="button">Page action</button>
+          {menuOpen && (
+            <div className="workspace-menu" role="menu" aria-label="Workspaces">
+              <button type="button" role="menuitem">Menu item</button>
+            </div>
+          )}
+        </div>
+      );
+    }
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const render = async (menuOpen: boolean) => {
+      await act(async () => {
+        root!.render(
+          <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+            <LayeredPage menuOpen={menuOpen} />
+            <Orb />
+            <ToastContainer />
+            <ConfirmDialogHost />
+          </MemoryRouter>
+        );
+      });
+    };
+    await render(true);
+
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    await act(async () => {
+      orb.dispatchEvent(pointerEvent("pointerdown"));
+      orb.dispatchEvent(pointerEvent("pointerup"));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
+    });
+
+    // Top layer = the dropdown only.
+    let labels = (await labelsInHighlight()).join("|");
+    expect(labels).toContain("Menu item");
+    expect(labels).not.toContain("Page action");
+
+    const layerBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-layer"]');
+    expect(layerBtn).not.toBeNull();
+    expect(layerBtn!.getAttribute("aria-label")).toBe("Jump to Page");
+
+    // Jump to the page underneath; the dropdown stays open and the tool stays active.
+    await act(async () => {
+      layerBtn!.click();
+    });
+    await settle();
+    labels = (await labelsInHighlight()).join("|");
+    expect(labels).toContain("Page action");
+    expect(labels).not.toContain("Menu item");
+    expect(document.body.querySelector(".workspace-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-layer"]')!.getAttribute("aria-label")).toBe(
+      "Jump to Workspace selector"
+    );
+
+    // Jump back to the top layer.
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-layer"]')!.click();
+    });
+    await settle();
+    labels = (await labelsInHighlight()).join("|");
+    expect(labels).toContain("Menu item");
+
+    // With the dropdown closed there is nothing to jump between.
+    await render(false);
+    await settle(60);
+    expect(document.body.querySelector('[data-testid="panga-orb-layer"]')).toBeNull();
+  });
+});

@@ -51,6 +51,7 @@ import {
   isTargetInViewportSegment,
   readTargetRect,
   scanTopmostLayerTargets,
+  describeLayerRoot,
   type ScreenHighlightTarget,
 } from "./orbScreenMap";
 
@@ -315,6 +316,13 @@ export default function Orb() {
   const highlightTargetsRef = useRef<ScreenHighlightTarget[]>([]);
   const highlightIndexRef = useRef(0);
   const highlightActiveRef = useRef(false);
+  // Layer-jump: which stacked layer "This screen" is driving. null = the topmost layer.
+  const pinnedLayerRef = useRef<HTMLElement | null>(null);
+  const topLayerRef = useRef<HTMLElement | null>(null);
+  const [layerInfo, setLayerInfo] = useState<{ count: number; nextLabel: string }>({
+    count: 1,
+    nextLabel: "Page",
+  });
   const highlightExecutedAtRef = useRef(0);
   highlightTargetsRef.current = highlightTargets;
   highlightActiveRef.current = highlightActive;
@@ -536,8 +544,30 @@ export default function Orb() {
     });
   }, []);
 
+  // Scan the layer being driven. A newly opened layer on top (or a pinned layer that
+  // closed) puts the Orb back on the topmost layer; otherwise a jump to a lower layer
+  // is kept while the person works in it.
+  const scanDrivenLayer = useCallback(() => {
+    let scan = scanTopmostLayerTargets(pinnedLayerRef.current);
+    if (scan.topRoot !== topLayerRef.current) {
+      topLayerRef.current = scan.topRoot;
+      if (pinnedLayerRef.current) {
+        pinnedLayerRef.current = null;
+        scan = scanTopmostLayerTargets(null);
+      }
+    }
+    const nextRoot = scan.layerRoots[(scan.layerIndex + 1) % scan.layerRoots.length];
+    setLayerInfo((prev) => {
+      const nextLabel = nextRoot ? describeLayerRoot(nextRoot) : "Page";
+      return prev.count === scan.layerRoots.length && prev.nextLabel === nextLabel
+        ? prev
+        : { count: scan.layerRoots.length, nextLabel };
+    });
+    return scan;
+  }, []);
+
   const refreshHighlightScan = useCallback((preferredEl?: HTMLElement | null) => {
-    const { targets } = scanTopmostLayerTargets();
+    const { targets } = scanDrivenLayer();
     if (targets.length === 0) {
       setHighlightTargets([]);
       setHighlightIndex(0);
@@ -560,14 +590,16 @@ export default function Orb() {
     setHighlightTargets(targets);
     setHighlightIndex(Math.max(0, nextIdx));
     return true;
-  }, []);
+  }, [scanDrivenLayer]);
 
   const startScreenHighlight = useCallback(() => {
     window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "this_screen" } }));
     setRingOpen(false);
     setRingRotationOffset(0);
     setActiveSheet(null);
-    const { layerRoot, targets } = scanTopmostLayerTargets();
+    pinnedLayerRef.current = null;
+    topLayerRef.current = null;
+    const { layerRoot, targets } = scanDrivenLayer();
     if (targets.length === 0) {
       setHighlightTargets([]);
       setHighlightIndex(0);
@@ -592,8 +624,9 @@ export default function Orb() {
     ) {
       chosen.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
     }
-  }, [viewport.w, viewport.h]);
+  }, [viewport.w, viewport.h, scanDrivenLayer]);
   startScreenHighlightRef.current = startScreenHighlight;
+
 
   useEffect(() => {
     if (!highlightActive) return;
@@ -738,6 +771,25 @@ export default function Orb() {
       idleTimerRef.current = null;
     }
   }, []);
+
+  const jumpHighlightLayer = useCallback(() => {
+    wakeOrb();
+    triggerHaptic(8);
+    const { layerRoots, layerIndex } = scanTopmostLayerTargets(pinnedLayerRef.current);
+    if (layerRoots.length < 2) return;
+    const nextIdx = (layerIndex + 1) % layerRoots.length;
+    pinnedLayerRef.current = nextIdx === 0 ? null : layerRoots[nextIdx];
+    const { targets, layerRoot } = scanDrivenLayer();
+    if (targets.length === 0) {
+      pinnedLayerRef.current = null;
+      showToast("No actionable controls in that layer.", "info");
+      return;
+    }
+    const initialIdx = findInitialViewportHighlightIndex(targets, layerRoot, viewport.w, viewport.h);
+    setHighlightTargets(targets);
+    setHighlightIndex(initialIdx);
+    targets[initialIdx]?.element.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }, [wakeOrb, scanDrivenLayer, viewport.w, viewport.h]);
 
   // Idle tuck timer (3s when idle and not listening/thinking/focused/hovered/dragging/ringOpen/typingOpen).
   useEffect(() => {
@@ -1088,6 +1140,17 @@ export default function Orb() {
         viewportH: ringViewportH,
       }),
     [effectiveSide, curX, curY, diameter, viewport.w, ringViewportH],
+  );
+
+  // Layer-jump button: sits beside the Execute button, on the side away from Back/Forward.
+  const showLayerJump = highlightActive && showThumbControls && layerInfo.count > 1;
+  const layerBtnTop = Math.round(
+    Math.min(
+      Math.max(8, anchors.placement === "below"
+        ? anchors.execute.top - anchors.execute.size - 10
+        : anchors.execute.top + anchors.execute.size + 10),
+      Math.max(8, ringViewportH - anchors.execute.size - 12),
+    ),
   );
 
   const composeGap = 6;
@@ -1634,6 +1697,32 @@ export default function Orb() {
               <polyline points="20 6 9 17 4 12" />
             </svg>
           </button>
+          {showLayerJump && (
+            <button
+              type="button"
+              data-testid="panga-orb-layer"
+              data-orb-ui
+              data-voice-ui
+              className="pg-orb-execute-btn pg-orb-layer-btn clickable"
+              style={{
+                left: anchors.execute.left,
+                top: layerBtnTop,
+                width: anchors.execute.size,
+                height: anchors.execute.size,
+              }}
+              aria-label={`Jump to ${layerInfo.nextLabel}`}
+              title={`Jump to ${layerInfo.nextLabel}`}
+              onMouseDown={preventFocusLoss}
+              onPointerDown={preventFocusLoss}
+              onClick={jumpHighlightLayer}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <polygon points="12 2 2 7 12 12 22 7 12 2" />
+                <polyline points="2 17 12 22 22 17" />
+                <polyline points="2 12 12 17 22 12" />
+              </svg>
+            </button>
+          )}
         </>
       )}
 

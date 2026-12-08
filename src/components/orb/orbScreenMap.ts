@@ -161,14 +161,19 @@ function layerEffectiveZIndex(el: HTMLElement): number {
   return maxZ;
 }
 
-export function findTopmostLayerRoot(): HTMLElement | null {
-  if (typeof document === "undefined" || !document.body) return null;
+/**
+ * Every visible layer on screen, topmost first. The page itself (document.body) is always
+ * the last entry, so the list is never empty. A dropdown open over a screen yields
+ * `[dropdown, body]`; a dialog over that dropdown yields `[dialog, dropdown, body]`.
+ */
+export function listLayerRoots(): HTMLElement[] {
+  if (typeof document === "undefined" || !document.body) return [];
   const checkBox = hasDocumentLayout();
   const rawCandidates = [...document.querySelectorAll<HTMLElement>(LAYER_SELECTOR)].filter((el) => {
     if (el.closest("[data-orb-ui]")) return false;
     return isElementVisible(el, checkBox);
   });
-  if (rawCandidates.length === 0) return document.body;
+  if (rawCandidates.length === 0) return [document.body];
 
   // Prefer the innermost layer element when a backdrop wraps a dialog container.
   const leafCandidates = rawCandidates.filter(
@@ -176,20 +181,29 @@ export function findTopmostLayerRoot(): HTMLElement | null {
   );
   const candidates = leafCandidates.length > 0 ? leafCandidates : rawCandidates;
 
-  let best = candidates[0];
-  let bestZ = layerEffectiveZIndex(best);
-  let bestPrio = layerSemanticPriority(best);
-  for (let i = 1; i < candidates.length; i += 1) {
-    const cand = candidates[i];
-    const z = layerEffectiveZIndex(cand);
-    const prio = layerSemanticPriority(cand);
-    if (z > bestZ || (z === bestZ && prio >= bestPrio)) {
-      best = cand;
-      bestZ = z;
-      bestPrio = prio;
-    }
+  const ranked = candidates
+    .map((el, domIdx) => ({ el, domIdx, z: layerEffectiveZIndex(el), prio: layerSemanticPriority(el) }))
+    .sort((a, b) => b.z - a.z || b.prio - a.prio || b.domIdx - a.domIdx);
+  const roots = ranked.map((r) => r.el);
+  if (!roots.includes(document.body)) roots.push(document.body);
+  return roots;
+}
+
+export function findTopmostLayerRoot(): HTMLElement | null {
+  return listLayerRoots()[0] ?? null;
+}
+
+/** Short spoken name for a layer, used by the Orb's layer-jump button. */
+export function describeLayerRoot(el: HTMLElement): string {
+  if (el === document.body) return "Page";
+  if (el.classList.contains("workspace-menu")) {
+    return el.classList.contains("workspace-add-dialog") ? "Add workspace" : "Workspace selector";
   }
-  return best;
+  if (el.classList.contains("sk-tab-menu")) return "Tab list";
+  if (el.classList.contains("sk-card-menu")) return "Item menu";
+  if (el.classList.contains("header-popover")) return el.getAttribute("aria-label")?.trim() || "Header menu";
+  const aria = el.getAttribute("aria-label")?.trim();
+  return aria || "Overlay";
 }
 
 export function classifyTargetKind(el: HTMLElement): ScreenTargetKind {
@@ -277,13 +291,25 @@ export function readTargetRect(el: HTMLElement): TargetRect {
   };
 }
 
-export function scanTopmostLayerTargets(): {
+export function scanTopmostLayerTargets(pinnedRoot?: HTMLElement | null): {
   layerRoot: HTMLElement | null;
   targets: ScreenHighlightTarget[];
+  /** The topmost layer, even when a lower layer is pinned. */
+  topRoot: HTMLElement | null;
+  layerRoots: HTMLElement[];
+  layerIndex: number;
 } {
-  if (typeof document === "undefined") return { layerRoot: null, targets: [] };
-  const layerRoot = findTopmostLayerRoot();
-  if (!layerRoot) return { layerRoot: null, targets: [] };
+  if (typeof document === "undefined") {
+    return { layerRoot: null, targets: [], topRoot: null, layerRoots: [], layerIndex: 0 };
+  }
+  const layerRoots = listLayerRoots();
+  const pinnedIdx = pinnedRoot ? layerRoots.indexOf(pinnedRoot) : -1;
+  const layerIndex = pinnedIdx >= 0 ? pinnedIdx : 0;
+  const layerRoot = layerRoots[layerIndex] ?? null;
+  const topRoot = layerRoots[0] ?? null;
+  if (!layerRoot) return { layerRoot: null, targets: [], topRoot, layerRoots, layerIndex };
+  // A lower layer must not claim the controls of the layers drawn over it.
+  const coveringRoots = layerRoots.slice(0, layerIndex);
 
   const checkBox = hasDocumentLayout();
   const seenElements = new Set<HTMLElement>();
@@ -294,6 +320,7 @@ export function scanTopmostLayerTargets(): {
     const el = rawNodes[i];
     if (seenElements.has(el)) continue;
     if (el.closest("[data-orb-ui]")) continue;
+    if (coveringRoots.some((r) => r.contains(el))) continue;
     if (el.classList.contains("ref-inline-link") || el.classList.contains("skip-link")) continue;
     if (isElementDisabled(el)) continue;
     if (!isElementVisible(el, checkBox)) continue;
@@ -328,7 +355,7 @@ export function scanTopmostLayerTargets(): {
     };
   });
 
-  return { layerRoot, targets };
+  return { layerRoot, targets, topRoot, layerRoots, layerIndex };
 }
 
 function getViewportSegmentBand(
