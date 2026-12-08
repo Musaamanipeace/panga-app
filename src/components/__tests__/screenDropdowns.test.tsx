@@ -1,0 +1,243 @@
+import "fake-indexeddb/auto";
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import Orb from "../orb/Orb";
+import { resetOverlayStateForTests } from "../orb/orbCompose";
+import { SectionShell } from "../skeleton";
+import { ConfirmDialogHost, ToastContainer } from "../ui";
+import { resetGuestSession } from "../../auth/session";
+
+(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: Root | null = null;
+let host: HTMLElement;
+let latestLocation = "";
+
+function LocationTracker() {
+  const loc = useLocation();
+  latestLocation = `${loc.pathname}${loc.search}`;
+  return null;
+}
+
+async function settle(ms = 40) {
+  await act(async () => {
+    await new Promise((r) => setTimeout(r, ms));
+  });
+}
+
+function pointerEvent(type: string) {
+  const Ev = typeof PointerEvent !== "undefined" ? PointerEvent : MouseEvent;
+  return new Ev(type, {
+    bubbles: true,
+    cancelable: true,
+    clientX: 340,
+    clientY: 500,
+    ...(typeof PointerEvent !== "undefined" ? { pointerId: 1, pointerType: "touch" } : {}),
+  } as any);
+}
+
+beforeEach(async () => {
+  localStorage.clear();
+  latestLocation = "";
+  resetOverlayStateForTests();
+  await resetGuestSession();
+  Object.defineProperty(window, "innerWidth", { value: 390, configurable: true, writable: true });
+  Object.defineProperty(window, "innerHeight", { value: 844, configurable: true, writable: true });
+});
+
+afterEach(async () => {
+  await act(async () => root?.unmount());
+  host?.remove();
+  root = null;
+  resetOverlayStateForTests();
+});
+
+describe("Screen title tab selector", () => {
+  it("drops the tab list down from the screen title, navigates, and closes on selection and Escape", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <LocationTracker />
+          <Routes>
+            <Route
+              path="*"
+              element={
+                <SectionShell sectionName="Notes" showWorkspaceSwitcher={false} pageTitle="Notes">
+                  <p>content</p>
+                </SectionShell>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+
+    const trigger = host.querySelector<HTMLButtonElement>(".sk-section-row button.sk-tab-trigger")!;
+    expect(trigger).not.toBeNull();
+    expect(trigger.textContent).toContain("Notes");
+    // The tabs icon sits to the right of the title text.
+    const kids = [...trigger.children].map((c) => c.tagName.toLowerCase());
+    expect(kids).toEqual(["span", "svg"]);
+    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+
+    await act(async () => {
+      trigger.click();
+    });
+    const menu = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
+    expect(menu).not.toBeNull();
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    const items = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
+    expect(items.map((a) => a.textContent)).toEqual([
+      "Home",
+      "TaskFlow",
+      "Notes",
+      "Links",
+      "Clipboard",
+      "Media",
+      "Daily insights",
+      "Track record",
+    ]);
+    expect(menu.querySelector('a[aria-current="page"]')?.textContent).toBe("Notes");
+
+    await act(async () => {
+      items.find((a) => a.textContent === "Media")!.click();
+    });
+    await settle();
+    expect(latestLocation).toBe("/home?tab=Media");
+    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+
+    await act(async () => {
+      trigger.click();
+    });
+    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+  });
+
+  it("closes the tab list when another overlay announces itself", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Links"]}>
+          <SectionShell sectionName="Links" showWorkspaceSwitcher={false}>
+            <p>content</p>
+          </SectionShell>
+        </MemoryRouter>
+      );
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+    });
+    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
+    });
+    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+  });
+});
+
+describe("Dropdown layering", () => {
+  const css = fs.readFileSync(path.resolve(__dirname, "../../styles/panga-ui.css"), "utf8");
+
+  it("paints the controls row (workspace + tab dropdowns) above the page content and the portaled add button", () => {
+    const zVar = /--z-screen-dropdowns:\s*(\d+)/.exec(css);
+    expect(zVar).not.toBeNull();
+    const row = /\.sk-section-row\s*\{[^}]*\}/.exec(css)![0];
+    expect(row).toContain("z-index: var(--z-screen-dropdowns)");
+    // Above every fixed in-page control (add button 24, bulk bar 25, bottom bar 23)…
+    expect(Number(zVar![1])).toBeGreaterThan(25);
+    // …yet below real overlays (modal backdrops, sheets, confirm dialogs).
+    expect(Number(zVar![1])).toBeLessThan(60);
+    // The add button is portaled to <body>, so the whole screen is lifted while a dropdown is open.
+    expect(css).toMatch(/\.app-main:has\(\.workspace-menu,\s*\.sk-tab-menu\)\s*\{\s*z-index:/);
+  });
+});
+
+describe('Orb "This screen" stays active while driving dropdowns', () => {
+  it("keeps highlight mode after executing a control that opens a dropdown, broadcasts close-overlays and focuses an input", async () => {
+    function DropdownPage() {
+      return (
+        <div>
+          <button
+            type="button"
+            aria-expanded="false"
+            onClick={(e) => {
+              window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
+              e.currentTarget.setAttribute("aria-expanded", "true");
+              const input = document.createElement("input");
+              input.setAttribute("aria-label", "Filter workspaces");
+              document.body.appendChild(input);
+              input.focus();
+            }}
+          >
+            Workspace picker
+          </button>
+        </div>
+      );
+    }
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <DropdownPage />
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    await act(async () => {
+      orb.dispatchEvent(pointerEvent("pointerdown"));
+      orb.dispatchEvent(pointerEvent("pointerup"));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
+    });
+    const overlay = () => document.body.querySelector<HTMLElement>('[aria-label="This screen highlights"]');
+    expect(overlay()).not.toBeNull();
+
+    // Step to the "Workspace picker" control.
+    const total = Math.max(1, Number(overlay()!.dataset.hlTotal || "1"));
+    for (let i = 0; i < total; i += 1) {
+      const label = overlay()!.querySelector<HTMLElement>(".pg-orb-hl-box")?.dataset.hlLabel ?? "";
+      if (/Workspace picker/i.test(label)) break;
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!.click();
+      });
+    }
+
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+    });
+    await settle(60);
+
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Filter workspaces");
+    expect(overlay()).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-execute"]')).not.toBeNull();
+
+    // Only the Orb's own centre × ends the tool.
+    await act(async () => {
+      orb.dispatchEvent(pointerEvent("pointerdown"));
+      orb.dispatchEvent(pointerEvent("pointerup"));
+    });
+    expect(overlay()).toBeNull();
+
+    document.body.querySelectorAll('input[aria-label="Filter workspaces"]').forEach((n) => n.remove());
+  });
+});

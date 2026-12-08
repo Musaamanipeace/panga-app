@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
 import { IconBack, IconClose, IconPencil, IconSearch } from "./SkeletonIcons";
 import WorkspaceSwitcher from "../WorkspaceSwitcher";
+import TabSelector from "./TabSelector";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 interface SectionShellProps {
@@ -109,7 +110,7 @@ export default function SectionShell({
           </div>
         ) : (
           <>
-            <span className="sk-section-name">{sectionName}</span>
+            <TabSelector sectionName={sectionName} />
             {showWorkspaceSwitcher && (
               <div className="sk-section-ws">
                 <WorkspaceSwitcher compact onChanged={onWorkspaceChanged ?? (() => {})} />

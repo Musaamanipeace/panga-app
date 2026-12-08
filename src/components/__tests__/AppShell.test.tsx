@@ -98,10 +98,11 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(header.textContent).not.toContain("Search");
     expect(header.textContent).toContain("Paste");
     expect(header.textContent).toContain("Thoughts");
-    expect(header.textContent).toContain("Tabs");
+    // The tab selector now lives on each screen's title, not in the header.
+    expect(header.textContent).not.toContain("Tabs");
     expect(header.textContent).toContain("Menu");
     const headerButtons = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "");
-    expect(headerButtons).toEqual(["Paste", "Thoughts", "Tabs", "Menu"]);
+    expect(headerButtons).toEqual(["Paste", "Thoughts", "Menu"]);
     const sectionLink = header.querySelector<HTMLAnchorElement>("a.sk-header-section-link");
     expect(sectionLink?.getAttribute("href")).toBe("/home?tab=Home");
     expect(header.textContent).not.toContain("Shortcuts");
@@ -111,44 +112,12 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(header.textContent).not.toContain("Local only");
   });
 
-  it("opens Tabs dropdown to Home + all 7 tab routes without keyboard shortcut labels, navigates on selection, and keeps Thoughts & Orb", async () => {
+  it("keeps Thoughts and the Orb in the header chrome now that Tabs moved to the screen title", async () => {
     await mount("/settings");
-
-    // Thoughts header button & floating Orb are present (replaces standalone .assistant-fab).
     expect(buttonByText("Thoughts")).toBeDefined();
+    expect(buttonByText("Tabs")).toBeUndefined();
     expect(document.body.querySelector('[data-testid="panga-orb"]')).not.toBeNull();
     expect(host.querySelector(".assistant-fab")).toBeNull();
-
-    await click(buttonByText("Tabs"));
-    const tabsMenu = host.querySelector('[role="menu"][aria-label="Tab routes"]');
-    expect(tabsMenu).not.toBeNull();
-    const items = [...tabsMenu!.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
-    expect(items.map((a) => a.querySelector("span")?.textContent)).toEqual([
-      "Home",
-      "TaskFlow",
-      "Notes",
-      "Links",
-      "Clipboard",
-      "Media",
-      "Daily insights",
-      "Track record",
-    ]);
-    expect(tabsMenu!.querySelectorAll(".header-tab-kbd")).toHaveLength(0);
-    expect(tabsMenu!.textContent).not.toContain("Alt+");
-
-    const mediaLink = items.find((a) => a.textContent?.includes("Media"));
-    await click(mediaLink);
-    expect(latestLocation).toBe("/home?tab=Media");
-    expect(host.querySelector('[role="menu"][aria-label="Tab routes"]')).toBeNull();
-
-    await click(buttonByText("Tabs"));
-    const activeLink = host.querySelector('[role="menu"][aria-label="Tab routes"] a[aria-current="page"]');
-    expect(activeLink?.textContent).toContain("Media");
-
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
-    });
-    expect(host.querySelector('[role="menu"][aria-label="Tab routes"]')).toBeNull();
   });
 
   it("opens Shortcuts from the Menu dropdown listing tabs, Search, Voice dictation and ?", async () => {

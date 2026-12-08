@@ -6,7 +6,7 @@ import Orb from "./orb/Orb";
 import ThoughtTrain from "./ThoughtTrain";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
-import { IconMenu, IconPaste, IconTabs, IconThoughts } from "./skeleton/SkeletonIcons";
+import { IconMenu, IconPaste, IconThoughts } from "./skeleton/SkeletonIcons";
 import { captureAccountSettings } from "../data/workspaces";
 import { getTheme, toggleTheme, type ThemeId } from "../theme/theme";
 import { pasteWithFeedback } from "./quickPaste";
@@ -17,7 +17,7 @@ import { downloadSnapshot, importSnapshot, readSnapshotFile } from "../sync/snap
 import { notifyWorkspaceUpdated } from "../ai/agent";
 import { confirmAction, confirmChoice, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
-import { HOME_TABS, SHORTCUT_ENTRIES, homeTabRoute, matchShortcut, normalizeHomeTabId } from "../shortcuts";
+import { SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
 import DriveSyncReviewModal from "./DriveSyncReviewModal";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
@@ -30,13 +30,11 @@ import { shareApp } from "../utils/shareApp";
 export default function AppShell() {
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
-  const [tabsOpen, setTabsOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingExitAfterModal, setPendingExitAfterModal] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [theme, setThemeState] = useState<ThemeId>(() => getTheme());
-  const tabsRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -52,15 +50,6 @@ export default function AppShell() {
       }
     });
   }, [syncNow]);
-  const activeTabParam = new URLSearchParams(location.search).get("tab");
-  const isHomeOverview = location.pathname === "/home" && activeTabParam === "Home";
-  const activeHomeTab =
-    location.pathname === "/home"
-      ? isHomeOverview
-        ? "Home"
-        : normalizeHomeTabId(activeTabParam) ?? "TaskFlow"
-      : null;
-
   useEffect(() => {
     let cancelled = false;
     void migrateStash().catch(() => {});
@@ -96,7 +85,6 @@ export default function AppShell() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        setTabsOpen(false);
         setShortcutsOpen(false);
         setMenuOpen(false);
         return;
@@ -105,18 +93,15 @@ export default function AppShell() {
       if (!match) return;
       e.preventDefault();
       if (match.type === "tab") {
-        setTabsOpen(false);
         setShortcutsOpen(false);
         setMenuOpen(false);
         setSearchOpen(false);
         navigate(match.route ?? homeTabRoute(match.tabId));
       } else if (match.type === "search") {
-        setTabsOpen(false);
         setShortcutsOpen(false);
         setMenuOpen(false);
         setSearchOpen((o) => !o);
       } else if (match.type === "shortcuts") {
-        setTabsOpen(false);
         setMenuOpen(false);
         setSearchOpen(false);
         setShortcutsOpen((o) => !o);
@@ -131,7 +116,6 @@ export default function AppShell() {
     };
     const onCloseOverlays = (e: Event) => {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
-      if (except !== "header_tabs") setTabsOpen(false);
       if (except !== "header_menu") setMenuOpen(false);
       if (except !== "header_shortcuts") setShortcutsOpen(false);
       if (except !== "thought" && except !== "this_screen") setThoughtsOpen(false);
@@ -158,12 +142,9 @@ export default function AppShell() {
 
   // Close popovers when clicking outside them.
   useEffect(() => {
-    if (!tabsOpen && !shortcutsOpen && !menuOpen) return;
+    if (!shortcutsOpen && !menuOpen) return;
     function onPointerDown(e: MouseEvent) {
       const target = e.target as Node | null;
-      if (target && tabsRef.current && !tabsRef.current.contains(target)) {
-        setTabsOpen(false);
-      }
       if (target && menuRef.current && !menuRef.current.contains(target)) {
         setShortcutsOpen(false);
         setMenuOpen(false);
@@ -171,7 +152,7 @@ export default function AppShell() {
     }
     document.addEventListener("mousedown", onPointerDown);
     return () => document.removeEventListener("mousedown", onPointerDown);
-  }, [tabsOpen, shortcutsOpen, menuOpen]);
+  }, [shortcutsOpen, menuOpen]);
 
   const finishExit = useCallback(() => {
     setPendingExitAfterModal(false);
@@ -347,71 +328,6 @@ export default function AppShell() {
               <span className="sk-hdr-label">Thoughts</span>
             </button>
 
-            <div className="header-popover-wrap" ref={tabsRef}>
-              <button
-                type="button"
-                className="sk-hdr-btn clickable"
-                aria-label="Tabs"
-                aria-expanded={tabsOpen}
-                aria-haspopup="menu"
-                onClick={() => {
-                  if (!tabsOpen) {
-                    window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_tabs" } }));
-                  }
-                  setMenuOpen(false);
-                  setShortcutsOpen(false);
-                  setTabsOpen((o) => !o);
-                }}
-              >
-                <IconTabs />
-                <span className="sk-hdr-label">Tabs</span>
-              </button>
-              {tabsOpen && (
-                <div className="header-popover dropdown-anim" role="menu" aria-label="Tab routes">
-                  <div className="panel-head-row">
-                    <strong className="panel-head-title">Tabs</strong>
-                    <button
-                      type="button"
-                      className="modal-close-x clickable"
-                      aria-label="Close tabs"
-                      onClick={() => setTabsOpen(false)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <Link
-                    to="/home?tab=Home"
-                    className={`header-menu-item header-tab-item clickable${activeHomeTab === "Home" ? " header-menu-item-active" : ""}`}
-                    role="menuitem"
-                    aria-current={activeHomeTab === "Home" ? "page" : undefined}
-                    onClick={() => setTabsOpen(false)}
-                  >
-                    <span>Home</span>
-                  </Link>
-                  {HOME_TABS.map((t) => {
-                    const isActive = activeHomeTab === t.id;
-                    return (
-                      <Link
-                        key={t.id}
-                        to={homeTabRoute(t.id)}
-                        className={`header-menu-item header-tab-item clickable${isActive ? " header-menu-item-active" : ""}`}
-                        role="menuitem"
-                        aria-current={isActive ? "page" : undefined}
-                        onClick={() => setTabsOpen(false)}
-                      >
-                        <span>{t.id}</span>
-                      </Link>
-                    );
-                  })}
-                  <div className="panel-foot-row">
-                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => setTabsOpen(false)}>
-                      Close
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-
             <div className="header-popover-wrap" ref={menuRef}>
               <button
                 type="button"
@@ -423,7 +339,6 @@ export default function AppShell() {
                   if (!menuOpen) {
                     window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_menu" } }));
                   }
-                  setTabsOpen(false);
                   setShortcutsOpen(false);
                   setMenuOpen((o) => !o);
                 }}

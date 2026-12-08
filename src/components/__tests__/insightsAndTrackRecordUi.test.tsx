@@ -334,10 +334,19 @@ describe("Daily insights and Track record tabs UI", () => {
     });
     await settle();
 
-    const taskActionCardBtn = [...host.querySelectorAll<HTMLButtonElement>(".sk-card button.sk-card-body")].find(
-      (b) => b.textContent?.includes("Rotate staging certificates")
+    // The tab remounts and reloads the saved briefing asynchronously; wait for the card
+    // instead of assuming a fixed delay is enough on a slow or busy machine.
+    const findTaskActionCardBtn = () =>
+      [...host.querySelectorAll<HTMLButtonElement>(".sk-card button.sk-card-body")].find((b) =>
+        b.textContent?.includes("Rotate staging certificates")
+      );
+    await vi.waitFor(
+      () => {
+        expect(findTaskActionCardBtn()).toBeDefined();
+      },
+      { timeout: 5000 }
     );
-    expect(taskActionCardBtn).toBeDefined();
+    const taskActionCardBtn = findTaskActionCardBtn();
     await act(async () => {
       taskActionCardBtn!.click();
     });

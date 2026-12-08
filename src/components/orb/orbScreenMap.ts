@@ -41,6 +41,7 @@ const LAYER_SELECTOR = [
   "#assistant-panel",
   ".search-overlay",
   ".workspace-menu",
+  ".sk-tab-menu",
   ".header-popover",
   '.notes-folders-panel[data-open="true"]',
   ".sk-bottom-panel",
@@ -131,6 +132,7 @@ function layerSemanticPriority(el: HTMLElement): number {
   if (el.classList.contains("search-overlay")) return 280;
   if (
     el.classList.contains("workspace-menu") ||
+    el.classList.contains("sk-tab-menu") ||
     el.classList.contains("header-popover") ||
     el.classList.contains("notes-folders-panel") ||
     el.classList.contains("sk-card-menu") ||
@@ -585,7 +587,7 @@ export function scanClosableOverlays(): MappedClosable[] {
     });
   }
 
-  for (const pop of document.querySelectorAll<HTMLElement>(".header-popover")) {
+  for (const pop of document.querySelectorAll<HTMLElement>(".header-popover, .sk-tab-menu")) {
     if (!isElementVisible(pop)) continue;
     const lbl = pop.getAttribute("aria-label") || "Header menu";
     pushUnique({
@@ -617,6 +619,7 @@ export function scanClosableOverlays(): MappedClosable[] {
       dlg.classList.contains("assistant-sheet") ||
       dlg.classList.contains("search-overlay") ||
       dlg.classList.contains("workspace-menu") ||
+      dlg.classList.contains("sk-tab-menu") ||
       dlg.classList.contains("header-popover")
     ) {
       continue;

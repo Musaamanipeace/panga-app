@@ -56,6 +56,7 @@ import {
 
 const DRAG_THRESHOLD_PX = 8;
 const IDLE_TUCK_MS = 3000;
+const HIGHLIGHT_EXECUTE_FOCUS_GRACE_MS = 600;
 const LONG_PRESS_MS = 450;
 const EDGE_MARGIN_PX = 12;
 
@@ -313,7 +314,10 @@ export default function Orb() {
   const typingStripRef = useRef<HTMLDivElement | null>(null);
   const highlightTargetsRef = useRef<ScreenHighlightTarget[]>([]);
   const highlightIndexRef = useRef(0);
+  const highlightActiveRef = useRef(false);
+  const highlightExecutedAtRef = useRef(0);
   highlightTargetsRef.current = highlightTargets;
+  highlightActiveRef.current = highlightActive;
   highlightIndexRef.current = highlightIndex;
   const startScreenHighlightRef = useRef<() => void>(() => {});
 
@@ -436,9 +440,9 @@ export default function Orb() {
     };
     const onCloseOverlays = (e: Event) => {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
-      if (except !== "this_screen") {
-        setHighlightActive(false);
-      }
+      // "This screen" is sticky: dropdowns, menus and sheets that the user drives with
+      // the Orb broadcast this event when they open or close, and that must never end
+      // the tool. It ends only from an Orb button (centre ×, Escape, another tool).
       if (except !== "quick_links" && except !== "go_to") {
         setActiveSheet(null);
       }
@@ -474,6 +478,14 @@ export default function Orb() {
       const el = e.target as Element | null;
       if (el?.closest?.("[data-orb-ui]")) return;
       if (isEditableField(el)) {
+        // A control the Orb just executed may move focus into an input on its own
+        // (the workspace filter, for instance). That must not end "This screen".
+        if (
+          highlightActiveRef.current &&
+          Date.now() - highlightExecutedAtRef.current < HIGHLIGHT_EXECUTE_FOCUS_GRACE_MS
+        ) {
+          return;
+        }
         setHighlightActive(false);
         const existing = getComposeTarget();
         if (existing?.el !== el) {
@@ -1251,6 +1263,7 @@ export default function Orb() {
         focusComposerSync(el);
         return;
       }
+      highlightExecutedAtRef.current = Date.now();
       el.focus?.();
       el.click();
       if (highlightScanTimerRef.current !== null) {

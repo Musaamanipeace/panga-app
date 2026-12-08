@@ -52,18 +52,20 @@ export default function HomeDailyInsightsTab() {
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
 
   const reload = useCallback(async () => {
+    // The briefing cards only need the saved reports and the reference index. The
+    // cross-workspace totals scan every workspace database and are much slower, so
+    // they must not hold the cards back.
+    const snapshotPromise = collectGlobalWorkspaceSnapshot().catch(() => null);
     try {
-      const [list, index, globalSnap] = await Promise.all([
-        listDailyInsights(),
-        loadReferenceIndex(),
-        collectGlobalWorkspaceSnapshot(),
-      ]);
+      const [list, index] = await Promise.all([listDailyInsights(), loadReferenceIndex()]);
       setReports(list);
       setRefIndex(index);
-      setSnapshot(globalSnap);
     } finally {
       setLoading(false);
     }
+    // Totals are optional; the briefing falls back to its own stats when they fail.
+    const globalSnap = await snapshotPromise;
+    if (globalSnap) setSnapshot(globalSnap);
   }, []);
 
   const contextActionRef = useRef<(action: string) => void>(() => {});

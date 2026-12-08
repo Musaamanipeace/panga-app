@@ -45,6 +45,7 @@
   --z-workspace-open: 25;
   --z-header: 30;
   --z-popover: 40;
+  --z-screen-dropdowns: 50;
   --z-overlay: 60;
   --z-floating: 70;
   --z-toast: 80;
@@ -200,6 +201,7 @@ body { background: var(--color-page); color: var(--color-text); }
 .home-section-nav { z-index: var(--z-chrome); }
 .header-popover,
 .workspace-menu,
+.sk-tab-menu,
 .global-search-panel,
 [data-tip]::after { z-index: var(--z-popover); }
 .header-popover { background: var(--color-surface); box-shadow: var(--shadow-pop); }
@@ -213,6 +215,10 @@ body { background: var(--color-page); color: var(--color-text); }
 .pg-orb-layer, .voice-fab { z-index: var(--z-floating); }
 .pg-orb-copy-pill { background: var(--color-surface); color: var(--color-text); }
 .app-main { position: relative; z-index: var(--z-base); }
+/* The add button (+) is portaled to <body> at z-index 24, outside .app-main. While the
+   workspace or tab dropdown is open, lift the whole screen above it (still under the
+   header, the Orb and real overlays) so the dropdown covers the page and its buttons. */
+.app-main:has(.workspace-menu, .sk-tab-menu) { z-index: calc(var(--z-header) - 2); }
 .workspace-bar:focus-within,
 .workspace-bar:has(.workspace-menu) { z-index: var(--z-workspace-open); }
 .pg-card:is(:hover, :focus-within),
@@ -268,7 +274,7 @@ body { background: var(--color-page); color: var(--color-text); }
   isolation: isolate;
 }
 .pg-card, .notes-editor-pane, .tl-tasks-pane, .notes-list-pane, .tl-lists-pane { position: relative; }
-.header-popover, .workspace-menu, .notes-folders-panel, .modal, .sweep-on-mount,
+.header-popover, .workspace-menu, .sk-tab-menu, .notes-folders-panel, .modal, .sweep-on-mount,
 .pg-card, .notes-editor-pane, .tl-tasks-pane, .notes-list-pane, .tl-lists-pane { isolation: isolate; }
 .modal { position: relative; }
 
@@ -4527,10 +4533,13 @@ body { background: var(--color-page); color: var(--color-text); }
   padding-bottom: calc(152px + env(safe-area-inset-bottom, 0px));
 }
 
+/* The controls row owns the workspace selector and tab selector dropdowns. It must
+   paint above everything the screen renders below it (cards, the add button, the
+   bottom bar, bulk bar, the page title row), otherwise those cover the open dropdown. */
 .sk-section-row {
   position: sticky;
   top: 56px;
-  z-index: var(--z-raised);
+  z-index: var(--z-screen-dropdowns);
   height: 48px;
   min-height: 48px;
   display: flex;
@@ -4540,6 +4549,47 @@ body { background: var(--color-page); color: var(--color-text); }
   background: var(--color-page);
   border-bottom: 1px solid var(--color-border);
   padding: 0 2px;
+}
+
+.sk-tab-wrap {
+  position: relative;
+  flex-shrink: 0;
+  max-width: 46%;
+}
+.sk-tab-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  min-height: 44px;
+  margin: 0;
+  background: transparent;
+  border-top: 0;
+  border-left: 0;
+  border-right: 0;
+  border-radius: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.sk-tab-trigger svg { flex-shrink: 0; opacity: 0.75; }
+.sk-tab-trigger[aria-expanded="true"] svg { opacity: 1; color: var(--color-accent-primary); }
+.sk-tab-trigger-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sk-tab-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 220px;
+  max-width: calc(100vw - 24px);
+  max-height: min(70vh, 460px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  background: var(--color-surface);
+  box-shadow: var(--shadow-pop);
 }
 
 .sk-section-name {

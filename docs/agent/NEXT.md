@@ -7,7 +7,10 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
-## Latest completed work (2026-12-07)
+## Latest completed work (2026-12-08)
+- [x] **Dropdowns over tab screens, title tab selector, sticky Orb "This screen", Daily insights CI test fix** (see PROGRESS.md). Verify with `npm test && npx tsc -b && npx oxlint && npm run build` before merging.
+
+## Completed work (2026-12-07)
 - [x] **Multi-Select Management, Mass Delete & Mass Move Across TaskFlow and All Tabs (`useMultiSelect`, `BulkActionBar`, `MoveMultipleWorkspacesModal`)**: Added uncluttered Pencil-menu (`Select` / `Done selecting`) + card-menu (`Select multiple`) + long-press multi-select across `TaskListsHome` (lists, `TaskTree` with subtask dedup, All tasks, Priority, Calendar, Archived), `HomeRemindersTab` (batch Undo + repeating delete warn), `ListsHome`, `HomeLinksTab`, `NotesPanel`, `ClipboardPanel`, `HomeMediaTab`, `HomeTrackRecordTab`, `VocabDictionaryPanel`, and `OffendedPanel`, including cross-workspace batch moves (`moveItemsToWorkspace` with 6s Undo) and intra-workspace folder/list moves (`64/64` test files, `333/333` tests, `tsc -b`, `oxlint`, `npm run build` green).
 - [x] **Free-Floating Orb, Single Scrolled-Segment This Screen, Horizontal Type Assist Bar, Remote Quick Links Add & Mic Deduplication**: Parked the Orb free-floating anywhere inside safe viewport bounds (`xFraction` + soft idle dim `.pg-orb-tucked-soft`), rendered strictly one green highlight in `This screen` snapped initially to visible buttons/toggles/inputs in the scrolled viewport segment (excluding `.ref-inline-link`), restored the original horizontal Type assist bar (`.pg-orb-typing-strip`, removing the circular typing ring), added `Paste link` / manual URL / searchable Panga target pinning & inline removal inside `OrbQuickLinksSheet`, and removed duplicate Mic actions from the Orb ring and typing ring (`62/62` test files, `321/321` tests, `tsc -b`, `oxlint`, `npm run build` green).
 
