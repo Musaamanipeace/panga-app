@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { isOrbUiTarget } from "../orb/orbUi";
 
 export interface SkeletonMenuItem {
   id: string;
@@ -79,6 +80,7 @@ export default function CardActionMenu({
     };
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node | null;
+      if (isOrbUiTarget(target)) return;
       if (menuRef.current && target && menuRef.current.contains(target)) return;
       onClose();
     };

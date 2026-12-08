@@ -302,7 +302,7 @@ describe("Orb layer jump while using This screen", () => {
     expect(labels).toContain("Menu item");
     expect(labels).not.toContain("Page action");
 
-    const layerBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-layer"]');
+    const layerBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-layer-jump"]');
     expect(layerBtn).not.toBeNull();
     expect(layerBtn!.getAttribute("aria-label")).toBe("Jump to Page");
 
@@ -315,13 +315,13 @@ describe("Orb layer jump while using This screen", () => {
     expect(labels).toContain("Page action");
     expect(labels).not.toContain("Menu item");
     expect(document.body.querySelector(".workspace-menu")).not.toBeNull();
-    expect(document.body.querySelector('[data-testid="panga-orb-layer"]')!.getAttribute("aria-label")).toBe(
+    expect(document.body.querySelector('[data-testid="panga-orb-layer-jump"]')!.getAttribute("aria-label")).toBe(
       "Jump to Workspace selector"
     );
 
     // Jump back to the top layer.
     await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-layer"]')!.click();
+      document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-layer-jump"]')!.click();
     });
     await settle();
     labels = (await labelsInHighlight()).join("|");
@@ -330,6 +330,39 @@ describe("Orb layer jump while using This screen", () => {
     // With the dropdown closed there is nothing to jump between.
     await render(false);
     await settle(60);
-    expect(document.body.querySelector('[data-testid="panga-orb-layer"]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-layer-jump"]')).toBeNull();
+  });
+});
+
+describe("Outside-press dropdowns ignore the Orb's own controls", () => {
+  it("keeps the tab list open when an Orb button is pressed", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Links"]}>
+          <SectionShell sectionName="Links" showWorkspaceSwitcher={false}>
+            <p>content</p>
+          </SectionShell>
+          <button type="button" data-orb-ui id="fake-orb-btn">orb</button>
+          <button type="button" id="plain-outside">outside</button>
+        </MemoryRouter>
+      );
+    });
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+    });
+    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+
+    await act(async () => {
+      document.getElementById("fake-orb-btn")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+
+    await act(async () => {
+      document.getElementById("plain-outside")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+    });
+    expect(host.querySelector(".sk-tab-menu")).toBeNull();
   });
 });

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { HOME_TABS, homeTabRoute, normalizeHomeTabId } from "../../shortcuts";
 import { IconTabs } from "./SkeletonIcons";
+import { isOrbUiTarget } from "../orb/orbUi";
 
 interface TabSelectorProps {
   /** Title of the screen the person is on; it is the button that opens the tab list. */
@@ -29,6 +30,7 @@ export default function TabSelector({ sectionName }: TabSelectorProps) {
     if (!open) return;
     const onPointerDown = (e: MouseEvent) => {
       const target = e.target as Node | null;
+      if (isOrbUiTarget(target)) return;
       if (target && wrapRef.current && !wrapRef.current.contains(target)) setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {

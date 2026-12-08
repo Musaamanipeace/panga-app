@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import GlobalSearch from "./GlobalSearch";
 import AssistantPanel from "./AssistantPanel";
 import Orb from "./orb/Orb";
+import { isOrbUiTarget } from "./orb/orbUi";
 import ThoughtTrain from "./ThoughtTrain";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
@@ -145,6 +146,7 @@ export default function AppShell() {
     if (!shortcutsOpen && !menuOpen) return;
     function onPointerDown(e: MouseEvent) {
       const target = e.target as Node | null;
+      if (isOrbUiTarget(target)) return;
       if (target && menuRef.current && !menuRef.current.contains(target)) {
         setShortcutsOpen(false);
         setMenuOpen(false);

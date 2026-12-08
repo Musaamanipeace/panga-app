@@ -1700,7 +1700,7 @@ export default function Orb() {
           {showLayerJump && (
             <button
               type="button"
-              data-testid="panga-orb-layer"
+              data-testid="panga-orb-layer-jump"
               data-orb-ui
               data-voice-ui
               className="pg-orb-execute-btn pg-orb-layer-btn clickable"

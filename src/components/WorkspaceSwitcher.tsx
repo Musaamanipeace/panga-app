@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { isOrbUiTarget } from "./orb/orbUi";
 import {
   archiveWorkspaces,
   createWorkspace,
@@ -219,6 +220,7 @@ export default function WorkspaceSwitcher({
     if (!switcherOpen && !addOpen) return;
     function onPointerDown(e: MouseEvent | TouchEvent) {
       const target = e.target as Node | null;
+      if (isOrbUiTarget(target)) return;
       if (wrapRef.current && target && !wrapRef.current.contains(target)) closeAll();
     }
     function onKey(e: KeyboardEvent) {
