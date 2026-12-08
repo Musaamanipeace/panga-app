@@ -10,7 +10,7 @@ import { resetGuestSession } from "../../../auth/session";
 import { db, switchWorkspaceDb } from "../../../data/db";
 import { createWorkspace } from "../../../data/workspaces";
 import { getOrbPrefs } from "../orbPrefs";
-import { applyComposeAction, clearComposeTarget, closeTypingAssistant, publishComposeTarget } from "../orbCompose";
+import { applyComposeAction, clearComposeTarget, closeTypingAssistant, focusComposerSync, publishComposeTarget } from "../orbCompose";
 import VoiceProvider from "../../../voice/VoiceProvider";
 import type { VoiceEngine } from "../../../voice/types";
 
@@ -159,7 +159,20 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(kbBtn).not.toBeNull();
     expect(document.activeElement).not.toBe(input);
 
-    // Pressing collapsed keyboard button opens keyboard + horizontal Type assist strip directly
+    // Activating the cursor (focus/focusin or focusComposerSync) must NOT pop up the typing assistant buttons
+    await act(async () => {
+      input.focus();
+      input.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    expect(document.activeElement).toBe(input);
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
+
+    await act(async () => {
+      focusComposerSync(input);
+    });
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
+
+    // Pressing the Type icon on the Orb opens the horizontal Type assist strip
     await act(async () => {
       kbBtn.click();
     });
@@ -167,6 +180,32 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
 
     const assistantToolbar = document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')!;
     expect(assistantToolbar).not.toBeNull();
+    // Type icon remains visible and active while open, and Back/Forward/Execute navigators are present
+    expect(document.body.querySelector(".pg-orb-compose-bar .pg-orb-keyboard-btn")).toBe(kbBtn);
+    expect(kbBtn.getAttribute("aria-pressed")).toBe("true");
+    const typingBack = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-back"]')!;
+    const typingForward = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!;
+    const typingExecute = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!;
+    expect(typingBack).not.toBeNull();
+    expect(typingForward).not.toBeNull();
+    expect(typingExecute).not.toBeNull();
+    expect(assistantToolbar.querySelector('[data-typing-focus="true"]')?.textContent?.trim()).toBe("Save");
+
+    // Step Forward and Back across typing assistant buttons and execute Save via green Execute
+    await act(async () => {
+      typingForward.click();
+    });
+    expect(assistantToolbar.querySelector('[data-typing-focus="true"]')?.textContent?.trim()).not.toBe("Save");
+    await act(async () => {
+      typingBack.click();
+    });
+    expect(assistantToolbar.querySelector('[data-typing-focus="true"]')?.textContent?.trim()).toBe("Save");
+    await act(async () => {
+      typingExecute.click();
+    });
+    expect(onSaveSpy).toHaveBeenCalledTimes(1);
+    onSaveSpy.mockClear();
+
     expect(document.body.querySelector(".pg-orb-surrounding-btn")).toBeNull();
     expect(document.body.querySelector('[role="group"][aria-label="Type assist buttons"]')).toBeNull();
     expect(assistantToolbar.textContent).toContain("Save");
@@ -174,6 +213,22 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(assistantToolbar.textContent).not.toContain("Mic");
     // Only the single compose-bar Mic pill remains (outside the Type bar)
     expect(document.body.querySelectorAll(".pg-orb-voice-pill")).toHaveLength(1);
+
+    // Clicking the Type icon again closes the typing assistant strip without losing the field
+    await act(async () => {
+      kbBtn.click();
+    });
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-forward"]')).toBeNull();
+    expect(kbBtn.getAttribute("aria-pressed")).toBe("false");
+
+    // Clicking the Type icon again re-opens it along with Forward/Back navigators
+    await act(async () => {
+      kbBtn.click();
+    });
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-forward"]')).not.toBeNull();
+    expect(kbBtn.getAttribute("aria-pressed")).toBe("true");
 
     // Test global typing tools: Start, Word right, Spell check, Save
     await act(async () => {

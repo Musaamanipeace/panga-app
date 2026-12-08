@@ -293,6 +293,14 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
     const noteBody = host.querySelector<HTMLTextAreaElement>(".notes-body-input")!;
     expect(document.activeElement).toBe(noteBody);
+    // Active cursor alone must NOT pop up the typing assistant buttons; only the Orb Type icon appears
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
+
+    const kbBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
+    expect(kbBtn.getAttribute("aria-label")).toBe("Open keyboard for Note");
+    await act(async () => {
+      kbBtn.click();
+    });
     const strip = document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]');
     expect(strip).not.toBeNull();
 
@@ -301,12 +309,13 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       strip!.querySelector<HTMLButtonElement>('button[aria-label="Close typing assistant"]')!.click();
     });
     noteBody.blur();
-    const kbBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
-    expect(kbBtn.getAttribute("aria-label")).toBe("Open keyboard for Note");
+    const kbBtnAfterClose = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
+    expect(kbBtnAfterClose.getAttribute("aria-label")).toBe("Open keyboard for Note");
     await act(async () => {
-      kbBtn.click();
+      kbBtnAfterClose.click();
     });
     expect(document.activeElement).toBe(noteBody);
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).not.toBeNull();
   });
 
   it("isolates 'This screen' highlights to topmost overlay (ThoughtTrain, ChatSheet, GlobalSearch) and checks full-width ThoughtTrain actions", async () => {
@@ -390,6 +399,12 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     const thoughtInput = host.querySelector<HTMLTextAreaElement>(".thought-input-row textarea")!;
     expect(thoughtInput).not.toBeNull();
     expect(document.activeElement).toBe(thoughtInput);
+    expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).toBeNull();
+    const ttKbBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
+    expect(ttKbBtn).not.toBeNull();
+    await act(async () => {
+      ttKbBtn.click();
+    });
     expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).not.toBeNull();
 
     // ChatSheet open -> isolates highlights to Assistant sheet, and starting New highlights Composer

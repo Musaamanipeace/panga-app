@@ -96,6 +96,7 @@ export function resetOverlayStateForTests(): void {
 export function getComposeTarget(): ComposeTargetInfo | null {
   if (activeCompose && !activeCompose.el.isConnected) {
     activeCompose = null;
+    setTypingAssistantOpen(false);
   }
   return activeCompose;
 }
@@ -202,13 +203,25 @@ export function clearComposeTarget(el?: HTMLInputElement | HTMLTextAreaElement |
 
 export function focusComposerSync(
   el: HTMLInputElement | HTMLTextAreaElement | null | undefined,
-  opts?: { caretToEnd?: boolean; caretOffset?: number; label?: string },
+  opts?: {
+    caretToEnd?: boolean;
+    caretOffset?: number;
+    label?: string;
+    openTypingAssistant?: boolean;
+  },
 ): boolean {
   if (!el || !el.isConnected) return false;
+  const switchingTarget = activeCompose?.el !== el;
   if (opts?.label) {
     publishComposeTarget(el, opts.label);
+  } else if (switchingTarget) {
+    publishComposeTarget(el, inferComposeLabel(el));
   }
-  openTypingAssistant();
+  if (opts?.openTypingAssistant) {
+    openTypingAssistant();
+  } else if (switchingTarget) {
+    setTypingAssistantOpen(false);
+  }
   try {
     el.scrollIntoView?.({ block: "center", inline: "nearest" });
   } catch {

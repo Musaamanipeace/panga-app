@@ -2795,7 +2795,8 @@ body { background: var(--color-page); color: var(--color-text); }
   padding: 0 14px;
   font-size: 14px;
 }
-.pg-orb-voice-pill-on {
+.pg-orb-voice-pill-on,
+.pg-orb-type-pill-on {
   background: #6d28d9;
   border-color: #6d28d9;
   color: #ffffff;
@@ -4084,6 +4085,13 @@ body { background: var(--color-page); color: var(--color-text); }
 }
 .pg-orb-tool-pill-close {
   border-color: var(--color-border-strong);
+}
+.pg-orb-tool-pill-focused,
+.pg-orb-tool-pill-focused:hover {
+  border: 2px solid var(--color-orb-focus-border);
+  background: var(--color-orb-execute-bg);
+  color: var(--color-orb-execute-fg);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-orb-focus-border) 28%, transparent);
 }
 :root[data-large-controls="true"] .pg-orb-tool-pill {
   min-height: 44px;

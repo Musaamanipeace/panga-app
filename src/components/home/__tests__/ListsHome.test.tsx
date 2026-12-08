@@ -310,6 +310,10 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     const input = document.body.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
     expect(input).not.toBeNull();
     expect(document.activeElement).toBe(input);
+    expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).toBeNull();
+    const kbBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
+    expect(kbBtn).not.toBeNull();
+    await click(kbBtn);
     expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).not.toBeNull();
   });
 });
