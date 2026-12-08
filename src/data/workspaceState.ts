@@ -214,6 +214,81 @@ export function setWorkspaceParentEntry(id: string, parentWorkspaceId: string | 
   );
 }
 
+export function setWorkspacesParentEntries(ids: string[], parentWorkspaceId: string | null): number {
+  const uniqueIds = [...new Set(ids)].filter((id) => id !== DEFAULT_WORKSPACE_ID);
+  if (uniqueIds.length === 0) return 0;
+
+  const items = readList();
+  const targetParent = normalizeWorkspaceParentId(parentWorkspaceId);
+  const targetSet = new Set(uniqueIds);
+
+  if (targetParent) {
+    if (targetSet.has(targetParent)) {
+      throw new Error("A workspace cannot be moved under itself.");
+    }
+    for (const id of uniqueIds) {
+      let cursor: string | null | undefined = targetParent;
+      let guard = 0;
+      while (cursor && guard++ < 25) {
+        if (cursor === id) {
+          throw new Error("Cannot move a workspace under its own subworkspace.");
+        }
+        cursor = items.find((w) => w.id === cursor)?.parentWorkspaceId ?? null;
+      }
+    }
+  }
+
+  const seenBatchNames = new Set<string>();
+  let changed = 0;
+  for (const id of uniqueIds) {
+    const existing = items.find((w) => w.id === id);
+    if (!existing) continue;
+    const cleanLower = existing.name.trim().toLowerCase();
+    if (seenBatchNames.has(cleanLower)) {
+      throw new Error(`Multiple selected workspaces are named "${existing.name}".`);
+    }
+    seenBatchNames.add(cleanLower);
+    const conflict = items.find(
+      (w) =>
+        !targetSet.has(w.id) &&
+        normalizeWorkspaceParentId(w.parentWorkspaceId) === targetParent &&
+        w.name.trim().toLowerCase() === cleanLower
+    );
+    if (conflict) {
+      const parentName = targetParent
+        ? items.find((w) => w.id === targetParent)?.name ?? "that parent workspace"
+        : null;
+      throw new Error(
+        parentName
+          ? `A workspace named "${conflict.name}" already exists under "${parentName}".`
+          : `A top-level workspace named "${conflict.name}" already exists.`
+      );
+    }
+    if (normalizeWorkspaceParentId(existing.parentWorkspaceId) !== targetParent) {
+      changed++;
+    }
+  }
+
+  if (changed === 0) return 0;
+
+  writeList(
+    items.map((w) => {
+      if (!targetSet.has(w.id)) return w;
+      const next: WorkspaceInfo = {
+        id: w.id,
+        name: w.name,
+        ...(w.templateId ? { templateId: w.templateId } : {}),
+        ...(w.archived ? { archived: true } : {}),
+      };
+      if (targetParent) {
+        next.parentWorkspaceId = targetParent;
+      }
+      return next;
+    })
+  );
+  return changed;
+}
+
 export function setWorkspacesArchivedEntries(ids: string[], archived: boolean): number {
   const targetIds = new Set(ids.filter((id) => id !== DEFAULT_WORKSPACE_ID));
   if (targetIds.size === 0) return 0;

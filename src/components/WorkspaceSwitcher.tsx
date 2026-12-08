@@ -1,18 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  archiveWorkspace,
   archiveWorkspaces,
   createWorkspace,
-  deleteWorkspace,
   deleteWorkspaces,
   formatWorkspaceLabel,
   getActiveWorkspace,
   isWorkspaceArchived,
   listWorkspaces,
   renameWorkspace,
-  setWorkspaceParent,
+  setWorkspacesParent,
   switchWorkspace,
-  unarchiveWorkspace,
   unarchiveWorkspaces,
   type WorkspaceInfo,
 } from "../data/workspaces";
@@ -95,7 +92,7 @@ function isDescendantOf(candidateParentId: string, nodeId: string, items: Worksp
   return false;
 }
 
-/** Top-level workspace bar: switcher tree button ("workspace dive") + dedicated Add workspace button. */
+/** Top-level workspace bar: switcher tree with direct selection, bulk actions atop, and Add workspace. */
 export default function WorkspaceSwitcher({
   onChanged,
   compact = false,
@@ -105,14 +102,18 @@ export default function WorkspaceSwitcher({
 }) {
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [managing, setManaging] = useState(false);
   const [showArchived, setShowArchived] = useState(false);
   const [newName, setNewName] = useState("");
   const [newParentId, setNewParentId] = useState("");
   const [createError, setCreateError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [bulkBusy, setBulkBusy] = useState<"delete" | "archive" | "unarchive" | null>(null);
+  const [bulkBusy, setBulkBusy] = useState<"delete" | "archive" | "unarchive" | "move" | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(() => new Set());
+  const [moveParentOpen, setMoveParentOpen] = useState(false);
+  const [moveParentId, setMoveParentId] = useState("");
+  const [rowMenuId, setRowMenuId] = useState<string | null>(null);
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
   const [collapsedParentIds, setCollapsedParentIds] = useState<Set<string>>(() => new Set());
   const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
   const [shareIncludeReminders, setShareIncludeReminders] = useState(false);
@@ -160,12 +161,20 @@ export default function WorkspaceSwitcher({
     });
   }
 
+  function clearSelectionAndEditors() {
+    setSelectedIds(new Set());
+    setMoveParentOpen(false);
+    setMoveParentId("");
+    setRowMenuId(null);
+    setRenamingId(null);
+    setRenameDraft("");
+  }
+
   function closeAll() {
     setSwitcherOpen(false);
     setAddOpen(false);
-    setManaging(false);
     setShowArchived(false);
-    setSelectedIds(new Set());
+    clearSelectionAndEditors();
     setNewName("");
     setNewParentId("");
     setCreateError(null);
@@ -175,12 +184,11 @@ export default function WorkspaceSwitcher({
 
   useEffect(() => {
     const refresh = () => bump((n) => n + 1);
-    const onOpenWorkspaces = (e: Event) => {
-      const manage = Boolean((e as CustomEvent<{ manage?: boolean }>).detail?.manage);
+    const onOpenWorkspaces = () => {
       window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
       setAddOpen(false);
       setShowArchived(false);
-      setManaging(manage);
+      clearSelectionAndEditors();
       setSwitcherOpen(true);
       window.setTimeout(() => {
         searchInputRef.current?.focus();
@@ -201,6 +209,7 @@ export default function WorkspaceSwitcher({
       window.removeEventListener("panga-open-workspaces", onOpenWorkspaces);
       window.removeEventListener("panga-close-overlays", onCloseOverlays);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -223,6 +232,7 @@ export default function WorkspaceSwitcher({
       document.removeEventListener("touchstart", onPointerDown);
       window.removeEventListener("keydown", onKey);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [switcherOpen, addOpen]);
 
   async function handleSwitch(id: string) {
@@ -259,62 +269,13 @@ export default function WorkspaceSwitcher({
     }
   }
 
-  async function handleDelete(id: string, name: string) {
-    if (
-      !(await confirmDelete({
-        kind: "workspace",
-        name,
-        detail: "All of its tasks, notes, links, media links, and clips are removed. Your reminders and AI keys are not affected.",
-      }))
-    ) {
-      return;
-    }
-    const wasActive = id === active.id;
-    await deleteWorkspace(id);
-    setSelectedIds((prev) => {
-      if (!prev.has(id)) return prev;
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-    if (wasActive) onChanged();
-    bump((n) => n + 1);
-  }
-
-  async function handleArchiveSingle(id: string, name: string, archive: boolean) {
-    if (archive) {
-      const wasActive = id === active.id;
-      const ok = await archiveWorkspace(id);
-      if (!ok) return;
-      setSelectedIds((prev) => {
-        if (!prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-      if (wasActive) onChanged();
-      bump((n) => n + 1);
-      showToast(`Archived workspace "${name}".`, "info");
-    } else {
-      const ok = unarchiveWorkspace(id);
-      if (!ok) return;
-      setSelectedIds((prev) => {
-        if (!prev.has(id)) return prev;
-        const next = new Set(prev);
-        next.delete(id);
-        return next;
-      });
-      bump((n) => n + 1);
-      showToast(`Restored workspace "${name}".`, "success");
-    }
-  }
-
   function toggleSelected(id: string) {
     if (id === DEFAULT_WORKSPACE_ID) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id);
       else next.add(id);
+      if (next.size === 0) setMoveParentOpen(false);
       return next;
     });
   }
@@ -341,7 +302,7 @@ export default function WorkspaceSwitcher({
     try {
       const activeDeleted = targets.some((w) => w.id === active.id);
       const count = await deleteWorkspaces(targets.map((w) => w.id));
-      setSelectedIds(new Set());
+      clearSelectionAndEditors();
       if (activeDeleted) onChanged();
       bump((n) => n + 1);
       showToast(
@@ -361,7 +322,7 @@ export default function WorkspaceSwitcher({
       if (archive) {
         const activeArchived = targets.some((w) => w.id === active.id);
         const count = await archiveWorkspaces(targets.map((w) => w.id));
-        setSelectedIds(new Set());
+        clearSelectionAndEditors();
         if (activeArchived) onChanged();
         bump((n) => n + 1);
         showToast(
@@ -370,13 +331,59 @@ export default function WorkspaceSwitcher({
         );
       } else {
         const count = unarchiveWorkspaces(targets.map((w) => w.id));
-        setSelectedIds(new Set());
+        clearSelectionAndEditors();
         bump((n) => n + 1);
         showToast(
           count === 1 ? `Restored workspace "${targets[0].name}".` : `Restored ${count} workspaces.`,
           "success"
         );
       }
+    } finally {
+      setBulkBusy(null);
+    }
+  }
+
+  function handleBulkMoveToParent(e: React.FormEvent) {
+    e.preventDefault();
+    const targets = activeWorkspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID && selectedIds.has(w.id));
+    if (targets.length === 0 || bulkBusy) return;
+    setBulkBusy("move");
+    try {
+      const targetParentId = moveParentId || null;
+      const moved = setWorkspacesParent(
+        targets.map((w) => w.id),
+        targetParentId
+      );
+      if (targetParentId) {
+        setCollapsedParentIds((prev) => {
+          if (!prev.has(targetParentId)) return prev;
+          const next = new Set(prev);
+          next.delete(targetParentId);
+          return next;
+        });
+      }
+      clearSelectionAndEditors();
+      onChanged();
+      bump((n) => n + 1);
+      if (moved === 0) {
+        showToast("Already under that parent.", "info");
+      } else {
+        const parentName = targetParentId
+          ? allWorkspaces.find((w) => w.id === targetParentId)?.name ?? "selected parent"
+          : null;
+        showToast(
+          targets.length === 1
+            ? parentName
+              ? `Moved "${targets[0].name}" under "${parentName}".`
+              : `Moved "${targets[0].name}" to top level.`
+            : parentName
+              ? `Moved ${targets.length} workspaces under "${parentName}".`
+              : `Moved ${targets.length} workspaces to top level.`,
+          "success"
+        );
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not move workspaces under that parent.", "error");
     } finally {
       setBulkBusy(null);
     }
@@ -391,32 +398,30 @@ export default function WorkspaceSwitcher({
       if (filtered.length) setHighlight((activeHighlight - 1 + filtered.length) % filtered.length);
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (managing || showArchived) return;
+      if (showArchived) return;
       const target = filtered[activeHighlight];
       if (target) void handleSwitch(target.workspace.id);
     }
   }
 
-  function handleRename(id: string, name: string): boolean {
+  function handleRenameSubmit(id: string, currentName: string): boolean {
+    const clean = renameDraft.trim();
+    if (!clean || clean === currentName) {
+      setRenamingId(null);
+      setRenameDraft("");
+      return false;
+    }
     try {
-      renameWorkspace(id, name);
+      renameWorkspace(id, clean);
+      setRenamingId(null);
+      setRenameDraft("");
+      setRowMenuId(null);
       bump((n) => n + 1);
       if (id === active.id) onChanged();
       return true;
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not rename workspace.", "error");
       return false;
-    }
-  }
-
-  function handleParentChange(id: string, parentId: string) {
-    try {
-      setWorkspaceParent(id, parentId || null);
-      bump((n) => n + 1);
-      onChanged();
-    } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not move workspace under that parent.", "error");
-      bump((n) => n + 1);
     }
   }
 
@@ -460,21 +465,30 @@ export default function WorkspaceSwitcher({
   }
 
   const nonMainActiveWorkspaces = activeWorkspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID);
-  const deletableFiltered = filtered.filter(({ workspace }) => workspace.id !== DEFAULT_WORKSPACE_ID);
-  const selectedDeletableIds = visibleWorkspaces
-    .filter((w) => w.id !== DEFAULT_WORKSPACE_ID && selectedIds.has(w.id))
-    .map((w) => w.id);
+  const selectableFiltered = filtered.filter(({ workspace }) => workspace.id !== DEFAULT_WORKSPACE_ID);
+  const selectedTargets = visibleWorkspaces.filter(
+    (w) => w.id !== DEFAULT_WORKSPACE_ID && selectedIds.has(w.id)
+  );
+  const selectedCount = selectedTargets.length;
   const allFilteredSelected =
-    deletableFiltered.length > 0 && deletableFiltered.every(({ workspace }) => selectedIds.has(workspace.id));
+    selectableFiltered.length > 0 &&
+    selectableFiltered.every(({ workspace }) => selectedIds.has(workspace.id));
+
+  const validMoveParentOptions = nonMainActiveWorkspaces.filter(
+    (cand) =>
+      !selectedIds.has(cand.id) &&
+      !selectedTargets.some((sel) => isDescendantOf(cand.id, sel.id, activeWorkspaces))
+  );
 
   function toggleSelectAllFiltered() {
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (allFilteredSelected) {
-        for (const { workspace } of deletableFiltered) next.delete(workspace.id);
+        for (const { workspace } of selectableFiltered) next.delete(workspace.id);
       } else {
-        for (const { workspace } of deletableFiltered) next.add(workspace.id);
+        for (const { workspace } of selectableFiltered) next.add(workspace.id);
       }
+      if (next.size === 0) setMoveParentOpen(false);
       return next;
     });
   }
@@ -532,8 +546,8 @@ export default function WorkspaceSwitcher({
                 window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
               }
               setSwitcherOpen(false);
-              setManaging(false);
               setShowArchived(false);
+              clearSelectionAndEditors();
               setNewParentId("");
               setCreateError(null);
               setAddOpen((o) => !o);
@@ -565,7 +579,7 @@ export default function WorkspaceSwitcher({
                 }
                 onClick={() => {
                   setShowArchived((prev) => !prev);
-                  setSelectedIds(new Set());
+                  clearSelectionAndEditors();
                   setHighlight(0);
                 }}
               >
@@ -598,6 +612,7 @@ export default function WorkspaceSwitcher({
               </button>
             </div>
           </div>
+
           <input
             ref={searchInputRef}
             type="text"
@@ -613,7 +628,8 @@ export default function WorkspaceSwitcher({
             autoComplete="off"
             spellCheck={false}
           />
-          {(!showArchived || archivedWorkspaces.length > 0 || managing) && (
+
+          {((compact && !showArchived) || selectableFiltered.length > 0) && (
             <div className="workspace-actions">
               {compact && !showArchived && (
                 <button
@@ -622,8 +638,8 @@ export default function WorkspaceSwitcher({
                   role="menuitem"
                   onClick={() => {
                     setSwitcherOpen(false);
-                    setManaging(false);
                     setShowArchived(false);
+                    clearSelectionAndEditors();
                     setNewParentId("");
                     setCreateError(null);
                     setAddOpen(true);
@@ -632,22 +648,9 @@ export default function WorkspaceSwitcher({
                   + Add workspace
                 </button>
               )}
-              <button
-                type="button"
-                className={`workspace-item clickable${managing ? " workspace-item-on" : ""}`}
-                role="menuitem"
-                aria-pressed={managing}
-                onClick={() => {
-                  setManaging((m) => {
-                    if (m) setSelectedIds(new Set());
-                    return !m;
-                  });
-                }}
-              >
-                {managing ? "Done managing" : "Manage workspaces"}
-              </button>
-              {managing && deletableFiltered.length > 0 && (
-                <div className="workspace-bulk-bar">
+
+              {selectableFiltered.length > 0 && (
+                <div className="workspace-bulk-bar" role="region" aria-label="Workspace actions">
                   <label className="workspace-select-all">
                     <input
                       type="checkbox"
@@ -655,36 +658,88 @@ export default function WorkspaceSwitcher({
                       checked={allFilteredSelected}
                       onChange={toggleSelectAllFiltered}
                     />
-                    <span>Select all ({deletableFiltered.length})</span>
+                    <span>
+                      {selectedCount > 0
+                        ? `${selectedCount} selected`
+                        : `Select all (${selectableFiltered.length})`}
+                    </span>
                   </label>
                   <div className="workspace-bulk-actions">
+                    {!showArchived && (
+                      <button
+                        type="button"
+                        className={`btn-secondary btn-small clickable${moveParentOpen ? " workspace-item-on" : ""}`}
+                        disabled={selectedCount === 0 || bulkBusy !== null}
+                        aria-expanded={moveParentOpen}
+                        onClick={() => {
+                          setMoveParentId("");
+                          setMoveParentOpen((o) => !o);
+                        }}
+                      >
+                        {bulkBusy === "move" ? "Moving…" : "Move to parent"}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-secondary btn-small clickable"
-                      disabled={selectedDeletableIds.length === 0 || bulkBusy !== null}
+                      disabled={selectedCount === 0 || bulkBusy !== null}
                       onClick={() => void handleBulkArchiveToggle(!showArchived)}
                     >
                       {showArchived
                         ? bulkBusy === "unarchive"
                           ? "Restoring…"
-                          : `Unarchive selected (${selectedDeletableIds.length})`
+                          : "Unarchive"
                         : bulkBusy === "archive"
                         ? "Archiving…"
-                        : `Archive selected (${selectedDeletableIds.length})`}
+                        : "Archive"}
                     </button>
                     <button
                       type="button"
                       className="btn-secondary btn-small clickable workspace-delete"
-                      disabled={selectedDeletableIds.length === 0 || bulkBusy !== null}
+                      disabled={selectedCount === 0 || bulkBusy !== null}
                       onClick={() => void handleBulkDelete()}
                     >
-                      {bulkBusy === "delete" ? "Deleting…" : `Delete selected (${selectedDeletableIds.length})`}
+                      {bulkBusy === "delete" ? "Deleting…" : "Delete"}
                     </button>
                   </div>
                 </div>
               )}
+
+              {moveParentOpen && selectedCount > 0 && !showArchived && (
+                <form className="workspace-move-parent-bar" onSubmit={handleBulkMoveToParent}>
+                  <select
+                    aria-label="Select parent workspace"
+                    value={moveParentId}
+                    onChange={(e) => setMoveParentId(e.target.value)}
+                  >
+                    <option value="">None (top level)</option>
+                    {validMoveParentOptions.map((cand) => (
+                      <option key={cand.id} value={cand.id}>
+                        {formatWorkspaceLabel(cand, allWorkspaces)}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="workspace-move-parent-btns">
+                    <button
+                      type="submit"
+                      className="btn-primary btn-small clickable"
+                      disabled={bulkBusy !== null}
+                    >
+                      Move
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => setMoveParentOpen(false)}
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </form>
+              )}
             </div>
           )}
+
           <ul className="workspace-list">
             {filtered.length === 0 && (
               <li className="workspace-empty">
@@ -693,151 +748,22 @@ export default function WorkspaceSwitcher({
                     ? showArchived
                       ? `No archived workspace named “${query.trim()}”.`
                       : `No workspace named “${query.trim()}”. Use + Add workspace to create one.`
-                    : "No archived workspaces yet. Use Manage workspaces to archive workspaces."}
+                    : "No archived workspaces yet. Select workspaces and tap Archive to move them here."}
                 </p>
               </li>
             )}
             {filtered.map(({ workspace: w, depth, hasChildren, childCount }, i) => {
               const isCollapsed = !q && collapsedParentIds.has(w.id);
+              const isSelected = selectedIds.has(w.id);
+              const isRowMenuOpen = rowMenuId === w.id;
+              const isRenaming = renamingId === w.id;
+
               return (
-              <li key={`${showArchived ? "arch" : "act"}-${w.id}`} className="workspace-row" data-depth={depth}>
-                {managing ? (
-                  <div className="workspace-manage-item">
-                    <div className="workspace-manage-top">
-                      {hasChildren && !q && (
-                        <button
-                          type="button"
-                          className="workspace-collapse-btn clickable"
-                          aria-expanded={!isCollapsed}
-                          aria-label={
-                            isCollapsed
-                              ? `Expand subworkspaces of ${w.name}`
-                              : `Collapse subworkspaces of ${w.name}`
-                          }
-                          onClick={() => toggleParentCollapse(w.id)}
-                        >
-                          <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
-                        </button>
-                      )}
-                      {w.id !== DEFAULT_WORKSPACE_ID && (
-                        <input
-                          type="checkbox"
-                          className="workspace-select-check"
-                          aria-label={`Select ${w.name}`}
-                          checked={selectedIds.has(w.id)}
-                          onChange={() => toggleSelected(w.id)}
-                        />
-                      )}
-                      <input
-                        key={`rename-${w.id}-${w.name}`}
-                        className="workspace-rename"
-                        defaultValue={w.name}
-                        aria-label={`Rename ${w.name}`}
-                        maxLength={60}
-                        onBlur={(e) => {
-                          const next = e.target.value.trim();
-                          if (next && next !== w.name) {
-                            if (!handleRename(w.id, next)) {
-                              e.target.value = w.name;
-                            }
-                          } else {
-                            e.target.value = w.name;
-                          }
-                        }}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                        }}
-                      />
-                      {hasChildren && isCollapsed && (
-                        <span className="workspace-collapsed-count">+{childCount}</span>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        aria-label={`Share ${w.name}`}
-                        onClick={() => {
-                          setShareIncludeReminders(false);
-                          setShareTarget({ id: w.id, name: w.name });
-                        }}
-                      >
-                        Share
-                      </button>
-                      {w.id !== DEFAULT_WORKSPACE_ID && (
-                        <>
-                          <button
-                            type="button"
-                            className="btn-secondary btn-small clickable"
-                            aria-label={showArchived ? `Unarchive ${w.name}` : `Archive ${w.name}`}
-                            onClick={() => void handleArchiveSingle(w.id, w.name, !showArchived)}
-                          >
-                            {showArchived ? "Unarchive" : "Archive"}
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-secondary btn-small clickable workspace-delete"
-                            onClick={() => void handleDelete(w.id, w.name)}
-                          >
-                            Delete
-                          </button>
-                        </>
-                      )}
-                    </div>
-                    {w.id !== DEFAULT_WORKSPACE_ID && !showArchived && (
-                      <label className="workspace-parent-label">
-                        <span>Parent</span>
-                        <select
-                          aria-label={`Parent workspace for ${w.name}`}
-                          value={w.parentWorkspaceId ?? ""}
-                          onChange={(e) => handleParentChange(w.id, e.target.value)}
-                        >
-                          <option value="">None (top level)</option>
-                          {nonMainActiveWorkspaces
-                            .filter((cand) => cand.id !== w.id && !isDescendantOf(cand.id, w.id, activeWorkspaces))
-                            .map((cand) => (
-                              <option key={cand.id} value={cand.id}>
-                                {formatWorkspaceLabel(cand, allWorkspaces)}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
-                    )}
-                  </div>
-                ) : showArchived ? (
-                  <div className="workspace-archived-row">
-                    {hasChildren && !q && (
-                      <button
-                        type="button"
-                        className="workspace-collapse-btn clickable"
-                        aria-expanded={!isCollapsed}
-                        aria-label={
-                          isCollapsed
-                            ? `Expand subworkspaces of ${w.name}`
-                            : `Collapse subworkspaces of ${w.name}`
-                        }
-                        onClick={() => toggleParentCollapse(w.id)}
-                      >
-                        <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
-                      </button>
-                    )}
-                    <span className={`workspace-archived-name workspace-depth-${Math.min(depth, 4)}`}>
-                      {depth > 0 ? `↳ ${w.name}` : formatWorkspaceLabel(w, allWorkspaces)}
-                      {hasChildren && isCollapsed && (
-                        <>
-                          {" "}
-                          <span className="workspace-collapsed-count">+{childCount}</span>
-                        </>
-                      )}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      aria-label={`Unarchive ${w.name}`}
-                      onClick={() => void handleArchiveSingle(w.id, w.name, false)}
-                    >
-                      Unarchive
-                    </button>
-                  </div>
-                ) : (
+                <li
+                  key={`${showArchived ? "arch" : "act"}-${w.id}`}
+                  className={`workspace-row${isSelected ? " workspace-row-selected" : ""}`}
+                  data-depth={depth}
+                >
                   <div className="workspace-tree-item">
                     {hasChildren && !q && (
                       <button
@@ -857,23 +783,126 @@ export default function WorkspaceSwitcher({
                         <span aria-hidden="true">{isCollapsed ? "▸" : "▾"}</span>
                       </button>
                     )}
-                    <button
-                      type="button"
-                      className={`workspace-item workspace-depth-${Math.min(depth, 4)} clickable${w.id === active.id ? " workspace-item-active" : ""}${q && i === activeHighlight ? " workspace-item-hl" : ""}`}
-                      role="menuitemradio"
-                      aria-checked={w.id === active.id}
-                      onClick={() => void handleSwitch(w.id)}
-                    >
-                      <span>
-                        {w.id === DEFAULT_WORKSPACE_ID ? `${w.name} (Global)` : depth > 0 ? `↳ ${w.name}` : w.name}
+
+                    {w.id !== DEFAULT_WORKSPACE_ID && (
+                      <input
+                        type="checkbox"
+                        className="workspace-select-check"
+                        aria-label={`Select ${w.name}`}
+                        checked={isSelected}
+                        onChange={() => toggleSelected(w.id)}
+                      />
+                    )}
+
+                    {isRenaming ? (
+                      <form
+                        className="workspace-rename-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          handleRenameSubmit(w.id, w.name);
+                        }}
+                      >
+                        <input
+                          autoFocus
+                          type="text"
+                          className="workspace-rename"
+                          aria-label={`Rename ${w.name}`}
+                          maxLength={60}
+                          value={renameDraft}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              e.stopPropagation();
+                              setRenamingId(null);
+                              setRenameDraft("");
+                            }
+                          }}
+                        />
+                        <button type="submit" className="btn-primary btn-small clickable">
+                          Save
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          onClick={() => {
+                            setRenamingId(null);
+                            setRenameDraft("");
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    ) : showArchived ? (
+                      <span className={`workspace-archived-name workspace-depth-${Math.min(depth, 4)}`}>
+                        {depth > 0 ? `↳ ${w.name}` : formatWorkspaceLabel(w, allWorkspaces)}
+                        {hasChildren && isCollapsed && (
+                          <>
+                            {" "}
+                            <span className="workspace-collapsed-count">+{childCount}</span>
+                          </>
+                        )}
                       </span>
-                      {hasChildren && isCollapsed && (
-                        <span className="workspace-collapsed-count">+{childCount}</span>
-                      )}
-                    </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className={`workspace-item workspace-depth-${Math.min(depth, 4)} clickable${w.id === active.id ? " workspace-item-active" : ""}${q && i === activeHighlight ? " workspace-item-hl" : ""}`}
+                        role="menuitemradio"
+                        aria-checked={w.id === active.id}
+                        onClick={() => void handleSwitch(w.id)}
+                      >
+                        <span>
+                          {w.id === DEFAULT_WORKSPACE_ID ? `${w.name} (Global)` : depth > 0 ? `↳ ${w.name}` : w.name}
+                        </span>
+                        {hasChildren && isCollapsed && (
+                          <span className="workspace-collapsed-count">+{childCount}</span>
+                        )}
+                      </button>
+                    )}
+
+                    {!isRenaming && (
+                      <button
+                        type="button"
+                        className={`workspace-row-more clickable${isRowMenuOpen ? " workspace-row-more-on" : ""}`}
+                        aria-label={`Actions for ${w.name}`}
+                        aria-expanded={isRowMenuOpen}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRowMenuId((prev) => (prev === w.id ? null : w.id));
+                        }}
+                      >
+                        ⋯
+                      </button>
+                    )}
                   </div>
-                )}
-              </li>
+
+                  {isRowMenuOpen && !isRenaming && (
+                    <div className="workspace-row-actions-bar" role="group" aria-label={`${w.name} options`}>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        onClick={() => {
+                          setRowMenuId(null);
+                          setRenamingId(w.id);
+                          setRenameDraft(w.name);
+                        }}
+                      >
+                        Rename
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        aria-label={`Share ${w.name}`}
+                        onClick={() => {
+                          setRowMenuId(null);
+                          setShareIncludeReminders(false);
+                          setShareTarget({ id: w.id, name: w.name });
+                        }}
+                      >
+                        Share
+                      </button>
+                    </div>
+                  )}
+                </li>
               );
             })}
           </ul>

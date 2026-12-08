@@ -18,6 +18,7 @@ import {
   renameWorkspaceEntry,
   setActiveWorkspaceId,
   setWorkspaceParentEntry,
+  setWorkspacesParentEntries,
   setWorkspacesArchivedEntries,
   workspaceDbSuffix,
   type WorkspaceInfo,
@@ -90,6 +91,18 @@ export function renameWorkspace(id: string, name: string): void {
 
 export function setWorkspaceParent(id: string, parentWorkspaceId: string | null): void {
   setWorkspaceParentEntry(id, parentWorkspaceId);
+}
+
+/** Moves one or more non-default workspaces under a parent workspace (or top-level if null). */
+export function setWorkspacesParent(ids: string[], parentWorkspaceId: string | null): number {
+  const moved = setWorkspacesParentEntries(ids, parentWorkspaceId);
+  if (moved > 0) {
+    notifyLocalDataMutated();
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    }
+  }
+  return moved;
 }
 
 /** Deletes a workspace and its data. The default workspace cannot be deleted. */

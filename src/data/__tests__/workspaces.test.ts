@@ -15,6 +15,7 @@ import {
   listArchivedWorkspaces,
   listWorkspaces,
   renameWorkspace,
+  setWorkspacesParent,
   switchWorkspace,
   unarchiveWorkspace,
   unarchiveWorkspaces,
@@ -77,6 +78,31 @@ describe("workspaces", () => {
     expect(listWorkspaces().map((w) => w.name)).toEqual(["Main", "Two"]);
     expect(w2.id).toBeTruthy();
     expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+  });
+
+  it("moves selected workspaces under a parent or back to top-level while preventing cycles and duplicates", async () => {
+    const work = await createWorkspace("Work");
+    const a = await createWorkspace("Alpha");
+    const b = await createWorkspace("Beta");
+    const nestedChild = await createWorkspace("Sub", { parentWorkspaceId: a.id });
+
+    expect(setWorkspacesParent([a.id, b.id], work.id)).toBe(2);
+    expect(listWorkspaces().find((w) => w.id === a.id)?.parentWorkspaceId).toBe(work.id);
+    expect(listWorkspaces().find((w) => w.id === b.id)?.parentWorkspaceId).toBe(work.id);
+
+    // Cannot move a parent under itself or its own descendant
+    expect(() => setWorkspacesParent([a.id], a.id)).toThrow(/under itself/i);
+    expect(() => setWorkspacesParent([a.id], nestedChild.id)).toThrow(/subworkspace/i);
+
+    // Cannot move another identically named workspace under the same parent
+    const dupHome = await createWorkspace("Home");
+    const alphaUnderHome = await createWorkspace("Alpha", { parentWorkspaceId: dupHome.id });
+    expect(() => setWorkspacesParent([alphaUnderHome.id], work.id)).toThrow(/already exists/i);
+
+    // Move back to top level
+    expect(setWorkspacesParent([a.id, b.id], null)).toBe(2);
+    expect(listWorkspaces().find((w) => w.id === a.id)?.parentWorkspaceId).toBeUndefined();
+    expect(listWorkspaces().find((w) => w.id === b.id)?.parentWorkspaceId).toBeUndefined();
   });
 
   it("exports and restores every workspace in one snapshot", async () => {

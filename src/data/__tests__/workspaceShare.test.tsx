@@ -137,7 +137,7 @@ describe("shareApp & sanitized workspace sharing", () => {
     expect(() => parseWorkspaceBundle("{}")).toThrow("not a valid Panga shared workspace");
   });
 
-  it("renders Share workspace action in Manage workspaces and Import shared workspace in Add workspace", async () => {
+  it("renders Share workspace action in workspace row menu and Import shared workspace in Add workspace", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -159,11 +159,10 @@ describe("shareApp & sanitized workspace sharing", () => {
     });
     await settle();
 
-    const manageBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Manage workspaces")
-    ) as HTMLButtonElement;
+    const actionsBtn = host.querySelector('button[aria-label="Actions for Main"]') as HTMLButtonElement;
+    expect(actionsBtn).not.toBeNull();
     await act(async () => {
-      manageBtn.click();
+      actionsBtn.click();
     });
     await settle();
 

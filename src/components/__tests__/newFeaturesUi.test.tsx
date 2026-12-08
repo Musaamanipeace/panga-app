@@ -294,7 +294,7 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(document.activeElement).not.toBe(searchInput);
   });
 
-  it("supports multiselect checkboxes and bulk deletion in Manage workspaces", async () => {
+  it("replaces Manage workspaces with direct single/multi-select and top Delete and Move to parent options", async () => {
     const alpha = await createWorkspace("Alpha");
     const beta = await createWorkspace("Beta");
     await createWorkspace("Gamma");
@@ -311,36 +311,75 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     await act(async () => {
       host!.querySelector<HTMLButtonElement>("button.workspace-trigger")!.click();
     });
+
+    // No Manage workspaces button/tab exists anymore.
     const manageBtn = [...host!.querySelectorAll("button")].find((b) =>
       b.textContent?.trim() === "Manage workspaces"
     );
-    expect(manageBtn).toBeDefined();
-    await act(async () => {
-      manageBtn!.click();
-    });
+    expect(manageBtn).toBeUndefined();
 
-    // Main (Global) cannot be selected/deleted; custom workspaces get checkboxes.
+    // Top actions exist atop the list right away (Move to parent, Archive, Delete).
+    const topBar = host!.querySelector('[role="region"][aria-label="Workspace actions"]')!;
+    expect(topBar).not.toBeNull();
+    const moveTopBtn = [...topBar.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Move to parent"
+    ) as HTMLButtonElement;
+    const archiveTopBtn = [...topBar.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Archive"
+    ) as HTMLButtonElement;
+    const deleteTopBtn = [...topBar.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Delete"
+    ) as HTMLButtonElement;
+    expect(moveTopBtn.disabled).toBe(true);
+    expect(archiveTopBtn.disabled).toBe(true);
+    expect(deleteTopBtn.disabled).toBe(true);
+
+    // Main (Global) cannot be selected; custom workspaces get checkboxes directly in the list.
     expect(host!.querySelector('input[aria-label="Select Main"]')).toBeNull();
-    const checkAlpha = host!.querySelector<HTMLInputElement>('input[aria-label="Select Alpha"]');
-    const checkBeta = host!.querySelector<HTMLInputElement>('input[aria-label="Select Beta"]');
-    const checkGamma = host!.querySelector<HTMLInputElement>('input[aria-label="Select Gamma"]');
+    const checkAlpha = host!.querySelector<HTMLInputElement>('input[aria-label="Select Alpha"]')!;
+    const checkBeta = host!.querySelector<HTMLInputElement>('input[aria-label="Select Beta"]')!;
+    const checkGamma = host!.querySelector<HTMLInputElement>('input[aria-label="Select Gamma"]')!;
     expect(checkAlpha).not.toBeNull();
     expect(checkBeta).not.toBeNull();
     expect(checkGamma).not.toBeNull();
 
+    // Select Alpha & Gamma -> Move to parent (under Beta)
     await act(async () => {
-      checkAlpha!.click();
-      checkGamma!.click();
+      checkAlpha.click();
+      checkGamma.click();
+    });
+    expect(topBar.textContent).toContain("2 selected");
+    expect(moveTopBtn.disabled).toBe(false);
+    expect(archiveTopBtn.disabled).toBe(false);
+    expect(deleteTopBtn.disabled).toBe(false);
+
+    await act(async () => {
+      moveTopBtn.click();
+    });
+    const parentSelect = host!.querySelector<HTMLSelectElement>('select[aria-label="Select parent workspace"]')!;
+    expect(parentSelect).not.toBeNull();
+    await act(async () => {
+      parentSelect.value = beta.id;
+      parentSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      parentSelect.closest("form")!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
     });
 
-    const bulkBtn = [...host!.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Delete selected (2)")
-    ) as HTMLButtonElement | undefined;
-    expect(bulkBtn).toBeDefined();
-    expect(bulkBtn!.disabled).toBe(false);
+    const { listWorkspaces, getActiveWorkspaceId } = await import("../../data/workspaceState");
+    expect(listWorkspaces().find((w) => w.id === alpha.id)?.parentWorkspaceId).toBe(beta.id);
+    expect(listWorkspaces().find((w) => w.name === "Gamma")?.parentWorkspaceId).toBe(beta.id);
 
+    // Re-select Alpha & Gamma -> Delete via top Delete action
     await act(async () => {
-      bulkBtn!.click();
+      host!.querySelector<HTMLInputElement>('input[aria-label="Select Alpha"]')!.click();
+      host!.querySelector<HTMLInputElement>('input[aria-label="Select Gamma"]')!.click();
+    });
+    const delBtnAfter = [...host!.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Delete"
+    ) as HTMLButtonElement;
+    await act(async () => {
+      delBtnAfter.click();
     });
 
     const confirmDialog = host!.querySelector('[role="dialog"][aria-label="Delete 2 workspaces?"]');
@@ -355,16 +394,14 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
       await new Promise((r) => setTimeout(r, 80));
     });
 
-    const { listWorkspaces, getActiveWorkspaceId } = await import("../../data/workspaceState");
     const remainingNames = listWorkspaces().map((w) => w.name);
     expect(remainingNames).toEqual(["Main", "Beta"]);
     expect(remainingNames).not.toContain("Alpha");
     expect(remainingNames).not.toContain("Gamma");
-    expect(beta.id).toBeTruthy();
     expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
   });
 
-  it("places archive icon right above filter workspaces box and supports archive/unarchive in manage workspaces", async () => {
+  it("places archive icon right above filter workspaces box and supports single/multi-select archive & unarchive atop", async () => {
     const a1 = await createWorkspace("Client Work");
     const a2 = await createWorkspace("Side Quest");
     expect(a1.id).toBeTruthy();
@@ -390,51 +427,44 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(archiveToggle).not.toBeNull();
     expect(headRow.nextElementSibling).toBe(searchInput);
 
-    // Enter Manage workspaces and archive a single workspace + bulk archive another.
-    const manageBtn = [...menu.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Manage workspaces"
-    )!;
+    // Select a single workspace directly and archive it via top Archive button.
     await act(async () => {
-      manageBtn.click();
+      menu.querySelector<HTMLInputElement>('input[aria-label="Select Client Work"]')!.click();
     });
-
-    const singleArchiveBtn = menu.querySelector<HTMLButtonElement>('button[aria-label="Archive Client Work"]')!;
-    expect(singleArchiveBtn).not.toBeNull();
+    const archiveBtn = [...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Archive")!;
     await act(async () => {
-      singleArchiveBtn.click();
+      archiveBtn.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));
     });
 
-    // Client Work disappears from active list and badge increments to 1.
-    expect(menu.querySelector('input[aria-label="Rename Client Work"]')).toBeNull();
+    expect(menu.querySelector('input[aria-label="Select Client Work"]')).toBeNull();
     expect(archiveToggle.textContent?.trim()).toBe("1");
 
-    // Multiselect Side Quest and Archive selected (1).
-    const checkSideQuest = menu.querySelector<HTMLInputElement>('input[aria-label="Select Side Quest"]')!;
+    // Select Side Quest and Archive via top Archive button.
     await act(async () => {
-      checkSideQuest.click();
+      menu.querySelector<HTMLInputElement>('input[aria-label="Select Side Quest"]')!.click();
     });
-    const bulkArchiveBtn = [...menu.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Archive selected (1)")
-    ) as HTMLButtonElement;
-    expect(bulkArchiveBtn).toBeDefined();
     await act(async () => {
-      bulkArchiveBtn.click();
+      [...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Archive")!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));
     });
     expect(archiveToggle.textContent?.trim()).toBe("2");
 
-    // Click archive toggle above filter box to view archived workspaces and unarchive one.
+    // Click archive toggle above filter box, select Client Work, and Unarchive via top bar.
     await act(async () => {
       archiveToggle.click();
     });
     expect(searchInput.placeholder).toBe("Filter archived workspaces…");
-    const unarchiveBtn = menu.querySelector<HTMLButtonElement>('button[aria-label="Unarchive Client Work"]')!;
-    expect(unarchiveBtn).not.toBeNull();
+    await act(async () => {
+      menu.querySelector<HTMLInputElement>('input[aria-label="Select Client Work"]')!.click();
+    });
+    const unarchiveBtn = [...menu.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Unarchive"
+    )!;
     await act(async () => {
       unarchiveBtn.click();
     });
@@ -442,5 +472,45 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     const { listActiveWorkspaces, listArchivedWorkspaces } = await import("../../data/workspaceState");
     expect(listActiveWorkspaces().map((w) => w.name).sort()).toEqual(["Client Work", "Main"]);
     expect(listArchivedWorkspaces().map((w) => w.name)).toEqual(["Side Quest"]);
+  });
+
+  it("supports row Rename & Share menu without Manage workspaces mode", async () => {
+    await createWorkspace("Studio");
+
+    await renderNode(
+      <>
+        <WorkspaceSwitcher onChanged={() => {}} />
+        <ToastContainer />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>("button.workspace-trigger")!.click();
+    });
+
+    const actionsBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Actions for Studio"]')!;
+    expect(actionsBtn).not.toBeNull();
+    await act(async () => {
+      actionsBtn.click();
+    });
+
+    const renameBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Rename")!;
+    await act(async () => {
+      renameBtn.click();
+    });
+
+    const renameInput = host!.querySelector<HTMLInputElement>('input[aria-label="Rename Studio"]')!;
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      setter.call(renameInput, "Studio Pro");
+      renameInput.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => {
+      renameInput.closest("form")!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    });
+
+    const { listWorkspaces } = await import("../../data/workspaceState");
+    expect(listWorkspaces().map((w) => w.name)).toContain("Studio Pro");
   });
 });
