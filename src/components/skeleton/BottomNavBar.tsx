@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { sanitizeRefLabel } from "../../data/routeLinkExtractor";
 
 export interface BottomBarItem {
   id: string;
@@ -8,6 +9,9 @@ export interface BottomBarItem {
   icon: ReactNode;
   active: boolean;
   onClick: () => void;
+  extractToken?: string;
+  extractLabel?: string;
+  extractRoute?: string;
 }
 
 interface Props {
@@ -37,6 +41,13 @@ export default function BottomNavBar({ items, ariaLabel = "Section views" }: Pro
             role="tab"
             aria-selected={item.active}
             aria-label={item.ariaLabel ?? item.label}
+            data-extract-token={item.extractToken || undefined}
+            data-extract-label={
+              item.extractToken
+                ? sanitizeRefLabel(item.extractLabel ?? item.label) || item.label
+                : undefined
+            }
+            data-extract-route={item.extractRoute || undefined}
             className={`sk-bottom-tab clickable${item.active ? " sk-bottom-tab-active" : ""}${item.className ? ` ${item.className}` : ""}`}
             onClick={item.onClick}
           >
@@ -48,3 +59,4 @@ export default function BottomNavBar({ items, ariaLabel = "Section views" }: Pro
     </nav>
   );
 }
+

@@ -6,6 +6,7 @@ import { addClip } from "../../data/clips";
 import { pasteWithFeedback } from "../quickPaste";
 import { copyToClipboard, showToast } from "../ui";
 import { isDictatable } from "../../voice/eligibility";
+import { isScreenLinkExtractActive } from "../../data/routeLinkExtractor";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
 import {
   COMPOSE_TARGET_EVENT,
@@ -642,6 +643,7 @@ export default function Orb() {
       }, 0);
     };
     const onEsc = (e: KeyboardEvent) => {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         setHighlightActive(false);
         orbBtnRef.current?.focus();
@@ -704,6 +706,7 @@ export default function Orb() {
   useEffect(() => {
     if (!ringOpen) return;
     const onGlobalKey = (e: KeyboardEvent) => {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         setRingOpen(false);
         setRingRotationOffset(0);

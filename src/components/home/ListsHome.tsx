@@ -39,6 +39,12 @@ import {
   type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  extractTargetToClipboard,
+  useRouteReference,
+} from "../../data/routeLinkExtractor";
 
 interface SelectedPlainListRef {
   workspaceId: string;
@@ -587,6 +593,18 @@ export default function ListsHome({
     visibleSelectKeys.length,
   ]);
 
+  useRouteReference(
+    "home:lists",
+    list
+      ? {
+          token: buildRefToken("list", list.id, list.title),
+          label: list.title,
+          route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`,
+        }
+      : descriptorForHomeTabRoute("Lists"),
+    2
+  );
+
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
   if (loading && !data) return <div className="empty-state">Loading lists…</div>;
 
@@ -605,6 +623,15 @@ export default function ListsHome({
         id: "copy",
         label: "Copy",
         onSelect: () => void copyToClipboard(formatSavedListForCopy(targetList.title, itemsInList)),
+      },
+      {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () =>
+          void extractTargetToClipboard(
+            buildRefToken("list", targetList.id, targetList.title),
+            targetList.title
+          ),
       },
       {
         id: "rename",
@@ -766,6 +793,7 @@ export default function ListsHome({
         <div className="sk-cards-stack">
           {filteredItems.map((item) => {
             const itemKey = `item::${selectedGroup.workspace.id}::${item.id}`;
+            const itemLabel = item.title || item.text;
             return (
               <SkeletonCard
                 key={item.id}
@@ -773,8 +801,13 @@ export default function ListsHome({
                 selected={isSelected(itemKey)}
                 selectAriaLabel={`Select ${item.title ?? item.text}`}
                 onToggleSelect={() => toggleKey(itemKey)}
-                title={item.title || item.text}
+                title={itemLabel}
                 subtitle={item.title ? item.text : undefined}
+                onCopy={() => void copyToClipboard(item.text)}
+                copyAriaLabel={`Copy ${itemLabel}`}
+                extractToken={buildRefToken("list", list.id, list.title)}
+                extractLabel={itemLabel}
+                extractRoute={`/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`}
                 menuTriggerMode="card"
                 menuAriaLabel={`Actions for ${item.title ?? item.text}`}
                 menuItems={itemMenuItems(selectedGroup.workspace.id, item)}
@@ -806,6 +839,7 @@ export default function ListsHome({
             {g.lists.map((l) => {
               const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
               const listKey = `list::${g.workspace.id}::${l.id}`;
+              const itemsInList = visibleListMap.get(listKey)?.items ?? g.items.filter((i) => i.listId === l.id);
               return (
                 <SkeletonCard
                   key={`${g.workspace.id}:${l.id}`}
@@ -816,6 +850,11 @@ export default function ListsHome({
                   title={l.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
                   onPress={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
+                  onCopy={() => void copyToClipboard(formatSavedListForCopy(l.title, itemsInList))}
+                  copyAriaLabel={`Copy ${l.title}`}
+                  extractToken={buildRefToken("list", l.id, l.title)}
+                  extractLabel={l.title}
+                  extractRoute={`/home?tab=Notes&view=lists&list=${encodeURIComponent(l.id)}`}
                   menuTriggerMode="dots"
                   menuAriaLabel={`Actions for ${l.title}`}
                   menuItems={listMenuItems(g.workspace.id, l)}
@@ -831,6 +870,7 @@ export default function ListsHome({
           const wsId = filteredGroups[0]?.workspace.id ?? mainGroup?.workspace.id ?? getActiveWorkspaceId();
           const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
           const listKey = `list::${wsId}::${l.id}`;
+          const itemsInList = visibleListMap.get(listKey)?.items ?? [];
           return (
             <SkeletonCard
               key={l.id}
@@ -841,6 +881,11 @@ export default function ListsHome({
               title={l.title}
               subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
               onPress={() => setSel({ workspaceId: wsId, listId: l.id })}
+              onCopy={() => void copyToClipboard(formatSavedListForCopy(l.title, itemsInList))}
+              copyAriaLabel={`Copy ${l.title}`}
+              extractToken={buildRefToken("list", l.id, l.title)}
+              extractLabel={l.title}
+              extractRoute={`/home?tab=Notes&view=lists&list=${encodeURIComponent(l.id)}`}
               menuTriggerMode="dots"
               menuAriaLabel={`Actions for ${l.title}`}
               menuItems={listMenuItems(wsId, l)}

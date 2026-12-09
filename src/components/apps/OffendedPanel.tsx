@@ -10,6 +10,7 @@ import { publishComposeTarget } from "../orb/orbCompose";
 import { ProofreadTrigger } from "../Proofread";
 import { CopyButton, confirmAction, confirmDelete, showToast } from "../ui";
 import { BulkActionBar, useMultiSelect } from "../skeleton";
+import { descriptorForPangaApp, extractAttr } from "../../data/routeLinkExtractor";
 
 interface Props {
   entries: OffendedEntry[];
@@ -349,6 +350,7 @@ export default function OffendedPanel({
             <div className="pa-sidebar-list">
               {filteredEntries.map((item) => {
                 const isActiveRow = selected?.id === item.id;
+                const d = descriptorForPangaApp("offended", { id: item.id, label: item.person });
                 return (
                   <div
                     key={item.id}
@@ -367,6 +369,7 @@ export default function OffendedPanel({
                       type="button"
                       className={`pa-list-btn clickable${isActiveRow ? " pa-list-btn-active" : ""}`}
                       style={{ flex: 1 }}
+                      {...extractAttr(d.token, d.label, d.route)}
                       onClick={() => {
                         if (selectMode) {
                           toggleKey(item.id);

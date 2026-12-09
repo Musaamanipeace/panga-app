@@ -38,6 +38,12 @@ import {
   type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  extractTargetToClipboard,
+  useRouteReference,
+} from "../../data/routeLinkExtractor";
 
 interface WorkspaceLinkGroup {
   workspaceId: string;
@@ -269,6 +275,20 @@ export default function HomeLinksTab({
   const currentFolder = useMemo(
     () => (selectedFolderId ? folders.find((f) => f.id === selectedFolderId) ?? null : null),
     [folders, selectedFolderId]
+  );
+
+  useRouteReference(
+    "home:links",
+    tab === "folders" && currentFolder
+      ? {
+          token: buildRefToken("folder", currentFolder.id, currentFolder.title),
+          label: currentFolder.title,
+          route: `/home?tab=Links&folder=${encodeURIComponent(currentFolder.id)}`,
+        }
+      : tab === "all"
+        ? descriptorForHomeTabRoute("LinksAll")
+        : descriptorForHomeTabRoute("Links"),
+    2
   );
 
   const q = searchQuery.trim().toLowerCase();
@@ -543,6 +563,12 @@ export default function HomeLinksTab({
         onSelect: () => void copyToClipboard(link.url),
       },
       {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () =>
+          void extractTargetToClipboard(buildRefToken("link", link.id, link.title), link.title),
+      },
+      {
         id: "edit",
         label: "Edit",
         onSelect: () => startEdit(link, workspaceId),
@@ -574,6 +600,15 @@ export default function HomeLinksTab({
         id: "open",
         label: "Open",
         onSelect: () => setSelectedFolderId(folder.id),
+      },
+      {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () =>
+          void extractTargetToClipboard(
+            buildRefToken("folder", folder.id, folder.title),
+            folder.title
+          ),
       },
       {
         id: "rename",
@@ -759,21 +794,27 @@ export default function HomeLinksTab({
                   </div>
                   {items.map((link) => {
                     const linkKey = `link::${group.workspaceId}::${link.id}`;
+                    const linkLabel = link.title || link.url;
                     return (
                       <SkeletonCard
                         key={`${group.workspaceId}:${link.id}`}
                         highlighted={highlightedLinkId === link.id}
                         selectable={selectMode}
                         selected={isSelected(linkKey)}
-                        selectAriaLabel={`Select ${link.title || link.url}`}
+                        selectAriaLabel={`Select ${linkLabel}`}
                         onToggleSelect={() => toggleKey(linkKey)}
-                        title={link.title || link.url}
+                        title={linkLabel}
                         subtitle={formatLinkSubtitle(
                           link,
                           link.folderId ? folderNames.get(link.folderId) ?? null : null
                         )}
+                        onCopy={() => void copyToClipboard(link.url)}
+                        copyAriaLabel={`Copy ${linkLabel}`}
+                        extractToken={buildRefToken("link", link.id, linkLabel)}
+                        extractLabel={linkLabel}
+                        extractRoute={`/home?tab=Links&link=${encodeURIComponent(link.id)}`}
                         menuTriggerMode="card"
-                        menuAriaLabel={`Actions for ${link.title || link.url}`}
+                        menuAriaLabel={`Actions for ${linkLabel}`}
                         menuItems={linkMenuItems(link, group.workspaceId)}
                       />
                     );
@@ -786,21 +827,27 @@ export default function HomeLinksTab({
               {allViewGroups[0]?.items.map((link) => {
                 const wsId = allViewGroups[0].group.workspaceId;
                 const linkKey = `link::${wsId}::${link.id}`;
+                const linkLabel = link.title || link.url;
                 return (
                   <SkeletonCard
                     key={link.id}
                     highlighted={highlightedLinkId === link.id}
                     selectable={selectMode}
                     selected={isSelected(linkKey)}
-                    selectAriaLabel={`Select ${link.title || link.url}`}
+                    selectAriaLabel={`Select ${linkLabel}`}
                     onToggleSelect={() => toggleKey(linkKey)}
-                    title={link.title || link.url}
+                    title={linkLabel}
                     subtitle={formatLinkSubtitle(
                       link,
                       link.folderId ? allViewGroups[0].folderNames.get(link.folderId) ?? null : null
                     )}
+                    onCopy={() => void copyToClipboard(link.url)}
+                    copyAriaLabel={`Copy ${linkLabel}`}
+                    extractToken={buildRefToken("link", link.id, linkLabel)}
+                    extractLabel={linkLabel}
+                    extractRoute={`/home?tab=Links&link=${encodeURIComponent(link.id)}`}
                     menuTriggerMode="card"
-                    menuAriaLabel={`Actions for ${link.title || link.url}`}
+                    menuAriaLabel={`Actions for ${linkLabel}`}
                     menuItems={linkMenuItems(link, wsId)}
                   />
                 );
@@ -831,6 +878,9 @@ export default function HomeLinksTab({
                   title={folder.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "link" : "links"}` : undefined}
                   onPress={() => setSelectedFolderId(folder.id)}
+                  extractToken={buildRefToken("folder", folder.id, folder.title)}
+                  extractLabel={folder.title}
+                  extractRoute={`/home?tab=Links&folder=${encodeURIComponent(folder.id)}`}
                   menuTriggerMode="dots"
                   menuAriaLabel={`Folder ${folder.title} actions`}
                   menuItems={folderMenuItems(folder)}
@@ -839,18 +889,24 @@ export default function HomeLinksTab({
             })}
             {visibleLinksInBranch.map((link) => {
               const linkKey = `link::${activeWsId}::${link.id}`;
+              const linkLabel = link.title || link.url;
               return (
                 <SkeletonCard
                   key={link.id}
                   highlighted={highlightedLinkId === link.id}
                   selectable={selectMode}
                   selected={isSelected(linkKey)}
-                  selectAriaLabel={`Select ${link.title || link.url}`}
+                  selectAriaLabel={`Select ${linkLabel}`}
                   onToggleSelect={() => toggleKey(linkKey)}
-                  title={link.title || link.url}
+                  title={linkLabel}
                   subtitle={formatLinkSubtitle(link)}
+                  onCopy={() => void copyToClipboard(link.url)}
+                  copyAriaLabel={`Copy ${linkLabel}`}
+                  extractToken={buildRefToken("link", link.id, linkLabel)}
+                  extractLabel={linkLabel}
+                  extractRoute={`/home?tab=Links&link=${encodeURIComponent(link.id)}`}
                   menuTriggerMode="card"
-                  menuAriaLabel={`Actions for ${link.title || link.url}`}
+                  menuAriaLabel={`Actions for ${linkLabel}`}
                   menuItems={linkMenuItems(link, activeWsId)}
                 />
               );
@@ -886,20 +942,32 @@ export default function HomeLinksTab({
       <BottomNavBar
         ariaLabel="Links views"
         items={[
-          {
-            id: "folders",
-            label: "Folders",
-            icon: <IconFolder />,
-            active: tab === "folders",
-            onClick: () => setTab("folders"),
-          },
-          {
-            id: "all",
-            label: "All links",
-            icon: <IconLinks />,
-            active: tab === "all",
-            onClick: () => setTab("all"),
-          },
+          (() => {
+            const d = descriptorForHomeTabRoute("Links");
+            return {
+              id: "folders",
+              label: "Folders",
+              icon: <IconFolder />,
+              active: tab === "folders",
+              onClick: () => setTab("folders"),
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
+          (() => {
+            const d = descriptorForHomeTabRoute("LinksAll");
+            return {
+              id: "all",
+              label: "All links",
+              icon: <IconLinks />,
+              active: tab === "all",
+              onClick: () => setTab("all"),
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
         ]}
       />
 
@@ -1039,7 +1107,7 @@ export default function HomeLinksTab({
                 ? `New folder under “${currentFolder.title}”…`
                 : "Folder name"
             }
-            aria-label="New link folder name"
+            aria-label={renameFolderTarget ? "Rename folder" : "New link folder name"}
             onChange={(e) => setFolderDraft(e.target.value)}
             {...spellInput}
           />

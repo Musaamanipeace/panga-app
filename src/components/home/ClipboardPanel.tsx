@@ -37,6 +37,7 @@ import {
   type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
+import { buildRefToken, descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 
 interface WorkspaceClipGroup {
   workspaceId: string;
@@ -62,6 +63,7 @@ export default function ClipboardPanel({
   initialClipId?: string | null;
 } = {}) {
   const navigate = useSafeNavigate();
+  useRouteReference("home:clipboard", descriptorForHomeTabRoute("Clipboard"), 2);
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [godMode, setGodMode] = useState(false);
@@ -450,6 +452,11 @@ export default function ClipboardPanel({
         onToggleSelect={() => toggleKey(selectKey)}
         title={displayTitle}
         subtitle={displaySubtitle}
+        onCopy={() => void copyToClipboard(c.body ?? "")}
+        copyAriaLabel={`Copy ${displayTitle}`}
+        extractToken={buildRefToken("clip", c.id, displayTitle)}
+        extractLabel={displayTitle}
+        extractRoute={`/home?tab=Clipboard&clip=${encodeURIComponent(c.id)}`}
         menuTriggerMode="card"
         menuAriaLabel="Clipboard item actions"
         menuItems={clipMenuItems(c, workspaceId)}

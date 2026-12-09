@@ -23,6 +23,7 @@ import {
   SectionShell,
   type SkeletonMenuItem,
 } from "../components/skeleton";
+import { descriptorForPangaApp, useRouteReference } from "../data/routeLinkExtractor";
 
 export type PangaAppTab = "greengo" | "sus" | "vocabulary" | "offended";
 
@@ -221,6 +222,35 @@ export default function PangaApps() {
 
   const activeTabMeta = APP_TABS.find((t) => t.id === activeTab) ?? APP_TABS[0];
 
+  const activeRouteDescriptor = useMemo(() => {
+    if (activeTab === "greengo" && selectedProblemId) {
+      const p = problems.find((x) => x.id === selectedProblemId);
+      if (p) return descriptorForPangaApp("greengo", { id: p.id, label: p.statement });
+    } else if (activeTab === "sus" && selectedSusId) {
+      const s = susCases.find((x) => x.id === selectedSusId);
+      if (s) return descriptorForPangaApp("sus", { id: s.id, label: s.subject });
+    } else if (activeTab === "vocabulary" && selectedVocabId) {
+      const v = vocabEntries.find((x) => x.id === selectedVocabId);
+      if (v) return descriptorForPangaApp("vocabulary", { id: v.id, label: v.word });
+    } else if (activeTab === "offended" && selectedOffendedId) {
+      const o = offendedEntries.find((x) => x.id === selectedOffendedId);
+      if (o) return descriptorForPangaApp("offended", { id: o.id, label: o.person });
+    }
+    return descriptorForPangaApp(activeTab);
+  }, [
+    activeTab,
+    offendedEntries,
+    problems,
+    selectedOffendedId,
+    selectedProblemId,
+    selectedSusId,
+    selectedVocabId,
+    susCases,
+    vocabEntries,
+  ]);
+
+  useRouteReference("page:panga-apps", activeRouteDescriptor, 1);
+
   const pageActions: SkeletonMenuItem[] = [
     ...(activeTab === "greengo"
       ? [
@@ -364,15 +394,21 @@ export default function PangaApps() {
 
       <BottomNavBar
         ariaLabel="Panga apps"
-        items={APP_TABS.map((t) => ({
-          id: t.id,
-          label: t.shortLabel,
-          ariaLabel: t.label,
-          className: "pa-tab-btn",
-          icon: appIcon(t.id),
-          active: activeTab === t.id,
-          onClick: () => setParams(t.id === "greengo" ? {} : { app: t.id }, { replace: true }),
-        }))}
+        items={APP_TABS.map((t) => {
+          const d = descriptorForPangaApp(t.id);
+          return {
+            id: t.id,
+            label: t.shortLabel,
+            ariaLabel: t.label,
+            className: "pa-tab-btn",
+            icon: appIcon(t.id),
+            active: activeTab === t.id,
+            onClick: () => setParams(t.id === "greengo" ? {} : { app: t.id }, { replace: true }),
+            extractToken: d.token,
+            extractLabel: d.label,
+            extractRoute: d.route,
+          };
+        })}
       />
 
       <TabGuideModal

@@ -27,6 +27,11 @@ import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 import { shareApp } from "../utils/shareApp";
+import ScreenLinkExtractOverlay from "./ScreenLinkExtractOverlay";
+import {
+  isScreenLinkExtractActive,
+  startScreenLinkExtraction,
+} from "../data/routeLinkExtractor";
 
 export default function AppShell() {
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
@@ -85,6 +90,7 @@ export default function AppShell() {
   // Global keyboard shortcuts across tabs, search, and the shortcuts popover.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         setShortcutsOpen(false);
         setMenuOpen(false);
@@ -145,6 +151,7 @@ export default function AppShell() {
   useEffect(() => {
     if (!shortcutsOpen && !menuOpen) return;
     function onPointerDown(e: MouseEvent | TouchEvent) {
+      if (isScreenLinkExtractActive()) return;
       const target = e.target as Node | null;
       if (isOrbUiTarget(target)) return;
       if (target && menuRef.current && !menuRef.current.contains(target)) {
@@ -387,6 +394,17 @@ export default function AppShell() {
                     role="menuitem"
                     onClick={() => {
                       setMenuOpen(false);
+                      startScreenLinkExtraction();
+                    }}
+                  >
+                    Extract link to clipboard
+                  </button>
+                  <button
+                    type="button"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    onClick={() => {
+                      setMenuOpen(false);
                       setShortcutsOpen(true);
                     }}
                   >
@@ -593,6 +611,7 @@ export default function AppShell() {
       <GlobalWorkspacePrompt />
       <ReminderAlertBanner />
       <SelectionCopy />
+      <ScreenLinkExtractOverlay />
       <DriveSyncReviewModal
         open={drive.modalOpen}
         report={drive.report}

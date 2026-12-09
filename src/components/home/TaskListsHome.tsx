@@ -61,6 +61,12 @@ import {
   type SkeletonMenuItem,
 } from "../skeleton";
 import HomeRemindersTab, { type EmbeddedRemindersMeta } from "./HomeRemindersTab";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  extractTargetToClipboard,
+  useRouteReference,
+} from "../../data/routeLinkExtractor";
 
 const TASK_COMPLETE_SORT_DELAY_MS = 550;
 
@@ -878,6 +884,18 @@ export default function TaskListsHome({
   const allVisibleSelected =
     visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
 
+  const taskFlowDescriptor =
+    tasksTab === "reminders"
+      ? null
+      : tasksTab === "calendar"
+        ? descriptorForHomeTabRoute("Calendar")
+        : tasksTab === "priority"
+          ? descriptorForHomeTabRoute("Priority")
+          : viewArchived
+            ? descriptorForHomeTabRoute("Archived")
+            : descriptorForHomeTabRoute("TaskFlow");
+  useRouteReference("home:taskflow", taskFlowDescriptor, 2);
+
   if (error) return <div className="error-banner" role="alert">{String(error)}</div>;
   if (loading && !data && tasksTab !== "reminders") return <div className="empty-state">Loading tasks…</div>;
 
@@ -1369,6 +1387,11 @@ export default function TaskListsHome({
                               .filter(Boolean)
                               .join(" · ") || "Archived task"
                           }
+                          onCopy={() => void copyToClipboard(t.title)}
+                          copyAriaLabel={`Copy ${t.title}`}
+                          extractToken={buildRefToken("task", t.id, t.title)}
+                          extractLabel={t.title}
+                          extractRoute={`/home?tab=TaskFlow&view=archived&task=${encodeURIComponent(t.id)}`}
                           menuTriggerMode="card"
                           menuAriaLabel={`Actions for archived task ${t.title}`}
                           menuItems={[
@@ -1381,6 +1404,15 @@ export default function TaskListsHome({
                               id: "restore",
                               label: "Restore",
                               onSelect: () => void handleArchiveTask(g.workspaceId, t, false),
+                            },
+                            {
+                              id: "extract-link",
+                              label: "Extract link to clipboard",
+                              onSelect: () =>
+                                void extractTargetToClipboard(
+                                  buildRefToken("task", t.id, t.title),
+                                  t.title
+                                ),
                             },
                             {
                               id: "delete",
@@ -1471,50 +1503,74 @@ export default function TaskListsHome({
       <BottomNavBar
         ariaLabel="TaskFlow views"
         items={[
-          {
-            id: "tasks",
-            label: "Tasks",
-            icon: <IconTasks />,
-            active: tasksTab === "tasks",
-            onClick: () => {
-              setTasksTab("tasks");
-              setViewArchived(false);
-              setHighlightedTaskId(null);
-            },
-          },
-          {
-            id: "calendar",
-            label: "Calendar",
-            icon: <IconCalendar />,
-            active: tasksTab === "calendar",
-            onClick: () => {
-              setTasksTab("calendar");
-              setViewArchived(false);
-              setHighlightedTaskId(null);
-            },
-          },
-          {
-            id: "reminders",
-            label: "Reminders",
-            icon: <IconBell width={20} height={20} />,
-            active: tasksTab === "reminders",
-            onClick: () => {
-              setTasksTab("reminders");
-              setViewArchived(false);
-              setHighlightedTaskId(null);
-            },
-          },
-          {
-            id: "priority",
-            label: "Priority",
-            icon: <IconPriority />,
-            active: tasksTab === "priority",
-            onClick: () => {
-              setTasksTab("priority");
-              setViewArchived(false);
-              setHighlightedTaskId(null);
-            },
-          },
+          (() => {
+            const d = descriptorForHomeTabRoute("TaskFlow");
+            return {
+              id: "tasks",
+              label: "Tasks",
+              icon: <IconTasks />,
+              active: tasksTab === "tasks",
+              onClick: () => {
+                setTasksTab("tasks");
+                setViewArchived(false);
+                setHighlightedTaskId(null);
+              },
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
+          (() => {
+            const d = descriptorForHomeTabRoute("Calendar");
+            return {
+              id: "calendar",
+              label: "Calendar",
+              icon: <IconCalendar />,
+              active: tasksTab === "calendar",
+              onClick: () => {
+                setTasksTab("calendar");
+                setViewArchived(false);
+                setHighlightedTaskId(null);
+              },
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
+          (() => {
+            const d = descriptorForHomeTabRoute("Reminders");
+            return {
+              id: "reminders",
+              label: "Reminders",
+              icon: <IconBell width={20} height={20} />,
+              active: tasksTab === "reminders",
+              onClick: () => {
+                setTasksTab("reminders");
+                setViewArchived(false);
+                setHighlightedTaskId(null);
+              },
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
+          (() => {
+            const d = descriptorForHomeTabRoute("Priority");
+            return {
+              id: "priority",
+              label: "Priority",
+              icon: <IconPriority />,
+              active: tasksTab === "priority",
+              onClick: () => {
+                setTasksTab("priority");
+                setViewArchived(false);
+                setHighlightedTaskId(null);
+              },
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
         ]}
       />
 
@@ -2192,6 +2248,11 @@ function TaskTreeNode({
   }
 
   menuItems.push(
+    {
+      id: "extract-link",
+      label: "Extract link to clipboard",
+      onSelect: () => void extractTargetToClipboard(buildRefToken("task", task.id, task.title), task.title),
+    },
     { id: "select", label: "Select multiple", onSelect: () => onEnterSelect(task) },
     {
       id: task.archivedAt ? "restore" : "archive",
@@ -2267,6 +2328,11 @@ function TaskTreeNode({
             </button>
           ) : undefined
         }
+        onCopy={() => void onCopy(node)}
+        copyAriaLabel={`Copy ${task.title}`}
+        extractToken={buildRefToken("task", task.id, task.title)}
+        extractLabel={task.title}
+        extractRoute={`/home?tab=TaskFlow&task=${encodeURIComponent(task.id)}`}
         menuTriggerMode="card"
         menuAriaLabel={`Actions for ${task.title}`}
         menuItems={menuItems}
@@ -2531,6 +2597,11 @@ function TasksCalendarView({
     const taskKey = makeScopedTaskKey("cal-task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(task.title) },
+      {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () => void extractTargetToClipboard(buildRefToken("task", task.id, task.title), task.title),
+      },
       { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
       { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
       { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
@@ -2574,6 +2645,11 @@ function TasksCalendarView({
             </>
           ) : undefined
         }
+        onCopy={() => void copyToClipboard(task.title)}
+        copyAriaLabel={`Copy ${task.title}`}
+        extractToken={buildRefToken("task", task.id, task.title)}
+        extractLabel={task.title}
+        extractRoute={`/home?tab=TaskFlow&view=calendar&task=${encodeURIComponent(task.id)}`}
         menuTriggerMode="card"
         menuAriaLabel={`Actions for ${task.title}`}
         menuItems={menuItems}
@@ -2642,11 +2718,22 @@ function TasksCalendarView({
             "Reminder"
           )
         }
+        onCopy={() => void copyToClipboard(r.message)}
+        copyAriaLabel={`Copy ${r.message}`}
+        extractToken={buildRefToken("reminder", r.id, r.message)}
+        extractLabel={r.message}
+        extractRoute={`/home?tab=TaskFlow&view=reminders&reminder=${encodeURIComponent(r.id)}`}
         menuTriggerMode="card"
         menuAriaLabel={`Actions for reminder ${r.message}`}
         menuItems={[
           { id: "done", label: "Mark done", onSelect: () => void onCompleteReminder(r) },
           { id: "open", label: "Open in Reminders", onSelect: () => onOpenReminder(r) },
+          {
+            id: "extract-link",
+            label: "Extract link to clipboard",
+            onSelect: () =>
+              void extractTargetToClipboard(buildRefToken("reminder", r.id, r.message), r.message),
+          },
           { id: "select", label: "Select multiple", onSelect: () => onEnterReminderSelect(remWsId, r) },
           { id: "cancel", label: "Cancel", onSelect: () => {} },
         ]}
@@ -2913,6 +3000,11 @@ function TasksPriorityView({
     const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(task.title) },
+      {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () => void extractTargetToClipboard(buildRefToken("task", task.id, task.title), task.title),
+      },
       { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
       { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
       { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
@@ -2957,6 +3049,11 @@ function TasksPriorityView({
             </>
           ) : undefined
         }
+        onCopy={() => void copyToClipboard(task.title)}
+        copyAriaLabel={`Copy ${task.title}`}
+        extractToken={buildRefToken("task", task.id, task.title)}
+        extractLabel={task.title}
+        extractRoute={`/home?tab=TaskFlow&view=priority&task=${encodeURIComponent(task.id)}`}
         menuTriggerMode="card"
         menuAriaLabel={`Actions for ${task.title}`}
         menuItems={menuItems}

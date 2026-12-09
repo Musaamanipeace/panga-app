@@ -30,6 +30,7 @@ import {
 } from "./orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isOrbUiTarget } from "./orb/orbUi";
+import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 
 interface Props {
   open: boolean;
@@ -151,6 +152,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         if (editingState || expandedCreate || inlineLinkPickerOpen) return;
         if (movingEntry) {
@@ -376,6 +378,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     <div
       className="thought-panel-overlay"
       onClick={(e) => {
+        if (isScreenLinkExtractActive()) return;
         if (isOrbUiTarget(e.target)) return;
         onClose();
       }}

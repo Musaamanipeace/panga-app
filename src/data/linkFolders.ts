@@ -1,9 +1,16 @@
 // src/data/linkFolders.ts
-import { db, type LinkFolder } from "./db";
+import { db, notifyLocalDataMutated, type LinkFolder } from "./db";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
 
 export type { LinkFolder };
+
+function emitDataUpdated() {
+  notifyLocalDataMutated();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("panga-data-updated"));
+  }
+}
 
 export async function listLinkFolders(): Promise<LinkFolder[]> {
   if (!db.isOpen()) await db.open();
@@ -34,6 +41,7 @@ export async function createLinkFolder(input: {
     syncStatus: "pending",
   };
   await db.linkFolders.add(folder);
+  emitDataUpdated();
   void logActivity({ entityType: "linkFolder", entityId: folder.id, action: "created", description: `Created link folder "${folder.title}"` });
   return folder;
 }
@@ -44,7 +52,13 @@ export async function updateLinkFolder(
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();
-  await db.linkFolders.update(id, { ...changes, updatedAt, syncStatus: "pending" });
+  const nextChanges =
+    typeof changes.title === "string" ? { ...changes, title: changes.title.trim() } : changes;
+  await db.linkFolders.update(id, { ...nextChanges, updatedAt, syncStatus: "pending" });
+  emitDataUpdated();
+  if (typeof nextChanges.title === "string") {
+    void logActivity({ entityType: "linkFolder", entityId: id, action: "updated", description: `Renamed link folder to "${nextChanges.title}"` });
+  }
 }
 
 export async function renameLinkFolder(id: string, title: string): Promise<void> {
@@ -58,6 +72,7 @@ export async function reorderLinkFolders(orderedIds: string[]): Promise<void> {
       await db.linkFolders.update(id, { order: index, updatedAt: now(), syncStatus: "pending" });
     }
   });
+  emitDataUpdated();
 }
 
 /** Delete a folder, reparenting subfolders and links to its parent (or root). */
@@ -76,5 +91,6 @@ export async function deleteLinkFolder(id: string): Promise<void> {
     }
     await db.linkFolders.delete(id);
   });
+  emitDataUpdated();
   void logActivity({ entityType: "linkFolder", entityId: id, action: "deleted", description: "Link folder deleted" });
 }

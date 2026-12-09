@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
 import { IconBack, IconClose, IconPencil, IconSearch } from "./SkeletonIcons";
 import WorkspaceSwitcher from "../WorkspaceSwitcher";
 import TabSelector from "./TabSelector";
+import ScreenLinkExtractOverlay from "../ScreenLinkExtractOverlay";
+import { startScreenLinkExtraction } from "../../data/routeLinkExtractor";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { useSyncIndicator } from "../../sync/syncStatus";
 
@@ -75,7 +77,28 @@ export default function SectionShell({
     window.dispatchEvent(new CustomEvent("panga-open-search", { detail: { query: q } }));
   }
 
-  const hasPencilMenu = Boolean(pageActions && pageActions.length > 0);
+  const resolvedPageActions = useMemo<SkeletonMenuItem[] | undefined>(() => {
+    if (!pageActions || pageActions.length === 0) return pageActions;
+    if (pageActions.some((item) => item.id === "extract-link")) return pageActions;
+    const extractItem: SkeletonMenuItem = {
+      id: "extract-link",
+      label: "Extract link to clipboard",
+      onSelect: () => {
+        startScreenLinkExtraction();
+      },
+    };
+    const cancelIdx = pageActions.findIndex((item) => item.id === "cancel");
+    if (cancelIdx >= 0) {
+      return [
+        ...pageActions.slice(0, cancelIdx),
+        extractItem,
+        ...pageActions.slice(cancelIdx),
+      ];
+    }
+    return [...pageActions, extractItem];
+  }, [pageActions]);
+
+  const hasPencilMenu = Boolean(resolvedPageActions && resolvedPageActions.length > 0);
   const showPencil = hasPencilMenu || typeof onPencilClick === "function";
 
   return (
@@ -216,12 +239,13 @@ export default function SectionShell({
           open={pencilOpen}
           anchorEl={pencilBtnRef.current}
           ariaLabel={pencilAriaLabel}
-          items={pageActions!}
+          items={resolvedPageActions!}
           onClose={() => setPencilOpen(false)}
         />
       )}
 
       <div className="sk-content">{children}</div>
+      <ScreenLinkExtractOverlay />
     </div>
   );
 }

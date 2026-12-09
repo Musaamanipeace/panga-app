@@ -1,6 +1,7 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
-import { IconMoreDots } from "./SkeletonIcons";
+import { IconCheck, IconCopy, IconMoreDots } from "./SkeletonIcons";
+import { sanitizeRefLabel } from "../../data/routeLinkExtractor";
 
 interface Props {
   title: ReactNode;
@@ -11,6 +12,12 @@ interface Props {
   menuTriggerMode?: "card" | "dots";
   menuAriaLabel?: string;
   onPress?: () => void;
+  onCopy?: () => void;
+  copyAriaLabel?: string;
+  copyTitle?: string;
+  extractToken?: string;
+  extractLabel?: string;
+  extractRoute?: string;
   highlighted?: boolean;
   muted?: boolean;
   selectable?: boolean;
@@ -30,6 +37,12 @@ export default function SkeletonCard({
   menuTriggerMode = "card",
   menuAriaLabel = "Item actions",
   onPress,
+  onCopy,
+  copyAriaLabel,
+  copyTitle,
+  extractToken,
+  extractLabel,
+  extractRoute,
   highlighted = false,
   muted = false,
   selectable = false,
@@ -41,9 +54,33 @@ export default function SkeletonCard({
 }: Props) {
   const cardRef = useRef<HTMLDivElement>(null);
   const dotsRef = useRef<HTMLButtonElement>(null);
+  const copyResetTimer = useRef<number | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [copiedJustNow, setCopiedJustNow] = useState(false);
   const [anchorPoint, setAnchorPoint] = useState<{ x: number; y: number } | null>(null);
   const hasMenu = !selectable && Boolean(menuItems && menuItems.length > 0);
+  const showCopyBtn = !selectable && typeof onCopy === "function";
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimer.current !== null) {
+        window.clearTimeout(copyResetTimer.current);
+      }
+    };
+  }, []);
+
+  function triggerQuickCopy() {
+    if (!onCopy) return;
+    onCopy();
+    setCopiedJustNow(true);
+    if (copyResetTimer.current !== null) {
+      window.clearTimeout(copyResetTimer.current);
+    }
+    copyResetTimer.current = window.setTimeout(() => {
+      setCopiedJustNow(false);
+      copyResetTimer.current = null;
+    }, 1500);
+  }
 
   function openCardMenu(point?: { x: number; y: number } | null) {
     if (!hasMenu) return;
@@ -84,10 +121,19 @@ export default function SkeletonCard({
     leading
   );
 
+  const resolvedCopyAriaLabel =
+    copyAriaLabel ?? (typeof title === "string" ? `Quick copy ${title}` : "Quick copy");
+  const cleanExtractLabel = extractToken
+    ? sanitizeRefLabel(extractLabel ?? (typeof title === "string" ? title : "")) || "Link"
+    : undefined;
+
   return (
     <div
       ref={cardRef}
       data-testid={testId}
+      data-extract-token={extractToken || undefined}
+      data-extract-label={cleanExtractLabel}
+      data-extract-route={extractRoute || undefined}
       className={`sk-card${interactive ? " sk-card-interactive" : ""}${highlighted ? " sk-card-highlight" : ""}${selectable && selected ? " sk-card-selected" : ""}${muted ? " sk-card-muted" : ""}${className ? ` ${className}` : ""}`}
       onContextMenu={handleContextMenu}
     >
@@ -123,9 +169,20 @@ export default function SkeletonCard({
         </div>
       )}
 
-      {(trailing || (menuTriggerMode === "dots" && hasMenu)) && (
+      {(trailing || showCopyBtn || (menuTriggerMode === "dots" && hasMenu)) && (
         <div className="sk-card-trailing" onClick={(e) => e.stopPropagation()}>
           {trailing}
+          {showCopyBtn && (
+            <button
+              type="button"
+              className={`sk-icon-btn sk-copy-btn clickable${copiedJustNow ? " sk-copy-btn-copied" : ""}`}
+              aria-label={resolvedCopyAriaLabel}
+              title={copyTitle ?? resolvedCopyAriaLabel}
+              onClick={triggerQuickCopy}
+            >
+              {copiedJustNow ? <IconCheck /> : <IconCopy />}
+            </button>
+          )}
           {menuTriggerMode === "dots" && hasMenu && (
             <button
               ref={dotsRef}
@@ -158,3 +215,4 @@ export default function SkeletonCard({
     </div>
   );
 }
+

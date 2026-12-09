@@ -255,6 +255,10 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
   }
 
   const rawTabLower = target.targetTab?.trim().toLowerCase() ?? "";
+  if (rawTabLower === "home" && !target.itemId && !target.taskId && !target.noteId && !target.listId && !target.linkId && !target.reminderId && !target.mediaId) {
+    return "/home?tab=Home";
+  }
+
   const isReminderTarget =
     target.itemType === "reminder" ||
     Boolean(target.reminderId) ||

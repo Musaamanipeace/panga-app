@@ -3,6 +3,11 @@ import { Link, useInRouterContext, useLocation } from "react-router-dom";
 import { HOME_TABS, homeTabRoute, normalizeHomeTabId } from "../../shortcuts";
 import { IconTabs } from "./SkeletonIcons";
 import { isOrbUiTarget } from "../orb/orbUi";
+import {
+  descriptorForHomeTabRoute,
+  extractAttr,
+  isScreenLinkExtractActive,
+} from "../../data/routeLinkExtractor";
 
 interface TabSelectorProps {
   /** Title of the screen the person is on; it is the button that opens the tab list. */
@@ -46,11 +51,13 @@ function TabSelectorView({
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (isScreenLinkExtractActive()) return;
       const target = e.target as Node | null;
       if (isOrbUiTarget(target)) return;
       if (target && wrapRef.current && !wrapRef.current.contains(target)) setOpen(false);
     };
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") setOpen(false);
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -79,6 +86,8 @@ function TabSelectorView({
 
   const renderItem = (label: string, to: string, isActive: boolean) => {
     const className = `header-menu-item header-tab-item clickable${isActive ? " header-menu-item-active" : ""}`;
+    const desc = descriptorForHomeTabRoute(label);
+    const eAttrs = extractAttr(desc.token, desc.label, desc.route);
     if (useRouterLinks) {
       return (
         <Link
@@ -88,6 +97,7 @@ function TabSelectorView({
           role="menuitem"
           aria-current={isActive ? "page" : undefined}
           onClick={() => setOpen(false)}
+          {...eAttrs}
         >
           <span>{label}</span>
         </Link>
@@ -101,6 +111,7 @@ function TabSelectorView({
         role="menuitem"
         aria-current={isActive ? "page" : undefined}
         onClick={() => setOpen(false)}
+        {...eAttrs}
       >
         <span>{label}</span>
       </a>

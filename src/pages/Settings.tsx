@@ -23,6 +23,7 @@ import AppearanceSettings from "../components/settings/AppearanceSettings";
 import { useSpellCheckEnabled } from "../data/useSpellCheck";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
 import { SETTINGS_GROUPS, type SettingsGroupId } from "../data/appRoutes";
+import { descriptorForSettingsSection, useRouteReference } from "../data/routeLinkExtractor";
 
 const AI_PROVIDER_OPTIONS: { id: AIProviderId; label: string; hint: string }[] = [
   { id: "openrouter", label: "OpenRouter", hint: "Best free + paid" },
@@ -48,13 +49,23 @@ function isValidSettingsGroup(id: string | null): id is SettingsGroupId {
 
 export default function Settings() {
   const location = useLocation();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const sectionParam = searchParams.get("section");
   const [openGroup, setOpenGroup] = useState<SettingsGroupId | null>(() => {
     if (isValidSettingsGroup(sectionParam)) return sectionParam;
     return location.hash === "#read-aloud" ? "read-aloud" : null;
   });
   const [searchQuery, setSearchQuery] = useState("");
+
+  useRouteReference("page:settings", descriptorForSettingsSection(openGroup), 1);
+
+  const selectGroup = useCallback(
+    (id: SettingsGroupId | null) => {
+      setOpenGroup(id);
+      setSearchParams(id ? { section: id } : {}, { replace: true });
+    },
+    [setSearchParams]
+  );
 
   const [activeProvider, setActiveProvider] = useState<AIProviderId>("openrouter");
   const [autonomy, setAutonomy] = useState<AssistantAutonomyMode>(() => getAssistantAutonomy());
@@ -94,22 +105,22 @@ export default function Settings() {
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
     if (action === "jump_ai") {
-      setOpenGroup("ai");
+      selectGroup("ai");
       showToast("Opened AI assistant", "info");
       return;
     }
     if (action === "jump_orb") {
-      setOpenGroup("orb");
+      selectGroup("orb");
       showToast("Opened Orb settings", "info");
       return;
     }
     if (action === "jump_drive") {
-      setOpenGroup("account");
+      selectGroup("account");
       showToast("Opened JSON account & Drive sync", "info");
       return;
     }
     if (action === "jump_voice") {
-      setOpenGroup("voice");
+      selectGroup("voice");
       showToast("Opened Voice & Speech", "info");
     }
   };
@@ -450,8 +461,10 @@ export default function Settings() {
         searchPlaceholder="Filter settings…"
         pageTitle={activeGroup ? activeGroup.label : "Settings"}
         pageSubtitle={activeGroup ? activeGroup.description : undefined}
-        onPageBack={activeGroup ? () => setOpenGroup(null) : undefined}
+        onPageBack={activeGroup ? () => selectGroup(null) : undefined}
         pageBackLabel="Back to settings"
+        pageActions={[{ id: "cancel", label: "Cancel", onSelect: () => {} }]}
+        pencilAriaLabel="Settings actions"
         hasAddFab={false}
         hasBottomBar={false}
       >
@@ -461,15 +474,21 @@ export default function Settings() {
           <p className="empty-state">No matching settings.</p>
         ) : (
           <div className="sk-cards-stack">
-            {filteredGroups.map((g) => (
-              <SkeletonCard
-                key={g.id}
-                testId={`settings-group-${g.id}`}
-                title={g.label}
-                subtitle={g.description}
-                onPress={() => setOpenGroup(g.id)}
-              />
-            ))}
+            {filteredGroups.map((g) => {
+              const d = descriptorForSettingsSection(g.id);
+              return (
+                <SkeletonCard
+                  key={g.id}
+                  testId={`settings-group-${g.id}`}
+                  title={g.label}
+                  subtitle={g.description}
+                  onPress={() => selectGroup(g.id)}
+                  extractToken={d.token}
+                  extractLabel={d.label}
+                  extractRoute={d.route}
+                />
+              );
+            })}
           </div>
         )}
       </SectionShell>

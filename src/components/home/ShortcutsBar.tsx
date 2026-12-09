@@ -15,6 +15,39 @@ import {
 import { showToast } from "../ui";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  descriptorForPangaApp,
+  extractAttr,
+  sanitizeRefLabel,
+} from "../../data/routeLinkExtractor";
+
+function shortcutExtractAttrs(s: QuickShortcut): Record<string, string> {
+  if (s.kind === "tab") {
+    const d = descriptorForHomeTabRoute(s.targetId ?? s.name);
+    return extractAttr(d.token, s.name || d.label, s.route || d.route);
+  }
+  if (s.kind === "app") {
+    const d = descriptorForPangaApp(s.targetId);
+    return extractAttr(d.token, s.name || d.label, s.route || d.route);
+  }
+  const refType =
+    s.kind === "link"
+      ? "link"
+      : s.kind === "note"
+        ? "note"
+        : s.kind === "reminder"
+          ? "reminder"
+          : s.kind === "list"
+            ? "list"
+            : s.kind === "taskList"
+              ? "task_list"
+              : s.kind === "workspace"
+                ? "workspace"
+                : "folder";
+  return extractAttr(buildRefToken(refType, s.targetId ?? "", s.name), s.name, s.route);
+}
 
 const KIND_ICON: Record<ShortcutTargetKind, string> = {
   app: "🧩",
@@ -325,6 +358,7 @@ export default function ShortcutsBar() {
                   rel="noopener noreferrer"
                   className="shortcuts-tile-link clickable"
                   title={s.name}
+                  data-extract-label={sanitizeRefLabel(s.name) || s.url}
                 >
                   <span className="shortcuts-tile-icon" aria-hidden="true">
                     {KIND_ICON[s.kind]}
@@ -336,6 +370,7 @@ export default function ShortcutsBar() {
                   type="button"
                   className="shortcuts-tile-link clickable"
                   title={s.name}
+                  {...shortcutExtractAttrs(s)}
                   onClick={() => {
                     if (s.kind === "workspace") {
                       void switchWorkspace(s.targetId || DEFAULT_WORKSPACE_ID).then(() => {

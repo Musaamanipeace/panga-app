@@ -12,6 +12,7 @@ import {
 } from "../../data/pangaApps";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { publishComposeTarget } from "../orb/orbCompose";
+import { descriptorForPangaApp, extractAttr } from "../../data/routeLinkExtractor";
 import { showToast } from "../ui";
 
 interface Props {
@@ -152,11 +153,13 @@ export default function SusAppPanel({
             <div className="pa-sidebar-list">
               {cases.map((c) => {
                 const isSelected = selected?.id === c.id;
+                const d = descriptorForPangaApp("sus", { id: c.id, label: c.subject });
                 return (
                   <button
                     key={c.id}
                     type="button"
                     className={`pa-list-btn clickable${isSelected ? " pa-list-btn-active" : ""}`}
+                    {...extractAttr(d.token, d.label, d.route)}
                     onClick={() => {
                       onSelectCase(c.id);
                       setCreating(false);

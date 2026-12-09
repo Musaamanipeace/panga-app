@@ -10,6 +10,7 @@ import {
 } from "../data/referenceRoutes";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isOrbUiTarget } from "./orb/orbUi";
+import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import { showToast } from "./ui";
 
 interface Props {
@@ -140,6 +141,7 @@ export default function ResourceLinkPickerModal({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -182,6 +184,33 @@ export default function ResourceLinkPickerModal({
 
   function buildEntityToken(entity: IndexedEntity, overrideLabel?: string): { token: string; label: string } {
     const cleanLabel = sanitizeRefLabel(overrideLabel ?? (labelDraft.trim() || entity.label));
+    if (entity.type === "clip" && entity.secondaryText) {
+      const bodyTrimmed = entity.secondaryText.trim();
+      const refMatch = /^\[\[ref:([a-z_]+):([^|\]]+)(?:\|([^\]]+))?\]\]$/i.exec(bodyTrimmed);
+      if (refMatch) {
+        const innerType = refMatch[1].toLowerCase();
+        const innerId = refMatch[2].trim();
+        const innerLabel = sanitizeRefLabel(refMatch[3] ?? "");
+        const chosenLabel = cleanLabel || innerLabel || entity.label;
+        return {
+          token: chosenLabel ? `[[ref:${innerType}:${innerId}|${chosenLabel}]]` : `[[ref:${innerType}:${innerId}]]`,
+          label: chosenLabel || innerId,
+        };
+      }
+      const mdMatch = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/i.exec(bodyTrimmed);
+      if (mdMatch) {
+        const safeUrl = sanitizeExternalHttpUrl(mdMatch[2]);
+        if (safeUrl) {
+          const urlLabel = (overrideLabel ?? (labelDraft.trim() || mdMatch[1] || entity.label)).replace(/[[\]]/g, "").trim() || safeUrl;
+          return { token: `[${urlLabel}](${safeUrl})`, label: urlLabel };
+        }
+      }
+      const rawUrl = sanitizeExternalHttpUrl(bodyTrimmed);
+      if (rawUrl) {
+        const urlLabel = (overrideLabel ?? (labelDraft.trim() || entity.label)).replace(/[[\]]/g, "").trim() || rawUrl;
+        return { token: `[${urlLabel}](${rawUrl})`, label: urlLabel };
+      }
+    }
     const token = cleanLabel
       ? `[[ref:${entity.type}:${entity.id}|${cleanLabel}]]`
       : `[[ref:${entity.type}:${entity.id}]]`;
@@ -246,6 +275,7 @@ export default function ResourceLinkPickerModal({
       className="modal-backdrop ref-picker-backdrop"
       role="presentation"
       onClick={(e) => {
+        if (isScreenLinkExtractActive()) return;
         if (isOrbUiTarget(e.target)) return;
         e.stopPropagation();
         onClose();

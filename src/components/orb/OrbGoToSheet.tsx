@@ -11,6 +11,13 @@ import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellC
 import { notifyWorkspaceUpdated } from "../../ai/agent";
 import { showToast } from "../ui";
 import { PANGA_APP_ROUTES } from "../../data/appRoutes";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  descriptorForPangaApp,
+  extractTargetToClipboard,
+  sanitizeRefLabel,
+} from "../../data/routeLinkExtractor";
 import type { OrbSide } from "./orbPrefs";
 
 interface Props {
@@ -28,6 +35,8 @@ interface FlatDestination {
   sub: string;
   active: boolean;
   searchText: string;
+  refToken: string;
+  refLabel: string;
   onSelect: () => void;
 }
 
@@ -177,8 +186,10 @@ function GoToContent({
         kind: "Home",
         title: "Home",
         sub: "Workspace home & tabs",
-        active: activeRoute === "/home",
+        active: activeRoute === "/home" || activeRoute === "/home?tab=Home",
         searchText: "home workspace tabs overview",
+        refToken: "[[ref:tab:Home|Home]]",
+        refLabel: "Home",
         onSelect: () => onNavigate("/home"),
       },
       ...workspaces.map((ws) => {
@@ -192,11 +203,14 @@ function GoToContent({
           sub: active ? "Workspace · Active" : "Workspace",
           active,
           searchText: `${ws.name} ${parentTrail} workspace`.toLowerCase(),
+          refToken: buildRefToken("workspace", ws.id, ws.name),
+          refLabel: sanitizeRefLabel(ws.name) || ws.name,
           onSelect: () => void selectWorkspace(ws),
         };
       }),
       ...HOME_TABS.map((tab) => {
         const route = homeTabRoute(tab.id);
+        const desc = descriptorForHomeTabRoute(tab.id);
         const extraKeywords =
           tab.id === "TaskFlow"
             ? "tasks calendar reminders priority"
@@ -210,6 +224,8 @@ function GoToContent({
           sub: "Tab",
           active: activeRoute === route,
           searchText: `${tab.id} tab ${extraKeywords}`.toLowerCase(),
+          refToken: desc.token,
+          refLabel: desc.label,
           onSelect: () => onNavigate(route),
         };
       }),
@@ -220,18 +236,25 @@ function GoToContent({
         sub: "Greengo, Sus, Vocab & Offended",
         active: activeRoute.startsWith("/apps"),
         searchText: "panga apps greengo sus vocab dictionary offended",
+        refToken: "[[ref:app:suite|Panga apps]]",
+        refLabel: "Panga apps",
         onSelect: () => onNavigate("/apps"),
       },
-      ...PANGA_APP_ROUTES.map((app) => ({
-        key: `app-${app.id}`,
-        kind: "App" as const,
-        title: app.label,
-        breadcrumb: "Panga apps",
-        sub: app.sub,
-        active: activeRoute === app.route,
-        searchText: `${app.label} ${app.sub} panga apps`.toLowerCase(),
-        onSelect: () => onNavigate(app.route),
-      })),
+      ...PANGA_APP_ROUTES.map((app) => {
+        const desc = descriptorForPangaApp(app.id);
+        return {
+          key: `app-${app.id}`,
+          kind: "App" as const,
+          title: app.label,
+          breadcrumb: "Panga apps",
+          sub: app.sub,
+          active: activeRoute === app.route,
+          searchText: `${app.label} ${app.sub} panga apps`.toLowerCase(),
+          refToken: desc.token,
+          refLabel: desc.label,
+          onSelect: () => onNavigate(app.route),
+        };
+      }),
       {
         key: "pref-settings",
         kind: "Preferences",
@@ -239,6 +262,8 @@ function GoToContent({
         sub: "AI, Orb, Sync & Voice",
         active: activeRoute === "/settings",
         searchText: "settings preferences ai orb sync voice theme",
+        refToken: "[[ref:settings:root|Settings]]",
+        refLabel: "Settings",
         onSelect: () => onNavigate("/settings"),
       },
       {
@@ -248,6 +273,8 @@ function GoToContent({
         sub: "Arrange ring slots & typing tools",
         active: activeRoute === "/customize",
         searchText: "customize orb ring slots typing tools",
+        refToken: "[[ref:customize:orb|Customize Orb]]",
+        refLabel: "Customize Orb",
         onSelect: () => onNavigate("/customize"),
       },
     ];
@@ -360,22 +387,34 @@ function GoToContent({
             <ul className="pg-orb-sheet-list" aria-label="Go to search results">
               {searchMatches.map((item) => (
                 <li key={item.key}>
-                  <button
-                    type="button"
-                    className={`pg-orb-sheet-row clickable${item.active ? " pg-orb-sheet-row-active" : ""}`}
-                    disabled={busyWsId !== null}
-                    aria-current={item.active && item.kind !== "Workspace" ? "page" : undefined}
-                    aria-pressed={item.kind === "Workspace" ? item.active : undefined}
-                    onClick={item.onSelect}
-                  >
-                    <span className="pg-orb-sheet-row-main">
-                      <span className="pg-orb-sheet-row-title">{item.title}</span>
-                      {item.breadcrumb && (
-                        <span className="pg-orb-sheet-row-path">{item.breadcrumb}</span>
-                      )}
-                    </span>
-                    <span className="pg-orb-sheet-row-sub">{item.sub}</span>
-                  </button>
+                  <div className="pg-orb-tree-row">
+                    <button
+                      type="button"
+                      className={`pg-orb-sheet-row clickable${item.active ? " pg-orb-sheet-row-active" : ""}`}
+                      style={{ flex: 1, minWidth: 0 }}
+                      disabled={busyWsId !== null}
+                      aria-current={item.active && item.kind !== "Workspace" ? "page" : undefined}
+                      aria-pressed={item.kind === "Workspace" ? item.active : undefined}
+                      onClick={item.onSelect}
+                    >
+                      <span className="pg-orb-sheet-row-main">
+                        <span className="pg-orb-sheet-row-title">{item.title}</span>
+                        {item.breadcrumb && (
+                          <span className="pg-orb-sheet-row-path">{item.breadcrumb}</span>
+                        )}
+                      </span>
+                      <span className="pg-orb-sheet-row-sub">{item.sub}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                      aria-label={`Extract link for ${item.refLabel} to clipboard`}
+                      title="Extract link to clipboard"
+                      onClick={() => void extractTargetToClipboard(item.refToken, item.refLabel)}
+                    >
+                      To clip
+                    </button>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -391,15 +430,27 @@ function GoToContent({
           <div className="pg-orb-sheet-section">
             <ul className="pg-orb-sheet-list">
               <li>
-                <button
-                  type="button"
-                  className={`pg-orb-sheet-row clickable${activeRoute === "/home" ? " pg-orb-sheet-row-active" : ""}`}
-                  aria-current={activeRoute === "/home" ? "page" : undefined}
-                  onClick={() => onNavigate("/home")}
-                >
-                  <span className="pg-orb-sheet-row-title">Home</span>
-                  <span className="pg-orb-sheet-row-sub">Workspace home &amp; tabs</span>
-                </button>
+                <div className="pg-orb-tree-row">
+                  <button
+                    type="button"
+                    className={`pg-orb-sheet-row clickable${activeRoute === "/home" ? " pg-orb-sheet-row-active" : ""}`}
+                    style={{ flex: 1, minWidth: 0 }}
+                    aria-current={activeRoute === "/home" ? "page" : undefined}
+                    onClick={() => onNavigate("/home")}
+                  >
+                    <span className="pg-orb-sheet-row-title">Home</span>
+                    <span className="pg-orb-sheet-row-sub">Workspace home &amp; tabs</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                    aria-label="Extract link for Home to clipboard"
+                    title="Extract link to clipboard"
+                    onClick={() => void extractTargetToClipboard("[[ref:tab:Home|Home]]", "Home")}
+                  >
+                    To clip
+                  </button>
+                </div>
               </li>
             </ul>
           </div>
@@ -477,17 +528,30 @@ function GoToContent({
                     <ul className="pg-orb-sheet-list">
                       {PANGA_APP_ROUTES.map((app) => {
                         const active = activeRoute === app.route;
+                        const desc = descriptorForPangaApp(app.id);
                         return (
                           <li key={app.id}>
-                            <button
-                              type="button"
-                              className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
-                              aria-current={active ? "page" : undefined}
-                              onClick={() => onNavigate(app.route)}
-                            >
-                              <span className="pg-orb-sheet-row-title">{app.label}</span>
-                              <span className="pg-orb-sheet-row-sub">{app.sub}</span>
-                            </button>
+                            <div className="pg-orb-tree-row">
+                              <button
+                                type="button"
+                                className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
+                                style={{ flex: 1, minWidth: 0 }}
+                                aria-current={active ? "page" : undefined}
+                                onClick={() => onNavigate(app.route)}
+                              >
+                                <span className="pg-orb-sheet-row-title">{app.label}</span>
+                                <span className="pg-orb-sheet-row-sub">{app.sub}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                                aria-label={`Extract link for ${app.label} to clipboard`}
+                                title="Extract link to clipboard"
+                                onClick={() => void extractTargetToClipboard(desc.token, desc.label)}
+                              >
+                                To clip
+                              </button>
+                            </div>
                           </li>
                         );
                       })}
@@ -498,16 +562,29 @@ function GoToContent({
                     {HOME_TABS.map((tab) => {
                       const route = homeTabRoute(tab.id);
                       const active = activeRoute === route;
+                      const desc = descriptorForHomeTabRoute(tab.id);
                       return (
                         <li key={tab.id}>
-                          <button
-                            type="button"
-                            className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
-                            aria-current={active ? "page" : undefined}
-                            onClick={() => onNavigate(route)}
-                          >
-                            <span className="pg-orb-sheet-row-title">{tab.id}</span>
-                          </button>
+                          <div className="pg-orb-tree-row">
+                            <button
+                              type="button"
+                              className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
+                              style={{ flex: 1, minWidth: 0 }}
+                              aria-current={active ? "page" : undefined}
+                              onClick={() => onNavigate(route)}
+                            >
+                              <span className="pg-orb-sheet-row-title">{tab.id}</span>
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                              aria-label={`Extract link for ${tab.id} to clipboard`}
+                              title="Extract link to clipboard"
+                              onClick={() => void extractTargetToClipboard(desc.token, desc.label)}
+                            >
+                              To clip
+                            </button>
+                          </div>
                         </li>
                       );
                     })}
@@ -522,6 +599,15 @@ function GoToContent({
                         >
                           <span className="pg-orb-sheet-row-title">Panga apps</span>
                           <span className="pg-orb-sheet-row-sub">Greengo, Sus, Vocab &amp; Offended</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                          aria-label="Extract link for Panga apps to clipboard"
+                          title="Extract link to clipboard"
+                          onClick={() => void extractTargetToClipboard("[[ref:app:suite|Panga apps]]", "Panga apps")}
+                        >
+                          To clip
                         </button>
                         <button
                           type="button"
@@ -545,26 +631,50 @@ function GoToContent({
             <strong className="pg-orb-sheet-section-title">Preferences</strong>
             <ul className="pg-orb-sheet-list">
               <li>
-                <button
-                  type="button"
-                  className={`pg-orb-sheet-row clickable${activeRoute === "/settings" ? " pg-orb-sheet-row-active" : ""}`}
-                  aria-current={activeRoute === "/settings" ? "page" : undefined}
-                  onClick={() => onNavigate("/settings")}
-                >
-                  <span className="pg-orb-sheet-row-title">Settings</span>
-                  <span className="pg-orb-sheet-row-sub">AI, Orb, Sync &amp; Voice</span>
-                </button>
+                <div className="pg-orb-tree-row">
+                  <button
+                    type="button"
+                    className={`pg-orb-sheet-row clickable${activeRoute === "/settings" ? " pg-orb-sheet-row-active" : ""}`}
+                    style={{ flex: 1, minWidth: 0 }}
+                    aria-current={activeRoute === "/settings" ? "page" : undefined}
+                    onClick={() => onNavigate("/settings")}
+                  >
+                    <span className="pg-orb-sheet-row-title">Settings</span>
+                    <span className="pg-orb-sheet-row-sub">AI, Orb, Sync &amp; Voice</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                    aria-label="Extract link for Settings to clipboard"
+                    title="Extract link to clipboard"
+                    onClick={() => void extractTargetToClipboard("[[ref:settings:root|Settings]]", "Settings")}
+                  >
+                    To clip
+                  </button>
+                </div>
               </li>
               <li>
-                <button
-                  type="button"
-                  className={`pg-orb-sheet-row clickable${activeRoute === "/customize" ? " pg-orb-sheet-row-active" : ""}`}
-                  aria-current={activeRoute === "/customize" ? "page" : undefined}
-                  onClick={() => onNavigate("/customize")}
-                >
-                  <span className="pg-orb-sheet-row-title">Customize Orb</span>
-                  <span className="pg-orb-sheet-row-sub">Arrange ring slots &amp; typing tools</span>
-                </button>
+                <div className="pg-orb-tree-row">
+                  <button
+                    type="button"
+                    className={`pg-orb-sheet-row clickable${activeRoute === "/customize" ? " pg-orb-sheet-row-active" : ""}`}
+                    style={{ flex: 1, minWidth: 0 }}
+                    aria-current={activeRoute === "/customize" ? "page" : undefined}
+                    onClick={() => onNavigate("/customize")}
+                  >
+                    <span className="pg-orb-sheet-row-title">Customize Orb</span>
+                    <span className="pg-orb-sheet-row-sub">Arrange ring slots &amp; typing tools</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                    aria-label="Extract link for Customize Orb to clipboard"
+                    title="Extract link to clipboard"
+                    onClick={() => void extractTargetToClipboard("[[ref:customize:orb|Customize Orb]]", "Customize Orb")}
+                  >
+                    To clip
+                  </button>
+                </div>
               </li>
             </ul>
           </div>

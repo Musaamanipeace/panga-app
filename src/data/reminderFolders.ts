@@ -1,10 +1,17 @@
 // src/data/reminderFolders.ts
 import { accountDb, ensureAccountDbReady } from "./accountDb";
-import type { ReminderFolder } from "./db";
+import { notifyLocalDataMutated, type ReminderFolder } from "./db";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
 
 export type { ReminderFolder };
+
+function emitDataUpdated() {
+  notifyLocalDataMutated();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("panga-data-updated"));
+  }
+}
 
 export async function listReminderFolders(): Promise<ReminderFolder[]> {
   await ensureAccountDbReady();
@@ -19,6 +26,7 @@ export async function getReminderFolder(id: string): Promise<ReminderFolder | un
 export async function putReminderFolder(folder: ReminderFolder): Promise<void> {
   await ensureAccountDbReady();
   await accountDb.reminderFolders.put(folder);
+  emitDataUpdated();
 }
 
 export async function createReminderFolder(input: {
@@ -40,6 +48,7 @@ export async function createReminderFolder(input: {
     syncStatus: "pending",
   };
   await accountDb.reminderFolders.add(folder);
+  emitDataUpdated();
   void logActivity({ entityType: "reminderFolder", entityId: folder.id, action: "created", description: `Created reminder folder "${folder.title}"` });
   return folder;
 }
@@ -50,7 +59,13 @@ export async function updateReminderFolder(
 ): Promise<void> {
   await ensureAccountDbReady();
   const updatedAt = now();
-  await accountDb.reminderFolders.update(id, { ...changes, updatedAt, syncStatus: "pending" });
+  const nextChanges =
+    typeof changes.title === "string" ? { ...changes, title: changes.title.trim() } : changes;
+  await accountDb.reminderFolders.update(id, { ...nextChanges, updatedAt, syncStatus: "pending" });
+  emitDataUpdated();
+  if (typeof nextChanges.title === "string") {
+    void logActivity({ entityType: "reminderFolder", entityId: id, action: "updated", description: `Renamed reminder folder to "${nextChanges.title}"` });
+  }
 }
 
 export async function renameReminderFolder(id: string, title: string): Promise<void> {
@@ -64,6 +79,7 @@ export async function reorderReminderFolders(orderedIds: string[]): Promise<void
       await accountDb.reminderFolders.update(id, { order: index, updatedAt: now(), syncStatus: "pending" });
     }
   });
+  emitDataUpdated();
 }
 
 /** Delete a folder, reparenting subfolders and reminders to its parent (or root). */
@@ -82,5 +98,6 @@ export async function deleteReminderFolder(id: string): Promise<void> {
     }
     await accountDb.reminderFolders.delete(id);
   });
+  emitDataUpdated();
   void logActivity({ entityType: "reminderFolder", entityId: id, action: "deleted", description: "Reminder folder deleted" });
 }

@@ -12,6 +12,7 @@ import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellC
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { showToast, confirmAction } from "../ui";
 import { BulkActionBar, useMultiSelect } from "../skeleton";
+import { descriptorForPangaApp, extractAttr } from "../../data/routeLinkExtractor";
 import DictionarySearchTool from "./DictionarySearchTool";
 
 interface Props {
@@ -474,10 +475,12 @@ export default function VocabDictionaryPanel({
             {filteredVocab.map((entry) => {
               const isEditing = editingId === entry.id;
               const isBusy = busyEntryId === entry.id;
+              const d = descriptorForPangaApp("vocabulary", { id: entry.id, label: entry.word });
               return (
                 <article
                   key={entry.id}
                   className={`pa-word-card${selectedId === entry.id ? " sk-card-highlighted" : ""}`}
+                  {...extractAttr(d.token, d.label, d.route)}
                 >
                   {isEditing ? (
                     <form

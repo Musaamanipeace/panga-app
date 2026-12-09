@@ -15,6 +15,7 @@ import {
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { isOrbUiTarget } from "../orb/orbUi";
+import { descriptorForPangaApp, extractAttr } from "../../data/routeLinkExtractor";
 import { showToast } from "../ui";
 
 interface Props {
@@ -238,11 +239,13 @@ export default function GreengoPanel({
             <div className="pa-sidebar-list">
               {problems.map((p) => {
                 const isSelected = selected?.id === p.id;
+                const d = descriptorForPangaApp("greengo", { id: p.id, label: p.statement });
                 return (
                   <button
                     key={p.id}
                     type="button"
                     className={`pa-list-btn clickable${isSelected ? " pa-list-btn-active" : ""}`}
+                    {...extractAttr(d.token, d.label, d.route)}
                     onClick={() => {
                       onSelectProblem(p.id);
                       setOpenOptionId(p.options[0]?.id ?? null);

@@ -8,6 +8,7 @@ import { addClip } from "../data/clips";
 import { showToast } from "./ui";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isOrbUiTarget } from "./orb/orbUi";
+import { extractAttr, isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 
 const TYPE_LABEL: Record<SearchResult["type"], string> = {
   folder: "Folder",
@@ -42,6 +43,7 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (isScreenLinkExtractActive()) return;
       if (controlledOpen === undefined && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setUncontrolledOpen((o) => !o);
@@ -177,6 +179,7 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
           aria-modal="true"
           aria-label="Global cross-workspace search"
           onClick={(e) => {
+            if (isScreenLinkExtractActive()) return;
             if (isOrbUiTarget(e.target)) return;
             setOpen(false);
           }}
@@ -209,7 +212,11 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
                 <p className="empty-state">No matches found.</p>
               ) : (
                 results.map((r) => (
-                  <div key={r.key} className="search-card-row">
+                  <div
+                    key={r.key}
+                    className="search-card-row"
+                    {...(r.refToken ? extractAttr(r.refToken, r.title, r.route) : {})}
+                  >
                     <button type="button" className="search-card clickable" onClick={() => void goTo(r)}>
                       <span className="search-card-icon">{TYPE_LABEL[r.type]}</span>
                       <span className="search-card-body">

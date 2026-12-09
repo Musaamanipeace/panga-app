@@ -14,6 +14,15 @@ import {
   navigateToReference,
   resolveReferenceTargetFromIndex,
 } from "../referenceRoutes";
+import {
+  extractCurrentRouteToClipboard,
+  extractTargetFromDomElement,
+  publishRouteReference,
+  resetRouteReferenceRegistryForTests,
+  resolveRouteReferenceFromLocation,
+  resolveTargetFromDomElement,
+} from "../routeLinkExtractor";
+import { APP_TAB_ROUTES } from "../appRoutes";
 import { createTaskList } from "../taskLists";
 import { createTask } from "../tasks";
 import { createWorkspace, getActiveWorkspaceId, switchWorkspace } from "../workspaces";
@@ -22,15 +31,18 @@ import { DEFAULT_WORKSPACE_ID } from "../workspaceState";
 describe("referenceRoutes canonical deep-link resolver & mention matcher", () => {
   beforeEach(async () => {
     localStorage.clear();
+    resetRouteReferenceRegistryForTests();
     await resetGuestSession();
   });
 
   afterEach(async () => {
+    resetRouteReferenceRegistryForTests();
     vi.restoreAllMocks();
     await switchWorkspace(DEFAULT_WORKSPACE_ID);
   });
 
   it("builds canonical routes for Reminders view presets, tasks, notes, links, lists, and media", () => {
+    expect(buildHomeReferenceRoute({ targetTab: "Home" })).toBe("/home?tab=Home");
     expect(buildHomeReferenceRoute({ targetTab: "Reminders", view: "today" })).toBe(
       "/home?tab=TaskFlow&view=today"
     );
@@ -238,13 +250,14 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     expect(index.entities.some((e) => e.type === "settings" && e.id === "orb" && e.route === "/settings?section=orb")).toBe(true);
     expect(index.entities.some((e) => e.type === "customize" && e.id === "orb" && e.route === "/customize")).toBe(true);
     expect(index.entities.some((e) => e.type === "tab" && e.id === "Calendar" && e.route === "/home?tab=TaskFlow&view=calendar")).toBe(true);
+    expect(index.entities.some((e) => e.type === "tab" && e.id === "TrackRecordCompleted" && e.route === "/home?tab=Track%20record&view=completed")).toBe(true);
     expect(index.entities.some((e) => e.type === "greengo" && e.id === green.id)).toBe(true);
     expect(index.entities.some((e) => e.type === "vocab" && e.id === vocab.id && e.route === `/apps?app=vocabulary&id=${encodeURIComponent(vocab.id)}`)).toBe(true);
     expect(index.entities.some((e) => e.type === "clip" && e.label === "Snippet title")).toBe(true);
 
     // Works synchronously even when ReferenceIndex is null
     const segs = extractExplicitHypertextSegments(
-      `Open [[ref:app:sus|Sus-app]], [[ref:settings:orb|Orb settings]], [[ref:customize:orb|Customize Orb]], [[ref:tab:Clipboard|Clipboard]], and [[ref:vocab:${vocab.id}|Ubiquitous]]`,
+      `Open [[ref:app:sus|Sus-app]], [[ref:settings:orb|Orb settings]], [[ref:customize:orb|Customize Orb]], [[ref:tab:Clipboard|Clipboard]], [[ref:tab:TrackRecordCompleted|Completed]], and [[ref:vocab:${vocab.id}|Ubiquitous]]`,
       null
     );
     const refs = segs.filter((s): s is Extract<typeof s, { kind: "ref" }> => s.kind === "ref");
@@ -253,7 +266,126 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
       "/settings?section=orb",
       "/customize",
       "/home?tab=Clipboard",
+      "/home?tab=Track%20record&view=completed",
       `/apps?app=vocabulary&id=${encodeURIComponent(vocab.id)}`,
     ]);
+  });
+
+  it("resolves every app route & sub-view URL to a linkable descriptor and respects active route registry", async () => {
+    expect(APP_TAB_ROUTES.some((r) => r.id === "RemindersUpcoming")).toBe(true);
+    expect(APP_TAB_ROUTES.some((r) => r.id === "NotesFolders")).toBe(true);
+    expect(APP_TAB_ROUTES.some((r) => r.id === "LinksAll")).toBe(true);
+    expect(APP_TAB_ROUTES.some((r) => r.id === "TrackRecordCompleted")).toBe(true);
+
+    const vocab = await saveVocabWord({ word: "Serendipity", meaning: "Happy accident" });
+    const list = await createTaskList({ title: "Ops Board" });
+    const task = await createTask({ listId: list.id, title: "Ship telemetry check" });
+
+    expect(await resolveRouteReferenceFromLocation("/customize", "")).toMatchObject({
+      token: "[[ref:customize:orb|Customize Orb]]",
+      route: "/customize",
+    });
+    expect(await resolveRouteReferenceFromLocation("/settings", "?section=orb")).toMatchObject({
+      token: "[[ref:settings:orb|Orb Settings]]",
+      route: "/settings?section=orb",
+    });
+    expect(await resolveRouteReferenceFromLocation("/settings", "", "#read-aloud")).toMatchObject({
+      token: "[[ref:settings:read-aloud|Read aloud Settings]]",
+      route: "/settings?section=read-aloud",
+    });
+    expect(await resolveRouteReferenceFromLocation("/apps", "")).toMatchObject({
+      token: "[[ref:app:suite|Panga apps]]",
+      route: "/apps",
+    });
+    expect(await resolveRouteReferenceFromLocation("/apps", `?app=vocabulary&id=${vocab.id}`)).toMatchObject({
+      token: `[[ref:vocab:${vocab.id}|Serendipity]]`,
+    });
+    expect(await resolveRouteReferenceFromLocation("/home", "?tab=Home")).toMatchObject({
+      token: "[[ref:tab:Home|Home]]",
+    });
+    expect(await resolveRouteReferenceFromLocation("/home", "?tab=TaskFlow&view=upcoming")).toMatchObject({
+      token: "[[ref:tab:RemindersUpcoming|Reminders · Upcoming]]",
+    });
+    expect(await resolveRouteReferenceFromLocation("/home", "?tab=Notes&view=folders")).toMatchObject({
+      token: "[[ref:tab:NotesFolders|Notes · Folders]]",
+    });
+    expect(await resolveRouteReferenceFromLocation("/home", "?tab=Track%20record&view=completed")).toMatchObject({
+      token: "[[ref:tab:TrackRecordCompleted|Track record · Completed]]",
+    });
+    expect(await resolveRouteReferenceFromLocation("/home", `?tab=TaskFlow&task=${task.id}`)).toMatchObject({
+      token: `[[ref:task:${task.id}|Ship telemetry check]]`,
+    });
+
+    // Active sub-view publisher overrides URL fallback when higher priority is published
+    publishRouteReference(
+      "test:subview",
+      {
+        token: "[[ref:tab:Calendar|Calendar]]",
+        label: "Calendar",
+        route: "/home?tab=TaskFlow&view=calendar",
+      },
+      2
+    );
+    const extracted = await extractCurrentRouteToClipboard("/home", "?tab=TaskFlow");
+    expect(extracted?.token).toBe("[[ref:tab:Calendar|Calendar]]");
+  });
+
+  it("resolves DOM targets for screen link extraction across tokens, routes, external links, and controls", async () => {
+    const wrap = document.createElement("div");
+    wrap.innerHTML = `
+      <div data-extract-token="[[ref:note:n99|Sprint Spec]]" data-extract-label="Sprint Spec" data-extract-route="/home?tab=Notes&note=n99">
+        <span class="child">Sprint Spec</span>
+      </div>
+      <button type="button" data-extract-route="/settings?section=voice" data-extract-label="Voice">Voice</button>
+      <a href="https://panga.app/docs" data-extract-label="Panga Docs"><span>Docs</span></a>
+      <a href="/apps?app=vocabulary">Vocabulary App</a>
+      <div data-extract-control="true"><button type="button">Cancel</button></div>
+    `;
+    document.body.appendChild(wrap);
+
+    try {
+      const tokenChild = wrap.querySelector(".child")!;
+      expect(resolveTargetFromDomElement(tokenChild)).toMatchObject({
+        kind: "token",
+        token: "[[ref:note:n99|Sprint Spec]]",
+        label: "Sprint Spec",
+      });
+
+      const routeBtn = wrap.querySelector("button[data-extract-route]")!;
+      expect(resolveTargetFromDomElement(routeBtn)).toMatchObject({
+        kind: "route",
+        route: "/settings?section=voice",
+      });
+
+      const extSpan = wrap.querySelector('a[href^="https://"] span')!;
+      expect(resolveTargetFromDomElement(extSpan)).toMatchObject({
+        kind: "url",
+        url: "https://panga.app/docs",
+        label: "Panga Docs",
+      });
+
+      const intAnchor = wrap.querySelector('a[href="/apps?app=vocabulary"]')!;
+      expect(resolveTargetFromDomElement(intAnchor)).toMatchObject({
+        kind: "route",
+        route: "/apps?app=vocabulary",
+      });
+
+      const controlBtn = wrap.querySelector('[data-extract-control="true"] button')!;
+      expect(resolveTargetFromDomElement(controlBtn)).toBeNull();
+
+      const extractedUrl = await extractTargetFromDomElement(extSpan);
+      expect(extractedUrl).toMatchObject({
+        token: "[Panga Docs](https://panga.app/docs)",
+        label: "Panga Docs",
+      });
+
+      const extractedIntRoute = await extractTargetFromDomElement(intAnchor);
+      expect(extractedIntRoute).toMatchObject({
+        token: "[[ref:app:vocabulary|Vocabulary & Dictionary]]",
+        label: "Vocabulary & Dictionary",
+      });
+    } finally {
+      wrap.remove();
+    }
   });
 });

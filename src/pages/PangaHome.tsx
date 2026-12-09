@@ -18,6 +18,12 @@ import {
 } from "../speech/tts";
 import { useSyncIndicator } from "../sync/syncStatus";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  descriptorForSettingsSection,
+  useRouteReference,
+} from "../data/routeLinkExtractor";
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
@@ -87,6 +93,12 @@ export default function PangaHome() {
   const [tabGuideOpen, setTabGuideOpen] = useState(false);
   const [homeQuery, setHomeQuery] = useState("");
   const sync = useSyncIndicator();
+
+  useRouteReference(
+    "page:home-overview",
+    isHomeOverview ? descriptorForHomeTabRoute("Home") : null,
+    1
+  );
 
   // Launched from the "Quick capture" app shortcut: open the Thought train drawer.
   useEffect(() => {
@@ -223,14 +235,25 @@ export default function PangaHome() {
           ]}
         >
           <div className="sk-home-grid" role="navigation" aria-label="All sections">
-            {filteredDestinations.map((dest) => (
-              <SkeletonCard
-                key={dest.id}
-                title={dest.label}
-                subtitle={dest.description}
-                onPress={() => navigate(dest.route)}
-              />
-            ))}
+            {filteredDestinations.map((dest) => {
+              const desc =
+                dest.id === "apps"
+                  ? { token: buildRefToken("app", "suite", dest.label), label: dest.label, route: dest.route }
+                  : dest.id === "settings"
+                    ? descriptorForSettingsSection(null)
+                    : descriptorForHomeTabRoute(dest.id);
+              return (
+                <SkeletonCard
+                  key={dest.id}
+                  title={dest.label}
+                  subtitle={dest.description}
+                  onPress={() => navigate(dest.route)}
+                  extractToken={desc.token}
+                  extractLabel={desc.label}
+                  extractRoute={desc.route}
+                />
+              );
+            })}
           </div>
 
           <ShortcutsBar />
@@ -274,7 +297,7 @@ export default function PangaHome() {
           {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
           {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
           {tab === "Daily insights" && <HomeDailyInsightsTab />}
-          {tab === "Track record" && <HomeTrackRecordTab />}
+          {tab === "Track record" && <HomeTrackRecordTab initialView={viewParam} />}
         </div>
       )}
 

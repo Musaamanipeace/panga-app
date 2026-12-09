@@ -42,6 +42,13 @@ import {
   useAsync,
 } from "../../components/ui";
 import { importCalendarFiles } from "../../data/icsImport";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  extractAttr,
+  extractTargetToClipboard,
+  useRouteReference,
+} from "../../data/routeLinkExtractor";
 import FolderTree from "./FolderTree";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
@@ -495,6 +502,23 @@ export default function HomeRemindersTab({
     () => (folderFilter !== "__all__" && folderFilter !== "__unfiled__" ? folders.find((f) => f.id === folderFilter) ?? null : null),
     [folderFilter, folders]
   );
+
+  const reminderRouteDescriptor = selectedFolderObj
+    ? {
+        token: buildRefToken("folder", selectedFolderObj.id, selectedFolderObj.title),
+        label: selectedFolderObj.title,
+        route: `/home?tab=TaskFlow&view=reminders&folder=${encodeURIComponent(selectedFolderObj.id)}`,
+      }
+    : descriptorForHomeTabRoute(
+        view === "today"
+          ? "RemindersToday"
+          : view === "overdue"
+            ? "RemindersOverdue"
+            : view === "upcoming"
+              ? "RemindersUpcoming"
+              : "Reminders"
+      );
+  useRouteReference("home:reminders", reminderRouteDescriptor, 2);
 
   const nowMs = Date.now();
 
@@ -1014,6 +1038,12 @@ export default function HomeRemindersTab({
 
     const menuItems: SkeletonMenuItem[] = [
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(r.message) },
+      {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () =>
+          void extractTargetToClipboard(buildRefToken("reminder", r.id, r.message), r.message),
+      },
       { id: "edit", label: "Edit", onSelect: () => startEdit(r) },
       { id: "move", label: "Move", onSelect: () => setMoveTarget(r) },
       { id: "select", label: "Select multiple", onSelect: () => enterSelectMode(r.id) },
@@ -1053,6 +1083,11 @@ export default function HomeRemindersTab({
             </>
           ) : undefined
         }
+        onCopy={() => void copyToClipboard(r.message)}
+        copyAriaLabel={`Copy ${r.message}`}
+        extractToken={buildRefToken("reminder", r.id, r.message)}
+        extractLabel={r.message}
+        extractRoute={`/home?tab=TaskFlow&view=reminders&reminder=${encodeURIComponent(r.id)}`}
         menuTriggerMode="card"
         menuAriaLabel={`Actions for ${r.message}`}
         menuItems={menuItems}
@@ -1293,6 +1328,15 @@ export default function HomeRemindersTab({
           <div className="rem-view-tabs" role="tablist" aria-label="Reminder views">
             {VIEW_TABS.map((t) => {
               const active = view === t.id;
+              const d = descriptorForHomeTabRoute(
+                t.id === "today"
+                  ? "RemindersToday"
+                  : t.id === "overdue"
+                    ? "RemindersOverdue"
+                    : t.id === "upcoming"
+                      ? "RemindersUpcoming"
+                      : "Reminders"
+              );
               return (
                 <button
                   key={t.id}
@@ -1301,6 +1345,7 @@ export default function HomeRemindersTab({
                   aria-selected={active}
                   className={`rem-view-tab clickable${t.id === "overdue" ? " rem-view-tab-overdue" : ""}${active ? " rem-view-tab-active" : ""}`}
                   onClick={() => handleSwitchView(t.id)}
+                  {...extractAttr(d.token, d.label, d.route)}
                 >
                   <span>{t.label}</span>{" "}
                   <span className="rem-view-count">({counts[t.id]})</span>
@@ -1350,14 +1395,28 @@ export default function HomeRemindersTab({
 
           <BottomNavBar
             ariaLabel="Reminder views"
-            items={VIEW_TABS.map((t) => ({
-              id: t.id,
-              label: `${t.label} (${counts[t.id]})`,
-              className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
-              icon: navIconFor(t.id),
-              active: view === t.id,
-              onClick: () => handleSwitchView(t.id),
-            }))}
+            items={VIEW_TABS.map((t) => {
+              const d = descriptorForHomeTabRoute(
+                t.id === "today"
+                  ? "RemindersToday"
+                  : t.id === "overdue"
+                    ? "RemindersOverdue"
+                    : t.id === "upcoming"
+                      ? "RemindersUpcoming"
+                      : "Reminders"
+              );
+              return {
+                id: t.id,
+                label: `${t.label} (${counts[t.id]})`,
+                className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
+                icon: navIconFor(t.id),
+                active: view === t.id,
+                onClick: () => handleSwitchView(t.id),
+                extractToken: d.token,
+                extractLabel: d.label,
+                extractRoute: d.route,
+              };
+            })}
           />
         </>
       )}

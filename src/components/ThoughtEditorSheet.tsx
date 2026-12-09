@@ -11,6 +11,7 @@ import {
   unregisterComposeHandlers,
 } from "./orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import ResourceLinkPickerModal from "./ResourceLinkPickerModal";
 
 const FONT_SIZE_KEY = "panga_thought_editor_font_size";
@@ -436,6 +437,7 @@ export default function ThoughtEditorSheet({
     if (!open || linkPickerOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (isScreenLinkExtractActive()) return;
         e.preventDefault();
         e.stopPropagation();
         void handleCancel();

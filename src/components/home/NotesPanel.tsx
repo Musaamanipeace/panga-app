@@ -18,6 +18,7 @@ import {
   createNoteFolder,
   deleteNoteFolder,
   listNoteFolders,
+  updateNoteFolder,
   type NoteFolder,
 } from "../../data/noteFolders";
 import { db } from "../../data/db";
@@ -71,6 +72,12 @@ import {
   type SkeletonMenuItem,
 } from "../skeleton";
 import ListsHome, { type EmbeddedListsMeta } from "./ListsHome";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  extractTargetToClipboard,
+  useRouteReference,
+} from "../../data/routeLinkExtractor";
 
 const UNFILED = "__unfiled__";
 const NOTES_STATE_PREFIX = "panga_notes_editor_state";
@@ -253,6 +260,7 @@ export default function NotesPanel({
   }>({ start: 0, end: 0, selectedText: "" });
   const [newFolderOpen, setNewFolderOpen] = useState(false);
   const [folderName, setFolderName] = useState("");
+  const [renameFolderTarget, setRenameFolderTarget] = useState<NoteFolder | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -563,6 +571,26 @@ export default function NotesPanel({
   const allVisibleSelected =
     visibleSelectKeys.length > 0 && visibleSelectKeys.every((k) => selectedKeys.has(k));
 
+  const notesRouteDescriptor =
+    tab === "lists"
+      ? null
+      : draft?.id
+        ? {
+            token: buildRefToken("note", draft.id, draft.title || "Untitled note"),
+            label: draft.title || "Untitled note",
+            route: `/home?tab=Notes&note=${encodeURIComponent(draft.id)}`,
+          }
+        : tab === "folders" && currentFolder
+          ? {
+              token: buildRefToken("folder", currentFolder.id, currentFolder.title),
+              label: currentFolder.title,
+              route: `/home?tab=Notes&folder=${encodeURIComponent(currentFolder.id)}`,
+            }
+          : tab === "folders"
+            ? descriptorForHomeTabRoute("NotesFolders")
+            : descriptorForHomeTabRoute("Notes");
+  useRouteReference("home:notes", notesRouteDescriptor, 2);
+
   function openNote(entry: ScopedNote) {
     setError(null);
     setNoteMode("edit");
@@ -817,13 +845,34 @@ export default function NotesPanel({
   const wrap = (marker: string) => applyEdit((v, s, e) => wrapSelection(v, s, e, marker));
   const line = (kind: LineFormat) => applyEdit((v, s, e) => toggleLinePrefix(v, s, e, kind));
 
-  async function handleAddFolder(e: React.FormEvent) {
+  function openNewFolderForm() {
+    setRenameFolderTarget(null);
+    setFolderName("");
+    setNewFolderOpen(true);
+  }
+
+  function openRenameFolderForm(folder: NoteFolder) {
+    setRenameFolderTarget(folder);
+    setFolderName(folder.title);
+    setNewFolderOpen(true);
+  }
+
+  async function handleSaveFolder(e: React.FormEvent) {
     e.preventDefault();
     const title = folderName.trim();
     if (!title) return;
+    if (renameFolderTarget) {
+      await updateNoteFolder(renameFolderTarget.id, { title });
+      setFolderName("");
+      setRenameFolderTarget(null);
+      setNewFolderOpen(false);
+      await reload();
+      return;
+    }
     const parent = currentFolder?.id ?? null;
     const created = await createNoteFolder({ title, parentFolderId: parent });
     setFolderName("");
+    setRenameFolderTarget(null);
     setNewFolderOpen(false);
     await reload();
     if (created?.id) {
@@ -847,6 +896,36 @@ export default function NotesPanel({
       setSelectedFolderId(folder.parentFolderId ?? null);
     }
     await reload();
+  }
+
+  function noteFolderMenuItems(f: NoteFolder): SkeletonMenuItem[] {
+    const folderKey = `folder::${activeWsId}::${f.id}`;
+    return [
+      { id: "open", label: "Open", onSelect: () => setSelectedFolderId(f.id) },
+      {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () =>
+          void extractTargetToClipboard(buildRefToken("folder", f.id, f.title), f.title),
+      },
+      {
+        id: "rename",
+        label: "Rename",
+        onSelect: () => openRenameFolderForm(f),
+      },
+      {
+        id: "select",
+        label: "Select multiple",
+        onSelect: () => enterSelectMode(folderKey),
+      },
+      {
+        id: "delete",
+        label: "Delete",
+        danger: true,
+        onSelect: () => void handleDeleteFolder(f),
+      },
+      { id: "cancel", label: "Cancel", onSelect: () => {} },
+    ];
   }
 
   async function handleBulkDelete() {
@@ -928,6 +1007,15 @@ export default function NotesPanel({
         onSelect: () => void copyToClipboard(n.body || n.title),
       },
       {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () =>
+          void extractTargetToClipboard(
+            buildRefToken("note", n.id, n.title || "Untitled note"),
+            n.title || "Untitled note"
+          ),
+      },
+      {
         id: "export",
         label: "Export",
         onSelect: () => openExportFor({ title: n.title, body: n.body }),
@@ -963,16 +1051,22 @@ export default function NotesPanel({
     if (entry.folderName) metaParts.push(entry.folderName);
     if (snippet) metaParts.push(snippet);
     const noteKey = `note::${entry.workspaceId}::${n.id}`;
+    const noteTitle = n.title || "Untitled note";
     return (
       <SkeletonCard
         key={`${entry.workspaceId}:${n.id}`}
         selectable={selectMode}
         selected={isSelected(noteKey)}
-        selectAriaLabel={`Select note ${n.title || "Untitled note"}`}
+        selectAriaLabel={`Select note ${noteTitle}`}
         onToggleSelect={() => toggleKey(noteKey)}
-        title={n.title || "Untitled note"}
+        title={noteTitle}
         subtitle={metaParts.length > 0 ? metaParts.join(" · ") : undefined}
         onPress={() => openNote(entry)}
+        onCopy={() => void copyToClipboard(n.body || n.title)}
+        copyAriaLabel={`Copy ${noteTitle}`}
+        extractToken={buildRefToken("note", n.id, noteTitle)}
+        extractLabel={noteTitle}
+        extractRoute={`/home?tab=Notes&note=${encodeURIComponent(n.id)}`}
         menuTriggerMode="dots"
         menuAriaLabel={`Actions for ${n.title || "note"}`}
         menuItems={noteDotsMenu(entry)}
@@ -1514,24 +1608,36 @@ export default function NotesPanel({
 
         <BottomPanel
           open={newFolderOpen}
-          title="New folder"
-          onClose={() => setNewFolderOpen(false)}
+          title={renameFolderTarget ? "Rename folder" : "New folder"}
+          onClose={() => {
+            setNewFolderOpen(false);
+            setRenameFolderTarget(null);
+          }}
         >
-          <form className="sk-cards-stack" onSubmit={(e) => void handleAddFolder(e)}>
+          <form className="sk-cards-stack" onSubmit={(e) => void handleSaveFolder(e)}>
             <input
               ref={folderInputRef}
               autoFocus
               value={folderName}
               onChange={(e) => setFolderName(e.target.value)}
-              placeholder={currentFolder ? `New folder in ${currentFolder.title}` : "New folder name"}
-              aria-label="New folder name"
+              placeholder={
+                renameFolderTarget
+                  ? "Folder name"
+                  : currentFolder
+                    ? `New folder in ${currentFolder.title}`
+                    : "New folder name"
+              }
+              aria-label={renameFolderTarget ? "Rename folder" : "New folder name"}
               {...spellInput}
             />
             <div className="panel-foot-row">
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
-                onClick={() => setNewFolderOpen(false)}
+                onClick={() => {
+                  setNewFolderOpen(false);
+                  setRenameFolderTarget(null);
+                }}
               >
                 Cancel
               </button>
@@ -1540,7 +1646,7 @@ export default function NotesPanel({
                 className="btn-primary btn-small clickable"
                 disabled={!folderName.trim()}
               >
-                Create folder
+                {renameFolderTarget ? "Save" : "Create folder"}
               </button>
             </div>
           </form>
@@ -1693,7 +1799,12 @@ export default function NotesPanel({
             ...(selectMenuItem ? [selectMenuItem] : []),
             { id: "new-note", label: "New note", onSelect: startNew },
             { id: "new-list", label: "New list", onSelect: openNewList },
-            { id: "new-folder", label: "New subfolder", onSelect: () => setNewFolderOpen(true) },
+            { id: "new-folder", label: "New subfolder", onSelect: openNewFolderForm },
+            {
+              id: "rename-folder",
+              label: "Rename folder",
+              onSelect: () => openRenameFolderForm(currentFolder),
+            },
             {
               id: "delete-folder",
               label: "Delete folder",
@@ -1711,7 +1822,7 @@ export default function NotesPanel({
               label: "New folder",
               onSelect: () => {
                 setTab("folders");
-                setNewFolderOpen(true);
+                openNewFolderForm();
               },
             },
             { id: "cancel", label: "Cancel", onSelect: () => {} },
@@ -1887,23 +1998,12 @@ export default function NotesPanel({
                   title={f.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : undefined}
                   onPress={() => setSelectedFolderId(f.id)}
+                  extractToken={buildRefToken("folder", f.id, f.title)}
+                  extractLabel={f.title}
+                  extractRoute={`/home?tab=Notes&view=folders&folder=${encodeURIComponent(f.id)}`}
                   menuTriggerMode="dots"
                   menuAriaLabel={`Folder ${f.title} actions`}
-                  menuItems={[
-                    { id: "open", label: "Open", onSelect: () => setSelectedFolderId(f.id) },
-                    {
-                      id: "select",
-                      label: "Select multiple",
-                      onSelect: () => enterSelectMode(folderKey),
-                    },
-                    {
-                      id: "delete",
-                      label: "Delete",
-                      danger: true,
-                      onSelect: () => void handleDeleteFolder(f),
-                    },
-                    { id: "cancel", label: "Cancel", onSelect: () => {} },
-                  ]}
+                  menuItems={noteFolderMenuItems(f)}
                 />
               );
             })}
@@ -1931,23 +2031,12 @@ export default function NotesPanel({
                   title={f.title}
                   subtitle={count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : undefined}
                   onPress={() => setSelectedFolderId(f.id)}
+                  extractToken={buildRefToken("folder", f.id, f.title)}
+                  extractLabel={f.title}
+                  extractRoute={`/home?tab=Notes&view=folders&folder=${encodeURIComponent(f.id)}`}
                   menuTriggerMode="dots"
                   menuAriaLabel={`Folder ${f.title} actions`}
-                  menuItems={[
-                    { id: "open", label: "Open", onSelect: () => setSelectedFolderId(f.id) },
-                    {
-                      id: "select",
-                      label: "Select multiple",
-                      onSelect: () => enterSelectMode(folderKey),
-                    },
-                    {
-                      id: "delete",
-                      label: "Delete",
-                      danger: true,
-                      onSelect: () => void handleDeleteFolder(f),
-                    },
-                    { id: "cancel", label: "Cancel", onSelect: () => {} },
-                  ]}
+                  menuItems={noteFolderMenuItems(f)}
                 />
               );
             })}
@@ -2007,37 +2096,55 @@ export default function NotesPanel({
       <BottomNavBar
         ariaLabel="Notes views"
         items={[
-          {
-            id: "notes",
-            label: "Notes",
-            icon: <IconNotes />,
-            active: tab === "notes",
-            onClick: () => {
-              setListsAddNonce(0);
-              setTab("notes");
-              setSelectedFolderId(null);
-            },
-          },
-          {
-            id: "folders",
-            label: "Folders",
-            icon: <IconFolder />,
-            active: tab === "folders",
-            onClick: () => {
-              setListsAddNonce(0);
-              setTab("folders");
-            },
-          },
-          {
-            id: "lists",
-            label: "Lists",
-            icon: <IconList />,
-            active: tab === "lists",
-            onClick: () => {
-              setListsAddNonce(0);
-              setTab("lists");
-            },
-          },
+          (() => {
+            const d = descriptorForHomeTabRoute("Notes");
+            return {
+              id: "notes",
+              label: "Notes",
+              icon: <IconNotes />,
+              active: tab === "notes",
+              onClick: () => {
+                setListsAddNonce(0);
+                setTab("notes");
+                setSelectedFolderId(null);
+              },
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
+          (() => {
+            const d = descriptorForHomeTabRoute("NotesFolders");
+            return {
+              id: "folders",
+              label: "Folders",
+              icon: <IconFolder />,
+              active: tab === "folders",
+              onClick: () => {
+                setListsAddNonce(0);
+                setTab("folders");
+              },
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
+          (() => {
+            const d = descriptorForHomeTabRoute("Lists");
+            return {
+              id: "lists",
+              label: "Lists",
+              icon: <IconList />,
+              active: tab === "lists",
+              onClick: () => {
+                setListsAddNonce(0);
+                setTab("lists");
+              },
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
         ]}
       />
 

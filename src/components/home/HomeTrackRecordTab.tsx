@@ -43,6 +43,7 @@ import {
   type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
+import { buildRefToken, descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 
 const PERIODS: Array<{ id: TrackRecordPeriod; label: string }> = [
   { id: "today", label: "Today" },
@@ -51,9 +52,26 @@ const PERIODS: Array<{ id: TrackRecordPeriod; label: string }> = [
   { id: "all", label: "All time" },
 ];
 
-export default function HomeTrackRecordTab() {
+export default function HomeTrackRecordTab({
+  initialView,
+}: {
+  initialView?: string | null;
+} = {}) {
   const navigate = useNavigate();
-  const [tab, setTab] = useState<"overview" | "completed">("overview");
+  const [tab, setTab] = useState<"overview" | "completed">(() =>
+    initialView === "completed" ? "completed" : "overview"
+  );
+  useEffect(() => {
+    if (initialView === "completed") setTab("completed");
+    else if (initialView === "overview") setTab("overview");
+  }, [initialView]);
+  useRouteReference(
+    "home:track-record",
+    tab === "completed"
+      ? descriptorForHomeTabRoute("TrackRecordCompleted")
+      : descriptorForHomeTabRoute("Track record"),
+    2
+  );
   const [workspaces, setWorkspaces] = useState<WorkspaceInfo[]>(() => listWorkspaces());
   const [workspaceFilter, setWorkspaceFilter] = useState<string>("__all__");
   const [period, setPeriod] = useState<TrackRecordPeriod>("all");
@@ -655,14 +673,26 @@ export default function HomeTrackRecordTab() {
                   <span>Task lists</span>
                   <span>{report.listChecks.length}</span>
                 </div>
-                {report.listChecks.map((lc) => (
-                  <SkeletonCard
-                    key={`${lc.workspaceId}:${lc.listId || "inbox"}`}
-                    title={lc.listTitle}
-                    subtitle={`${lc.workspaceName} · ${lc.completedTasks}/${lc.totalTasks} (${lc.completionRate}%)${lc.stalled ? " · Stalled" : ""}`}
-                    onPress={() => void handleOpenWorkspaceList(lc.workspaceId, lc.listId)}
-                  />
-                ))}
+                {report.listChecks.map((lc) => {
+                  const tabDesc = descriptorForHomeTabRoute("TaskFlow");
+                  return (
+                    <SkeletonCard
+                      key={`${lc.workspaceId}:${lc.listId || "inbox"}`}
+                      title={lc.listTitle}
+                      subtitle={`${lc.workspaceName} · ${lc.completedTasks}/${lc.totalTasks} (${lc.completionRate}%)${lc.stalled ? " · Stalled" : ""}`}
+                      onPress={() => void handleOpenWorkspaceList(lc.workspaceId, lc.listId)}
+                      extractToken={
+                        lc.listId ? buildRefToken("task_list", lc.listId, lc.listTitle) : tabDesc.token
+                      }
+                      extractLabel={lc.listTitle}
+                      extractRoute={
+                        lc.listId
+                          ? `/home?tab=TaskFlow&list=${encodeURIComponent(lc.listId)}`
+                          : tabDesc.route
+                      }
+                    />
+                  );
+                })}
               </div>
             )}
 
@@ -688,6 +718,11 @@ export default function HomeTrackRecordTab() {
                       onToggleSelect={() => toggleKey(selectKey)}
                       title={item.task.title}
                       subtitle={`${item.workspaceName} · ${item.listTitle}${item.task.dueDate ? ` · Due ${new Date(item.task.dueDate).toLocaleDateString()}` : ""}`}
+                      onCopy={() => void copyToClipboard(item.task.title)}
+                      copyAriaLabel={`Copy ${item.task.title}`}
+                      extractToken={buildRefToken("task", item.task.id, item.task.title)}
+                      extractLabel={item.task.title}
+                      extractRoute={`/home?tab=TaskFlow&task=${encodeURIComponent(item.task.id)}`}
                       menuTriggerMode="card"
                       menuAriaLabel={`Actions for ${item.task.title}`}
                       menuItems={[
@@ -769,6 +804,11 @@ export default function HomeTrackRecordTab() {
                     onToggleSelect={() => toggleKey(selectKey)}
                     title={entry.task.title}
                     subtitle={`${entry.workspaceName} · ${entry.listTitle} · Completed ${new Date(entry.completedAt).toLocaleString()}`}
+                    onCopy={() => void copyToClipboard(entry.task.title)}
+                    copyAriaLabel={`Copy ${entry.task.title}`}
+                    extractToken={buildRefToken("task", entry.task.id, entry.task.title)}
+                    extractLabel={entry.task.title}
+                    extractRoute={`/home?tab=TaskFlow&task=${encodeURIComponent(entry.task.id)}`}
                     menuTriggerMode="card"
                     menuAriaLabel={`Actions for ${entry.task.title}`}
                     menuItems={[
@@ -806,20 +846,32 @@ export default function HomeTrackRecordTab() {
       <BottomNavBar
         ariaLabel="Track record views"
         items={[
-          {
-            id: "overview",
-            label: "Overview",
-            icon: <IconOverview />,
-            active: tab === "overview",
-            onClick: () => setTab("overview"),
-          },
-          {
-            id: "completed",
-            label: "Completed",
-            icon: <IconCheckCircle />,
-            active: tab === "completed",
-            onClick: () => setTab("completed"),
-          },
+          (() => {
+            const d = descriptorForHomeTabRoute("Track record");
+            return {
+              id: "overview",
+              label: "Overview",
+              icon: <IconOverview />,
+              active: tab === "overview",
+              onClick: () => setTab("overview"),
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
+          (() => {
+            const d = descriptorForHomeTabRoute("TrackRecordCompleted");
+            return {
+              id: "completed",
+              label: "Completed",
+              icon: <IconCheckCircle />,
+              active: tab === "completed",
+              onClick: () => setTab("completed"),
+              extractToken: d.token,
+              extractLabel: d.label,
+              extractRoute: d.route,
+            };
+          })(),
         ]}
       />
 

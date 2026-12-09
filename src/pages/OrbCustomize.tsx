@@ -13,6 +13,8 @@ import {
 } from "../components/orb/orbPrefs";
 import { getMiddleFocusIndex, MAX_VISIBLE_RING_ITEMS } from "../components/orb/OrbRemoteRing";
 import { REMOTE_ITEM_DEFS, TYPING_ITEM_DEFS } from "../components/orb/remoteItems";
+import { startScreenLinkExtraction, useRouteReference } from "../data/routeLinkExtractor";
+import ScreenLinkExtractOverlay from "../components/ScreenLinkExtractOverlay";
 import { showToast } from "../components/ui";
 
 type DropContainerId = "ring" | "typing";
@@ -59,6 +61,11 @@ function DragGripIcon() {
 export default function OrbCustomize() {
   const prefs = useOrbPrefs();
   const navigate = useSafeNavigate();
+  useRouteReference("page:customize", {
+    token: "[[ref:customize:orb|Customize Orb]]",
+    label: "Customize Orb",
+    route: "/customize",
+  });
 
   const [dragState, setDragState] = useState<DragState | null>(null);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
@@ -271,13 +278,22 @@ export default function OrbCustomize() {
             Drag handles to reorder Orb ring actions (up to 6 show around the arc at once; step Forward and Back beside the Orb to cycle all active actions), and choose which typing tools appear around the Orb.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn-secondary btn-small clickable"
-          onClick={() => navigate("/home")}
-        >
-          Back home
-        </button>
+        <div className="pa-top-header-actions">
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            onClick={() => startScreenLinkExtraction()}
+          >
+            Extract link to clipboard
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            onClick={() => navigate("/home")}
+          >
+            Back home
+          </button>
+        </div>
       </header>
 
       <section className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
@@ -487,6 +503,7 @@ export default function OrbCustomize() {
           </div>
         )}
       </section>
+      <ScreenLinkExtractOverlay />
     </div>
   );
 }

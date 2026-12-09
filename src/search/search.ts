@@ -36,6 +36,10 @@ function matches(q: string, ...fields: (string | string[] | undefined | null)[])
   );
 }
 
+function sanitizeSearchRefLabel(raw: string): string {
+  return raw.replace(/[\]|]/g, " ").replace(/\s+/g, " ").trim();
+}
+
 export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
   const q = rawQuery.trim().toLowerCase();
   if (!q) return [];
@@ -76,6 +80,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: "Note folder",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:folder:${f.id}|${sanitizeSearchRefLabel(f.title)}]]`,
           route: `/home?tab=Notes&folder=${f.id}`,
         });
       }
@@ -89,6 +94,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: "Link folder",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:folder:${f.id}|${sanitizeSearchRefLabel(f.title)}]]`,
           route: `/home?tab=Links&folder=${f.id}`,
         });
       }
@@ -102,6 +108,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: "Task list folder",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:folder:${f.id}|${sanitizeSearchRefLabel(f.title)}]]`,
           route: `/home?tab=TaskFlow&folder=${f.id}`,
         });
       }
@@ -119,6 +126,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: archived ? "Archived task list" : "Task list",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:task_list:${tl.id}|${sanitizeSearchRefLabel(tl.title)}]]`,
           route: archived
             ? `/home?tab=TaskFlow&list=${tl.id}&view=archived`
             : `/home?tab=TaskFlow&list=${tl.id}`,
@@ -137,6 +145,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: "Notes · List",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:list:${lst.id}|${sanitizeSearchRefLabel(lst.title)}]]`,
           route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(lst.id)}`,
         });
       }
@@ -145,6 +154,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     for (const li of data.listItems ?? []) {
       if (matches(q, li.title, li.text)) {
         const listTitle = savedListsById.get(li.listId);
+        const itemLabel = sanitizeSearchRefLabel(li.title || li.text || listTitle || "List");
         results.push({
           type: "file",
           key: `ws-${wsId}-listItem-${li.id}`,
@@ -152,6 +162,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: listTitle ? `List · ${listTitle}` : "List item",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:list:${li.listId}|${itemLabel}]]`,
           route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(li.listId)}`,
         });
       }
@@ -173,6 +184,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
             : "Task",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:task:${t.id}|${sanitizeSearchRefLabel(t.title)}]]`,
           route: archived
             ? `/home?tab=TaskFlow&view=archived&task=${encodeURIComponent(t.id)}`
             : `/home?tab=TaskFlow&task=${encodeURIComponent(t.id)}`,
@@ -190,6 +202,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: "Note",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:note:${n.id}|${sanitizeSearchRefLabel(n.title)}]]`,
           route: `/home?tab=Notes${folderParam}&note=${n.id}`,
         });
       }
@@ -204,20 +217,23 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: l.url,
           workspaceId: wsId,
           workspaceName: label,
-          route: l.folderId ? `/home?tab=Links&folder=${l.folderId}` : "/home?tab=Links",
+          refToken: `[[ref:link:${l.id}|${sanitizeSearchRefLabel(l.title)}]]`,
+          route: l.folderId ? `/home?tab=Links&folder=${l.folderId}&link=${encodeURIComponent(l.id)}` : `/home?tab=Links&link=${encodeURIComponent(l.id)}`,
         });
       }
     }
 
     for (const th of data.thoughts) {
       if (matches(q, th.text)) {
+        const title = th.text.slice(0, 80);
         results.push({
           type: "file",
           key: `ws-${wsId}-thought-${th.id}`,
-          title: th.text.slice(0, 80),
+          title,
           subtitle: "Train of thought",
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:thought:${th.id}|${sanitizeSearchRefLabel(title)}]]`,
           route: "/home",
         });
       }

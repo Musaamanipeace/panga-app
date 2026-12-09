@@ -2,6 +2,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { isOrbUiTarget } from "../orb/orbUi";
 import { IconClose, IconPlus } from "./SkeletonIcons";
+import { isScreenLinkExtractActive, sanitizeRefLabel } from "../../data/routeLinkExtractor";
 
 export function AddFab({
   ariaLabel,
@@ -35,12 +36,16 @@ export function BottomPanel({
   open,
   title,
   ariaLabel,
+  extractToken,
+  extractLabel,
   onClose,
   children,
 }: {
   open: boolean;
   title: string;
   ariaLabel?: string;
+  extractToken?: string;
+  extractLabel?: string;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -49,6 +54,7 @@ export function BottomPanel({
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         e.preventDefault();
         onClose();
@@ -79,11 +85,20 @@ export function BottomPanel({
       aria-modal="true"
       aria-label={ariaLabel ?? title}
       onClick={(e) => {
+        if (isScreenLinkExtractActive()) return;
         if (isOrbUiTarget(e.target)) return;
         onClose();
       }}
     >
-      <div ref={panelRef} className="sk-bottom-panel" onClick={(e) => e.stopPropagation()}>
+      <div
+        ref={panelRef}
+        className="sk-bottom-panel"
+        data-extract-token={extractToken || undefined}
+        data-extract-label={
+          extractToken ? sanitizeRefLabel(extractLabel ?? title) || title : undefined
+        }
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="sk-bottom-panel-head">
           <h3 className="sk-bottom-panel-title">{title}</h3>
           <button
@@ -101,3 +116,4 @@ export function BottomPanel({
     document.body,
   );
 }
+

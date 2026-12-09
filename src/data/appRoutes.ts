@@ -171,6 +171,14 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     keywords: "reminders overdue late",
   },
   {
+    id: "RemindersUpcoming",
+    label: "Reminders · Upcoming",
+    description: "Upcoming reminders scheduled ahead",
+    route: "/home?tab=TaskFlow&view=upcoming",
+    targetTab: "TaskFlow",
+    keywords: "reminders upcoming future scheduled",
+  },
+  {
     id: "Priority",
     label: "Priority",
     description: "Prioritized tasks view",
@@ -195,6 +203,14 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     keywords: "notes writing markdown folders",
   },
   {
+    id: "NotesFolders",
+    label: "Notes · Folders",
+    description: "Organize notes inside folders",
+    route: "/home?tab=Notes&view=folders",
+    targetTab: "Notes",
+    keywords: "notes folders categories",
+  },
+  {
     id: "Lists",
     label: "Lists",
     description: "Reusable checklists inside Notes",
@@ -208,7 +224,15 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     description: "Saved bookmarks and web references",
     route: "/home?tab=Links",
     targetTab: "Links",
-    keywords: "links bookmarks urls web",
+    keywords: "links bookmarks urls web folders",
+  },
+  {
+    id: "LinksAll",
+    label: "Links · All links",
+    description: "All saved bookmarks across folders",
+    route: "/home?tab=Links&view=all",
+    targetTab: "Links",
+    keywords: "links bookmarks all urls web",
   },
   {
     id: "Clipboard",
@@ -241,5 +265,13 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     route: "/home?tab=Track%20record",
     targetTab: "Track record",
     keywords: "track record stats streak completed",
+  },
+  {
+    id: "TrackRecordCompleted",
+    label: "Track record · Completed",
+    description: "Completed tasks history in Track record",
+    route: "/home?tab=Track%20record&view=completed",
+    targetTab: "Track record",
+    keywords: "track record completed finished done tasks",
   },
 ];

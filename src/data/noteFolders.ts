@@ -1,9 +1,16 @@
 // src/data/noteFolders.ts
-import { db, type NoteFolder } from "./db";
+import { db, notifyLocalDataMutated, type NoteFolder } from "./db";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
 
 export type { NoteFolder };
+
+function emitDataUpdated() {
+  notifyLocalDataMutated();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("panga-data-updated"));
+  }
+}
 
 export async function listNoteFolders(): Promise<NoteFolder[]> {
   if (!db.isOpen()) await db.open();
@@ -34,6 +41,7 @@ export async function createNoteFolder(input: {
     syncStatus: "pending",
   };
   await db.noteFolders.add(folder);
+  emitDataUpdated();
   void logActivity({ entityType: "noteFolder", entityId: folder.id, action: "created", description: `Created note folder "${folder.title}"` });
   return folder;
 }
@@ -44,7 +52,13 @@ export async function updateNoteFolder(
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();
-  await db.noteFolders.update(id, { ...changes, updatedAt, syncStatus: "pending" });
+  const nextChanges =
+    typeof changes.title === "string" ? { ...changes, title: changes.title.trim() } : changes;
+  await db.noteFolders.update(id, { ...nextChanges, updatedAt, syncStatus: "pending" });
+  emitDataUpdated();
+  if (typeof nextChanges.title === "string") {
+    void logActivity({ entityType: "noteFolder", entityId: id, action: "updated", description: `Renamed note folder to "${nextChanges.title}"` });
+  }
 }
 
 export async function renameNoteFolder(id: string, title: string): Promise<void> {
@@ -58,6 +72,7 @@ export async function reorderNoteFolders(orderedIds: string[]): Promise<void> {
       await db.noteFolders.update(id, { order: index, updatedAt: now(), syncStatus: "pending" });
     }
   });
+  emitDataUpdated();
 }
 
 /** Delete a folder, reparenting subfolders and notes to its parent (or root). */
@@ -76,5 +91,6 @@ export async function deleteNoteFolder(id: string): Promise<void> {
     }
     await db.noteFolders.delete(id);
   });
+  emitDataUpdated();
   void logActivity({ entityType: "noteFolder", entityId: id, action: "deleted", description: "Note folder deleted" });
 }

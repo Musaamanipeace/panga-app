@@ -3080,6 +3080,13 @@ body { background: var(--color-page); color: var(--color-text); }
   padding: 0 10px;
   flex-shrink: 0;
 }
+.pg-orb-goto-extract {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  white-space: nowrap;
+}
 .pg-orb-drill-bar {
   display: flex;
   align-items: center;
@@ -3675,6 +3682,12 @@ body { background: var(--color-page); color: var(--color-text); }
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
+}
+.pa-top-header-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
 }
 
 .pa-title-block h1 {
@@ -5339,4 +5352,72 @@ button.sk-card-body:focus-visible {
     font-size: 12.5px;
   }
 }
+
+.sk-copy-btn {
+  color: var(--color-text-muted);
+}
+.sk-copy-btn:hover:not(:disabled) {
+  color: var(--color-text);
+}
+.sk-copy-btn-copied,
+.sk-copy-btn-copied:hover:not(:disabled) {
+  color: var(--color-accent-primary);
+}
+
+.pg-extract-hl-box {
+  position: fixed;
+  z-index: 1340;
+  pointer-events: none;
+  border: 2px solid var(--color-accent-primary);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--color-accent-primary) 12%, transparent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-surface) 85%, transparent);
+  transition: left 80ms ease-out, top 80ms ease-out, width 80ms ease-out, height 80ms ease-out;
+}
+
+.pg-extract-bar {
+  position: fixed;
+  left: 50%;
+  top: calc(10px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  z-index: 1350;
+  width: min(680px, calc(100vw - 20px));
+  padding: 10px 12px;
+  background: var(--color-surface);
+  border: 2px solid var(--color-accent-primary);
+  border-radius: 14px;
+  box-shadow: var(--shadow-pop);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.pg-extract-bar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 200px;
+}
+.pg-extract-bar-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+.pg-extract-bar-target {
+  font-size: 12px;
+  color: var(--color-accent-primary);
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pg-extract-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
 

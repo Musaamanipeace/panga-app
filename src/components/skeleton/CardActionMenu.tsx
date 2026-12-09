@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { isOrbUiTarget } from "../orb/orbUi";
+import { isScreenLinkExtractActive } from "../../data/routeLinkExtractor";
 
 export interface SkeletonMenuItem {
   id: string;
@@ -28,6 +29,7 @@ export default function CardActionMenu({
   onClose,
 }: Props) {
   const menuRef = useRef<HTMLDivElement>(null);
+  const actionInvokedRef = useRef(false);
   const [coords, setCoords] = useState<{ left: number; top: number; flipped: boolean }>({
     left: 16,
     top: 80,
@@ -56,12 +58,14 @@ export default function CardActionMenu({
 
   useEffect(() => {
     if (!open) return;
+    actionInvokedRef.current = false;
     const prevFocus = document.activeElement as HTMLElement | null;
     const t = window.setTimeout(() => {
       menuRef.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not([disabled])')?.focus();
     }, 0);
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -81,6 +85,7 @@ export default function CardActionMenu({
       }
     };
     const onPointerDown = (e: MouseEvent | TouchEvent) => {
+      if (isScreenLinkExtractActive()) return;
       const target = e.target as Node | null;
       if (isOrbUiTarget(target)) return;
       if (menuRef.current && target && menuRef.current.contains(target)) return;
@@ -94,7 +99,12 @@ export default function CardActionMenu({
       window.removeEventListener("keydown", onKeyDown, true);
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("touchstart", onPointerDown);
-      if (prevFocus && prevFocus.isConnected) {
+      if (
+        !actionInvokedRef.current &&
+        prevFocus &&
+        prevFocus.isConnected &&
+        !document.querySelector('[role="dialog"]')
+      ) {
         prevFocus.focus();
       }
     };
@@ -134,6 +144,7 @@ export default function CardActionMenu({
               onClose();
               return;
             }
+            actionInvokedRef.current = true;
             onClose();
             item.onSelect();
           }}

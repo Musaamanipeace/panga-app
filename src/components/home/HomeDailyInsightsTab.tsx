@@ -22,6 +22,7 @@ import { getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import { confirmDelete, showToast } from "../ui";
 import { SectionShell, SkeletonCard, type SkeletonMenuItem } from "../skeleton";
+import { descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 
 function formatNext10Am(nextUpdateAt: number): string {
   const target = new Date(nextUpdateAt);
@@ -41,6 +42,7 @@ function urgencyLabel(urgency: DailyInsightAction["urgency"]): string {
 
 export default function HomeDailyInsightsTab() {
   const navigate = useNavigate();
+  useRouteReference("home:insights", descriptorForHomeTabRoute("Daily insights"), 2);
   const [reports, setReports] = useState<DailyInsightReport[]>([]);
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
   const [snapshot, setSnapshot] = useState<GlobalWorkspaceSnapshot | null>(null);

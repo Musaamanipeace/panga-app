@@ -1,9 +1,16 @@
 // src/data/taskListFolders.ts
-import { db, type TaskListFolder } from "./db";
+import { db, notifyLocalDataMutated, type TaskListFolder } from "./db";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
 
 export type { TaskListFolder };
+
+function emitDataUpdated() {
+  notifyLocalDataMutated();
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("panga-data-updated"));
+  }
+}
 
 export async function listTaskListFolders(): Promise<TaskListFolder[]> {
   if (!db.isOpen()) await db.open();
@@ -34,6 +41,7 @@ export async function createTaskListFolder(input: {
     syncStatus: "pending",
   };
   await db.taskListFolders.add(folder);
+  emitDataUpdated();
   void logActivity({ entityType: "taskListFolder", entityId: folder.id, action: "created", description: `Created task list folder "${folder.title}"` });
   return folder;
 }
@@ -44,7 +52,13 @@ export async function updateTaskListFolder(
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();
-  await db.taskListFolders.update(id, { ...changes, updatedAt, syncStatus: "pending" });
+  const nextChanges =
+    typeof changes.title === "string" ? { ...changes, title: changes.title.trim() } : changes;
+  await db.taskListFolders.update(id, { ...nextChanges, updatedAt, syncStatus: "pending" });
+  emitDataUpdated();
+  if (typeof nextChanges.title === "string") {
+    void logActivity({ entityType: "taskListFolder", entityId: id, action: "updated", description: `Renamed task list folder to "${nextChanges.title}"` });
+  }
 }
 
 export async function renameTaskListFolder(id: string, title: string): Promise<void> {
@@ -58,6 +72,7 @@ export async function reorderTaskListFolders(orderedIds: string[]): Promise<void
       await db.taskListFolders.update(id, { order: index, updatedAt: now(), syncStatus: "pending" });
     }
   });
+  emitDataUpdated();
 }
 
 /** Delete a folder, reparenting subfolders and task lists to its parent (or root). */
@@ -76,5 +91,6 @@ export async function deleteTaskListFolder(id: string): Promise<void> {
     }
     await db.taskListFolders.delete(id);
   });
+  emitDataUpdated();
   void logActivity({ entityType: "taskListFolder", entityId: id, action: "deleted", description: "Task list folder deleted" });
 }

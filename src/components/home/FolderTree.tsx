@@ -136,12 +136,13 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
 
   const commitRename = useCallback(
     (id: string) => {
+      if (editingId !== id) return;
       const next = draft.trim();
       setEditingId(null);
       const f = folders.find((x) => folderId(x) === id);
       if (f && next && next !== folderTitle(f)) void onRenameFolder(id, next);
     },
-    [draft, folders, folderId, folderTitle, onRenameFolder]
+    [editingId, draft, folders, folderId, folderTitle, onRenameFolder]
   );
 
   const renderItemRow = (it: I): ReactNode => {
@@ -223,73 +224,140 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
               {isOpen ? "Hide" : "Show"}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => onSelectFolder(id)}
-            style={{
-              background: "none",
-              border: "none",
-              padding: 0,
-              textAlign: "left",
-              fontSize: "13px",
-              color: "inherit",
-              cursor: "pointer",
-              flex: 1,
-              minWidth: 0,
-              display: "flex",
-              alignItems: "center",
-              gap: 6,
-            }}
-          >
-            {editing ? (
+          {editing ? (
+            <div
+              style={{
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+              onClick={(e) => e.stopPropagation()}
+            >
               <input
                 autoFocus
+                aria-label="Rename folder"
                 value={draft}
                 onChange={(e) => setDraft(e.target.value)}
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => e.stopPropagation()}
                 onBlur={() => commitRename(id)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") commitRename(id);
-                  if (e.key === "Escape") { setDraft(folderTitle(f)); setEditingId(null); }
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    commitRename(id);
+                  } else if (e.key === "Escape") {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setDraft(folderTitle(f));
+                    setEditingId(null);
+                  }
                 }}
-                style={{ fontSize: "inherit" }}
+                style={{
+                  fontSize: "13px",
+                  flex: 1,
+                  minWidth: 0,
+                  padding: "3px 6px",
+                  borderRadius: "var(--radius-sm, 4px)",
+                  border: "1px solid var(--color-border)",
+                }}
                 {...spellInput}
               />
-            ) : (
-              renderFolderTitle ? renderFolderTitle(f, selected) : (
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => onSelectFolder(id)}
+              style={{
+                background: "none",
+                border: "none",
+                padding: 0,
+                textAlign: "left",
+                fontSize: "13px",
+                color: "inherit",
+                cursor: "pointer",
+                flex: 1,
+                minWidth: 0,
+                display: "flex",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              {renderFolderTitle ? renderFolderTitle(f, selected) : (
                 <>
                   <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{folderTitle(f)}</span>
                   {renderFolderMeta && renderFolderMeta(f, selected)}
                 </>
-              )
-            )}
-          </button>
+              )}
+            </button>
+          )}
           <span style={{ marginLeft: "auto", display: "flex", gap: 4, flexWrap: "wrap" }}>
-            {renderFolderActions ? renderFolderActions(f, selected) : null}
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={(e) => { e.stopPropagation(); setEditingId(id); setDraft(folderTitle(f)); }}
-              data-tip="Rename folder"
-            >
-              Rename
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={(e) => { e.stopPropagation(); void onDeleteFolder(id); }}
-              style={{ color: "var(--color-accent-issue, #ef4444)" }}
-              data-tip="Delete folder"
-            >
-              Delete
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={(e) => { e.stopPropagation(); setCreatingUnder(id); setSubTitle(""); }}
-              data-tip="Add subfolder"
-            >
-              Subfolder
-            </button>
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  className="btn-primary btn-small clickable"
+                  disabled={!draft.trim()}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    commitRename(id);
+                  }}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDraft(folderTitle(f));
+                    setEditingId(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                {renderFolderActions ? renderFolderActions(f, selected) : null}
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={(e) => { e.stopPropagation(); setEditingId(id); setDraft(folderTitle(f)); }}
+                  data-tip="Rename folder"
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={(e) => { e.stopPropagation(); void onDeleteFolder(id); }}
+                  style={{ color: "var(--color-accent-issue, #ef4444)" }}
+                  data-tip="Delete folder"
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={(e) => { e.stopPropagation(); setCreatingUnder(id); setSubTitle(""); }}
+                  data-tip="Add subfolder"
+                >
+                  Subfolder
+                </button>
+              </>
+            )}
           </span>
         </div>
         {creatingUnder === id && (
@@ -337,19 +405,40 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
         <div
           className={`folder-card${selected ? " folder-card-selected" : ""}`}
           style={gridIndent > 0 ? { paddingLeft: 12 + gridIndent } : undefined}
-          onClick={() => onSelectFolder(id)}
+          onClick={() => {
+            if (!editing) onSelectFolder(id);
+          }}
         >
           {editing ? (
             <input
               autoFocus
+              aria-label="Rename folder"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              onPointerDown={(e) => e.stopPropagation()}
               onBlur={() => commitRename(id)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") commitRename(id);
-                if (e.key === "Escape") { setDraft(folderTitle(f)); setEditingId(null); }
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  commitRename(id);
+                } else if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDraft(folderTitle(f));
+                  setEditingId(null);
+                }
               }}
-              style={{ fontSize: "inherit" }}
+              style={{
+                fontSize: "inherit",
+                width: "100%",
+                minWidth: 0,
+                padding: "4px 6px",
+                borderRadius: "var(--radius-sm, 4px)",
+                border: "1px solid var(--color-border)",
+              }}
               {...spellInput}
             />
           ) : (
@@ -358,43 +447,80 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
               {renderFolderMeta && renderFolderMeta(f, selected)}
             </>
           )}
-          <span className="folder-card-actions">
-            {hasExpandable && (
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                onClick={(e) => { e.stopPropagation(); toggleFolder(id); }}
-                data-tip={isOpen ? "Hide contents" : "Show contents"}
-              >
-                {isOpen ? "Hide" : "Show"}
-              </button>
+          <span className="folder-card-actions" onClick={(e) => e.stopPropagation()}>
+            {editing ? (
+              <>
+                <button
+                  type="button"
+                  className="btn-primary btn-small clickable"
+                  disabled={!draft.trim()}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    commitRename(id);
+                  }}
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                  }}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setDraft(folderTitle(f));
+                    setEditingId(null);
+                  }}
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                {hasExpandable && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    onClick={(e) => { e.stopPropagation(); toggleFolder(id); }}
+                    data-tip={isOpen ? "Hide contents" : "Show contents"}
+                  >
+                    {isOpen ? "Hide" : "Show"}
+                  </button>
+                )}
+                {renderFolderActions ? renderFolderActions(f, selected) : null}
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={(e) => { e.stopPropagation(); setEditingId(id); setDraft(folderTitle(f)); }}
+                  data-tip="Rename folder"
+                >
+                  Rename
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={(e) => { e.stopPropagation(); void onDeleteFolder(id); }}
+                  style={{ color: "var(--color-accent-issue, #ef4444)" }}
+                  data-tip="Delete folder"
+                >
+                  Delete
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={(e) => { e.stopPropagation(); setCreatingUnder(id); setSubTitle(""); }}
+                  data-tip="Add subfolder"
+                >
+                  Subfolder
+                </button>
+              </>
             )}
-            {renderFolderActions ? renderFolderActions(f, selected) : null}
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={(e) => { e.stopPropagation(); setEditingId(id); setDraft(folderTitle(f)); }}
-              data-tip="Rename folder"
-            >
-              Rename
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={(e) => { e.stopPropagation(); void onDeleteFolder(id); }}
-              style={{ color: "var(--color-accent-issue, #ef4444)" }}
-              data-tip="Delete folder"
-            >
-              Delete
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={(e) => { e.stopPropagation(); setCreatingUnder(id); setSubTitle(""); }}
-              data-tip="Add subfolder"
-            >
-              Subfolder
-            </button>
           </span>
         </div>
         {creatingUnder === id && (

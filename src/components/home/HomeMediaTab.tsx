@@ -48,6 +48,13 @@ import {
   type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
+import {
+  buildRefToken,
+  descriptorForHomeTabRoute,
+  extractTargetToClipboard,
+  isScreenLinkExtractActive,
+  useRouteReference,
+} from "../../data/routeLinkExtractor";
 
 interface ScopedMediaEntry {
   workspaceId: string;
@@ -65,14 +72,18 @@ function formatDuration(sec?: number | null): string {
 
 export default function HomeMediaTab({
   initialMediaId,
-  initialView: _initialView,
+  initialView,
 }: {
   initialMediaId?: string | null;
   initialView?: string | null;
 }) {
   const [godMode, setGodMode] = useState(false);
   const [entries, setEntries] = useState<ScopedMediaEntry[]>([]);
-  const [filter, setFilter] = useState<"all" | MediaKind>("all");
+  const [filter, setFilter] = useState<"all" | MediaKind>(() =>
+    initialView === "image" || initialView === "audio" || initialView === "text"
+      ? initialView
+      : "all"
+  );
   const [searchQuery, setSearchQuery] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false);
@@ -107,6 +118,33 @@ export default function HomeMediaTab({
   useEffect(() => {
     return subscribeGoogleAuth(setAuth);
   }, []);
+
+  useEffect(() => {
+    if (
+      initialView === "all" ||
+      initialView === "image" ||
+      initialView === "audio" ||
+      initialView === "text"
+    ) {
+      setFilter(initialView);
+    }
+  }, [initialView]);
+
+  useRouteReference(
+    "home:media",
+    lightboxEntry
+      ? {
+          token: buildRefToken(
+            "media",
+            lightboxEntry.item.id,
+            lightboxEntry.item.title || lightboxEntry.item.fileName
+          ),
+          label: lightboxEntry.item.title || lightboxEntry.item.fileName,
+          route: `/home?tab=Media&media=${encodeURIComponent(lightboxEntry.item.id)}`,
+        }
+      : descriptorForHomeTabRoute("Media"),
+    2
+  );
 
   const reload = useCallback(async () => {
     if (isGodWorkspaceMode()) {
@@ -234,6 +272,7 @@ export default function HomeMediaTab({
     if (!lightboxEntry) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (isScreenLinkExtractActive()) return;
         setLightboxEntry(null);
       }
     };
@@ -626,6 +665,15 @@ export default function HomeMediaTab({
     }
     menu.push(
       {
+        id: "extract-link",
+        label: "Extract link to clipboard",
+        onSelect: () =>
+          void extractTargetToClipboard(
+            buildRefToken("media", item.id, item.title || item.fileName),
+            item.title || item.fileName
+          ),
+      },
+      {
         id: "delete",
         label: "Delete",
         danger: true,
@@ -654,6 +702,13 @@ export default function HomeMediaTab({
     metaParts.push(statusLabel);
     if (item.notes?.trim()) metaParts.push(item.notes.trim().slice(0, 60));
 
+    const textPreview = textPreviews[item.id];
+    const quickCopyText =
+      item.kind === "text" && textPreview
+        ? textPreview.text
+        : item.driveUrl || item.driveRoute || item.title;
+    const mediaLabel = item.title || item.fileName;
+
     return (
       <div key={`${entry.workspaceId}:${item.id}`} className="sk-cards-stack">
         <SkeletonCard
@@ -680,6 +735,11 @@ export default function HomeMediaTab({
           title={item.title}
           subtitle={metaParts.join(" · ")}
           onPress={() => setLightboxEntry(entry)}
+          onCopy={() => void copyToClipboard(quickCopyText)}
+          copyAriaLabel={`Copy ${mediaLabel}`}
+          extractToken={buildRefToken("media", item.id, mediaLabel)}
+          extractLabel={mediaLabel}
+          extractRoute={`/home?tab=Media&media=${encodeURIComponent(item.id)}`}
           menuTriggerMode="dots"
           menuAriaLabel={`Actions for ${item.title}`}
           menuItems={mediaMenuItems(entry)}
@@ -881,36 +941,51 @@ export default function HomeMediaTab({
 
       <BottomNavBar
         ariaLabel="Filter media"
-        items={[
-          {
-            id: "all",
-            label: `All (${items.length})`,
-            icon: <IconOverview />,
-            active: filter === "all",
-            onClick: () => setFilter("all"),
-          },
-          {
-            id: "image",
-            label: `Images (${items.filter((m) => m.kind === "image").length})`,
-            icon: <IconMedia />,
-            active: filter === "image",
-            onClick: () => setFilter("image"),
-          },
-          {
-            id: "audio",
-            label: `Audio (${items.filter((m) => m.kind === "audio").length})`,
-            icon: <IconBell />,
-            active: filter === "audio",
-            onClick: () => setFilter("audio"),
-          },
-          {
-            id: "text",
-            label: `Text (${items.filter((m) => m.kind === "text").length})`,
-            icon: <IconNotes />,
-            active: filter === "text",
-            onClick: () => setFilter("text"),
-          },
-        ]}
+        items={(() => {
+          const mediaDesc = descriptorForHomeTabRoute("Media");
+          return [
+            {
+              id: "all",
+              label: `All (${items.length})`,
+              icon: <IconOverview />,
+              active: filter === "all",
+              onClick: () => setFilter("all"),
+              extractToken: mediaDesc.token,
+              extractLabel: mediaDesc.label,
+              extractRoute: mediaDesc.route,
+            },
+            {
+              id: "image",
+              label: `Images (${items.filter((m) => m.kind === "image").length})`,
+              icon: <IconMedia />,
+              active: filter === "image",
+              onClick: () => setFilter("image"),
+              extractToken: mediaDesc.token,
+              extractLabel: mediaDesc.label,
+              extractRoute: mediaDesc.route,
+            },
+            {
+              id: "audio",
+              label: `Audio (${items.filter((m) => m.kind === "audio").length})`,
+              icon: <IconBell />,
+              active: filter === "audio",
+              onClick: () => setFilter("audio"),
+              extractToken: mediaDesc.token,
+              extractLabel: mediaDesc.label,
+              extractRoute: mediaDesc.route,
+            },
+            {
+              id: "text",
+              label: `Text (${items.filter((m) => m.kind === "text").length})`,
+              icon: <IconNotes />,
+              active: filter === "text",
+              onClick: () => setFilter("text"),
+              extractToken: mediaDesc.token,
+              extractLabel: mediaDesc.label,
+              extractRoute: mediaDesc.route,
+            },
+          ];
+        })()}
       />
 
       <BottomPanel
@@ -1027,7 +1102,7 @@ export default function HomeMediaTab({
           aria-modal="true"
           aria-label={lightboxEntry.item.title}
           onClick={(e) => {
-            if (isOrbUiTarget(e.target)) return;
+            if (isScreenLinkExtractActive() || isOrbUiTarget(e.target)) return;
             setLightboxEntry(null);
           }}
         >
