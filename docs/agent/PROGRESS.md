@@ -509,3 +509,13 @@
 - [x] Proofread tab and Alt+P removed; Grammar & Spelling trigger now in Notes, Links, Thoughts, Clipboard, Reminders and the task input
 - [x] Notes: Folders control (Add/Delete), container switches to an editor with formatting toolbar + Grammar & Spelling; three panes on desktop
 - [x] Checks: `npx tsc -b`, `npx vitest run` (22 files, 116 tests), `npx vite build` pass
+
+## 2026-12-09 — UI redesign fallout: quick actions, view switcher on top, add-choice, Links/Notes home nav
+- [x] `SkeletonCard`: Copy / Edit (pencil) / Move (black folder, white arrow) / Reschedule (reminders) show as icons; every other action sits in a three-dot menu (`SkeletonCard.tsx`, `IconMove` in `SkeletonIcons.tsx`, `.sk-quick-btn` in `panga-ui.css`). Derived from menu item ids `copy`, `edit`/`rename`, `move`, `reschedule`, so every screen using `SkeletonCard` gets it.
+- [x] Reminders: new `reschedule` menu item (opens the same edit form as Edit; a dedicated date-only picker is not built).
+- [x] View switcher (`BottomNavBar`: Folders/All, Tasks/Calendar/Priority, Today/Overdue, Images/Audio/Text...) moved from the bottom to a fixed bar under the section row (`.sk-bottom-bar`, `top: 104px`), add button and bulk bar dropped to the bottom edge.
+- [x] Links and Notes: tapping "Folders" always returns to the folder root (it only switched the tab before, so you stayed inside the open folder).
+- [x] `AddChoicePanel`: the + button in Links (New link / New folder) and Notes (New note / New folder) opens a choice sheet.
+- [x] Deep link: an open link in Links now publishes `/home?tab=Links&link=<id>` as the active route (folders, notes, media already did).
+- [x] Tests updated for the new behaviour (Copy/Edit/Rename are icon buttons, + opens the choice sheet); baseline on the untouched zip was 359/359, now 359/359, `tsc -b` clean.
+- [ ] Not done: thought titles, thought Copy popup (system clipboard / Panga clipboard / note), Media tab reorganisation, add-choice for Reminders and Tasks, visual check in a browser.

@@ -179,6 +179,11 @@ describe("free note export (Downloads & Google Drive)", () => {
     await act(async () => {
       addFab.click();
     });
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.trim() === "New note")
+        ?.click();
+    });
     await settle();
 
     const titleInput = host.querySelector("input.notes-title-input") as HTMLInputElement;

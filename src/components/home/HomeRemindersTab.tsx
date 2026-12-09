@@ -1045,6 +1045,7 @@ export default function HomeRemindersTab({
           void extractTargetToClipboard(buildRefToken("reminder", r.id, r.message), r.message),
       },
       { id: "edit", label: "Edit", onSelect: () => startEdit(r) },
+      { id: "reschedule", label: "Reschedule", onSelect: () => startEdit(r) },
       { id: "move", label: "Move", onSelect: () => setMoveTarget(r) },
       { id: "select", label: "Select multiple", onSelect: () => enterSelectMode(r.id) },
       { id: "delete", label: "Delete", danger: true, onSelect: () => void handleDelete(r) },

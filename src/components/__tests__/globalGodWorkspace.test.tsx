@@ -267,10 +267,9 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       c.textContent?.includes("Alpha Portal")
     ) as HTMLButtonElement;
     expect(alphaLinkCardBtn).toBeDefined();
-    await act(async () => alphaLinkCardBtn.click());
-    const editLinkBtn = [...document.body.querySelectorAll('[role="menu"] button')].find(
-      (b) => b.textContent?.trim() === "Edit"
-    ) as HTMLButtonElement;
+    const editLinkBtn = alphaLinkCardBtn
+      .closest(".sk-card")!
+      .querySelector('button[title="Edit"]') as HTMLButtonElement;
     expect(editLinkBtn).toBeDefined();
     await act(async () => editLinkBtn.click());
 
@@ -439,6 +438,11 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
 
     // Open Notes composer via + button, insert hypertext link token, and verify clickable Preview navigation
     await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click());
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.trim() === "New note")
+        ?.click();
+    });
     const noteBody = host.querySelector<HTMLTextAreaElement>(".notes-body-input")!;
     await act(async () => {
       taSetter.call(noteBody, `Review [[ref:list:${alphaList.id}|release checklist]] soon`);

@@ -7,6 +7,12 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
+## Next up (2026-12-09)
+- [ ] Thought titles: optional `title` on `ThoughtEntry` (not indexed, no Dexie bump), auto from first line, editable in `ThoughtEditorSheet`; also carry through workspace-scoped saves, snapshot/sync and export.
+- [ ] Thought Copy popup: system clipboard / Panga clipboard (`addClip`) / Notes (pick workspace + folder first; new note or append to existing).
+- [ ] Media tab reorganisation (needs the user's description of what feels disorganised) and add-choice sheet for Reminders and Tasks.
+- [ ] Browser check on a phone width: quick-icon row on long titles, view switcher bar under the section row, add button and bulk bar spacing.
+
 ## Latest completed work (2026-12-08)
 - [x] **Preserve Dropdowns, Edit Pop-Ups & Collapsible Top Layers on Orb `This screen` + `×` Close Safeguards (`TabSelector`, `WorkspaceSwitcher`, `AppShell`, `CardActionMenu`, `ShortcutsBar`, `InstallButton`, `Proofread`, `MoveToWorkspaceButton`, `ResourceLinkPickerModal`, `ui`, `ThoughtTrain`, `DriveSyncReviewModal`, `OrbRemoteRing`, `OrbQuickLinksSheet`, `VocabDictionaryPanel`, `orbScreenMap`)**: Exempted `this_screen` from `panga-close-overlays` across top-bar dropdowns/popovers, added `touchstart` + `isOrbUiTarget` backdrop/outside-press guards and ring focus preservation, added `modal-close-x` `"×"` collapse buttons across all missing dropdowns/dialogs/sub-panels, mapped `.drive-review-dialog`, `.rem-alert-banner`, `.global-prompt-banner`, `.sk-card-menu`, and sub-bars in `orbScreenMap.ts`, and verified `66/66` test files (`350/350` tests), `tsc -b`, `oxlint`, and `npm run build` green.
 - [x] **Actionable Sync Status Beside `TabSelector` (`SectionShell`, `PangaHome`, `panga-ui.css`)**: Placed live `.pg-connection-status.sk-section-sync` directly beside `<TabSelector />` in `.sk-section-left` and removed the duplicate bottom Sync `SkeletonCard` from `/home?tab=Home`.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
-import { IconCheck, IconCopy, IconMoreDots } from "./SkeletonIcons";
+import { IconCalendar, IconCheck, IconCopy, IconMoreDots, IconMove, IconPencil } from "./SkeletonIcons";
 import { sanitizeRefLabel } from "../../data/routeLinkExtractor";
 
 interface Props {
@@ -58,8 +58,25 @@ export default function SkeletonCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [copiedJustNow, setCopiedJustNow] = useState(false);
   const [anchorPoint, setAnchorPoint] = useState<{ x: number; y: number } | null>(null);
-  const hasMenu = !selectable && Boolean(menuItems && menuItems.length > 0);
-  const showCopyBtn = !selectable && typeof onCopy === "function";
+  const allItems = menuItems ?? [];
+  const findQuick = (ids: string[]) => allItems.find((i) => ids.includes(i.id) && !i.disabled);
+  const editItem = findQuick(["edit", "rename"]);
+  const moveItem = findQuick(["move"]);
+  const rescheduleItem = findQuick(["reschedule"]);
+  const copyItem = findQuick(["copy"]);
+  /** Quick mode: Copy / Edit / Move (and Reschedule) show as icons; the rest sit behind a three-dot menu. */
+  const quickMode = !selectable && Boolean(editItem || moveItem || rescheduleItem);
+  const quickCopy = onCopy ?? (quickMode && copyItem ? copyItem.onSelect : undefined);
+  const quickIds = new Set(
+    [editItem, moveItem, rescheduleItem, quickCopy && copyItem ? copyItem : undefined]
+      .filter(Boolean)
+      .map((i) => (i as SkeletonMenuItem).id)
+  );
+  const effectiveItems = quickMode ? allItems.filter((i) => !quickIds.has(i.id)) : allItems;
+  const overflowHasActions = effectiveItems.some((i) => i.id !== "cancel");
+  const hasMenu = !selectable && (quickMode ? overflowHasActions : allItems.length > 0);
+  const effectiveTriggerMode = quickMode ? "dots" : menuTriggerMode;
+  const showCopyBtn = !selectable && typeof quickCopy === "function";
 
   useEffect(() => {
     return () => {
@@ -70,8 +87,8 @@ export default function SkeletonCard({
   }, []);
 
   function triggerQuickCopy() {
-    if (!onCopy) return;
-    onCopy();
+    if (!quickCopy) return;
+    quickCopy();
     setCopiedJustNow(true);
     if (copyResetTimer.current !== null) {
       window.clearTimeout(copyResetTimer.current);
@@ -93,7 +110,11 @@ export default function SkeletonCard({
       onToggleSelect?.();
       return;
     }
-    if (menuTriggerMode === "card" && hasMenu) {
+    if (quickMode && onPress) {
+      onPress();
+      return;
+    }
+    if ((effectiveTriggerMode === "card" || quickMode) && hasMenu && !onPress) {
       openCardMenu(null);
       return;
     }
@@ -106,7 +127,7 @@ export default function SkeletonCard({
     openCardMenu({ x: e.clientX, y: e.clientY });
   }
 
-  const interactive = Boolean(selectable || onPress || (menuTriggerMode === "card" && hasMenu));
+  const interactive = Boolean(selectable || onPress || ((effectiveTriggerMode === "card" || quickMode) && hasMenu));
   const resolvedLeading = selectable ? (
     <label className="sk-card-checkbox-wrap">
       <input
@@ -169,13 +190,13 @@ export default function SkeletonCard({
         </div>
       )}
 
-      {(trailing || showCopyBtn || (menuTriggerMode === "dots" && hasMenu)) && (
+      {(trailing || showCopyBtn || quickMode || (effectiveTriggerMode === "dots" && hasMenu)) && (
         <div className="sk-card-trailing" onClick={(e) => e.stopPropagation()}>
           {trailing}
           {showCopyBtn && (
             <button
               type="button"
-              className={`sk-icon-btn sk-copy-btn clickable${copiedJustNow ? " sk-copy-btn-copied" : ""}`}
+              className={`sk-icon-btn sk-quick-btn sk-copy-btn clickable${copiedJustNow ? " sk-copy-btn-copied" : ""}`}
               aria-label={resolvedCopyAriaLabel}
               title={copyTitle ?? resolvedCopyAriaLabel}
               onClick={triggerQuickCopy}
@@ -183,7 +204,40 @@ export default function SkeletonCard({
               {copiedJustNow ? <IconCheck /> : <IconCopy />}
             </button>
           )}
-          {menuTriggerMode === "dots" && hasMenu && (
+          {quickMode && editItem && (
+            <button
+              type="button"
+              className="sk-icon-btn sk-quick-btn clickable"
+              aria-label={`${editItem.label} ${typeof title === "string" ? title : "item"}`}
+              title={editItem.label}
+              onClick={editItem.onSelect}
+            >
+              <IconPencil />
+            </button>
+          )}
+          {quickMode && rescheduleItem && (
+            <button
+              type="button"
+              className="sk-icon-btn sk-quick-btn clickable"
+              aria-label={`Reschedule ${typeof title === "string" ? title : "item"}`}
+              title="Reschedule"
+              onClick={rescheduleItem.onSelect}
+            >
+              <IconCalendar />
+            </button>
+          )}
+          {quickMode && moveItem && (
+            <button
+              type="button"
+              className="sk-icon-btn sk-quick-btn clickable"
+              aria-label={`Move ${typeof title === "string" ? title : "item"}`}
+              title="Move"
+              onClick={moveItem.onSelect}
+            >
+              <IconMove />
+            </button>
+          )}
+          {effectiveTriggerMode === "dots" && hasMenu && (
             <button
               ref={dotsRef}
               type="button"
@@ -202,10 +256,10 @@ export default function SkeletonCard({
       {hasMenu && (
         <CardActionMenu
           open={menuOpen}
-          anchorEl={menuTriggerMode === "dots" ? dotsRef.current : cardRef.current}
+          anchorEl={effectiveTriggerMode === "dots" ? dotsRef.current : cardRef.current}
           anchorPoint={anchorPoint}
           ariaLabel={menuAriaLabel}
-          items={menuItems!}
+          items={effectiveItems}
           onClose={() => {
             setMenuOpen(false);
             setAnchorPoint(null);

@@ -241,3 +241,19 @@ export function IconCheck(props: IconProps) {
   );
 }
 
+
+/** Black folder with a white arrow: the quick "Move" action. */
+export function IconMove(props: IconProps) {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true" {...props}>
+      <path
+        d="M3 6.5A2.5 2.5 0 0 1 5.5 4h4l2 2.5H18.5A2.5 2.5 0 0 1 21 9v8.5a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"
+        fill="#111"
+        stroke="currentColor"
+        strokeWidth="1"
+        strokeLinejoin="round"
+      />
+      <path d="M7.5 13h8m0 0-2.6-2.6M15.5 13l-2.6 2.6" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}

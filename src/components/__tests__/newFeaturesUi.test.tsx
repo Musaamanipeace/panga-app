@@ -68,6 +68,11 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     await act(async () => {
       addNoteBtn.click();
     });
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.trim() === "New note")
+        ?.click();
+    });
 
     const titleInput = host!.querySelector<HTMLInputElement>('input[aria-label="Note title"]');
     const bodyInput = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Note text"]');

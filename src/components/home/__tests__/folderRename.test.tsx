@@ -91,9 +91,8 @@ describe("Folder renaming across Notes, Links, and Reminders", () => {
     expect(host!.textContent).toContain("Drafts");
 
     // 1) Rename via folder card dots menu
-    await click(host!.querySelector(`button[aria-label="Folder Drafts actions"]`));
-    const dotsMenu = document.body.querySelector('[role="menu"][aria-label="Folder Drafts actions"]')!;
-    await click([...dotsMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Rename"));
+    const draftsCard = [...host!.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Drafts"));
+    await click(draftsCard?.querySelector('button[title="Rename"]'));
 
     const renameDialog = document.body.querySelector('[role="dialog"][aria-label="Rename folder"]')!;
     expect(renameDialog).not.toBeNull();
@@ -134,9 +133,8 @@ describe("Folder renaming across Notes, Links, and Reminders", () => {
 
     expect(host!.textContent).toContain("Docs");
 
-    await click(host!.querySelector(`button[aria-label="Folder Docs actions"]`));
-    const dotsMenu = document.body.querySelector('[role="menu"][aria-label="Folder Docs actions"]')!;
-    await click([...dotsMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Rename"));
+    const docsCard = [...host!.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Docs"));
+    await click(docsCard?.querySelector('button[title="Rename"]'));
 
     const renameDialog = document.body.querySelector('[role="dialog"][aria-label="Rename folder"]')!;
     const input = renameDialog.querySelector<HTMLInputElement>('input[aria-label="Rename folder"]')!;

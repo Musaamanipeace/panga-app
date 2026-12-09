@@ -214,10 +214,7 @@ describe("HomeRemindersTab (Stage 2 dated checklist)", () => {
 
     // Edit the repeating reminder date via CardActionMenu -> Edit and verify anchorAt re-anchors
     const card = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Water plants"));
-    await click(card?.querySelector("button.sk-card-body"));
-    const menu = document.body.querySelector('[role="menu"]')!;
-    const editBtn = [...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Edit");
-    await click(editBtn);
+    await click(card?.querySelector('button[title="Edit"]'));
 
     const editPanel = document.body.querySelector('[role="dialog"][aria-label="Edit reminder"]')!;
     const dateInput = editPanel.querySelector("#rem-date") as HTMLInputElement;

@@ -60,6 +60,7 @@ import { uploadExportedNoteToDrive, type UploadedDriveExport } from "../../sync/
 import {
   AddFab,
   BottomNavBar,
+  AddChoicePanel,
   BottomPanel,
   BulkActionBar,
   IconFolder,
@@ -259,6 +260,7 @@ export default function NotesPanel({
     selectedText: string;
   }>({ start: 0, end: 0, selectedText: "" });
   const [newFolderOpen, setNewFolderOpen] = useState(false);
+  const [addChoiceOpen, setAddChoiceOpen] = useState(false);
   const [folderName, setFolderName] = useState("");
   const [renameFolderTarget, setRenameFolderTarget] = useState<NoteFolder | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
@@ -2069,11 +2071,28 @@ export default function NotesPanel({
             if (tab === "lists") {
               setListsAddNonce((n) => n + 1);
             } else {
-              startNew();
+              setAddChoiceOpen(true);
             }
           }}
         />
       )}
+      <AddChoicePanel
+        open={addChoiceOpen}
+        title="Add to Notes"
+        onClose={() => setAddChoiceOpen(false)}
+        choices={[
+          { id: "note", label: "New note", icon: <IconNotes />, onChoose: startNew },
+          {
+            id: "folder",
+            label: "New folder",
+            icon: <IconFolder />,
+            onChoose: () => {
+              setTab("folders");
+              openNewFolderForm();
+            },
+          },
+        ]}
+      />
 
       {tab !== "lists" && (
         <BulkActionBar
@@ -2122,6 +2141,8 @@ export default function NotesPanel({
               active: tab === "folders",
               onClick: () => {
                 setListsAddNonce(0);
+                // Always return to the folder list, even from inside a folder.
+                setSelectedFolderId(null);
                 setTab("folders");
               },
               extractToken: d.token,

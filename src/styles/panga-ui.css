@@ -5421,3 +5421,62 @@ button.sk-card-body:focus-visible {
 }
 
 
+
+/* Quick card actions: compact so Copy / Edit / Move / More fit on a phone card */
+.sk-quick-btn,
+.sk-card-trailing .sk-dots-btn {
+  min-width: 34px;
+  min-height: 34px;
+  width: 34px;
+  height: 34px;
+}
+.sk-card-trailing {
+  gap: 2px;
+}
+
+/* View switcher (Folders / All / Calendar ...) sits ABOVE the content, under the section row,
+   so long lists never force a scroll to the bottom just to change view. */
+.sk-bottom-bar {
+  top: 104px;
+  bottom: auto;
+  height: 48px;
+  padding-bottom: 0;
+  border-top: 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.sk-bottom-bar-inner {
+  height: 48px;
+}
+.sk-bottom-tab {
+  min-height: 44px;
+  flex-direction: row;
+  gap: 6px;
+}
+.sk-bottom-tab-label {
+  font-size: 12px;
+}
+.sk-section-has-bar {
+  padding-bottom: 24px;
+}
+.sk-section-has-bar > .sk-section-row {
+  margin-bottom: 48px;
+}
+.sk-section-has-bar.sk-section-has-fab {
+  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
+}
+.sk-add-fab-above-bar {
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.sk-bulk-bar-above-bar {
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.sk-add-choice-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  width: 100%;
+  justify-content: flex-start;
+  font-weight: 600;
+}

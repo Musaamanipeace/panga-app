@@ -6,4 +6,5 @@ export { default as BottomNavBar, type BottomBarItem } from "./BottomNavBar";
 export { default as BulkActionBar, type BulkActionItem } from "./BulkActionBar";
 export { makeSelectKey, parseSelectKey, useMultiSelect } from "./useMultiSelect";
 export { AddFab, BottomPanel } from "./AddFabAndPanel";
+export { default as AddChoicePanel, type AddChoice } from "./AddChoicePanel";
 export * from "./SkeletonIcons";

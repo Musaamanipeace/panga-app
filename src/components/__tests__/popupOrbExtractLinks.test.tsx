@@ -313,12 +313,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     await type(host.querySelector<HTMLInputElement>('input[aria-label="Search Clipboard"]')!, "");
 
     // Edit clip title via card menu -> Edit
-    await click(host.querySelector('.sk-card button.sk-card-body'));
-    const cardMenu = document.body.querySelector('[role="menu"]')!;
-    const editBtn = [...cardMenu.querySelectorAll<HTMLButtonElement>("button")].find(
-      (b) => b.textContent?.trim() === "Edit"
-    )!;
-    await click(editBtn);
+    await click(host.querySelector('.sk-card button[title="Edit"]'));
 
     await type(
       document.body.querySelector<HTMLInputElement>('input[aria-label="Edit clipboard title"]')!,

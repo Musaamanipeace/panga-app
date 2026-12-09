@@ -117,3 +117,11 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "pop up edit tabs (eg reminder editer) will close when i press the orb. therefore i cannot use type assit while using them, and therefore cannot add a link. im also unsure weather i can add any route in the app. i tried adding some panga apps and i couldnt find them, they dont appear in the search. i should be able to link resources, tabs, settings, and therefore it seems i need to add extract link to clipboard to those options, where it would immediately save it to my clipboard. means id need the clipboard items to have a title option."
 - "move the sync status action next to tab selecto at the top"
 - "i tried pressing this screen while a drop down was expanded and it collapsed. map out all drop downs, edit pop ups, and collapsible top layer components, and make it such that when i press this screen, they dont collapse. and for a further safe guard, add an "x" button to collapse. them as well."
+
+## 2026-12-09 — UI redesign fallout
+- "the philosophy of this tool is to perform tasks with the least amount of effort, and it should be cross platform"
+- "I need all three to show. you can use icons. copy icon box, pencil for edit, black folder with white arrow for move, any other option in drop down."
+- "the add button should pop up to either add folder or item(note link etc) and i want the filters, to be above the content, not below."
+- "id like deep links to open the exact item, unless it brings challenges"
+- Thought titles: "autofilled from the first line and editable."
+- Copy from Thoughts: "copy to system clipboard, to panga clipboard or to notes", choosing workspace and folder first when copying to notes; both a new note and appending to an existing one.

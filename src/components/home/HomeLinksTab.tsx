@@ -28,6 +28,7 @@ import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellC
 import {
   AddFab,
   BottomNavBar,
+  AddChoicePanel,
   BottomPanel,
   BulkActionBar,
   IconFolder,
@@ -114,6 +115,7 @@ export default function HomeLinksTab({
   const [highlightedLinkId, setHighlightedLinkId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
+  const [addChoiceOpen, setAddChoiceOpen] = useState(false);
   const [panelMode, setPanelMode] = useState<"closed" | "link" | "folder">("closed");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingWorkspaceId, setEditingWorkspaceId] = useState<string>(getActiveWorkspaceId());
@@ -277,9 +279,17 @@ export default function HomeLinksTab({
     [folders, selectedFolderId]
   );
 
+  const editingLink = panelMode === "link" && editingId ? links.find((l) => l.id === editingId) ?? null : null;
+
   useRouteReference(
     "home:links",
-    tab === "folders" && currentFolder
+    editingLink
+      ? {
+          token: buildRefToken("link", editingLink.id, editingLink.title || editingLink.url),
+          label: editingLink.title || editingLink.url,
+          route: `/home?tab=Links&link=${encodeURIComponent(editingLink.id)}`,
+        }
+      : tab === "folders" && currentFolder
       ? {
           token: buildRefToken("folder", currentFolder.id, currentFolder.title),
           label: currentFolder.title,
@@ -919,9 +929,18 @@ export default function HomeLinksTab({
         <AddFab
           ariaLabel="Add a link"
           hasBottomBar
-          onClick={() => openAddLinkForm(tab === "folders" ? selectedFolderId : null)}
+          onClick={() => setAddChoiceOpen(true)}
         />
       )}
+      <AddChoicePanel
+        open={addChoiceOpen}
+        title="Add to Links"
+        onClose={() => setAddChoiceOpen(false)}
+        choices={[
+          { id: "link", label: "New link", icon: <IconLinks />, onChoose: () => openAddLinkForm(tab === "folders" ? selectedFolderId : null) },
+          { id: "folder", label: "New folder", icon: <IconFolder />, onChoose: openNewFolderForm },
+        ]}
+      />
 
       <BulkActionBar
         open={selectMode}
@@ -949,7 +968,11 @@ export default function HomeLinksTab({
               label: "Folders",
               icon: <IconFolder />,
               active: tab === "folders",
-              onClick: () => setTab("folders"),
+              onClick: () => {
+                // Always return to the Links home (root folder list), even from inside a folder.
+                setSelectedFolderId(null);
+                setTab("folders");
+              },
               extractToken: d.token,
               extractLabel: d.label,
               extractRoute: d.route,

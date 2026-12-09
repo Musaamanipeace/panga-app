@@ -51,6 +51,7 @@ async function click(el: Element | null | undefined) {
   await settle();
 }
 
+const inBody = (text: string) => [...document.body.querySelectorAll("button")].find((e) => e.textContent?.trim() === text);
 const byText = (text: string, sel = "button") => [...host.querySelectorAll(sel)].find((e) => e.textContent?.trim().startsWith(text));
 
 beforeAll(async () => {
@@ -76,6 +77,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=Notes");
     await settle(120);
     await click(host.querySelector('button[aria-label="Add note"]'));
+    await click(inBody("New note"));
     await settle(50);
     const body = host.querySelector('textarea[placeholder="Write your note"]') as HTMLTextAreaElement;
     await type(body, "remember the meeting agenda");
@@ -127,17 +129,13 @@ describe("Panga home (smoke)", () => {
     const mopCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
       b.textContent?.includes("mop")
     );
-    await click(mopCardBtn);
-    const mopMenu = document.body.querySelector('[role="menu"]')!;
-    await click([...mopMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
+    await click(mopCardBtn?.closest(".sk-card")?.querySelector("button.sk-copy-btn"));
     expect(writeText).toHaveBeenCalledWith("mop");
 
     const sweepCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
       b.textContent?.includes("sweep")
     );
-    await click(sweepCardBtn);
-    const sweepMenu = document.body.querySelector('[role="menu"]')!;
-    await click([...sweepMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
+    await click(sweepCardBtn?.closest(".sk-card")?.querySelector("button.sk-copy-btn"));
     expect(writeText).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
   });
 
@@ -187,9 +185,7 @@ describe("Panga home (smoke)", () => {
     const itemCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
       b.textContent?.includes("221B Baker St")
     );
-    await click(itemCardBtn);
-    const itemMenu = document.body.querySelector('[role="menu"]')!;
-    await click([...itemMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
+    await click(itemCardBtn?.closest(".sk-card")?.querySelector("button.sk-copy-btn"));
     expect(writeText).toHaveBeenCalledWith("221B Baker St");
   });
 
@@ -198,6 +194,7 @@ describe("Panga home (smoke)", () => {
     await settle(150);
     expect(byText("Proofread", ".chip")).toBeUndefined();
     await click(host.querySelector('button[aria-label="Add note"]'));
+    await click(inBody("New note"));
     expect(byText("Grammar & Spelling")).toBeDefined();
   });
 

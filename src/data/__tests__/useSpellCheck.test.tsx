@@ -78,6 +78,11 @@ describe("spellCheckInputProps & app-wide Spellcheck toggle", () => {
     await act(async () => {
       newNoteBtn.click();
     });
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.trim() === "New note")
+        ?.click();
+    });
     await settle();
 
     const bodyArea = host.querySelector("textarea.notes-body-input") as HTMLTextAreaElement;

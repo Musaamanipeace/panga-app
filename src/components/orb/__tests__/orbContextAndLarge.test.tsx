@@ -278,6 +278,11 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     await act(async () => {
       host.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click();
     });
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.trim() === "New note")
+        ?.click();
+    });
 
     await openOrbThisScreen();
     const bodyRes = await stepHighlightUntil(
@@ -609,6 +614,11 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(addLinkRes.found).toBe(true);
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
+    });
+    await act(async () => {
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
+        .find((b) => b.textContent?.trim() === "New link")
+        ?.click();
     });
     expect(document.body.querySelector("#link-url")).not.toBeNull();
 
