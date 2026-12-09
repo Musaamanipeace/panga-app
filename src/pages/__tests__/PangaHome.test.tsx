@@ -5,9 +5,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import PangaHome from "../PangaHome";
 import { ensureSeedData, db } from "../../data/db";
-import * as googleAuth from "../../sync/googleAuth";
-import { saveDriveSyncBaseline } from "../../sync/googleDriveSync";
-import { resetDriveSyncRuntime } from "../../sync/syncStatus";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -67,9 +64,6 @@ afterEach(async () => {
   host?.remove();
   root = null;
   vi.restoreAllMocks();
-  resetDriveSyncRuntime();
-  localStorage.removeItem("panga_drive_local_mutation_at");
-  localStorage.removeItem("panga_drive_sync_baseline_u-sync-test");
 });
 
 describe("Panga home (smoke)", () => {
@@ -220,77 +214,13 @@ describe("Panga home (smoke)", () => {
     }
   });
 
-  it("renders the actionable Sync status button next to TabSelector at the top of Home without a duplicate bottom card", async () => {
+  it("keeps Home free of duplicate Sync status controls inside SectionShell and bottom cards", async () => {
     await mount("/home?tab=Home");
-    const leftGroup = host.querySelector(".sk-section-row .sk-section-left");
-    expect(leftGroup).not.toBeNull();
-    const tabTrigger = leftGroup!.querySelector("button.sk-tab-trigger");
-    const statusBtn = leftGroup!.querySelector<HTMLButtonElement>("button.pg-connection-status.sk-section-sync");
-    expect(tabTrigger).not.toBeNull();
-    expect(statusBtn).not.toBeNull();
-    expect(statusBtn!.textContent).toContain("Local only");
-    expect(statusBtn!.dataset.sync).toBe("local");
-    expect(statusBtn!.querySelector(".pg-status-dot")?.getAttribute("data-sync")).toBe("local");
-    // No duplicate Sync status card at the bottom of Home overview.
+    const sectionRow = host.querySelector(".sk-section-row");
+    expect(sectionRow).not.toBeNull();
+    expect(sectionRow!.querySelector("button.sk-tab-trigger")).not.toBeNull();
+    expect(sectionRow!.querySelector(".sk-section-sync")).toBeNull();
     expect([...host.querySelectorAll(".sk-card")].some((el) => el.textContent?.includes("Sync:"))).toBe(false);
-
-    await act(async () => root?.unmount());
-    host.remove();
-    root = null;
-
-    saveDriveSyncBaseline({
-      uid: "u-sync-test",
-      fileId: "file-1",
-      fileName: "panga-backup.json",
-      remoteModifiedTime: "2026-11-29T10:00:00.000Z",
-      lastSyncedAt: new Date(Date.now() + 60_000).toISOString(),
-      lastSyncedDigest: "abc_10",
-    });
-    vi.spyOn(googleAuth, "getGoogleAuthState").mockReturnValue({
-      ready: true,
-      user: { uid: "u-sync-test", email: "user@example.com", displayName: "User" },
-      hasAccessToken: true,
-      needsAuth: false,
-      signingIn: false,
-      error: null,
-    });
-
-    await mount("/home?tab=Home");
-    const signedInBtn = host.querySelector<HTMLButtonElement>(
-      ".sk-section-row .sk-section-left button.pg-connection-status.sk-section-sync"
-    )!;
-    const dot = signedInBtn.querySelector(".pg-status-dot")!;
-    expect(signedInBtn.textContent).toContain("Synced");
-    expect(dot.getAttribute("data-sync")).toBe("synced");
-
-    await act(async () => {
-      localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
-      window.dispatchEvent(new Event("panga-local-mutated"));
-    });
-    expect(signedInBtn.textContent).toContain("Pending sync");
-    expect(dot.getAttribute("data-sync")).toBe("pending");
-
-    const onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    await act(async () => {
-      window.dispatchEvent(new Event("offline"));
-    });
-    expect(signedInBtn.textContent).toContain("Sync offline");
-    expect(dot.getAttribute("data-sync")).toBe("offline");
-
-    onlineSpy.mockReturnValue(true);
-    await act(async () => {
-      window.dispatchEvent(new Event("online"));
-    });
-    expect(signedInBtn.textContent).toContain("Pending sync");
-
-    const syncRequestSpy = vi.fn();
-    window.addEventListener("panga-drive-sync-request", syncRequestSpy);
-    try {
-      await click(signedInBtn);
-      expect(syncRequestSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      window.removeEventListener("panga-drive-sync-request", syncRequestSpy);
-    }
   });
 
   it("opens What each tab does popup from Home pencil menu and explains all Home tabs and Panga apps", async () => {

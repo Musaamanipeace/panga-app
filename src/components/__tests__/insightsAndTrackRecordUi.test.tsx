@@ -314,12 +314,17 @@ describe("Daily insights and Track record tabs UI", () => {
       navTo!("/home?tab=Daily%20insights");
     });
     await settle();
-    const todayStatBtn = host.querySelector<HTMLButtonElement>(
-      'button[aria-label*="Reminders today"]'
+    const findTodayStatBtn = () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label*="Reminders today"]');
+    await vi.waitFor(
+      () => {
+        expect(findTodayStatBtn()).not.toBeNull();
+      },
+      { timeout: 4000 },
     );
-    expect(todayStatBtn).not.toBeNull();
+    const todayStatBtn = findTodayStatBtn()!;
     await act(async () => {
-      todayStatBtn!.click();
+      todayStatBtn.click();
     });
     await settle();
     const todayTab = [...host.querySelectorAll<HTMLButtonElement>(".rem-view-tab")].find((t) =>

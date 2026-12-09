@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { useSyncIndicator } from "../../sync/syncStatus";
@@ -38,6 +38,7 @@ import {
   type OrbSide,
 } from "./orbPrefs";
 import { REMOTE_ITEM_DEFS, TYPING_ITEM_DEFS } from "./remoteItems";
+import { registerOrbSelectionHost, registerOrbVoiceHost } from "./orbHostState";
 import OrbRemoteRing, {
   computeRingControlAnchors,
   getMiddleFocusIndex,
@@ -121,14 +122,22 @@ function measureOrbVerticalBounds(
   if (nav) {
     const nr = nav.getBoundingClientRect();
     const cs = window.getComputedStyle(nav);
-    const isFixedBottom =
-      cs.position === "fixed" || nav.classList.contains("sk-bottom-bar") || viewportW <= 640;
-    if (isFixedBottom && cs.display !== "none") {
-      if (nr.height > 0 && nr.top > 0) {
-        maxBottom = Math.min(maxBottom, Math.floor(nr.top) - 10);
+    if (cs.display !== "none" && nr.height > 0) {
+      if (nr.top < viewportH / 2) {
+        minTop = Math.max(minTop, Math.ceil(nr.bottom) + 8);
       } else {
-        maxBottom = Math.min(maxBottom, viewportH - 72);
+        const isFixedBottom =
+          cs.position === "fixed" || nav.classList.contains("sk-bottom-bar") || viewportW <= 640;
+        if (isFixedBottom) {
+          maxBottom = Math.min(maxBottom, Math.floor(nr.top) - 10);
+        }
       }
+    } else if (
+      cs.display !== "none" &&
+      nav.matches("nav.pg-chips") &&
+      (cs.position === "fixed" || viewportW <= 640)
+    ) {
+      maxBottom = Math.min(maxBottom, viewportH - 72);
     }
   }
 
@@ -331,19 +340,19 @@ export default function Orb() {
   highlightIndexRef.current = highlightIndex;
   const startScreenHighlightRef = useRef<() => void>(() => {});
 
-  // Claim voice and selection-copy hosting while Orb is mounted.
-  useEffect(() => {
+  // Claim voice and selection-copy hosting synchronously while Orb is mounted.
+  useLayoutEffect(() => {
     mountedRef.current = true;
-    window.dispatchEvent(new CustomEvent("panga-orb-voice-host", { detail: true }));
-    window.dispatchEvent(new CustomEvent("panga-orb-selection-host", { detail: true }));
+    const releaseVoice = registerOrbVoiceHost();
+    const releaseSelection = registerOrbSelectionHost();
     return () => {
       mountedRef.current = false;
       if (highlightScanTimerRef.current !== null && typeof window !== "undefined") {
         window.clearTimeout(highlightScanTimerRef.current);
         highlightScanTimerRef.current = null;
       }
-      window.dispatchEvent(new CustomEvent("panga-orb-voice-host", { detail: false }));
-      window.dispatchEvent(new CustomEvent("panga-orb-selection-host", { detail: false }));
+      releaseVoice();
+      releaseSelection();
     };
   }, []);
 

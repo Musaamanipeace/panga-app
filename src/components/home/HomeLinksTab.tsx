@@ -780,6 +780,43 @@ export default function HomeLinksTab({
         pencilAriaLabel="Links actions"
         hasAddFab={!selectMode}
         hasBottomBar
+        viewBar={
+          <BottomNavBar
+            ariaLabel="Links views"
+            items={[
+              (() => {
+                const d = descriptorForHomeTabRoute("Links");
+                return {
+                  id: "folders",
+                  label: "Folders",
+                  icon: <IconFolder />,
+                  active: tab === "folders",
+                  onClick: () => {
+                    // Always return to the Links home (root folder list), even from inside a folder.
+                    setSelectedFolderId(null);
+                    setTab("folders");
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+              (() => {
+                const d = descriptorForHomeTabRoute("LinksAll");
+                return {
+                  id: "all",
+                  label: "All links",
+                  icon: <IconLinks />,
+                  active: tab === "all",
+                  onClick: () => setTab("all"),
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+            ]}
+          />
+        }
       >
         {tab === "all" ? (
           allViewGroups.length === 0 ? (
@@ -956,42 +993,6 @@ export default function HomeLinksTab({
         onDone={exitSelectMode}
         primaryActions={bulkPrimaryActions}
         moreActions={bulkMoreActions}
-      />
-
-      <BottomNavBar
-        ariaLabel="Links views"
-        items={[
-          (() => {
-            const d = descriptorForHomeTabRoute("Links");
-            return {
-              id: "folders",
-              label: "Folders",
-              icon: <IconFolder />,
-              active: tab === "folders",
-              onClick: () => {
-                // Always return to the Links home (root folder list), even from inside a folder.
-                setSelectedFolderId(null);
-                setTab("folders");
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-          (() => {
-            const d = descriptorForHomeTabRoute("LinksAll");
-            return {
-              id: "all",
-              label: "All links",
-              icon: <IconLinks />,
-              active: tab === "all",
-              onClick: () => setTab("all"),
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-        ]}
       />
 
       <BottomPanel

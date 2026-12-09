@@ -65,18 +65,27 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(header!.querySelector('button[aria-label="Close assistant"]')).not.toBeNull();
   });
 
-  it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar and AddFab", async () => {
+  it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar inside .sk-section-top above the page title and AddFab", async () => {
     await mountNode(<HomeLinksTab />);
-    expect(host.querySelector(".sk-section")).not.toBeNull();
-    expect(host.querySelector(".sk-section-row")).not.toBeNull();
-    expect(host.querySelector(".sk-bottom-bar")).not.toBeNull();
+    const linksTop = host.querySelector(".sk-section-top");
+    expect(linksTop).not.toBeNull();
+    expect(linksTop!.querySelector(".sk-section-row")).not.toBeNull();
+    expect(linksTop!.querySelector(".sk-bottom-bar")).not.toBeNull();
+    const linksTitleRow = host.querySelector(".sk-page-title-row");
+    expect(linksTitleRow).not.toBeNull();
+    expect(linksTop!.compareDocumentPosition(linksTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(host.querySelector(".sk-add-fab")).not.toBeNull();
 
     await act(async () => root?.unmount());
     host.remove();
     await mountNode(<HomeRemindersTab />);
-    expect(host.querySelector(".sk-section")).not.toBeNull();
-    expect(host.querySelector(".sk-bottom-bar")).not.toBeNull();
+    const remTop = host.querySelector(".sk-section-top");
+    expect(remTop).not.toBeNull();
+    expect(remTop!.querySelector(".sk-section-row")).not.toBeNull();
+    expect(remTop!.querySelector(".sk-bottom-bar")).not.toBeNull();
+    const remTitleRow = host.querySelector(".sk-page-title-row");
+    expect(remTitleRow).not.toBeNull();
+    expect(remTop!.compareDocumentPosition(remTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(host.querySelector(".sk-add-fab")).not.toBeNull();
   });
 
@@ -112,7 +121,7 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(document.body.querySelector('[role="dialog"][aria-label="New folder"]')).toBeNull();
   });
 
-  it("enforces z-index hierarchy, skeleton rules, and narrow-viewport wrapping in panga-ui.css & index.css", () => {
+  it("enforces z-index hierarchy, full-bleed .sk-section-top rules, and narrow-viewport wrapping in panga-ui.css & index.css", () => {
     const pangaCss = fs.readFileSync(path.resolve("src/styles/panga-ui.css"), "utf8");
     const indexCss = fs.readFileSync(path.resolve("src/index.css"), "utf8");
 
@@ -128,11 +137,23 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(".app-logo { color: var(--color-logo); }");
     expect(pangaCss).toContain(':root[data-theme="dark"] .app-logo { color: var(--color-logo); }');
     expect(pangaCss).toContain(".pg-connection-status");
+    expect(pangaCss).toContain(".sk-header-brand");
+    expect(pangaCss).toContain(".pg-connection-status.sk-header-sync");
+    expect(pangaCss).not.toContain(".sk-section-sync");
+    expect(pangaCss).toContain(".sk-section-top {\n  position: sticky;\n  top: 56px;\n  z-index: var(--z-screen-dropdowns);\n  width: 100vw;\n  max-width: 100vw;\n  margin-inline: calc(50% - 50vw);\n  background: var(--color-chrome);");
+    expect(pangaCss).not.toContain("top: 104px;");
+    expect(pangaCss).not.toContain("margin-bottom: 48px;");
     expect(pangaCss).toContain("--z-floating: 150;");
     expect(pangaCss).toContain(".assistant-sheet-backdrop { z-index: 64; }");
     expect(pangaCss).toContain(".move-workspace-backdrop,\n.ref-picker-backdrop {\n  z-index: 158;\n}");
     expect(pangaCss).toContain(".sk-bottom-bar");
     expect(pangaCss).toContain(".sk-add-fab");
+    expect(pangaCss).toContain(".sk-section-row .workspace-bar-compact {\n  position: static;\n}");
+    expect(pangaCss).toContain("left: 0;\n  right: 0;\n  margin-inline: auto;");
+    expect(pangaCss).not.toContain(".workspace-bar-compact .workspace-menu {\n  left: 50%;\n  transform: translateX(-50%);");
+    expect(pangaCss).toContain(":root[data-large-controls=\"true\"] .app-header:not(.sk-header)");
+    expect(pangaCss).toContain(":root[data-remote-only=\"true\"] .sk-section-has-bar > .sk-section-row");
+    expect(pangaCss).toContain(".thought-editor-header-actions .btn-small");
     expect(indexCss).toContain('[data-tip-edge="left"]::after');
     expect(indexCss).toContain(":not(.shortcuts-tile-remove)");
   });

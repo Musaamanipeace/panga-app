@@ -13,6 +13,8 @@ import ThoughtTrain from "../ThoughtTrain";
 import Orb from "../orb/Orb";
 import { applyComposeAction, clearComposeTarget, closeTypingAssistant } from "../orb/orbCompose";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
+import VoiceProvider from "../../voice/VoiceProvider";
+import type { VoiceEngine } from "../../voice/types";
 import {
   caretOffsetAfterWord,
   countWords,
@@ -112,9 +114,16 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     await db.trainOfThought.clear();
   });
 
+const origVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewport");
+
   afterEach(async () => {
     closeTypingAssistant();
     clearComposeTarget();
+    if (origVisualViewport) {
+      Object.defineProperty(window, "visualViewport", origVisualViewport);
+    } else {
+      delete (window as { visualViewport?: unknown }).visualViewport;
+    }
     if (root) {
       await act(async () => root!.unmount());
     }
@@ -373,5 +382,43 @@ describe("Phase 1B.2–1B.8: ThoughtReadingView & ThoughtEditorSheet", () => {
     const pangaCss = fs.readFileSync(path.resolve("src/styles/panga-ui.css"), "utf8");
     expect(pangaCss).toContain("min-height: 48px;");
     expect(pangaCss).toContain("padding-block: 11px;");
+  });
+
+  it("suppresses global .voice-fab inside ThoughtEditorSheet even when ancestor VoiceProvider mounts around Orb", async () => {
+    await addThought("Check phone mic deduplication");
+    const mockEngine: VoiceEngine = {
+      id: "browser",
+      async start() {},
+      async stop() {},
+    };
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter>
+          <VoiceProvider testEngine={mockEngine}>
+            <ThoughtTrain open={true} onClose={() => {}} />
+            <Orb />
+            <ToastContainer />
+            <ConfirmDialogHost />
+          </VoiceProvider>
+        </MemoryRouter>,
+      );
+    });
+    await settle();
+
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]')!.click();
+    });
+    const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    await act(async () => {
+      textarea.focus();
+      textarea.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    });
+    await settle();
+
+    expect(document.body.querySelectorAll(".voice-fab")).toHaveLength(0);
+    expect(document.body.querySelectorAll(".pg-orb-voice-pill")).toHaveLength(1);
   });
 });

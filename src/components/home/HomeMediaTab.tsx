@@ -880,6 +880,56 @@ export default function HomeMediaTab({
         pencilAriaLabel="Media actions"
         hasAddFab={!selectMode}
         hasBottomBar
+        viewBar={
+          <BottomNavBar
+            ariaLabel="Filter media"
+            items={(() => {
+              const mediaDesc = descriptorForHomeTabRoute("Media");
+              return [
+                {
+                  id: "all",
+                  label: `All (${items.length})`,
+                  icon: <IconOverview />,
+                  active: filter === "all",
+                  onClick: () => setFilter("all"),
+                  extractToken: mediaDesc.token,
+                  extractLabel: mediaDesc.label,
+                  extractRoute: mediaDesc.route,
+                },
+                {
+                  id: "image",
+                  label: `Images (${items.filter((m) => m.kind === "image").length})`,
+                  icon: <IconMedia />,
+                  active: filter === "image",
+                  onClick: () => setFilter("image"),
+                  extractToken: mediaDesc.token,
+                  extractLabel: mediaDesc.label,
+                  extractRoute: mediaDesc.route,
+                },
+                {
+                  id: "audio",
+                  label: `Audio (${items.filter((m) => m.kind === "audio").length})`,
+                  icon: <IconBell />,
+                  active: filter === "audio",
+                  onClick: () => setFilter("audio"),
+                  extractToken: mediaDesc.token,
+                  extractLabel: mediaDesc.label,
+                  extractRoute: mediaDesc.route,
+                },
+                {
+                  id: "text",
+                  label: `Text (${items.filter((m) => m.kind === "text").length})`,
+                  icon: <IconNotes />,
+                  active: filter === "text",
+                  onClick: () => setFilter("text"),
+                  extractToken: mediaDesc.token,
+                  extractLabel: mediaDesc.label,
+                  extractRoute: mediaDesc.route,
+                },
+              ];
+            })()}
+          />
+        }
       >
         {filteredEntries.length === 0 ? (
           <p className="empty-state">
@@ -937,55 +987,6 @@ export default function HomeMediaTab({
         onDone={exitSelectMode}
         primaryActions={bulkPrimaryActions}
         moreActions={bulkMoreActions}
-      />
-
-      <BottomNavBar
-        ariaLabel="Filter media"
-        items={(() => {
-          const mediaDesc = descriptorForHomeTabRoute("Media");
-          return [
-            {
-              id: "all",
-              label: `All (${items.length})`,
-              icon: <IconOverview />,
-              active: filter === "all",
-              onClick: () => setFilter("all"),
-              extractToken: mediaDesc.token,
-              extractLabel: mediaDesc.label,
-              extractRoute: mediaDesc.route,
-            },
-            {
-              id: "image",
-              label: `Images (${items.filter((m) => m.kind === "image").length})`,
-              icon: <IconMedia />,
-              active: filter === "image",
-              onClick: () => setFilter("image"),
-              extractToken: mediaDesc.token,
-              extractLabel: mediaDesc.label,
-              extractRoute: mediaDesc.route,
-            },
-            {
-              id: "audio",
-              label: `Audio (${items.filter((m) => m.kind === "audio").length})`,
-              icon: <IconBell />,
-              active: filter === "audio",
-              onClick: () => setFilter("audio"),
-              extractToken: mediaDesc.token,
-              extractLabel: mediaDesc.label,
-              extractRoute: mediaDesc.route,
-            },
-            {
-              id: "text",
-              label: `Text (${items.filter((m) => m.kind === "text").length})`,
-              icon: <IconNotes />,
-              active: filter === "text",
-              onClick: () => setFilter("text"),
-              extractToken: mediaDesc.token,
-              extractLabel: mediaDesc.label,
-              extractRoute: mediaDesc.route,
-            },
-          ];
-        })()}
       />
 
       <BottomPanel

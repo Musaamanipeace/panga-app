@@ -351,6 +351,15 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     });
     await mountTasks();
 
+    const sectionTop = host.querySelector(".sk-section-top");
+    const pageTitleRow = host.querySelector(".sk-page-title-row");
+    const bottomNav = host.querySelector(".sk-bottom-bar");
+    expect(sectionTop).not.toBeNull();
+    expect(bottomNav).not.toBeNull();
+    expect(sectionTop!.contains(bottomNav)).toBe(true);
+    expect(pageTitleRow).not.toBeNull();
+    expect(sectionTop!.compareDocumentPosition(pageTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
     const bottomTabs = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].map((b) =>
       b.textContent?.trim()
     );

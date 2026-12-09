@@ -1253,6 +1253,81 @@ export default function TaskListsHome({
         pencilAriaLabel={tasksTab === "reminders" ? "Reminders actions" : "TaskFlow actions"}
         hasAddFab={!viewArchived}
         hasBottomBar
+        viewBar={
+          <BottomNavBar
+            ariaLabel="TaskFlow views"
+            items={[
+              (() => {
+                const d = descriptorForHomeTabRoute("TaskFlow");
+                return {
+                  id: "tasks",
+                  label: "Tasks",
+                  icon: <IconTasks />,
+                  active: tasksTab === "tasks",
+                  onClick: () => {
+                    setTasksTab("tasks");
+                    setViewArchived(false);
+                    setHighlightedTaskId(null);
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+              (() => {
+                const d = descriptorForHomeTabRoute("Calendar");
+                return {
+                  id: "calendar",
+                  label: "Calendar",
+                  icon: <IconCalendar />,
+                  active: tasksTab === "calendar",
+                  onClick: () => {
+                    setTasksTab("calendar");
+                    setViewArchived(false);
+                    setHighlightedTaskId(null);
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+              (() => {
+                const d = descriptorForHomeTabRoute("Reminders");
+                return {
+                  id: "reminders",
+                  label: "Reminders",
+                  icon: <IconBell width={20} height={20} />,
+                  active: tasksTab === "reminders",
+                  onClick: () => {
+                    setTasksTab("reminders");
+                    setViewArchived(false);
+                    setHighlightedTaskId(null);
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+              (() => {
+                const d = descriptorForHomeTabRoute("Priority");
+                return {
+                  id: "priority",
+                  label: "Priority",
+                  icon: <IconPriority />,
+                  active: tasksTab === "priority",
+                  onClick: () => {
+                    setTasksTab("priority");
+                    setViewArchived(false);
+                    setHighlightedTaskId(null);
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+            ]}
+          />
+        }
       >
         {tasksTab === "calendar" ? (
           <TasksCalendarView
@@ -1499,80 +1574,6 @@ export default function TaskListsHome({
           moreActions={bulkMoreActions}
         />
       )}
-
-      <BottomNavBar
-        ariaLabel="TaskFlow views"
-        items={[
-          (() => {
-            const d = descriptorForHomeTabRoute("TaskFlow");
-            return {
-              id: "tasks",
-              label: "Tasks",
-              icon: <IconTasks />,
-              active: tasksTab === "tasks",
-              onClick: () => {
-                setTasksTab("tasks");
-                setViewArchived(false);
-                setHighlightedTaskId(null);
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-          (() => {
-            const d = descriptorForHomeTabRoute("Calendar");
-            return {
-              id: "calendar",
-              label: "Calendar",
-              icon: <IconCalendar />,
-              active: tasksTab === "calendar",
-              onClick: () => {
-                setTasksTab("calendar");
-                setViewArchived(false);
-                setHighlightedTaskId(null);
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-          (() => {
-            const d = descriptorForHomeTabRoute("Reminders");
-            return {
-              id: "reminders",
-              label: "Reminders",
-              icon: <IconBell width={20} height={20} />,
-              active: tasksTab === "reminders",
-              onClick: () => {
-                setTasksTab("reminders");
-                setViewArchived(false);
-                setHighlightedTaskId(null);
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-          (() => {
-            const d = descriptorForHomeTabRoute("Priority");
-            return {
-              id: "priority",
-              label: "Priority",
-              icon: <IconPriority />,
-              active: tasksTab === "priority",
-              onClick: () => {
-                setTasksTab("priority");
-                setViewArchived(false);
-                setHighlightedTaskId(null);
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-        ]}
-      />
 
       {/* Add Task / Reminder Bottom Panel */}
       <BottomPanel

@@ -2312,6 +2312,26 @@ body { background: var(--color-page); color: var(--color-text); }
   min-width: 36px;
   padding-inline: 8px;
 }
+@media (max-width: 480px) {
+  .thought-editor-header {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .thought-editor-title-wrap h2 {
+    font-size: 15px;
+  }
+  .thought-editor-header-actions {
+    gap: 4px;
+  }
+  .thought-font-btn {
+    min-width: 36px;
+    padding-inline: 6px;
+  }
+  .thought-editor-header-actions .btn-small {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+}
 .thought-editor-error {
   margin: 8px 16px 0;
   flex-shrink: 0;
@@ -3239,10 +3259,13 @@ body { background: var(--color-page); color: var(--color-text); }
 :root[data-large-controls="true"] .tl-row,
 :root[data-large-controls="true"] .notes-card,
 :root[data-large-controls="true"] .notes-folder-item,
-:root[data-large-controls="true"] .sk-card,
-:root[data-large-controls="true"] .sk-bottom-tab {
+:root[data-large-controls="true"] .sk-card {
   min-height: 60px;
   padding: 14px 16px;
+}
+:root[data-large-controls="true"] .sk-bottom-tab {
+  min-height: 44px;
+  padding: 4px 6px;
 }
 
 :root[data-large-controls="true"] .assistant-composer-dock button {
@@ -3250,7 +3273,7 @@ body { background: var(--color-page); color: var(--color-text); }
 }
 
 @media (max-width: 640px) {
-  :root[data-large-controls="true"] .app-header {
+  :root[data-large-controls="true"] .app-header:not(.sk-header) {
     gap: 8px;
     padding: 8px var(--gutter);
   }
@@ -3805,8 +3828,10 @@ body { background: var(--color-page); color: var(--color-text); }
 
 .pa-form-row > input[type="text"],
 .pa-form-row > input:not([type]),
-.pa-form-row > textarea {
-  flex: 1 1 200px;
+.pa-form-row > textarea,
+.pa-form-row > select {
+  flex: 1 1 160px;
+  min-width: 0;
 }
 
 .pa-options-grid {
@@ -4465,9 +4490,18 @@ body { background: var(--color-page); color: var(--color-text); }
   gap: 8px;
 }
 
+.sk-header-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
 .sk-header-section-link {
   display: inline-flex;
   align-items: center;
+  flex-shrink: 0;
   min-height: 48px;
   padding: 0 6px;
   margin-left: -6px;
@@ -4487,6 +4521,42 @@ body { background: var(--color-page); color: var(--color-text); }
 .sk-header-section-link:focus-visible {
   outline: 2px solid var(--color-accent-primary);
   outline-offset: 2px;
+}
+
+.pg-connection-status.sk-header-sync {
+  min-height: 36px;
+  padding: 4px 10px;
+  gap: 6px;
+  font-size: 12.5px;
+  line-height: 1.2;
+  min-width: 0;
+  flex: 0 1 auto;
+  max-width: 170px;
+  white-space: nowrap;
+}
+.pg-connection-status.sk-header-sync .pg-connection-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 480px) {
+  .app-header.sk-header {
+    padding: 0 10px;
+  }
+  .sk-header-inner {
+    gap: 4px;
+  }
+  .sk-header-brand {
+    gap: 4px;
+  }
+  .pg-connection-status.sk-header-sync {
+    min-height: 34px;
+    padding: 4px 8px;
+    gap: 5px;
+    font-size: 11.5px;
+    max-width: 128px;
+  }
 }
 
 .sk-header-actions {
@@ -4586,30 +4656,37 @@ body { background: var(--color-page); color: var(--color-text); }
   padding-bottom: calc(152px + env(safe-area-inset-bottom, 0px));
 }
 
-/* The controls row owns the workspace selector and tab selector dropdowns. It must
-   paint above everything the screen renders below it (cards, the add button, the
-   bottom bar, bulk bar, the page title row), otherwise those cover the open dropdown. */
-.sk-section-row {
+/* Sticky chrome strip hosting the section controls row (.sk-section-row) and optional
+   view switcher (.sk-bottom-bar) full-bleed edge-to-edge right beneath the app header.
+   Keeping both inside normal document flow above .sk-page-title-row guarantees they
+   never overlap the page title or pencil button regardless of viewport or animation. */
+.sk-section-top {
   position: sticky;
   top: 56px;
   z-index: var(--z-screen-dropdowns);
+  width: 100vw;
+  max-width: 100vw;
+  margin-inline: calc(50% - 50vw);
+  background: var(--color-chrome);
+  backdrop-filter: blur(10px);
+}
+
+/* The controls row owns the workspace selector and tab selector dropdowns. It must
+   paint above everything the screen renders below it (cards, the add button, the
+   view bar, bulk bar, the page title row), otherwise those cover the open dropdown. */
+.sk-section-row {
+  position: relative;
+  z-index: var(--z-screen-dropdowns);
   height: 48px;
   min-height: 48px;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  background: var(--color-page);
+  background: transparent;
   border-bottom: 1px solid var(--color-border);
-  padding: 0 2px;
-}
-
-.sk-section-left {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  flex: 0 1 auto;
+  padding: 0 max(14px, calc(50% - 346px));
 }
 
 .sk-tab-wrap {
@@ -4619,39 +4696,36 @@ body { background: var(--color-page); color: var(--color-text); }
   max-width: 100%;
 }
 
-.pg-connection-status.sk-section-sync {
-  min-height: 36px;
-  padding: 4px 10px;
-  gap: 6px;
-  font-size: 12.5px;
-  line-height: 1.2;
-  min-width: 0;
-  flex: 0 1 auto;
-  max-width: 152px;
-  white-space: nowrap;
-}
-.pg-connection-status.sk-section-sync .pg-connection-label {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 @media (max-width: 480px) {
+  .page.sk-home-shell,
+  .page.pg-home.sk-home-shell {
+    padding-inline: 10px;
+  }
   .sk-section-row {
-    gap: 6px;
+    gap: 4px;
+    padding: 0 10px;
   }
-  .sk-section-left {
-    gap: 6px;
+  .sk-tab-wrap {
+    max-width: 44%;
   }
-  .pg-connection-status.sk-section-sync {
-    padding: 4px 8px;
-    gap: 5px;
-    font-size: 12px;
-    max-width: 112px;
+  .sk-tab-trigger {
+    gap: 4px;
+    padding-inline: 2px;
+  }
+  .sk-section-name {
+    font-size: 13px;
   }
   .workspace-bar-compact .workspace-trigger-compact {
     padding: 4px 6px;
-    font-size: 13px;
+    gap: 4px;
+    font-size: 12.5px;
+    max-width: 100%;
+  }
+  .sk-section-row .sk-section-search-btn {
+    min-width: 44px;
+    width: 44px;
+    min-height: 44px;
+    margin-right: -4px;
   }
 }
 .sk-tab-trigger {
@@ -4703,7 +4777,7 @@ body { background: var(--color-page); color: var(--color-text); }
 
 .sk-section-ws {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4714,6 +4788,10 @@ body { background: var(--color-page); color: var(--color-text); }
   display: inline-flex;
   align-items: center;
   max-width: 100%;
+  min-width: 0;
+}
+.sk-section-row .workspace-bar-compact {
+  position: static;
 }
 .workspace-bar-compact .workspace-trigger-compact {
   min-height: 44px;
@@ -4724,6 +4802,7 @@ body { background: var(--color-page); color: var(--color-text); }
   color: var(--color-text);
   font-size: 14px;
   font-weight: 600;
+  justify-content: center;
   gap: 6px;
   max-width: 210px;
 }
@@ -4732,9 +4811,11 @@ body { background: var(--color-page); color: var(--color-text); }
   border-color: var(--color-border);
 }
 .workspace-bar-compact .workspace-menu {
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(320px, calc(100vw - 24px));
+  left: 0;
+  right: 0;
+  margin-inline: auto;
+  width: min(340px, calc(100vw - 24px));
+  max-width: calc(100vw - 24px);
 }
 
 .sk-icon-btn {
@@ -5434,17 +5515,30 @@ button.sk-card-body:focus-visible {
   gap: 2px;
 }
 
-/* View switcher (Folders / All / Calendar ...) sits ABOVE the content, under the section row,
-   so long lists never force a scroll to the bottom just to change view. */
+/* View switcher (Folders / All / Calendar ...) sits inside .sk-section-top directly below
+   .sk-section-row in normal document flow, so long lists stay reachable and the filter bar
+   can never overlap the page title / pencil row below it. */
 .sk-bottom-bar {
-  top: 104px;
+  position: relative;
+  top: auto;
+  left: auto;
+  right: auto;
   bottom: auto;
+  z-index: 1;
+  width: 100%;
   height: 48px;
+  padding: 0 max(14px, calc(50% - 346px));
   padding-bottom: 0;
+  background: var(--color-chrome);
   border-top: 0;
   border-bottom: 1px solid var(--color-border);
 }
+.sk-section-top .sk-bottom-bar {
+  background: transparent;
+  backdrop-filter: none;
+}
 .sk-bottom-bar-inner {
+  max-width: 692px;
   height: 48px;
 }
 .sk-bottom-tab {
@@ -5455,11 +5549,31 @@ button.sk-card-body:focus-visible {
 .sk-bottom-tab-label {
   font-size: 12px;
 }
+@media (max-width: 480px) {
+  .sk-bottom-bar {
+    padding: 0 10px;
+  }
+  .sk-bottom-tab {
+    gap: 4px;
+    padding: 4px 2px;
+  }
+  .sk-bottom-tab svg {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+  .sk-bottom-tab-label {
+    font-size: 11px;
+  }
+}
 .sk-section-has-bar {
   padding-bottom: 24px;
 }
 .sk-section-has-bar > .sk-section-row {
-  margin-bottom: 48px;
+  margin-bottom: 0;
+}
+:root[data-remote-only="true"] .sk-section-has-bar > .sk-section-row {
+  margin-bottom: 0;
 }
 .sk-section-has-bar.sk-section-has-fab {
   padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));

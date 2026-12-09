@@ -9,6 +9,7 @@ import { ConfirmDialogHost, ToastContainer } from "../ui";
 import { db } from "../../data/db";
 import * as googleAuth from "../../sync/googleAuth";
 import * as driveSync from "../../sync/googleDriveSync";
+import { resetDriveSyncRuntime } from "../../sync/syncStatus";
 import {
   canUseApp,
   getSessionUserId,
@@ -84,16 +85,19 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  resetDriveSyncRuntime();
+  localStorage.clear();
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
 });
 
 describe("AppShell header, menus and shortcuts", () => {
-  it("renders slim header with Menu (moving Shortcuts into Menu) and hides old Search/Exit/Settings/Guest/Local only chrome", async () => {
+  it("renders slim header with Sync next to Panga and Menu (moving Shortcuts into Menu) while hiding old Search/Exit/Settings/Guest chrome", async () => {
     await mount("/home");
     const header = host.querySelector("header.app-header")!;
     expect(header.textContent).toContain("Panga");
+    expect(header.textContent).toContain("Local only");
     expect(header.textContent).not.toContain("TaskFlow");
     expect(header.textContent).not.toContain("Search");
     expect(header.textContent).toContain("Paste");
@@ -101,15 +105,20 @@ describe("AppShell header, menus and shortcuts", () => {
     // The tab selector now lives on each screen's title, not in the header.
     expect(header.textContent).not.toContain("Tabs");
     expect(header.textContent).toContain("Menu");
-    const headerButtons = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "");
-    expect(headerButtons).toEqual(["Paste", "Thoughts", "Menu"]);
-    const sectionLink = header.querySelector<HTMLAnchorElement>("a.sk-header-section-link");
+    const brand = header.querySelector<HTMLElement>(".sk-header-brand")!;
+    expect(brand).not.toBeNull();
+    expect([...brand.children].map((c) => c.tagName.toLowerCase())).toEqual(["a", "button"]);
+    const sectionLink = brand.querySelector<HTMLAnchorElement>("a.sk-header-section-link");
     expect(sectionLink?.getAttribute("href")).toBe("/home?tab=Home");
+    const syncBtn = brand.querySelector<HTMLButtonElement>("button.pg-connection-status.sk-header-sync");
+    expect(syncBtn).not.toBeNull();
+    expect(syncBtn!.dataset.sync).toBe("local");
+    const headerButtons = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "");
+    expect(headerButtons).toEqual(["Sync: Local only", "Paste", "Thoughts", "Menu"]);
     expect(header.textContent).not.toContain("Shortcuts");
     expect(header.textContent).not.toContain("Settings");
     expect(header.textContent).not.toContain("Exit");
     expect(header.textContent).not.toContain("Guest");
-    expect(header.textContent).not.toContain("Local only");
   });
 
   it("keeps Thoughts and the Orb in the header chrome now that Tabs moved to the screen title", async () => {
@@ -368,6 +377,72 @@ describe("AppShell header, menus and shortcuts", () => {
     });
     await vi.waitFor(() => {
       expect(inspectSpy).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it("renders the actionable Sync button next to Panga in the header with live state transitions and click-to-sync", async () => {
+    driveSync.saveDriveSyncBaseline({
+      uid: "u-sync-hdr",
+      fileId: "file-hdr",
+      fileName: "panga-backup.json",
+      remoteModifiedTime: "2026-12-01T08:00:00Z",
+      lastSyncedAt: new Date(Date.now() + 60_000).toISOString(),
+      lastSyncedDigest: "abc_hdr",
+    });
+    vi.spyOn(googleAuth, "getGoogleAuthState").mockReturnValue({
+      ready: true,
+      user: { uid: "u-sync-hdr", email: "user@example.com", displayName: "User" },
+      hasAccessToken: true,
+      needsAuth: false,
+      signingIn: false,
+      error: null,
+    });
+    vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue("hdr-token");
+    const inspectSpy = vi.spyOn(driveSync, "inspectDriveSync").mockResolvedValue({
+      status: "in_sync",
+      remoteFile: { id: "file-hdr", name: "panga-backup.json", modifiedTime: "2026-12-01T08:00:00Z", size: 100 },
+      localSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 17 }, data: {} },
+      localSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
+      localDigest: "d-hdr",
+      remoteSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 17 }, data: {} },
+      remoteSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
+      remoteDigest: "d-hdr",
+      baseline: null,
+      checkedAt: "2026-12-01T08:00:00Z",
+    });
+
+    await mount("/home");
+    const syncBtn = host.querySelector<HTMLButtonElement>(
+      "header.app-header .sk-header-brand button.pg-connection-status.sk-header-sync"
+    )!;
+    expect(syncBtn).not.toBeNull();
+    const dot = syncBtn.querySelector(".pg-status-dot")!;
+    expect(syncBtn.textContent).toContain("Synced");
+    expect(dot.getAttribute("data-sync")).toBe("synced");
+
+    await act(async () => {
+      localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
+      window.dispatchEvent(new Event("panga-local-mutated"));
+    });
+    expect(syncBtn.textContent).toContain("Pending sync");
+    expect(dot.getAttribute("data-sync")).toBe("pending");
+
+    const onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    await act(async () => {
+      window.dispatchEvent(new Event("offline"));
+    });
+    expect(syncBtn.textContent).toContain("Sync offline");
+    expect(dot.getAttribute("data-sync")).toBe("offline");
+
+    onlineSpy.mockReturnValue(true);
+    await act(async () => {
+      window.dispatchEvent(new Event("online"));
+    });
+    expect(syncBtn.textContent).toContain("Pending sync");
+
+    await click(syncBtn);
+    await vi.waitFor(() => {
+      expect(inspectSpy).toHaveBeenCalledTimes(1);
     });
   });
 });

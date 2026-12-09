@@ -1927,6 +1927,64 @@ export default function NotesPanel({
         }
         hasAddFab={!activeFabHidden}
         hasBottomBar
+        viewBar={
+          <BottomNavBar
+            ariaLabel="Notes views"
+            items={[
+              (() => {
+                const d = descriptorForHomeTabRoute("Notes");
+                return {
+                  id: "notes",
+                  label: "Notes",
+                  icon: <IconNotes />,
+                  active: tab === "notes",
+                  onClick: () => {
+                    setListsAddNonce(0);
+                    setTab("notes");
+                    setSelectedFolderId(null);
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+              (() => {
+                const d = descriptorForHomeTabRoute("NotesFolders");
+                return {
+                  id: "folders",
+                  label: "Folders",
+                  icon: <IconFolder />,
+                  active: tab === "folders",
+                  onClick: () => {
+                    setListsAddNonce(0);
+                    // Always return to the folder list, even from inside a folder.
+                    setSelectedFolderId(null);
+                    setTab("folders");
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+              (() => {
+                const d = descriptorForHomeTabRoute("Lists");
+                return {
+                  id: "lists",
+                  label: "Lists",
+                  icon: <IconList />,
+                  active: tab === "lists",
+                  onClick: () => {
+                    setListsAddNonce(0);
+                    setTab("lists");
+                  },
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+            ]}
+          />
+        }
       >
         {tab === "lists" ? (
           <ListsHome
@@ -2111,63 +2169,6 @@ export default function NotesPanel({
           moreActions={bulkMoreActions}
         />
       )}
-
-      <BottomNavBar
-        ariaLabel="Notes views"
-        items={[
-          (() => {
-            const d = descriptorForHomeTabRoute("Notes");
-            return {
-              id: "notes",
-              label: "Notes",
-              icon: <IconNotes />,
-              active: tab === "notes",
-              onClick: () => {
-                setListsAddNonce(0);
-                setTab("notes");
-                setSelectedFolderId(null);
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-          (() => {
-            const d = descriptorForHomeTabRoute("NotesFolders");
-            return {
-              id: "folders",
-              label: "Folders",
-              icon: <IconFolder />,
-              active: tab === "folders",
-              onClick: () => {
-                setListsAddNonce(0);
-                // Always return to the folder list, even from inside a folder.
-                setSelectedFolderId(null);
-                setTab("folders");
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-          (() => {
-            const d = descriptorForHomeTabRoute("Lists");
-            return {
-              id: "lists",
-              label: "Lists",
-              icon: <IconList />,
-              active: tab === "lists",
-              onClick: () => {
-                setListsAddNonce(0);
-                setTab("lists");
-              },
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-        ]}
-      />
 
       {renderSharedPanels()}
     </div>

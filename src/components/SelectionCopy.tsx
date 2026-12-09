@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { copyToClipboard } from "./ui";
 import { addClip } from "../data/clips";
+import { isOrbSelectionHosted } from "./orb/orbHostState";
 
 function readSelection(): { text: string; rect: DOMRect } | null {
   const el = document.activeElement;
@@ -25,7 +26,7 @@ function readSelection(): { text: string; rect: DOMRect } | null {
 
 export default function SelectionCopy() {
   const [view, setView] = useState<{ x: number; y: number; text: string } | null>(null);
-  const [orbHosted, setOrbHosted] = useState(false);
+  const [orbHosted, setOrbHosted] = useState(() => isOrbSelectionHosted());
 
   useEffect(() => {
     const onOrbHost = (e: Event) => {
@@ -34,6 +35,7 @@ export default function SelectionCopy() {
     const onCleared = () => setView(null);
     window.addEventListener("panga-orb-selection-host", onOrbHost);
     window.addEventListener("panga-selection-cleared", onCleared);
+    setOrbHosted(isOrbSelectionHosted());
     return () => {
       window.removeEventListener("panga-orb-selection-host", onOrbHost);
       window.removeEventListener("panga-selection-cleared", onCleared);

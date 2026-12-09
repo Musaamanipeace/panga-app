@@ -87,13 +87,9 @@ describe("Screen title tab selector", () => {
       );
     });
 
-    const leftGroup = host.querySelector<HTMLElement>(".sk-section-row .sk-section-left")!;
-    expect(leftGroup).not.toBeNull();
-    expect([...leftGroup.children].map((c) => c.tagName.toLowerCase())).toEqual(["div", "button"]);
-    const syncBtn = leftGroup.querySelector<HTMLButtonElement>("button.pg-connection-status.sk-section-sync");
-    expect(syncBtn).not.toBeNull();
-    expect(syncBtn!.getAttribute("aria-label")).toMatch(/^Sync:/);
-    const trigger = host.querySelector<HTMLButtonElement>(".sk-section-row button.sk-tab-trigger")!;
+    const sectionRow = host.querySelector<HTMLElement>(".sk-section-row")!;
+    expect(sectionRow.querySelector(".sk-section-sync")).toBeNull();
+    const trigger = sectionRow.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!;
     expect(trigger).not.toBeNull();
     expect(trigger.textContent).toContain("Notes");
     // The tabs icon sits to the right of the title text.

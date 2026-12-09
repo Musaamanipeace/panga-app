@@ -446,6 +446,39 @@ export default function HomeTrackRecordTab({
         pencilAriaLabel="Track record options"
         hasAddFab={false}
         hasBottomBar
+        viewBar={
+          <BottomNavBar
+            ariaLabel="Track record views"
+            items={[
+              (() => {
+                const d = descriptorForHomeTabRoute("Track record");
+                return {
+                  id: "overview",
+                  label: "Overview",
+                  icon: <IconOverview />,
+                  active: tab === "overview",
+                  onClick: () => setTab("overview"),
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+              (() => {
+                const d = descriptorForHomeTabRoute("TrackRecordCompleted");
+                return {
+                  id: "completed",
+                  label: "Completed",
+                  icon: <IconCheckCircle />,
+                  active: tab === "completed",
+                  onClick: () => setTab("completed"),
+                  extractToken: d.token,
+                  extractLabel: d.label,
+                  extractRoute: d.route,
+                };
+              })(),
+            ]}
+          />
+        }
       >
         {aiError && (
           <div className="insights-banner insights-banner-error" role="alert">
@@ -842,38 +875,6 @@ export default function HomeTrackRecordTab({
           </div>
         )}
       </SectionShell>
-
-      <BottomNavBar
-        ariaLabel="Track record views"
-        items={[
-          (() => {
-            const d = descriptorForHomeTabRoute("Track record");
-            return {
-              id: "overview",
-              label: "Overview",
-              icon: <IconOverview />,
-              active: tab === "overview",
-              onClick: () => setTab("overview"),
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-          (() => {
-            const d = descriptorForHomeTabRoute("TrackRecordCompleted");
-            return {
-              id: "completed",
-              label: "Completed",
-              icon: <IconCheckCircle />,
-              active: tab === "completed",
-              onClick: () => setTab("completed"),
-              extractToken: d.token,
-              extractLabel: d.label,
-              extractRoute: d.route,
-            };
-          })(),
-        ]}
-      />
 
       <BottomPanel
         open={filtersOpen}

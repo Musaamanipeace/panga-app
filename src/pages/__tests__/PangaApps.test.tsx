@@ -318,4 +318,68 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
     await click(markAddressedBtn);
     expect(host.textContent).toContain("Addressed (1)");
   });
+
+  it("lists Home and all Panga apps in TabSelector on /apps so users can switch apps or return Home", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/apps"]}>
+          <Routes>
+            <Route
+              path="/apps"
+              element={
+                <>
+                  <RouteSpy />
+                  <PangaApps />
+                </>
+              }
+            />
+            <Route
+              path="/home"
+              element={
+                <>
+                  <RouteSpy />
+                  <p>Home route reached</p>
+                </>
+              }
+            />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    const trigger = host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!;
+    expect(trigger).not.toBeNull();
+    expect(trigger.textContent).toContain("Panga apps");
+
+    await click(trigger);
+    const menu = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
+    const items = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
+    expect(items.map((a) => a.textContent)).toEqual([
+      "Home",
+      "Greengo",
+      "Sus-app",
+      "Vocabulary & Dictionary",
+      "Offended",
+    ]);
+    expect(menu.querySelector('a[aria-current="page"]')?.textContent).toBe("Greengo");
+
+    await click(items.find((a) => a.textContent === "Vocabulary & Dictionary"));
+    expect(currentRoute).toBe("/apps?app=vocabulary");
+    expect(host.textContent).toContain("Dictionary search");
+
+    await click(host.querySelector<HTMLButtonElement>("button.sk-tab-trigger"));
+    const menu2 = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
+    expect(menu2.querySelector('a[aria-current="page"]')?.textContent).toBe("Vocabulary & Dictionary");
+
+    const homeLink = [...menu2.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')].find(
+      (a) => a.textContent === "Home",
+    );
+    await click(homeLink);
+    expect(currentRoute).toBe("/home?tab=Home");
+    expect(host.textContent).toContain("Home route reached");
+  });
 });

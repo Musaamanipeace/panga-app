@@ -1382,6 +1382,33 @@ export default function HomeRemindersTab({
             pencilAriaLabel="Reminders actions"
             hasAddFab
             hasBottomBar
+            viewBar={
+              <BottomNavBar
+                ariaLabel="Reminder views"
+                items={VIEW_TABS.map((t) => {
+                  const d = descriptorForHomeTabRoute(
+                    t.id === "today"
+                      ? "RemindersToday"
+                      : t.id === "overdue"
+                        ? "RemindersOverdue"
+                        : t.id === "upcoming"
+                          ? "RemindersUpcoming"
+                          : "Reminders"
+                  );
+                  return {
+                    id: t.id,
+                    label: `${t.label} (${counts[t.id]})`,
+                    className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
+                    icon: navIconFor(t.id),
+                    active: view === t.id,
+                    onClick: () => handleSwitchView(t.id),
+                    extractToken: d.token,
+                    extractLabel: d.label,
+                    extractRoute: d.route,
+                  };
+                })}
+              />
+            }
           >
             {reminderListBody}
           </SectionShell>
@@ -1393,32 +1420,6 @@ export default function HomeRemindersTab({
               onClick={openAddPanel}
             />
           )}
-
-          <BottomNavBar
-            ariaLabel="Reminder views"
-            items={VIEW_TABS.map((t) => {
-              const d = descriptorForHomeTabRoute(
-                t.id === "today"
-                  ? "RemindersToday"
-                  : t.id === "overdue"
-                    ? "RemindersOverdue"
-                    : t.id === "upcoming"
-                      ? "RemindersUpcoming"
-                      : "Reminders"
-              );
-              return {
-                id: t.id,
-                label: `${t.label} (${counts[t.id]})`,
-                className: t.id === "overdue" ? "rem-view-tab rem-view-tab-overdue" : "rem-view-tab",
-                icon: navIconFor(t.id),
-                active: view === t.id,
-                onClick: () => handleSwitchView(t.id),
-                extractToken: d.token,
-                extractLabel: d.label,
-                extractRoute: d.route,
-              };
-            })}
-          />
         </>
       )}
 

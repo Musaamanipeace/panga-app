@@ -7,6 +7,7 @@ import { useVoicePrefs } from "./prefs";
 import { WHISPER_MODELS } from "./models";
 import type { EngineEvents, EngineStatus, VoiceEngine } from "./types";
 import { getComposeTarget } from "../components/orb/orbCompose";
+import { isOrbVoiceHosted } from "../components/orb/orbHostState";
 
 interface Props {
   children: ReactNode;
@@ -71,7 +72,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   const [status, setStatus] = useState<EngineStatus>({ kind: "idle" });
   const [interim, setInterim] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [orbHosted, setOrbHosted] = useState(false);
+  const [orbHosted, setOrbHosted] = useState(() => isOrbVoiceHosted());
 
   const listeningRef = useRef(false);
   const engineRef = useRef<VoiceEngine | null>(null);
@@ -181,6 +182,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     window.addEventListener("panga-voice-start", onStart);
     window.addEventListener("panga-voice-stop", onStop);
     window.addEventListener("panga-orb-voice-host", onOrbHost);
+    setOrbHosted(isOrbVoiceHosted());
     return () => {
       window.removeEventListener("panga-voice-toggle", onToggle);
       window.removeEventListener("panga-voice-start", onStart);

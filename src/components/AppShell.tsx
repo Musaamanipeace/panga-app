@@ -302,16 +302,38 @@ export default function AppShell() {
     <div className="app-shell">
       <header className="app-header sk-header">
         <div className="sk-header-inner">
-          <Link
-            to="/home?tab=Home"
-            className="sk-header-section-link clickable"
-            aria-label="Panga — open Home"
-            data-tip="Open Home"
-            data-tip-pos="bottom"
-            data-tip-align="left"
-          >
-            Panga
-          </Link>
+          <div className="sk-header-brand">
+            <Link
+              to="/home?tab=Home"
+              className="sk-header-section-link clickable"
+              aria-label="Panga — open Home"
+              data-tip="Open Home"
+              data-tip-pos="bottom"
+              data-tip-align="left"
+            >
+              Panga
+            </Link>
+
+            <button
+              type="button"
+              className="pg-connection-status sk-header-sync clickable"
+              data-sync={sync.state}
+              aria-live="polite"
+              aria-label={`Sync: ${sync.label}`}
+              title={`Sync: ${sync.label} — ${sync.detail}`}
+              disabled={sync.state === "syncing"}
+              onClick={() => {
+                if (sync.state === "conflict") {
+                  void drive.openSyncReview();
+                } else {
+                  handleContinueSync();
+                }
+              }}
+            >
+              <span className="pg-status-dot" data-sync={sync.state} aria-hidden="true" />
+              <span className="pg-connection-label">{sync.label}</span>
+            </button>
+          </div>
 
           <div className="sk-header-actions">
             <button

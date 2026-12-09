@@ -599,4 +599,39 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     });
     expect(document.body.querySelector('[aria-label="This screen highlights"]')).toBeNull();
   });
+
+  it("keeps Orb below top-docked .sk-bottom-bar on 360px phones instead of clamping it into the top edge", async () => {
+    Object.defineProperty(window, "innerWidth", { value: 360, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 800, configurable: true });
+
+    const navBar = document.createElement("nav");
+    navBar.className = "sk-bottom-bar";
+    navBar.getBoundingClientRect = () =>
+      ({ left: 0, top: 104, right: 360, bottom: 152, width: 360, height: 48, x: 0, y: 104, toJSON: () => ({}) });
+    document.body.appendChild(navBar);
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/apps"]}>
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+    });
+
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    const orbTop = Number.parseFloat(orb.style.top);
+    expect(orbTop).toBeGreaterThanOrEqual(160);
+    expect(orbTop).toBeLessThan(800);
+
+    navBar.remove();
+  });
 });

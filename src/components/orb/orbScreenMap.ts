@@ -408,8 +408,12 @@ function getViewportSegmentBand(
     if (nav) {
       const nr = nav.getBoundingClientRect();
       const cs = getSafeComputedStyle(nav);
-      if (cs?.display !== "none" && nr.height > 0 && nr.top > visTop && nr.top < viewportH) {
-        visBottom = Math.min(visBottom, Math.round(nr.top));
+      if (cs?.display !== "none" && nr.height > 0) {
+        if (nr.top < viewportH / 2) {
+          visTop = Math.max(visTop, Math.round(nr.bottom));
+        } else if (nr.top > visTop && nr.top < viewportH) {
+          visBottom = Math.min(visBottom, Math.round(nr.top));
+        }
       }
     }
   }
