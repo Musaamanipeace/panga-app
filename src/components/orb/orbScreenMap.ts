@@ -33,6 +33,9 @@ const LAYER_SELECTOR = [
   '[role="dialog"]',
   ".confirm-dialog",
   ".confirm-backdrop",
+  ".drive-review-dialog",
+  ".rem-alert-banner",
+  ".global-prompt-banner",
   ".ref-picker-modal",
   ".move-workspace-modal",
   ".thought-editor-sheet",
@@ -124,7 +127,14 @@ function cleanText(raw: string | null | undefined): string {
 }
 
 function layerSemanticPriority(el: HTMLElement): number {
-  if (el.classList.contains("confirm-dialog") || el.classList.contains("confirm-backdrop")) return 500;
+  if (
+    el.classList.contains("confirm-dialog") ||
+    el.classList.contains("confirm-backdrop") ||
+    el.classList.contains("drive-review-dialog")
+  ) {
+    return 500;
+  }
+  if (el.classList.contains("rem-alert-banner")) return 450;
   if (el.classList.contains("ref-picker-modal") || el.classList.contains("move-workspace-modal")) return 400;
   if (el.classList.contains("thought-editor-sheet")) return 350;
   if (el.classList.contains("assistant-sheet") || el.id === "assistant-panel") return 320;
@@ -140,6 +150,7 @@ function layerSemanticPriority(el: HTMLElement): number {
   ) {
     return 250;
   }
+  if (el.classList.contains("global-prompt-banner")) return 220;
   if (el.getAttribute("aria-modal") === "true" || el.classList.contains("sk-bottom-panel") || el.classList.contains("modal")) return 200;
   return 150;
 }
@@ -200,9 +211,30 @@ export function describeLayerRoot(el: HTMLElement): string {
     return el.classList.contains("workspace-add-dialog") ? "Add workspace" : "Workspace selector";
   }
   if (el.classList.contains("sk-tab-menu")) return "Tab list";
-  if (el.classList.contains("sk-card-menu")) return "Item menu";
+  if (el.classList.contains("sk-card-menu")) return el.getAttribute("aria-label")?.trim() || "Item menu";
   if (el.classList.contains("header-popover")) return el.getAttribute("aria-label")?.trim() || "Header menu";
-  const aria = el.getAttribute("aria-label")?.trim();
+  if (el.classList.contains("sk-bottom-panel")) {
+    return (
+      el.querySelector(".sk-bottom-panel-title")?.textContent?.trim() ||
+      el.closest("[aria-label]")?.getAttribute("aria-label")?.trim() ||
+      "Edit panel"
+    );
+  }
+  if (el.classList.contains("drive-review-dialog")) return el.getAttribute("aria-label")?.trim() || "Sync review";
+  if (el.classList.contains("rem-alert-banner")) return "Reminder alert";
+  if (el.classList.contains("global-prompt-banner")) return "Move from Main prompt";
+  if (el.classList.contains("shortcuts-picker")) return "Add quick link";
+  if (el.classList.contains("modal")) {
+    return (
+      el.getAttribute("aria-label")?.trim() ||
+      el.querySelector(".modal-header span")?.textContent?.trim() ||
+      el.closest("[aria-label]")?.getAttribute("aria-label")?.trim() ||
+      "Dialog"
+    );
+  }
+  const aria =
+    el.getAttribute("aria-label")?.trim() ||
+    el.closest('[role="dialog"][aria-label]')?.getAttribute("aria-label")?.trim();
   return aria || "Overlay";
 }
 
@@ -614,13 +646,36 @@ export function scanClosableOverlays(): MappedClosable[] {
     });
   }
 
-  for (const pop of document.querySelectorAll<HTMLElement>(".header-popover, .sk-tab-menu")) {
+  for (const pop of document.querySelectorAll<HTMLElement>(".header-popover, .sk-tab-menu, .sk-card-menu")) {
     if (!isElementVisible(pop)) continue;
-    const lbl = pop.getAttribute("aria-label") || "Header menu";
+    const lbl =
+      pop.getAttribute("aria-label") ||
+      (pop.classList.contains("sk-card-menu") ? "Item menu" : pop.classList.contains("sk-tab-menu") ? "Tab list" : "Header menu");
     pushUnique({
       id: `close-${lbl.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
       label: lbl,
       close: () => closeByButtonOrEvent(pop, () => window.dispatchEvent(new CustomEvent("panga-close-overlays"))),
+    });
+  }
+
+  for (const sub of document.querySelectorAll<HTMLElement>(
+    ".workspace-move-parent-bar, .workspace-row-actions-bar, .shortcuts-paste-row, .pa-custom-meaning-box, .global-prompt-banner, .rem-alert-banner",
+  )) {
+    if (!isElementVisible(sub)) continue;
+    const lbl =
+      sub.getAttribute("aria-label")?.trim() ||
+      sub.querySelector(".panel-head-title")?.textContent?.trim() ||
+      (sub.classList.contains("workspace-move-parent-bar")
+        ? "Move to parent"
+        : sub.classList.contains("shortcuts-paste-row")
+          ? "Paste quick link"
+          : sub.classList.contains("rem-alert-banner")
+            ? "Reminder alert"
+            : "Panel");
+    pushUnique({
+      id: `close-sub-${lbl.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+      label: lbl,
+      close: () => closeByButtonOrEvent(sub),
     });
   }
 
@@ -629,10 +684,11 @@ export function scanClosableOverlays(): MappedClosable[] {
     pushUnique({
       id: "close-shortcuts-picker",
       label: "Quick link picker",
-      close: () => {
-        const btn = document.querySelector<HTMLButtonElement>('.shortcuts-actions button[aria-expanded="true"]');
-        btn?.click();
-      },
+      close: () =>
+        closeByButtonOrEvent(picker, () => {
+          const btn = document.querySelector<HTMLButtonElement>('.shortcuts-actions button[aria-expanded="true"]');
+          btn?.click();
+        }),
     });
   }
 

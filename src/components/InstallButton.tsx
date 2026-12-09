@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { showToast } from "./ui";
+import { isOrbUiTarget } from "./orb/orbUi";
 import { installInstructions, promptInstall, useInstallState } from "../pwa/install";
 
 function InstallHelp({ onClose }: { onClose: () => void }) {
@@ -14,7 +15,10 @@ function InstallHelp({ onClose }: { onClose: () => void }) {
   return createPortal(
     <div
       role="presentation"
-      onClick={onClose}
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        onClose();
+      }}
       style={{
         position: "fixed",
         inset: 0,
@@ -42,7 +46,17 @@ function InstallHelp({ onClose }: { onClose: () => void }) {
           textAlign: "left",
         }}
       >
-        <h2 style={{ margin: "0 0 8px 0", fontSize: 18 }}>Install Panga</h2>
+        <div className="panel-head-row" style={{ marginBottom: 8 }}>
+          <h2 style={{ margin: 0, fontSize: 18 }}>Install Panga</h2>
+          <button
+            type="button"
+            className="modal-close-x clickable"
+            aria-label="Close install instructions"
+            onClick={onClose}
+          >
+            ×
+          </button>
+        </div>
         {!state.secure && (
           <p style={{ color: "#b45309", fontSize: 13 }}>
             Installing needs a secure (HTTPS) connection, and this page isn't served over one.

@@ -58,7 +58,7 @@ export default function CardActionMenu({
     if (!open) return;
     const prevFocus = document.activeElement as HTMLElement | null;
     const t = window.setTimeout(() => {
-      menuRef.current?.querySelector<HTMLButtonElement>("button:not([disabled])")?.focus();
+      menuRef.current?.querySelector<HTMLButtonElement>('button[role="menuitem"]:not([disabled])')?.focus();
     }, 0);
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -69,7 +69,9 @@ export default function CardActionMenu({
         return;
       }
       if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-        const btns = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not([disabled])") ?? [])];
+        const btns = [
+          ...(menuRef.current?.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]:not([disabled])') ?? []),
+        ];
         if (btns.length === 0) return;
         e.preventDefault();
         const cur = btns.indexOf(document.activeElement as HTMLButtonElement);
@@ -109,6 +111,17 @@ export default function CardActionMenu({
       style={{ left: coords.left, top: coords.top }}
       onClick={(e) => e.stopPropagation()}
     >
+      <div className="panel-head-row sk-menu-head">
+        <strong className="panel-head-title">{ariaLabel}</strong>
+        <button
+          type="button"
+          className="modal-close-x clickable"
+          aria-label={`Close ${ariaLabel}`}
+          onClick={onClose}
+        >
+          ×
+        </button>
+      </div>
       {items.map((item) => (
         <button
           key={item.id}

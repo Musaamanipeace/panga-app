@@ -14,6 +14,7 @@ import {
 } from "../../data/pangaApps";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
+import { isOrbUiTarget } from "../orb/orbUi";
 import { showToast } from "../ui";
 
 interface Props {
@@ -648,7 +649,10 @@ export default function GreengoPanel({
           role="dialog"
           aria-modal="true"
           aria-label="Share and vote status"
-          onClick={() => setShareModalOpen(false)}
+          onClick={(e) => {
+            if (isOrbUiTarget(e.target)) return;
+            setShareModalOpen(false);
+          }}
         >
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">

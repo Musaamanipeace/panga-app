@@ -37,6 +37,29 @@ export async function createResource(input: CreateResourceInput): Promise<Resour
   return resource;
 }
 
+export interface UpdateResourceInput {
+  title?: string;
+  body?: string | null;
+  url?: string | null;
+  tags?: string[];
+  customFields?: Record<string, string>;
+}
+
+export async function updateResource(id: string, changes: UpdateResourceInput): Promise<Resource | undefined> {
+  if (!db.isOpen()) await db.open();
+  const patch: Partial<Resource> = {
+    updatedAt: now(),
+    syncStatus: "pending",
+  };
+  if (changes.title !== undefined) patch.title = changes.title;
+  if (changes.body !== undefined) patch.body = changes.body;
+  if (changes.url !== undefined) patch.url = changes.url;
+  if (changes.tags !== undefined) patch.tags = changes.tags;
+  if (changes.customFields !== undefined) patch.customFields = changes.customFields;
+  await db.resources.update(id, patch);
+  return db.resources.get(id);
+}
+
 export async function deleteResource(id: string): Promise<void> {
   if (!db.isOpen()) await db.open();
   await db.resources.delete(id);

@@ -343,7 +343,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const noteA = await createNote({ folderId: null, title: "Draft 1", body: "Hello" });
     await mount(<NotesPanel />);
     // Switch bottom bar to Notes
-    await click(findButtonByText(host!, "Notes"));
+    await click(findButtonByText(host!.querySelector('nav[aria-label="Notes views"]')!, "Notes"));
     await openPencilAction("Notes actions", "Select");
     await click(host!.querySelector('input[aria-label="Select note Draft 1"]'));
     const noteBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;

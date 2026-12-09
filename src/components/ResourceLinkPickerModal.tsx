@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
+import { addClip } from "../data/clips";
 import {
   loadReferenceIndex,
   sanitizeExternalHttpUrl,
@@ -8,6 +9,8 @@ import {
   type ReferenceIndex,
 } from "../data/referenceRoutes";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+import { isOrbUiTarget } from "./orb/orbUi";
+import { showToast } from "./ui";
 
 interface Props {
   open: boolean;
@@ -16,14 +19,37 @@ interface Props {
   onInsert: (tokenText: string) => void;
 }
 
-const TYPE_FILTERS: Array<{ id: "all" | ReferenceEntityType; label: string }> = [
+type FilterId =
+  | "all"
+  | "apps"
+  | "tabs"
+  | "settings"
+  | "workspace"
+  | "folder"
+  | "task_list"
+  | "list"
+  | "task"
+  | "note"
+  | "link"
+  | "reminder"
+  | "clip"
+  | "media"
+  | "thought";
+
+const TYPE_FILTERS: Array<{ id: FilterId; label: string }> = [
   { id: "all", label: "All" },
+  { id: "apps", label: "Apps" },
+  { id: "tabs", label: "Tabs" },
+  { id: "settings", label: "Settings" },
+  { id: "workspace", label: "Workspaces" },
+  { id: "folder", label: "Folders" },
   { id: "task_list", label: "Task lists" },
   { id: "list", label: "Lists" },
   { id: "task", label: "Tasks" },
   { id: "note", label: "Notes" },
   { id: "link", label: "Links" },
   { id: "reminder", label: "Reminders" },
+  { id: "clip", label: "Clipboard" },
   { id: "media", label: "Media" },
   { id: "thought", label: "Thoughts" },
 ];
@@ -39,7 +65,32 @@ const TYPE_LABELS: Record<ReferenceEntityType, string> = {
   thought: "Thought",
   workspace: "Workspace",
   folder: "Folder",
+  clip: "Clip",
+  app: "Panga app",
+  greengo: "Greengo",
+  sus: "Sus-app",
+  vocab: "Vocabulary",
+  offended: "Offended",
+  tab: "Tab",
+  settings: "Settings",
+  customize: "Orb",
 };
+
+function matchesFilter(type: ReferenceEntityType, filter: FilterId): boolean {
+  if (filter === "all") return true;
+  if (filter === "apps") {
+    return (
+      type === "app" ||
+      type === "greengo" ||
+      type === "sus" ||
+      type === "vocab" ||
+      type === "offended"
+    );
+  }
+  if (filter === "tabs") return type === "tab";
+  if (filter === "settings") return type === "settings" || type === "customize";
+  return type === filter;
+}
 
 function sanitizeRefLabel(raw: string): string {
   return raw.replace(/[\]|]/g, " ").replace(/\s+/g, " ").trim();
@@ -57,7 +108,7 @@ export default function ResourceLinkPickerModal({
   const [index, setIndex] = useState<ReferenceIndex | null>(null);
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
-  const [typeFilter, setTypeFilter] = useState<"all" | ReferenceEntityType>("all");
+  const [typeFilter, setTypeFilter] = useState<FilterId>("all");
   const [labelDraft, setLabelDraft] = useState(initialLabel);
   const [urlDraft, setUrlDraft] = useState("");
   const [selectedEntity, setSelectedEntity] = useState<IndexedEntity | null>(null);
@@ -102,28 +153,54 @@ export default function ResourceLinkPickerModal({
   const filteredEntities = useMemo(() => {
     if (!index) return [];
     const q = query.trim().toLowerCase();
-    return index.entities
-      .filter((e) => {
-        if (e.type === "folder" || e.type === "workspace") return false;
-        if (typeFilter !== "all" && e.type !== typeFilter) return false;
-        if (!q) return true;
-        return (
-          e.label.toLowerCase().includes(q) ||
-          e.workspaceName.toLowerCase().includes(q) ||
-          TYPE_LABELS[e.type].toLowerCase().includes(q)
-        );
-      })
-      .slice(0, 80);
+    const seenKeys = new Set<string>();
+    const results: IndexedEntity[] = [];
+    for (const e of index.entities) {
+      if (!matchesFilter(e.type, typeFilter)) continue;
+      const dedupeKey = `${e.type}:${e.id}:${e.workspaceId ?? ""}`;
+      if (seenKeys.has(dedupeKey)) continue;
+      if (q) {
+        const hay = [
+          e.label,
+          e.workspaceName,
+          TYPE_LABELS[e.type],
+          e.secondaryText ?? "",
+          e.route ?? "",
+        ]
+          .join(" ")
+          .toLowerCase();
+        if (!hay.includes(q)) continue;
+      }
+      seenKeys.add(dedupeKey);
+      results.push(e);
+      if (results.length >= 100) break;
+    }
+    return results;
   }, [index, query, typeFilter]);
 
   if (!open) return null;
 
-  function insertEntity(entity: IndexedEntity, overrideLabel?: string) {
+  function buildEntityToken(entity: IndexedEntity, overrideLabel?: string): { token: string; label: string } {
     const cleanLabel = sanitizeRefLabel(overrideLabel ?? (labelDraft.trim() || entity.label));
     const token = cleanLabel
       ? `[[ref:${entity.type}:${entity.id}|${cleanLabel}]]`
       : `[[ref:${entity.type}:${entity.id}]]`;
+    return { token, label: cleanLabel || entity.label };
+  }
+
+  function insertEntity(entity: IndexedEntity, overrideLabel?: string) {
+    const { token } = buildEntityToken(entity, overrideLabel);
     onInsert(token);
+  }
+
+  async function extractEntityToClipboard(entity: IndexedEntity, overrideLabel?: string) {
+    const { token, label } = buildEntityToken(entity, overrideLabel ?? entity.label);
+    const res = await addClip(token, { title: label });
+    if (res === "duplicate") {
+      showToast(`"${label}" link is already at the top of Clipboard`, "info");
+    } else if (res === "saved") {
+      showToast(`Saved "${label}" link to Clipboard`, "success");
+    }
   }
 
   function handleConfirmResource() {
@@ -134,17 +211,34 @@ export default function ResourceLinkPickerModal({
     insertEntity(selectedEntity);
   }
 
-  function handleConfirmUrl(e: React.FormEvent) {
-    e.preventDefault();
+  function resolveUrlToken(): { token: string; label: string } | null {
     const trimmed = urlDraft.trim();
     const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : trimmed ? `https://${trimmed}` : "";
     const safeUrl = sanitizeExternalHttpUrl(withProtocol);
     if (!safeUrl) {
       setError("Enter a valid http:// or https:// URL.");
-      return;
+      return null;
     }
     const cleanLabel = (labelDraft.trim() || safeUrl).replace(/[[\]]/g, "");
-    onInsert(`[${cleanLabel}](${safeUrl})`);
+    return { token: `[${cleanLabel}](${safeUrl})`, label: cleanLabel };
+  }
+
+  function handleConfirmUrl(e: React.FormEvent) {
+    e.preventDefault();
+    const resolved = resolveUrlToken();
+    if (!resolved) return;
+    onInsert(resolved.token);
+  }
+
+  async function handleExtractUrlToClipboard() {
+    const resolved = resolveUrlToken();
+    if (!resolved) return;
+    const res = await addClip(resolved.token, { title: resolved.label });
+    if (res === "duplicate") {
+      showToast(`"${resolved.label}" link is already at the top of Clipboard`, "info");
+    } else if (res === "saved") {
+      showToast(`Saved "${resolved.label}" link to Clipboard`, "success");
+    }
   }
 
   const modalNode = (
@@ -152,6 +246,7 @@ export default function ResourceLinkPickerModal({
       className="modal-backdrop ref-picker-backdrop"
       role="presentation"
       onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
         e.stopPropagation();
         onClose();
       }}
@@ -187,7 +282,7 @@ export default function ResourceLinkPickerModal({
                 setError(null);
               }}
             >
-              Panga resource
+              Panga route or item
             </button>
             <button
               type="button"
@@ -218,14 +313,14 @@ export default function ResourceLinkPickerModal({
           {mode === "resource" ? (
             <>
               <div className="ref-picker-field">
-                <label htmlFor="ref-picker-search">Find item across all workspaces</label>
+                <label htmlFor="ref-picker-search">Find apps, tabs, settings, or items</label>
                 <input
                   id="ref-picker-search"
                   autoFocus
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search lists, tasks, notes, reminders, links, thoughts…"
+                  placeholder="Search apps, tabs, settings, tasks, notes, folders…"
                   {...spellInput}
                 />
               </div>
@@ -245,36 +340,51 @@ export default function ResourceLinkPickerModal({
               </div>
 
               <div className="ref-picker-results" role="listbox" aria-label="Panga resources">
-                {loading && <p className="tl-empty">Loading resources across workspaces…</p>}
+                {loading && <p className="tl-empty">Loading apps, routes, and resources…</p>}
                 {!loading && filteredEntities.length === 0 && (
                   <p className="tl-empty">No matching resources found.</p>
                 )}
                 {!loading &&
                   filteredEntities.map((ent) => {
                     const isSelected =
-                      selectedEntity?.id === ent.id && selectedEntity.type === ent.type;
+                      selectedEntity?.id === ent.id &&
+                      selectedEntity.type === ent.type &&
+                      (selectedEntity.workspaceId ?? "") === (ent.workspaceId ?? "");
                     return (
-                      <button
+                      <div
                         key={`${ent.type}:${ent.id}:${ent.workspaceId ?? ""}`}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        className={`ref-picker-item clickable${isSelected ? " ref-picker-item-active" : ""}`}
-                        onClick={() => {
-                          const prevAuto = selectedEntity?.label ?? "";
-                          setSelectedEntity(ent);
-                          setError(null);
-                          if (!initialLabel.trim() && (!labelDraft.trim() || labelDraft.trim() === prevAuto)) {
-                            setLabelDraft(ent.label);
-                          }
-                        }}
-                        onDoubleClick={() => insertEntity(ent)}
+                        className="ref-picker-row"
                       >
-                        <span className="ref-picker-item-title">{ent.label}</span>
-                        <span className="ref-picker-item-meta">
-                          {ent.workspaceName} · {TYPE_LABELS[ent.type]}
-                        </span>
-                      </button>
+                        <button
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          className={`ref-picker-item clickable${isSelected ? " ref-picker-item-active" : ""}`}
+                          onClick={() => {
+                            const prevAuto = selectedEntity?.label ?? "";
+                            setSelectedEntity(ent);
+                            setError(null);
+                            if (!initialLabel.trim() && (!labelDraft.trim() || labelDraft.trim() === prevAuto)) {
+                              setLabelDraft(ent.label);
+                            }
+                          }}
+                          onDoubleClick={() => insertEntity(ent)}
+                        >
+                          <span className="ref-picker-item-title">{ent.label}</span>
+                          <span className="ref-picker-item-meta">
+                            {ent.workspaceName} · {TYPE_LABELS[ent.type]}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small ref-picker-extract-btn clickable"
+                          aria-label={`Extract link for ${ent.label} to clipboard`}
+                          title="Extract link to clipboard"
+                          onClick={() => void extractEntityToClipboard(ent, labelDraft.trim() && isSelected ? labelDraft : ent.label)}
+                        >
+                          To clip
+                        </button>
+                      </div>
                     );
                   })}
               </div>
@@ -284,6 +394,14 @@ export default function ResourceLinkPickerModal({
               <div className="panel-foot-row">
                 <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
                   Close
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  disabled={!selectedEntity}
+                  onClick={() => selectedEntity && void extractEntityToClipboard(selectedEntity, labelDraft.trim() || selectedEntity.label)}
+                >
+                  Extract link to clipboard
                 </button>
                 <button
                   type="button"
@@ -317,6 +435,14 @@ export default function ResourceLinkPickerModal({
               <div className="panel-foot-row">
                 <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
                   Close
+                </button>
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  disabled={!urlDraft.trim()}
+                  onClick={() => void handleExtractUrlToClipboard()}
+                >
+                  Extract link to clipboard
                 </button>
                 <button
                   type="submit"

@@ -126,6 +126,8 @@ export default function PangaApps() {
     }
   }, [params, activeTab]);
 
+  const selectedVocabId = activeTab === "vocabulary" ? params.get("id") : null;
+
   useEffect(() => {
     const onContextAction = (ev: Event) => {
       const detail = (ev as CustomEvent<{ domain?: string; action?: string; actionId?: string }>)
@@ -343,6 +345,7 @@ export default function PangaApps() {
         ) : activeTab === "vocabulary" ? (
           <VocabDictionaryPanel
             entries={filteredVocab}
+            selectedId={selectedVocabId}
             focusWordSignal={vocabFocusSignal}
             focusDictSearchSignal={dictSearchFocusSignal}
           />

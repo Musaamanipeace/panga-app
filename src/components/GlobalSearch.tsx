@@ -4,13 +4,19 @@ import { globalSearch, type SearchResult } from "../search/search";
 import { getActiveWorkspaceId, switchWorkspace } from "../data/workspaces";
 import { notifyWorkspaceUpdated } from "../ai/agent";
 import { clearComposeTarget, focusComposerSync, publishComposeTarget, setOverlayOpen } from "./orb/orbCompose";
+import { addClip } from "../data/clips";
+import { showToast } from "./ui";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+import { isOrbUiTarget } from "./orb/orbUi";
 
 const TYPE_LABEL: Record<SearchResult["type"], string> = {
   folder: "Folder",
   file: "Item",
   taskList: "Task list",
   list: "List",
+  app: "App",
+  tab: "Tab",
+  settings: "Settings",
 };
 
 interface Props {
@@ -134,6 +140,16 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
     navigate(result.route);
   }
 
+  async function extractSearchResult(result: SearchResult) {
+    const token = result.refToken || result.route;
+    const res = await addClip(token, { title: result.title });
+    if (res === "duplicate") {
+      showToast(`"${result.title}" link is already at the top of Clipboard`, "info");
+    } else if (res === "saved") {
+      showToast(`Saved "${result.title}" link to Clipboard`, "success");
+    }
+  }
+
   return (
     <>
       {!hideTrigger && (
@@ -160,14 +176,17 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
           role="dialog"
           aria-modal="true"
           aria-label="Global cross-workspace search"
-          onClick={() => setOpen(false)}
+          onClick={(e) => {
+            if (isOrbUiTarget(e.target)) return;
+            setOpen(false);
+          }}
         >
           <div className="search-panel search-panel-open" onClick={(e) => e.stopPropagation()}>
             <div className="search-head-row">
               <input
                 ref={inputRef}
                 type="text"
-                placeholder="Search across all workspaces…"
+                placeholder="Search apps, tabs, settings & all workspaces…"
                 aria-label="Search across all workspaces"
                 value={query}
                 onFocus={(e) => publishComposeTarget(e.currentTarget, "Search")}
@@ -185,22 +204,35 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
             </div>
             <div className="search-results">
               {query.trim() === "" ? (
-                <p className="empty-state">Start typing to search notes, tasks, links, media, and folders across all workspaces.</p>
+                <p className="empty-state">Start typing to search apps, tabs, settings, notes, tasks, links, media, and folders.</p>
               ) : results.length === 0 ? (
-                <p className="empty-state">No matches across any workspace.</p>
+                <p className="empty-state">No matches found.</p>
               ) : (
                 results.map((r) => (
-                  <button key={r.key} type="button" className="search-card clickable" onClick={() => void goTo(r)}>
-                    <span className="search-card-icon">{TYPE_LABEL[r.type]}</span>
-                    <span className="search-card-body">
-                      <span className="search-card-title">{r.title}</span>
-                      <span className="search-card-sub">
-                        <span className="search-card-ws">{r.workspaceName}</span>
-                        {" · "}
-                        {r.subtitle}
+                  <div key={r.key} className="search-card-row">
+                    <button type="button" className="search-card clickable" onClick={() => void goTo(r)}>
+                      <span className="search-card-icon">{TYPE_LABEL[r.type]}</span>
+                      <span className="search-card-body">
+                        <span className="search-card-title">{r.title}</span>
+                        <span className="search-card-sub">
+                          <span className="search-card-ws">{r.workspaceName}</span>
+                          {" · "}
+                          {r.subtitle}
+                        </span>
                       </span>
-                    </span>
-                  </button>
+                    </button>
+                    {r.refToken && (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small search-card-extract clickable"
+                        aria-label={`Extract link for ${r.title} to clipboard`}
+                        title="Extract link to clipboard"
+                        onClick={() => void extractSearchResult(r)}
+                      >
+                        To clip
+                      </button>
+                    )}
+                  </div>
                 ))
               )}
             </div>

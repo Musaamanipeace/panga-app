@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+import { isOrbUiTarget } from "./orb/orbUi";
 
 /* -------------------------------------------------------------------------
    Slide — the single motion primitive.
@@ -88,7 +89,10 @@ export function Drawer({
   return (
     <div
       className={`drawer-backdrop drawer-backdrop-${edge}`}
-      onClick={onClose}
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        onClose();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -657,7 +661,10 @@ export function ConfirmDialogHost() {
       aria-modal="true"
       aria-label={req.title}
       className="confirm-backdrop"
-      onClick={() => close(false)}
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        close(false);
+      }}
     >
       <div
         className="confirm-dialog"

@@ -197,7 +197,7 @@ export default function WorkspaceSwitcher({
     };
     const onCloseOverlays = (e: Event) => {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
-      if (except === "workspace") return;
+      if (except === "workspace" || except === "this_screen") return;
       closeAll();
     };
     window.addEventListener("panga-data-updated", refresh);
@@ -731,10 +731,11 @@ export default function WorkspaceSwitcher({
                     </button>
                     <button
                       type="button"
-                      className="btn-secondary btn-small clickable"
+                      className="modal-close-x clickable"
+                      aria-label="Close move to parent"
                       onClick={() => setMoveParentOpen(false)}
                     >
-                      Cancel
+                      ×
                     </button>
                   </div>
                 </form>
@@ -825,13 +826,14 @@ export default function WorkspaceSwitcher({
                         </button>
                         <button
                           type="button"
-                          className="btn-secondary btn-small clickable"
+                          className="modal-close-x clickable"
+                          aria-label={`Cancel renaming ${w.name}`}
                           onClick={() => {
                             setRenamingId(null);
                             setRenameDraft("");
                           }}
                         >
-                          Cancel
+                          ×
                         </button>
                       </form>
                     ) : showArchived ? (
@@ -901,6 +903,14 @@ export default function WorkspaceSwitcher({
                         }}
                       >
                         Share
+                      </button>
+                      <button
+                        type="button"
+                        className="modal-close-x clickable"
+                        aria-label={`Close options for ${w.name}`}
+                        onClick={() => setRowMenuId(null)}
+                      >
+                        ×
                       </button>
                     </div>
                   )}
@@ -1009,7 +1019,10 @@ export default function WorkspaceSwitcher({
           role="dialog"
           aria-modal="true"
           aria-label={`Share workspace ${shareTarget.name}`}
-          onClick={() => !shareBusy && setShareTarget(null)}
+          onClick={(e) => {
+            if (isOrbUiTarget(e.target)) return;
+            if (!shareBusy) setShareTarget(null);
+          }}
         >
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <header className="modal-header">

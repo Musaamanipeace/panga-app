@@ -117,8 +117,8 @@ export default function AppShell() {
     };
     const onCloseOverlays = (e: Event) => {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
-      if (except !== "header_menu") setMenuOpen(false);
-      if (except !== "header_shortcuts") setShortcutsOpen(false);
+      if (except !== "header_menu" && except !== "this_screen") setMenuOpen(false);
+      if (except !== "header_shortcuts" && except !== "this_screen") setShortcutsOpen(false);
       if (except !== "thought" && except !== "this_screen") setThoughtsOpen(false);
       if (except !== "search" && except !== "this_screen") setSearchOpen(false);
     };
@@ -144,7 +144,7 @@ export default function AppShell() {
   // Close popovers when clicking outside them.
   useEffect(() => {
     if (!shortcutsOpen && !menuOpen) return;
-    function onPointerDown(e: MouseEvent) {
+    function onPointerDown(e: MouseEvent | TouchEvent) {
       const target = e.target as Node | null;
       if (isOrbUiTarget(target)) return;
       if (target && menuRef.current && !menuRef.current.contains(target)) {
@@ -153,7 +153,11 @@ export default function AppShell() {
       }
     }
     document.addEventListener("mousedown", onPointerDown);
-    return () => document.removeEventListener("mousedown", onPointerDown);
+    document.addEventListener("touchstart", onPointerDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("touchstart", onPointerDown);
+    };
   }, [shortcutsOpen, menuOpen]);
 
   const finishExit = useCallback(() => {

@@ -1,13 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { addClip, clearClips, listClips, removeClip } from "../../data/clips";
+import { useInRouterContext, useNavigate } from "react-router-dom";
+import { addClip, clearClips, hasCustomClipTitle, listClips, removeClip } from "../../data/clips";
 import {
   collectGlobalWorkspaceSnapshot,
   isGodWorkspaceMode,
   removeClipInWorkspace,
   saveClipAsNoteInWorkspace,
   saveClipAsTaskInWorkspace,
+  updateClipInWorkspace,
 } from "../../data/globalWorkspace";
 import type { Resource } from "../../data/resources";
+import {
+  extractExplicitHypertextSegments,
+  navigateToReference,
+  resolveExplicitTargetOnDemand,
+} from "../../data/referenceRoutes";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { confirmAction, copyToClipboard, showToast } from "../ui";
@@ -38,7 +45,23 @@ interface WorkspaceClipGroup {
   clips: Resource[];
 }
 
-export default function ClipboardPanel({ initialView: _initialView }: { initialView?: string | null } = {}) {
+function useSafeNavigate(): (to: string) => void {
+  const inRouter = useInRouterContext();
+  if (!inRouter) {
+    return () => {};
+  }
+  // eslint-disable-next-line react-hooks/rules-of-hooks
+  return useNavigate();
+}
+
+export default function ClipboardPanel({
+  initialView: _initialView,
+  initialClipId = null,
+}: {
+  initialView?: string | null;
+  initialClipId?: string | null;
+} = {}) {
+  const navigate = useSafeNavigate();
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [godMode, setGodMode] = useState(false);
@@ -46,7 +69,11 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
   const [clips, setClips] = useState<Resource[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [pastePanelOpen, setPastePanelOpen] = useState(false);
+  const [boxTitle, setBoxTitle] = useState("");
   const [box, setBox] = useState("");
+  const [editTarget, setEditTarget] = useState<{ workspaceId: string; clip: Resource } | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editBody, setEditBody] = useState("");
   const [moveTarget, setMoveTarget] = useState<{ workspaceId: string; clip: Resource } | null>(null);
   const {
     selectMode,
@@ -186,7 +213,11 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
       .map((g) => ({
         ...g,
         clips: q
-          ? g.clips.filter((c) => (c.body ?? "").toLowerCase().includes(q))
+          ? g.clips.filter(
+              (c) =>
+                (c.title ?? "").toLowerCase().includes(q) ||
+                (c.body ?? "").toLowerCase().includes(q)
+            )
           : g.clips,
       }))
       .filter((g) => g.clips.length > 0);
@@ -289,9 +320,46 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
     if (joined) await copyToClipboard(joined);
   }
 
+  function openEditClip(c: Resource, workspaceId: string) {
+    setEditTarget({ workspaceId, clip: c });
+    setEditTitle(hasCustomClipTitle(c) ? c.title : "");
+    setEditBody(c.body ?? "");
+  }
+
+  async function handleSaveEditClip() {
+    if (!editTarget || !editBody.trim()) return;
+    await updateClipInWorkspace(editTarget.workspaceId, editTarget.clip.id, {
+      title: editTitle,
+      body: editBody,
+    });
+    setEditTarget(null);
+    await reload();
+    showToast("Clip updated", "success");
+  }
+
   function clipMenuItems(c: Resource, workspaceId: string): SkeletonMenuItem[] {
     const selectKey = `clip::${workspaceId}::${c.id}`;
+    const refSeg = extractExplicitHypertextSegments(c.body ?? "", null).find(
+      (s): s is Extract<typeof s, { kind: "ref" }> => s.kind === "ref"
+    );
     const items: SkeletonMenuItem[] = [
+      ...(refSeg
+        ? [
+            {
+              id: "open-link",
+              label: "Open link",
+              onSelect: async () => {
+                const resolved = await resolveExplicitTargetOnDemand(refSeg.target);
+                await navigateToReference(resolved, navigate);
+              },
+            },
+          ]
+        : []),
+      {
+        id: "edit",
+        label: "Edit",
+        onSelect: () => openEditClip(c, workspaceId),
+      },
       {
         id: "select-multiple",
         label: "Select multiple",
@@ -345,6 +413,21 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
     return items;
   }
 
+  function formatClipPreview(body: string, customTitle?: string): string {
+    const segs = extractExplicitHypertextSegments(body, null);
+    if (segs.length === 1 && segs[0].kind === "ref") {
+      const label = segs[0].label.trim();
+      if (customTitle && label.toLowerCase() === customTitle.trim().toLowerCase()) {
+        return "Panga link";
+      }
+      return `Panga link: ${label}`;
+    }
+    if (segs.length === 1 && segs[0].kind === "url") {
+      return segs[0].url;
+    }
+    return segs.map((s) => (s.kind === "text" ? s.text : s.label)).join("");
+  }
+
   function renderClipCard(c: Resource, workspaceId: string) {
     const selectKey = `clip::${workspaceId}::${c.id}`;
     const stamp = new Date(c.createdAt).toLocaleString(undefined, {
@@ -353,15 +436,20 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
       hour: "2-digit",
       minute: "2-digit",
     });
+    const customTitled = hasCustomClipTitle(c);
+    const preview = formatClipPreview(c.body ?? "", customTitled ? c.title : undefined);
+    const displayTitle = customTitled ? c.title : preview;
+    const displaySubtitle = customTitled ? `${preview} · ${stamp}` : stamp;
     return (
       <SkeletonCard
         key={`${workspaceId}:${c.id}`}
         selectable={selectMode}
         selected={isSelected(selectKey)}
-        selectAriaLabel={`Select clip ${(c.body ?? "").slice(0, 40)}`}
+        highlighted={Boolean(initialClipId && initialClipId === c.id)}
+        selectAriaLabel={`Select clip ${(c.title || c.body || "").slice(0, 40)}`}
         onToggleSelect={() => toggleKey(selectKey)}
-        title={c.body ?? ""}
-        subtitle={stamp}
+        title={displayTitle}
+        subtitle={displaySubtitle}
         menuTriggerMode="card"
         menuAriaLabel="Clipboard item actions"
         menuItems={clipMenuItems(c, workspaceId)}
@@ -532,7 +620,10 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
       <BottomPanel
         open={pastePanelOpen}
         title="Paste or add clip"
-        onClose={() => setPastePanelOpen(false)}
+        onClose={() => {
+          setPastePanelOpen(false);
+          setBoxTitle("");
+        }}
       >
         <div className="sk-cards-stack">
           <button
@@ -546,6 +637,16 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
             Paste from clipboard
           </button>
 
+          <input
+            type="text"
+            value={boxTitle}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Clip title")}
+            onChange={(e) => setBoxTitle(e.target.value)}
+            placeholder="Title (optional)"
+            aria-label="Clipboard title (optional)"
+            {...spellInput}
+          />
+
           <textarea
             autoFocus
             value={box}
@@ -556,8 +657,9 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
               const text = e.clipboardData.getData("text");
               if (text.trim()) {
                 e.preventDefault();
-                void addClip(text);
+                void addClip(text, { title: boxTitle });
                 setBox("");
+                setBoxTitle("");
                 setPastePanelOpen(false);
               }
             }}
@@ -571,7 +673,10 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
             <button
               type="button"
               className="btn-secondary btn-small clickable"
-              onClick={() => setPastePanelOpen(false)}
+              onClick={() => {
+                setPastePanelOpen(false);
+                setBoxTitle("");
+              }}
             >
               Close
             </button>
@@ -580,8 +685,9 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
               className="btn-primary btn-small clickable"
               disabled={!box.trim()}
               onClick={() => {
-                void addClip(box);
+                void addClip(box, { title: boxTitle });
                 setBox("");
+                setBoxTitle("");
                 setPastePanelOpen(false);
               }}
             >
@@ -591,12 +697,64 @@ export default function ClipboardPanel({ initialView: _initialView }: { initialV
         </div>
       </BottomPanel>
 
+      <BottomPanel
+        open={Boolean(editTarget)}
+        title="Edit clip"
+        onClose={() => setEditTarget(null)}
+      >
+        <form
+          className="sk-cards-stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSaveEditClip();
+          }}
+        >
+          <input
+            type="text"
+            value={editTitle}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Clip title")}
+            onChange={(e) => setEditTitle(e.target.value)}
+            placeholder="Title (optional)"
+            aria-label="Edit clipboard title"
+            {...spellInput}
+          />
+          <textarea
+            autoFocus
+            rows={4}
+            value={editBody}
+            onFocus={(e) => publishComposeTarget(e.currentTarget, "Edit clip text")}
+            onChange={(e) => setEditBody(e.target.value)}
+            placeholder="Clipboard text"
+            aria-label="Edit clipboard text"
+            required
+            {...spellInput}
+          />
+          <div className="panel-foot-row">
+            {editBody.trim() && <ProofreadTrigger value={editBody} onApply={setEditBody} />}
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => setEditTarget(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="btn-primary btn-small clickable"
+              disabled={!editBody.trim()}
+            >
+              Save changes
+            </button>
+          </div>
+        </form>
+      </BottomPanel>
+
       {moveTarget && (
         <MoveWorkspaceModal
           open
           kind="clip"
           id={moveTarget.clip.id}
-          itemLabel={(moveTarget.clip.body ?? "").slice(0, 40) || "Clip"}
+          itemLabel={(moveTarget.clip.title || moveTarget.clip.body || "Clip").slice(0, 40)}
           sourceWorkspaceId={moveTarget.workspaceId}
           onMoved={async () => {
             setMoveTarget(null);

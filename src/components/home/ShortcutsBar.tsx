@@ -227,14 +227,15 @@ export default function ShortcutsBar() {
           </button>
           <button
             type="button"
-            className="btn-secondary btn-small clickable"
+            className="modal-close-x clickable"
+            aria-label="Close paste quick link"
             onClick={() => {
               setPasteBoxOpen(false);
               setPasteValue("");
               setPasteError(null);
             }}
           >
-            Cancel
+            ×
           </button>
         </form>
       )}
@@ -242,6 +243,17 @@ export default function ShortcutsBar() {
 
       {pickerOpen && (
         <div className="shortcuts-picker" role="region" aria-label="Add quick link picker">
+          <div className="panel-head-row">
+            <strong className="panel-head-title">Add quick link</strong>
+            <button
+              type="button"
+              className="modal-close-x clickable"
+              aria-label="Close add quick link picker"
+              onClick={() => setPickerOpen(false)}
+            >
+              ×
+            </button>
+          </div>
           <div className="shortcuts-picker-controls">
             <input
               type="text"

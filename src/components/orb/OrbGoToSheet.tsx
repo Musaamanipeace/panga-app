@@ -10,6 +10,7 @@ import type { WorkspaceInfo } from "../../data/workspaceState";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { notifyWorkspaceUpdated } from "../../ai/agent";
 import { showToast } from "../ui";
+import { PANGA_APP_ROUTES } from "../../data/appRoutes";
 import type { OrbSide } from "./orbPrefs";
 
 interface Props {
@@ -18,13 +19,6 @@ interface Props {
   onClose: () => void;
   onBack?: () => void;
 }
-
-const PANGA_APP_ROUTES: ReadonlyArray<{ id: string; label: string; sub: string; route: string }> = [
-  { id: "greengo", label: "Greengo", sub: "Green (Go) or Red (Cut it) decision studio", route: "/apps" },
-  { id: "sus", label: "Sus-app", sub: "Red-flag score & skepticism arguments", route: "/apps?app=sus" },
-  { id: "vocabulary", label: "Vocabulary & Dictionary", sub: "Daily terms & offline dictionary", route: "/apps?app=vocabulary" },
-  { id: "offended", label: "Offended", sub: "Log who offended you & what happened", route: "/apps?app=offended" },
-];
 
 interface FlatDestination {
   key: string;

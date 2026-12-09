@@ -8,6 +8,7 @@ import {
   type ProofreadMode,
 } from "../proofread/prompt";
 import { copyToClipboard } from "./ui";
+import { isOrbUiTarget } from "./orb/orbUi";
 import {
   correctTextOffline,
   primeOfflineSpellVocabulary,
@@ -383,17 +384,21 @@ export function ProofreadTrigger({
             role="dialog"
             aria-modal="true"
             aria-label="Grammar & Spelling"
-            onClick={() => setOpen(false)}
+            onClick={(e) => {
+              if (isOrbUiTarget(e.target)) return;
+              setOpen(false);
+            }}
           >
             <div className="modal" onClick={(e) => e.stopPropagation()}>
               <header className="modal-header">
                 <span>Grammar &amp; Spelling</span>
                 <button
                   type="button"
-                  className="btn-secondary btn-small clickable"
+                  className="modal-close-x clickable"
+                  aria-label="Close Grammar & Spelling"
                   onClick={() => setOpen(false)}
                 >
-                  Close
+                  ×
                 </button>
               </header>
               <div className="modal-body">

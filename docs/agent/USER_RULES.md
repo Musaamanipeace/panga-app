@@ -112,3 +112,8 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 - "i need multiselect for task flow. any other tab will need multiselect as well for management, mass deleting, mass moving ." (Supported across TaskFlow, Reminders, Lists, Links, Notes, Clipboard, Media, Track record, plus Vocab & Offended panels, keeping default screens uncluttered when not selecting).
 
+## 2026-12-08 — Pop-up editors with Orb Type Assist, universal linking, Extract link to clipboard & Clipboard item titles
+
+- "pop up edit tabs (eg reminder editer) will close when i press the orb. therefore i cannot use type assit while using them, and therefore cannot add a link. im also unsure weather i can add any route in the app. i tried adding some panga apps and i couldnt find them, they dont appear in the search. i should be able to link resources, tabs, settings, and therefore it seems i need to add extract link to clipboard to those options, where it would immediately save it to my clipboard. means id need the clipboard items to have a title option."
+- "move the sync status action next to tab selecto at the top"
+- "i tried pressing this screen while a drop down was expanded and it collapsed. map out all drop downs, edit pop ups, and collapsible top layer components, and make it such that when i press this screen, they dont collapse. and for a further safe guard, add an "x" button to collapse. them as well."

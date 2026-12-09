@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { useLocation } from "react-router-dom";
+import { useLocation, useSearchParams } from "react-router-dom";
 import {
   getAIProvider,
   setAIProvider,
@@ -22,6 +22,7 @@ import OrbSettings from "../components/orb/OrbSettings";
 import AppearanceSettings from "../components/settings/AppearanceSettings";
 import { useSpellCheckEnabled } from "../data/useSpellCheck";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
+import { SETTINGS_GROUPS, type SettingsGroupId } from "../data/appRoutes";
 
 const AI_PROVIDER_OPTIONS: { id: AIProviderId; label: string; hint: string }[] = [
   { id: "openrouter", label: "OpenRouter", hint: "Best free + paid" },
@@ -41,84 +42,18 @@ const EMPTY_KEYS: Record<AIProviderId, string> = {
   groq: "",
 };
 
-type SettingsGroupId =
-  | "ai"
-  | "orb"
-  | "appearance"
-  | "writing"
-  | "account"
-  | "notifications"
-  | "read-aloud"
-  | "voice"
-  | "install";
-
-const SETTINGS_GROUPS: ReadonlyArray<{
-  id: SettingsGroupId;
-  label: string;
-  description: string;
-  keywords: string;
-}> = [
-  {
-    id: "ai",
-    label: "AI assistant",
-    description: "Provider API keys and assistant autonomy",
-    keywords: "openrouter gemini openai claude anthropic xai grok groq api key autonomy",
-  },
-  {
-    id: "orb",
-    label: "Orb",
-    description: "Size, handedness, large controls, remote-only mode, customize",
-    keywords: "floating orb size left hand remote only bottom bar customize ring",
-  },
-  {
-    id: "appearance",
-    label: "Appearance",
-    description: "Light, dark, and custom palette colors",
-    keywords: "theme light dark color palette background accent contrast",
-  },
-  {
-    id: "writing",
-    label: "Writing & Input",
-    description: "Inline browser spellcheck preferences",
-    keywords: "spellcheck autocorrect typing input swahili language",
-  },
-  {
-    id: "account",
-    label: "JSON account & backup",
-    description: "Username, Download/Upload JSON backup, and Google Drive sync",
-    keywords: "username export import upload download json backup google drive sync",
-  },
-  {
-    id: "notifications",
-    label: "Reminder alerts",
-    description: "Browser notifications and alert tones",
-    keywords: "alerts sound chime tone notification permission",
-  },
-  {
-    id: "read-aloud",
-    label: "Read aloud",
-    description: "Offline voices, speech rate, pitch, and device setup",
-    keywords: "tts text to speech read aloud voices android iphone windows mac",
-  },
-  {
-    id: "voice",
-    label: "Voice & Speech",
-    description: "Voice input and recognition preferences",
-    keywords: "microphone voice input speech dictation",
-  },
-  {
-    id: "install",
-    label: "Install app",
-    description: "Install Panga for offline use",
-    keywords: "pwa install offline homescreen",
-  },
-];
+function isValidSettingsGroup(id: string | null): id is SettingsGroupId {
+  return Boolean(id && SETTINGS_GROUPS.some((g) => g.id === id));
+}
 
 export default function Settings() {
   const location = useLocation();
-  const [openGroup, setOpenGroup] = useState<SettingsGroupId | null>(() =>
-    location.hash === "#read-aloud" ? "read-aloud" : null
-  );
+  const [searchParams] = useSearchParams();
+  const sectionParam = searchParams.get("section");
+  const [openGroup, setOpenGroup] = useState<SettingsGroupId | null>(() => {
+    if (isValidSettingsGroup(sectionParam)) return sectionParam;
+    return location.hash === "#read-aloud" ? "read-aloud" : null;
+  });
   const [searchQuery, setSearchQuery] = useState("");
 
   const [activeProvider, setActiveProvider] = useState<AIProviderId>("openrouter");
@@ -134,10 +69,12 @@ export default function Settings() {
   const activeProviderRef = useRef(activeProvider);
 
   useEffect(() => {
-    if (location.hash === "#read-aloud") {
+    if (isValidSettingsGroup(sectionParam)) {
+      setOpenGroup(sectionParam);
+    } else if (location.hash === "#read-aloud") {
       setOpenGroup("read-aloud");
     }
-  }, [location.hash]);
+  }, [location.hash, sectionParam]);
 
   useEffect(() => {
     savedKeysRef.current = savedKeys;

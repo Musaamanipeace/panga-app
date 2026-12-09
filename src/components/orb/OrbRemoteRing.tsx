@@ -374,6 +374,7 @@ export default function OrbRemoteRing({
             style={{ left: pos.left, top: pos.top }}
             data-middle-focus={isMiddle ? "true" : "false"}
             aria-label={ariaLabel}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               e.stopPropagation();
               onSelectItem(id);

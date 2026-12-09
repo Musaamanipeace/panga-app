@@ -1,4 +1,9 @@
+import "fake-indexeddb/auto";
 import { describe, expect, it } from "vitest";
+import { resetGuestSession } from "../auth/session";
+import { addClip, clearClips } from "../data/clips";
+import { listAvailableShortcutTargets, matchesShortcutFilter } from "../data/shortcuts";
+import { globalSearch } from "../search/search";
 import { HOME_TABS, homeTabRoute, matchShortcut, normalizeHomeTabId, SHORTCUT_ENTRIES } from "../shortcuts";
 
 function ev(overrides: Partial<Parameters<typeof matchShortcut>[0]>) {
@@ -78,5 +83,34 @@ describe("shortcuts registry", () => {
     expect(keys).toContain("Ctrl/Cmd+K");
     expect(keys).toContain("Alt+Shift+M");
     expect(keys).toContain("?");
+  });
+
+  it("exposes individual Panga apps, tabs, Settings sections, and Customize Orb in globalSearch and shortcut targets", async () => {
+    localStorage.clear();
+    await resetGuestSession();
+    await clearClips();
+    await addClip("Deployment token", { title: "Prod token clip" });
+
+    const susHits = await globalSearch("sus");
+    expect(susHits.some((r) => r.type === "app" && r.title === "Sus-app" && r.route === "/apps?app=sus" && r.refToken === "[[ref:app:sus|Sus-app]]")).toBe(true);
+
+    const greengoHits = await globalSearch("greengo");
+    expect(greengoHits.some((r) => r.type === "app" && r.title === "Greengo" && r.route === "/apps?app=greengo")).toBe(true);
+
+    const orbSettingsHits = await globalSearch("orb");
+    expect(orbSettingsHits.some((r) => r.type === "settings" && r.route === "/settings?section=orb")).toBe(true);
+    expect(orbSettingsHits.some((r) => r.type === "settings" && r.route === "/customize")).toBe(true);
+
+    const tabHits = await globalSearch("clipboard");
+    expect(tabHits.some((r) => r.type === "tab" && r.route === "/home?tab=Clipboard")).toBe(true);
+
+    const clipHits = await globalSearch("Prod token clip");
+    expect(clipHits.some((r) => r.type === "file" && r.title === "Prod token clip" && r.route.startsWith("/home?tab=Clipboard&clip=") && r.refToken?.startsWith("[[ref:clip:"))).toBe(true);
+
+    const targets = await listAvailableShortcutTargets();
+    const appTargets = targets.filter((t) => matchesShortcutFilter(t.kind, "apps"));
+    expect(appTargets.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["Greengo", "Sus-app", "Vocabulary & Dictionary", "Offended"])
+    );
   });
 });

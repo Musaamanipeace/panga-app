@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { isOrbUiTarget } from "../orb/orbUi";
 import { IconClose, IconPlus } from "./SkeletonIcons";
 
 export function AddFab({
@@ -77,7 +78,10 @@ export function BottomPanel({
       role="dialog"
       aria-modal="true"
       aria-label={ariaLabel ?? title}
-      onClick={onClose}
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        onClose();
+      }}
     >
       <div ref={panelRef} className="sk-bottom-panel" onClick={(e) => e.stopPropagation()}>
         <div className="sk-bottom-panel-head">

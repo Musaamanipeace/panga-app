@@ -295,6 +295,7 @@ export default function Orb() {
     start: number;
     end: number;
     selectedText: string;
+    restoreTyping?: boolean;
   } | null>(null);
 
   const dragRef = useRef<{
@@ -480,6 +481,7 @@ export default function Orb() {
         start: detail.start ?? detail.el.value.length,
         end: detail.end ?? detail.el.value.length,
         selectedText: detail.selectedText ?? "",
+        restoreTyping: isTypingAssistantOpen(),
       });
     };
     const onFocusIn = (e: FocusEvent) => {
@@ -487,14 +489,14 @@ export default function Orb() {
       if (el?.closest?.("[data-orb-ui]")) return;
       if (isEditableField(el)) {
         // A control the Orb just executed may move focus into an input on its own
-        // (the workspace filter, for instance). That must not end "This screen".
-        if (
+        // (the workspace filter, for instance). Keep "This screen" active during that
+        // grace window while still updating the compose target for Type Assist.
+        const withinHighlightGrace =
           highlightActiveRef.current &&
-          Date.now() - highlightExecutedAtRef.current < HIGHLIGHT_EXECUTE_FOCUS_GRACE_MS
-        ) {
-          return;
+          Date.now() - highlightExecutedAtRef.current < HIGHLIGHT_EXECUTE_FOCUS_GRACE_MS;
+        if (!withinHighlightGrace) {
+          setHighlightActive(false);
         }
-        setHighlightActive(false);
         const existing = getComposeTarget();
         if (existing?.el !== el) {
           closeTypingAssistant(false);
@@ -1124,7 +1126,6 @@ export default function Orb() {
   const showComposeBar =
     !ringOpen &&
     activeSheet === null &&
-    !highlightActive &&
     (showMicAbove || showKeyboardTrigger);
   const showThumbControls =
     activeSheet === null && !dragging && (ringOpen || highlightActive || showTypingBar);
@@ -1442,6 +1443,7 @@ export default function Orb() {
                 if (showTypingBar) {
                   closeTypingAssistant(false);
                 } else {
+                  setHighlightActive(false);
                   focusComposerSync(activeCompose.el, { openTypingAssistant: true });
                 }
               }}
@@ -1524,6 +1526,7 @@ export default function Orb() {
         aria-label={ariaLabel}
         aria-expanded={ringOpen || highlightActive}
         title={ariaLabel}
+        onMouseDown={preventFocusLoss}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={(e) => finishPointer(e, false)}
@@ -1777,10 +1780,22 @@ export default function Orb() {
       <ResourceLinkPickerModal
         open={Boolean(globalLinkReq)}
         initialLabel={globalLinkReq?.selectedText ?? ""}
-        onClose={() => setGlobalLinkReq(null)}
+        onClose={() => {
+          const req = globalLinkReq;
+          setGlobalLinkReq(null);
+          if (req?.el && req.el.isConnected) {
+            requestAnimationFrame(() => {
+              if (!req.el.isConnected) return;
+              focusComposerSync(req.el, {
+                caretOffset: req.end,
+                openTypingAssistant: req.restoreTyping,
+              });
+            });
+          }
+        }}
         onInsert={(tokenText) => {
           if (!globalLinkReq) return;
-          const { el, start, end } = globalLinkReq;
+          const { el, start, end, restoreTyping } = globalLinkReq;
           const curVal = el.value;
           const before = curVal.slice(0, start);
           const after = curVal.slice(end);
@@ -1792,6 +1807,13 @@ export default function Orb() {
           setGlobalLinkReq(null);
           if (el.isConnected) {
             setElementValueAndCaret(el, nextValue, nextCaret, nextCaret);
+            requestAnimationFrame(() => {
+              if (!el.isConnected) return;
+              focusComposerSync(el, {
+                caretOffset: nextCaret,
+                openTypingAssistant: restoreTyping,
+              });
+            });
           }
         }}
       />

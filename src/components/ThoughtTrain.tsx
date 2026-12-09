@@ -29,6 +29,7 @@ import {
   setOverlayOpen,
 } from "./orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+import { isOrbUiTarget } from "./orb/orbUi";
 
 interface Props {
   open: boolean;
@@ -372,7 +373,14 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   if (!open) return null;
 
   return (
-    <div className="thought-panel-overlay" onClick={onClose} role="presentation">
+    <div
+      className="thought-panel-overlay"
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        onClose();
+      }}
+      role="presentation"
+    >
       <aside
         className="thought-panel slide-enter"
         onClick={(e) => e.stopPropagation()}

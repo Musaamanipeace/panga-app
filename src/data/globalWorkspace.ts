@@ -575,11 +575,51 @@ export async function saveClipAsNoteInWorkspace(
   );
 }
 
+export async function updateClipInWorkspace(
+  workspaceId: string,
+  clipId: string,
+  changes: { title?: string; body?: string }
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    const { updateClip } = await import("./clips");
+    await updateClip(clipId, changes);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const current = await conn.resources.get(clipId);
+      if (!current) return;
+      const nextBody = changes.body !== undefined ? changes.body.trim() : (current.body ?? "");
+      if (!nextBody) return;
+      const rawTitle = changes.title !== undefined ? changes.title.trim() : current.title;
+      const hasCustom = Boolean(
+        changes.title !== undefined
+          ? rawTitle && rawTitle !== clipTitle(nextBody)
+          : current.customFields?.customTitle === "1"
+      );
+      const nextTitle = rawTitle || clipTitle(nextBody);
+      const nextCustomFields = { ...(current.customFields ?? {}) };
+      if (hasCustom) nextCustomFields.customTitle = "1";
+      else delete nextCustomFields.customTitle;
+
+      await conn.resources.update(clipId, {
+        title: nextTitle,
+        body: nextBody,
+        customFields: nextCustomFields,
+        updatedAt: now(),
+        syncStatus: "pending",
+      });
+    },
+    { mutate: true, extraEvent: "panga-clips-updated" }
+  );
+}
+
 export async function saveClipAsTaskInWorkspace(
   workspaceId: string,
-  clip: Pick<Resource, "body">
+  clip: Pick<Resource, "title" | "body">
 ): Promise<Task | null> {
-  const title = clipTitle(clip.body ?? "") || "Clip task";
+  const title = clip.title?.trim() || clipTitle(clip.body ?? "") || "Clip task";
   if (workspaceId === getActiveWorkspaceId()) {
     return createTask({ listId: null, title });
   }

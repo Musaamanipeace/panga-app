@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
+import { isOrbUiTarget } from "./orb/orbUi";
 import {
   moveItemToWorkspace,
   moveItemsToWorkspace,
@@ -39,6 +40,15 @@ export function MoveWorkspaceModal({
   onClose,
 }: MoveWorkspaceModalProps) {
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!open || busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, busy, onClose]);
 
   if (!open) return null;
 
@@ -89,7 +99,10 @@ export function MoveWorkspaceModal({
   const modalNode = (
     <div
       className="modal-backdrop move-workspace-backdrop"
-      onClick={() => !busy && onClose()}
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        if (!busy) onClose();
+      }}
       role="presentation"
     >
       <div
@@ -174,6 +187,15 @@ export function MoveMultipleWorkspacesModal({
 }: MoveMultipleWorkspacesModalProps) {
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => {
+    if (!open || busy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, busy, onClose]);
+
   if (!open) return null;
 
   const workspaces = listActiveWorkspaces();
@@ -238,7 +260,10 @@ export function MoveMultipleWorkspacesModal({
   const modalNode = (
     <div
       className="modal-backdrop move-workspace-backdrop"
-      onClick={() => !busy && onClose()}
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        if (!busy) onClose();
+      }}
       role="presentation"
     >
       <div

@@ -20,6 +20,7 @@ import {
 } from "../../data/media";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
+import { isOrbUiTarget } from "../orb/orbUi";
 import {
   getDriveAccessToken,
   googleSignIn,
@@ -1025,7 +1026,10 @@ export default function HomeMediaTab({
           role="dialog"
           aria-modal="true"
           aria-label={lightboxEntry.item.title}
-          onClick={() => setLightboxEntry(null)}
+          onClick={(e) => {
+            if (isOrbUiTarget(e.target)) return;
+            setLightboxEntry(null);
+          }}
         >
           <div className="confirm-dialog media-lightbox" onClick={(e) => e.stopPropagation()}>
             <div className="panel-head-row">

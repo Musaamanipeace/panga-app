@@ -2,6 +2,7 @@
 // Cross-workspace search across all workspaces & subworkspaces plus account-wide reminders.
 // Clicking a result switches into the item's workspace (when needed) and navigates directly to it.
 
+import { APP_TAB_ROUTES, PANGA_APP_ROUTES, SETTINGS_GROUPS } from "../data/appRoutes";
 import { isTaskArchived, isTaskListArchived, readWorkspaceTablesForSearch } from "../data/db";
 import { listGreengoProblems, listOffendedEntries, listSusCases, listVocabEntries } from "../data/pangaApps";
 import { formatReminderSummaryWhen, listReminders } from "../data/reminders";
@@ -11,7 +12,7 @@ import {
   listActiveWorkspaces,
 } from "../data/workspaceState";
 
-export type SearchResultType = "folder" | "file" | "taskList" | "list";
+export type SearchResultType = "folder" | "file" | "taskList" | "list" | "app" | "tab" | "settings";
 
 export interface SearchResult {
   type: SearchResultType;
@@ -21,6 +22,8 @@ export interface SearchResult {
   workspaceId: string;
   workspaceName: string;
   skipWorkspaceSwitch?: boolean;
+  /** Optional explicit [[ref:...]] token for copying/extracting to Clipboard. */
+  refToken?: string;
   /** Route to navigate to when the result is clicked. */
   route: string;
 }
@@ -229,7 +232,8 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: "Clipboard item",
           workspaceId: wsId,
           workspaceName: label,
-          route: "/home?tab=Clipboard",
+          refToken: `[[ref:clip:${c.id}|${c.title}]]`,
+          route: `/home?tab=Clipboard&clip=${encodeURIComponent(c.id)}`,
         });
       }
     }
@@ -243,6 +247,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           subtitle: `${m.kind === "audio" ? "Audio" : m.kind === "text" ? "Text" : "Image"} · ${m.driveRoute}`,
           workspaceId: wsId,
           workspaceName: label,
+          refToken: `[[ref:media:${m.id}|${m.title || m.fileName}]]`,
           route: `/home?tab=Media&media=${m.id}`,
         });
       }
@@ -259,9 +264,10 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceId: activeWsId,
         workspaceName: "Account · Reminders",
         skipWorkspaceSwitch: true,
+        refToken: `[[ref:reminder:${r.id}|${r.message}]]`,
         route: r.folderId
-          ? `/home?tab=TaskFlow&view=reminders&folder=${r.folderId}`
-          : "/home?tab=TaskFlow&view=reminders",
+          ? `/home?tab=TaskFlow&view=reminders&folder=${r.folderId}&reminder=${encodeURIComponent(r.id)}`
+          : `/home?tab=TaskFlow&view=reminders&reminder=${encodeURIComponent(r.id)}`,
       });
     }
   }
@@ -284,6 +290,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceId: activeWsId,
         workspaceName: "Account · Panga apps",
         skipWorkspaceSwitch: true,
+        refToken: `[[ref:greengo:${g.id}|${g.statement}]]`,
         route: `/apps?app=greengo&id=${encodeURIComponent(g.id)}`,
       });
     }
@@ -307,6 +314,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceId: activeWsId,
         workspaceName: "Account · Panga apps",
         skipWorkspaceSwitch: true,
+        refToken: `[[ref:sus:${s.id}|${s.subject}]]`,
         route: `/apps?app=sus&id=${encodeURIComponent(s.id)}`,
       });
     }
@@ -322,7 +330,8 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceId: activeWsId,
         workspaceName: "Account · Panga apps",
         skipWorkspaceSwitch: true,
-        route: `/apps?app=vocabulary`,
+        refToken: `[[ref:vocab:${v.id}|${v.word}]]`,
+        route: `/apps?app=vocabulary&id=${encodeURIComponent(v.id)}`,
       });
     }
   }
@@ -337,10 +346,103 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         workspaceId: activeWsId,
         workspaceName: "Account · Panga apps",
         skipWorkspaceSwitch: true,
+        refToken: `[[ref:offended:${o.id}|${o.person}]]`,
         route: `/apps?app=offended&id=${encodeURIComponent(o.id)}`,
       });
     }
   }
 
-  return results.slice(0, 40);
+  const routeResults: SearchResult[] = [];
+  if (matches(q, "Panga apps", "apps", "suite", "greengo sus vocabulary offended")) {
+    routeResults.push({
+      type: "app",
+      key: "app-suite",
+      title: "Panga apps",
+      subtitle: "Greengo, Sus-app, Vocabulary & Offended suite",
+      workspaceId: activeWsId,
+      workspaceName: "Panga apps",
+      skipWorkspaceSwitch: true,
+      refToken: "[[ref:app:suite|Panga apps]]",
+      route: "/apps",
+    });
+  }
+  for (const app of PANGA_APP_ROUTES) {
+    if (matches(q, app.label, app.sub, app.keywords)) {
+      routeResults.push({
+        type: "app",
+        key: `app-${app.id}`,
+        title: app.label,
+        subtitle: app.sub,
+        workspaceId: activeWsId,
+        workspaceName: "Panga apps",
+        skipWorkspaceSwitch: true,
+        refToken: `[[ref:app:${app.id}|${app.label}]]`,
+        route: app.route,
+      });
+    }
+  }
+  for (const tab of APP_TAB_ROUTES) {
+    if (matches(q, tab.label, tab.description, tab.keywords)) {
+      routeResults.push({
+        type: "tab",
+        key: `tab-${tab.id}`,
+        title: tab.label,
+        subtitle: tab.description,
+        workspaceId: activeWsId,
+        workspaceName: "Navigation · Tab",
+        skipWorkspaceSwitch: true,
+        refToken: `[[ref:tab:${tab.id}|${tab.label}]]`,
+        route: tab.route,
+      });
+    }
+  }
+  if (matches(q, "Settings", "preferences configuration")) {
+    routeResults.push({
+      type: "settings",
+      key: "settings-root",
+      title: "Settings",
+      subtitle: "All app settings and preferences",
+      workspaceId: activeWsId,
+      workspaceName: "Preferences",
+      skipWorkspaceSwitch: true,
+      refToken: "[[ref:settings:root|Settings]]",
+      route: "/settings",
+    });
+  }
+  for (const sec of SETTINGS_GROUPS) {
+    if (matches(q, sec.label, sec.description, sec.keywords)) {
+      routeResults.push({
+        type: "settings",
+        key: `settings-${sec.id}`,
+        title: `${sec.label} · Settings`,
+        subtitle: sec.description,
+        workspaceId: activeWsId,
+        workspaceName: "Preferences",
+        skipWorkspaceSwitch: true,
+        refToken: `[[ref:settings:${sec.id}|${sec.label}]]`,
+        route: `/settings?section=${encodeURIComponent(sec.id)}`,
+      });
+    }
+  }
+  if (matches(q, "Customize Orb", "customize", "orb ring buttons remote layout")) {
+    routeResults.push({
+      type: "settings",
+      key: "customize-orb",
+      title: "Customize Orb",
+      subtitle: "Reorder and toggle Orb remote options",
+      workspaceId: activeWsId,
+      workspaceName: "Preferences",
+      skipWorkspaceSwitch: true,
+      refToken: "[[ref:customize:orb|Customize Orb]]",
+      route: "/customize",
+    });
+  }
+
+  // Reserve room so matching Panga apps, tabs, and settings are never crowded out when 40+ items match.
+  const combined: SearchResult[] = [
+    ...results.slice(0, 30),
+    ...routeResults,
+    ...results.slice(30),
+  ];
+  return combined.slice(0, 40);
 }

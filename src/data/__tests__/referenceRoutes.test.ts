@@ -4,8 +4,11 @@ import { resetGuestSession } from "../../auth/session";
 import { createLink } from "../links";
 import { createNote } from "../notes";
 import { createReminder } from "../reminders";
+import { addClip } from "../clips";
+import { createGreengoProblem, saveVocabWord } from "../pangaApps";
 import {
   buildHomeReferenceRoute,
+  extractExplicitHypertextSegments,
   extractReferenceSegments,
   loadReferenceIndex,
   navigateToReference,
@@ -219,5 +222,38 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
     expect(openThoughtsSpy).toHaveBeenCalledTimes(1);
     window.removeEventListener("panga-open-thoughts", openThoughtsSpy);
+  });
+
+  it("indexes and resolves Panga apps, app entries, tabs, Settings sections, Customize Orb, and Clipboard items", async () => {
+    const green = await createGreengoProblem({
+      statement: "Kazi vs break",
+      mode: "yes_no",
+    });
+    const vocab = await saveVocabWord({ word: "Ubiquitous", meaning: "Present everywhere" });
+    await addClip("Reusable snippet", { title: "Snippet title" });
+    const index = await loadReferenceIndex();
+
+    expect(index.entities.some((e) => e.type === "app" && e.id === "greengo" && e.route === "/apps?app=greengo")).toBe(true);
+    expect(index.entities.some((e) => e.type === "app" && e.id === "sus" && e.route === "/apps?app=sus")).toBe(true);
+    expect(index.entities.some((e) => e.type === "settings" && e.id === "orb" && e.route === "/settings?section=orb")).toBe(true);
+    expect(index.entities.some((e) => e.type === "customize" && e.id === "orb" && e.route === "/customize")).toBe(true);
+    expect(index.entities.some((e) => e.type === "tab" && e.id === "Calendar" && e.route === "/home?tab=TaskFlow&view=calendar")).toBe(true);
+    expect(index.entities.some((e) => e.type === "greengo" && e.id === green.id)).toBe(true);
+    expect(index.entities.some((e) => e.type === "vocab" && e.id === vocab.id && e.route === `/apps?app=vocabulary&id=${encodeURIComponent(vocab.id)}`)).toBe(true);
+    expect(index.entities.some((e) => e.type === "clip" && e.label === "Snippet title")).toBe(true);
+
+    // Works synchronously even when ReferenceIndex is null
+    const segs = extractExplicitHypertextSegments(
+      `Open [[ref:app:sus|Sus-app]], [[ref:settings:orb|Orb settings]], [[ref:customize:orb|Customize Orb]], [[ref:tab:Clipboard|Clipboard]], and [[ref:vocab:${vocab.id}|Ubiquitous]]`,
+      null
+    );
+    const refs = segs.filter((s): s is Extract<typeof s, { kind: "ref" }> => s.kind === "ref");
+    expect(refs.map((r) => buildHomeReferenceRoute(r.target))).toEqual([
+      "/apps?app=sus",
+      "/settings?section=orb",
+      "/customize",
+      "/home?tab=Clipboard",
+      `/apps?app=vocabulary&id=${encodeURIComponent(vocab.id)}`,
+    ]);
   });
 });

@@ -4,6 +4,7 @@ import { IconBack, IconClose, IconPencil, IconSearch } from "./SkeletonIcons";
 import WorkspaceSwitcher from "../WorkspaceSwitcher";
 import TabSelector from "./TabSelector";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { useSyncIndicator } from "../../sync/syncStatus";
 
 interface SectionShellProps {
   sectionName: string;
@@ -50,6 +51,7 @@ export default function SectionShell({
   const [pencilOpen, setPencilOpen] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const pencilBtnRef = useRef<HTMLButtonElement>(null);
+  const sync = useSyncIndicator();
 
   const canSearch = typeof onSearchChange === "function";
   const query = searchQuery ?? "";
@@ -110,7 +112,28 @@ export default function SectionShell({
           </div>
         ) : (
           <>
-            <TabSelector sectionName={sectionName} />
+            <div className="sk-section-left">
+              <TabSelector sectionName={sectionName} />
+              <button
+                type="button"
+                className="pg-connection-status sk-section-sync clickable"
+                data-sync={sync.state}
+                aria-live="polite"
+                aria-label={`Sync: ${sync.label}`}
+                title={`Sync: ${sync.label} — ${sync.detail}`}
+                disabled={sync.state === "syncing"}
+                onClick={() => {
+                  if (sync.state === "conflict") {
+                    window.dispatchEvent(new Event("panga-drive-sync-review"));
+                  } else {
+                    window.dispatchEvent(new Event("panga-drive-sync-request"));
+                  }
+                }}
+              >
+                <span className="pg-status-dot" data-sync={sync.state} aria-hidden="true" />
+                <span className="pg-connection-label">{sync.label}</span>
+              </button>
+            </div>
             {showWorkspaceSwitcher && (
               <div className="sk-section-ws">
                 <WorkspaceSwitcher compact onChanged={onWorkspaceChanged ?? (() => {})} />

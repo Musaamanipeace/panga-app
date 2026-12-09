@@ -4,11 +4,20 @@
 // to the right workspace, tab, filter view, and exact item.
 
 import { homeTabRoute, normalizeHomeTabId, type HomeTabId } from "../shortcuts";
+import { APP_TAB_ROUTES, PANGA_APP_ROUTES, SETTINGS_GROUPS } from "./appRoutes";
+import { clipTitle } from "./clips";
 import {
   readWorkspaceTablesForSearch,
   type DailyInsightItemType,
   type DailyInsightReferenceFields,
 } from "./db";
+import {
+  listGreengoProblems,
+  listOffendedEntries,
+  listSusCases,
+  listVocabEntries,
+} from "./pangaApps";
+import { listReminderFolders } from "./reminderFolders";
 import { isReminderOpen, listReminders, viewOf, type ReminderView } from "./reminders";
 import {
   formatWorkspaceLabel,
@@ -17,7 +26,19 @@ import {
   switchWorkspace,
 } from "./workspaces";
 
-export type ReferenceEntityType = DailyInsightItemType | "workspace" | "folder";
+export type ReferenceEntityType =
+  | DailyInsightItemType
+  | "workspace"
+  | "folder"
+  | "clip"
+  | "app"
+  | "greengo"
+  | "sus"
+  | "vocab"
+  | "offended"
+  | "tab"
+  | "settings"
+  | "customize";
 
 export interface ReferenceRouteTarget {
   workspaceId?: string | null;
@@ -33,6 +54,7 @@ export interface ReferenceRouteTarget {
   mediaId?: string | null;
   itemId?: string | null;
   itemType?: ReferenceEntityType | null;
+  route?: string | null;
   action?: "open_workspaces" | "open_thoughts" | null;
   missingItemLabel?: string | null;
 }
@@ -44,6 +66,7 @@ export interface IndexedEntity {
   workspaceId: string | null;
   workspaceName: string;
   targetTab: string;
+  route?: string | null;
   folderId?: string | null;
   listId?: string | null;
   view?: ReminderView | null;
@@ -128,6 +151,8 @@ function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
       return "Notes";
     case "link":
       return "Links";
+    case "clip":
+      return "Clipboard";
     case "media":
       return "Media";
     default:
@@ -135,7 +160,100 @@ function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
   }
 }
 
+export function resolveStaticReferenceTarget(
+  rawType: ReferenceEntityType,
+  rawId: string,
+  explicitLabel?: string
+): ReferenceRouteTarget | null {
+  if (rawType === "app") {
+    if (rawId === "suite") {
+      return { itemType: "app", itemId: "suite", route: "/apps" };
+    }
+    const foundApp = PANGA_APP_ROUTES.find((a) => a.id === rawId);
+    if (foundApp) {
+      return { itemType: "app", itemId: foundApp.id, route: foundApp.route };
+    }
+  }
+  if (rawType === "greengo") {
+    return {
+      itemType: "greengo",
+      itemId: rawId,
+      route: `/apps?app=greengo&id=${encodeURIComponent(rawId)}`,
+    };
+  }
+  if (rawType === "sus") {
+    return {
+      itemType: "sus",
+      itemId: rawId,
+      route: `/apps?app=sus&id=${encodeURIComponent(rawId)}`,
+    };
+  }
+  if (rawType === "vocab") {
+    return {
+      itemType: "vocab",
+      itemId: rawId,
+      route: `/apps?app=vocabulary&id=${encodeURIComponent(rawId)}`,
+    };
+  }
+  if (rawType === "offended") {
+    return {
+      itemType: "offended",
+      itemId: rawId,
+      route: `/apps?app=offended&id=${encodeURIComponent(rawId)}`,
+    };
+  }
+  if (rawType === "settings") {
+    if (rawId === "root") {
+      return { itemType: "settings", itemId: "root", route: "/settings" };
+    }
+    return {
+      itemType: "settings",
+      itemId: rawId,
+      route: `/settings?section=${encodeURIComponent(rawId)}`,
+    };
+  }
+  if (rawType === "customize") {
+    return { itemType: "customize", itemId: rawId, route: "/customize" };
+  }
+  if (rawType === "tab") {
+    const matchedTab = APP_TAB_ROUTES.find(
+      (t) => t.id.toLowerCase() === rawId.toLowerCase() || t.label.toLowerCase() === rawId.toLowerCase()
+    );
+    if (matchedTab) {
+      return {
+        itemType: "tab",
+        itemId: matchedTab.id,
+        targetTab: matchedTab.targetTab,
+        route: matchedTab.route,
+      };
+    }
+    const normalized = normalizeTabId(rawId);
+    if (normalized) {
+      return {
+        itemType: "tab",
+        itemId: normalized,
+        targetTab: normalized,
+        route: homeTabRoute(normalized),
+      };
+    }
+  }
+  if (rawType === "clip") {
+    return {
+      itemType: "clip",
+      itemId: rawId,
+      targetTab: "Clipboard",
+      route: `/home?tab=Clipboard&clip=${encodeURIComponent(rawId)}`,
+      missingItemLabel: explicitLabel ? undefined : undefined,
+    };
+  }
+  return null;
+}
+
 export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
+  if (target.route) {
+    return target.route;
+  }
+
   const rawTabLower = target.targetTab?.trim().toLowerCase() ?? "";
   const isReminderTarget =
     target.itemType === "reminder" ||
@@ -205,6 +323,8 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
       params.set("media", target.itemId);
     } else if (target.itemType === "folder" && !params.has("folder")) {
       params.set("folder", target.itemId);
+    } else if (target.itemType === "clip" && !params.has("clip")) {
+      params.set("clip", target.itemId);
     }
   }
 
@@ -214,7 +334,15 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
 
 export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceIndex> {
   const workspacesList = listActiveWorkspaces();
-  const [workspaceDatasets, allReminders] = await Promise.all([
+  const [
+    workspaceDatasets,
+    allReminders,
+    reminderFolders,
+    greengoProblems,
+    susCases,
+    vocabEntries,
+    offendedEntries,
+  ] = await Promise.all([
     Promise.all(
       workspacesList.map(async (w) => ({
         workspace: w,
@@ -223,6 +351,11 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       }))
     ),
     listReminders(),
+    listReminderFolders().catch(() => []),
+    listGreengoProblems().catch(() => []),
+    listSusCases().catch(() => []),
+    listVocabEntries().catch(() => []),
+    listOffendedEntries().catch(() => []),
   ]);
 
   const entities: IndexedEntity[] = [];
@@ -270,6 +403,19 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "TaskFlow",
         listId: firstListWithOpen,
+      });
+    }
+
+    for (const tf of tables.taskListFolders) {
+      push({
+        id: tf.id,
+        type: "folder",
+        label: tf.title,
+        workspaceId: workspace.id,
+        workspaceName: label,
+        targetTab: "TaskFlow",
+        folderId: tf.id,
+        route: `/home?tab=TaskFlow&folder=${encodeURIComponent(tf.id)}`,
       });
     }
 
@@ -369,6 +515,21 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       });
     }
 
+    for (const c of tables.clips) {
+      const resolvedTitle = (c.title ?? "").trim() || clipTitle(c.body ?? "");
+      if (!resolvedTitle) continue;
+      push({
+        id: c.id,
+        type: "clip",
+        label: resolvedTitle,
+        workspaceId: workspace.id,
+        workspaceName: label,
+        targetTab: "Clipboard",
+        route: `/home?tab=Clipboard&clip=${encodeURIComponent(c.id)}`,
+        secondaryText: c.body ?? undefined,
+      });
+    }
+
     for (const th of tables.thoughts) {
       const firstLine = th.text.trim().split("\n")[0]?.trim() ?? "";
       if (!firstLine) continue;
@@ -398,6 +559,137 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
     });
   }
 
+  for (const rf of reminderFolders) {
+    push({
+      id: rf.id,
+      type: "folder",
+      label: rf.title,
+      workspaceId: null,
+      workspaceName: "Account · Reminders",
+      targetTab: "TaskFlow",
+      folderId: rf.id,
+      route: `/home?tab=TaskFlow&view=reminders&folder=${encodeURIComponent(rf.id)}`,
+    });
+  }
+
+  push({
+    id: "suite",
+    type: "app",
+    label: "Panga apps",
+    workspaceId: null,
+    workspaceName: "Panga apps",
+    targetTab: "Home",
+    route: "/apps",
+    secondaryText: "Greengo, Sus-app, Vocabulary & Offended",
+  });
+  for (const app of PANGA_APP_ROUTES) {
+    push({
+      id: app.id,
+      type: "app",
+      label: app.label,
+      workspaceId: null,
+      workspaceName: "Panga apps",
+      targetTab: "Home",
+      route: app.route,
+      secondaryText: app.sub,
+    });
+  }
+
+  for (const g of greengoProblems) {
+    push({
+      id: g.id,
+      type: "greengo",
+      label: g.statement,
+      workspaceId: null,
+      workspaceName: "Greengo · Panga app",
+      targetTab: "Home",
+      route: `/apps?app=greengo&id=${encodeURIComponent(g.id)}`,
+      secondaryText: g.context || undefined,
+    });
+  }
+  for (const s of susCases) {
+    push({
+      id: s.id,
+      type: "sus",
+      label: s.subject,
+      workspaceId: null,
+      workspaceName: "Sus-app · Panga app",
+      targetTab: "Home",
+      route: `/apps?app=sus&id=${encodeURIComponent(s.id)}`,
+      secondaryText: s.claim || undefined,
+    });
+  }
+  for (const v of vocabEntries) {
+    push({
+      id: v.id,
+      type: "vocab",
+      label: v.word,
+      workspaceId: null,
+      workspaceName: "Vocabulary · Panga app",
+      targetTab: "Home",
+      route: `/apps?app=vocabulary&id=${encodeURIComponent(v.id)}`,
+      secondaryText: v.meaning || undefined,
+    });
+  }
+  for (const o of offendedEntries) {
+    push({
+      id: o.id,
+      type: "offended",
+      label: o.person,
+      workspaceId: null,
+      workspaceName: "Offended · Panga app",
+      targetTab: "Home",
+      route: `/apps?app=offended&id=${encodeURIComponent(o.id)}`,
+      secondaryText: o.whatHappened || undefined,
+    });
+  }
+
+  for (const t of APP_TAB_ROUTES) {
+    push({
+      id: t.id,
+      type: "tab",
+      label: t.label,
+      workspaceId: null,
+      workspaceName: "Tab",
+      targetTab: t.targetTab,
+      route: t.route,
+      secondaryText: t.description,
+    });
+  }
+
+  push({
+    id: "root",
+    type: "settings",
+    label: "Settings",
+    workspaceId: null,
+    workspaceName: "Preferences",
+    targetTab: "Home",
+    route: "/settings",
+    secondaryText: "AI assistant, themes, Orb, voice, sync, and backups",
+  });
+  for (const sec of SETTINGS_GROUPS) {
+    push({
+      id: sec.id,
+      type: "settings",
+      label: `${sec.label} (Settings)`,
+      workspaceId: null,
+      workspaceName: "Settings",
+      targetTab: "Home",
+      route: `/settings?section=${encodeURIComponent(sec.id)}`,
+      secondaryText: sec.description,
+    });
+  }
+  push({
+    id: "orb",
+    type: "customize",
+    label: "Customize Orb",
+    workspaceId: null,
+    workspaceName: "Preferences",
+    targetTab: "Home",
+    route: "/customize",
+    secondaryText: "Reorder and toggle Orb remote controls",
+  });
+
   return { workspaces, entities, byKey };
 }
 
@@ -417,6 +709,7 @@ function entityToTarget(entity: IndexedEntity): ReferenceRouteTarget {
     workspaceId: entity.workspaceId,
     workspaceName: entity.workspaceName,
     targetTab: entity.targetTab,
+    route: entity.route ?? null,
     folderId: entity.folderId ?? null,
     listId: entity.listId ?? null,
     view: entity.view ?? null,
@@ -442,10 +735,28 @@ const TYPE_PRIORITY: Record<ReferenceEntityType, number> = {
   list: 4,
   link: 3,
   media: 3,
+  greengo: 3,
+  sus: 3,
+  vocab: 3,
+  offended: 3,
+  clip: 2,
   folder: 2,
   thought: 2,
+  app: 1,
+  tab: 1,
+  settings: 1,
+  customize: 1,
   workspace: 1,
 };
+
+const SKIP_PROSE_AUTO_MATCH_TYPES = new Set<ReferenceEntityType>([
+  "workspace",
+  "app",
+  "tab",
+  "settings",
+  "customize",
+  "clip",
+]);
 
 export function resolveReferenceTargetFromIndex(
   index: ReferenceIndex | null | undefined,
@@ -524,7 +835,7 @@ export function resolveReferenceTargetFromIndex(
   // 3. Deterministic fallback matching against real entities using text + detail.
   if (combinedLower) {
     const candidates = index.entities.filter((e) => {
-      if (e.type === "workspace") return false;
+      if (SKIP_PROSE_AUTO_MATCH_TYPES.has(e.type)) return false;
       if (workspaceId && e.workspaceId && e.workspaceId !== workspaceId) return false;
       const lower = e.label.toLowerCase();
       if (lower.length < 3 || COMMON_STOP_WORDS.has(lower)) return false;
@@ -691,6 +1002,17 @@ export function extractReferenceSegments(
           weight: 1000 + tm[0].length,
         });
       }
+    } else {
+      const staticTarget = resolveStaticReferenceTarget(rawType, rawId, explicitLabel);
+      if (staticTarget) {
+        spans.push({
+          start: tm.index,
+          end: tokenRe.lastIndex,
+          label: explicitLabel || rawId,
+          target: staticTarget,
+          weight: 1000 + tm[0].length,
+        });
+      }
     }
   }
 
@@ -715,6 +1037,7 @@ export function extractReferenceSegments(
     // Deduplicate labels preferring active workspace & higher entity priority
     const bestByLabelLower = new Map<string, IndexedEntity>();
     for (const ent of index.entities) {
+      if (SKIP_PROSE_AUTO_MATCH_TYPES.has(ent.type)) continue;
       const lower = ent.label.toLowerCase();
       if (lower.length < 4 || COMMON_STOP_WORDS.has(lower)) {
         // Allow 3-char matches only if non-alpha chars exist (e.g. "#42", "Q1!")
@@ -835,7 +1158,8 @@ export function extractExplicitHypertextSegments(
     } else if (rawType === "thought") {
       target = { action: "open_thoughts", itemId: rawId, itemType: "thought" };
     } else {
-      target = {
+      const staticTarget = resolveStaticReferenceTarget(rawType, rawId, explicitLabel);
+      target = staticTarget ?? {
         targetTab: inferTabFromType(rawType),
         itemId: rawId,
         itemType: rawType,

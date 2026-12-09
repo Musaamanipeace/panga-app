@@ -128,8 +128,9 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(".app-logo { color: var(--color-logo); }");
     expect(pangaCss).toContain(':root[data-theme="dark"] .app-logo { color: var(--color-logo); }');
     expect(pangaCss).toContain(".pg-connection-status");
+    expect(pangaCss).toContain("--z-floating: 150;");
     expect(pangaCss).toContain(".assistant-sheet-backdrop { z-index: 64; }");
-    expect(pangaCss).toContain(".move-workspace-backdrop,\n.ref-picker-backdrop {\n  z-index: 145;\n}");
+    expect(pangaCss).toContain(".move-workspace-backdrop,\n.ref-picker-backdrop {\n  z-index: 158;\n}");
     expect(pangaCss).toContain(".sk-bottom-bar");
     expect(pangaCss).toContain(".sk-add-fab");
     expect(indexCss).toContain('[data-tip-edge="left"]::after');

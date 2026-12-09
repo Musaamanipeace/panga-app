@@ -13,6 +13,7 @@ import { listAllLinks } from "./links";
 import { listReminderFolders } from "./reminderFolders";
 import { formatReminderSummaryWhen, listReminders } from "./reminders";
 import { DEFAULT_WORKSPACE_ID } from "./workspaceState";
+import { PANGA_APP_ROUTES } from "./appRoutes";
 
 export const QUICK_SHORTCUTS_KEY = "quickShortcuts";
 
@@ -358,14 +359,21 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     });
   }
 
-  const tabs: Array<{ id: string; label: string; route: string }> = [
+  const tabs: Array<{ id: string; label: string; route: string; sub?: string }> = [
+    { id: "tab:Home", label: "Home", route: "/home?tab=Home", sub: "Workspace home & sections" },
     { id: "tab:TaskFlow", label: "TaskFlow", route: "/home" },
+    { id: "tab:Calendar", label: "Calendar", route: "/home?tab=TaskFlow&view=calendar", sub: "TaskFlow view" },
+    { id: "tab:Reminders", label: "Reminders", route: "/home?tab=TaskFlow&view=reminders" },
+    { id: "tab:Priority", label: "Priority", route: "/home?tab=TaskFlow&view=priority", sub: "TaskFlow view" },
     { id: "tab:Notes", label: "Notes", route: "/home?tab=Notes" },
     { id: "tab:Lists", label: "Lists", route: "/home?tab=Notes&view=lists" },
     { id: "tab:Links", label: "Links", route: "/home?tab=Links" },
-    { id: "tab:Reminders", label: "Reminders", route: "/home?tab=TaskFlow&view=reminders" },
     { id: "tab:Clipboard", label: "Clipboard", route: "/home?tab=Clipboard" },
-    { id: "tab:Settings", label: "Settings", route: "/settings" },
+    { id: "tab:Media", label: "Media", route: "/home?tab=Media" },
+    { id: "tab:DailyInsights", label: "Daily insights", route: "/home?tab=Daily%20insights" },
+    { id: "tab:TrackRecord", label: "Track record", route: "/home?tab=Track%20record" },
+    { id: "tab:Settings", label: "Settings", route: "/settings", sub: "App preferences" },
+    { id: "tab:CustomizeOrb", label: "Customize Orb", route: "/customize", sub: "Orb remote layout" },
   ];
 
   options.push({
@@ -373,9 +381,20 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     targetId: DEFAULT_PANGA_APPS_SHORTCUT.id,
     name: "Panga apps",
     categoryLabel: "App suite",
-    subtitle: "Greengo, Sus-app & Vocabulary",
+    subtitle: "Greengo, Sus-app, Vocabulary & Offended",
     route: "/apps",
   });
+
+  for (const app of PANGA_APP_ROUTES) {
+    options.push({
+      kind: "app",
+      targetId: `app:${app.id}`,
+      name: app.label,
+      categoryLabel: "Panga app",
+      subtitle: app.sub,
+      route: app.route,
+    });
+  }
 
   for (const t of tabs) {
     options.push({
@@ -383,7 +402,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
       targetId: t.id,
       name: t.label,
       categoryLabel: "Section",
-      subtitle: "Workspace section",
+      subtitle: t.sub ?? "Workspace section",
       route: t.route,
     });
   }
@@ -393,6 +412,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
 
 export const SHORTCUT_KIND_FILTERS: Array<{ id: string; label: string }> = [
   { id: "all", label: "All" },
+  { id: "apps", label: "Apps" },
   { id: "lists", label: "Lists" },
   { id: "notes", label: "Notes" },
   { id: "links", label: "Links" },
@@ -403,6 +423,8 @@ export const SHORTCUT_KIND_FILTERS: Array<{ id: string; label: string }> = [
 
 export function matchesShortcutFilter(kind: ShortcutTargetKind, filter: string): boolean {
   switch (filter) {
+    case "apps":
+      return kind === "app";
     case "lists":
       return kind === "list";
     case "notes":

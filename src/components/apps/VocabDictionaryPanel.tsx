@@ -16,6 +16,7 @@ import DictionarySearchTool from "./DictionarySearchTool";
 
 interface Props {
   entries: VocabEntry[];
+  selectedId?: string | null;
   focusWordSignal?: number;
   focusDictSearchSignal?: number;
 }
@@ -43,6 +44,7 @@ function formatEntrySource(entry: VocabEntry): string {
 
 export default function VocabDictionaryPanel({
   entries,
+  selectedId = null,
   focusWordSignal,
   focusDictSearchSignal,
 }: Props) {
@@ -396,6 +398,17 @@ export default function VocabDictionaryPanel({
 
           {showCustom && (
             <div className="pa-custom-meaning-box">
+              <div className="panel-head-row">
+                <strong className="panel-head-title">Custom meaning</strong>
+                <button
+                  type="button"
+                  className="modal-close-x clickable"
+                  aria-label="Close custom meaning"
+                  onClick={() => setShowCustom(false)}
+                >
+                  ×
+                </button>
+              </div>
               <div className="pa-form-row">
                 <input
                   type="text"
@@ -462,7 +475,10 @@ export default function VocabDictionaryPanel({
               const isEditing = editingId === entry.id;
               const isBusy = busyEntryId === entry.id;
               return (
-                <article key={entry.id} className="pa-word-card">
+                <article
+                  key={entry.id}
+                  className={`pa-word-card${selectedId === entry.id ? " sk-card-highlighted" : ""}`}
+                >
                   {isEditing ? (
                     <form
                       className="pa-form-stack"

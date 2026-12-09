@@ -346,6 +346,17 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
 
           {addOpen && (
             <div className="pg-orb-quick-add-box" role="region" aria-label="Add quick link">
+              <div className="panel-head-row">
+                <strong className="panel-head-title">Add quick link</strong>
+                <button
+                  type="button"
+                  className="modal-close-x clickable"
+                  aria-label="Close add quick link"
+                  onClick={() => setAddOpen(false)}
+                >
+                  ×
+                </button>
+              </div>
               <form className="pg-orb-quick-url-row" onSubmit={(e) => void handleUrlSubmit(e)}>
                 <input
                   type="text"

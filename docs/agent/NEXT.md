@@ -8,7 +8,10 @@
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
 ## Latest completed work (2026-12-08)
-- [x] **Dropdowns over tab screens, title tab selector, sticky Orb "This screen", Daily insights CI test fix** (see PROGRESS.md). Verify with `npm test && npx tsc -b && npx oxlint && npm run build` before merging.
+- [x] **Preserve Dropdowns, Edit Pop-Ups & Collapsible Top Layers on Orb `This screen` + `×` Close Safeguards (`TabSelector`, `WorkspaceSwitcher`, `AppShell`, `CardActionMenu`, `ShortcutsBar`, `InstallButton`, `Proofread`, `MoveToWorkspaceButton`, `ResourceLinkPickerModal`, `ui`, `ThoughtTrain`, `DriveSyncReviewModal`, `OrbRemoteRing`, `OrbQuickLinksSheet`, `VocabDictionaryPanel`, `orbScreenMap`)**: Exempted `this_screen` from `panga-close-overlays` across top-bar dropdowns/popovers, added `touchstart` + `isOrbUiTarget` backdrop/outside-press guards and ring focus preservation, added `modal-close-x` `"×"` collapse buttons across all missing dropdowns/dialogs/sub-panels, mapped `.drive-review-dialog`, `.rem-alert-banner`, `.global-prompt-banner`, `.sk-card-menu`, and sub-bars in `orbScreenMap.ts`, and verified `66/66` test files (`350/350` tests), `tsc -b`, `oxlint`, and `npm run build` green.
+- [x] **Actionable Sync Status Beside `TabSelector` (`SectionShell`, `PangaHome`, `panga-ui.css`)**: Placed live `.pg-connection-status.sk-section-sync` directly beside `<TabSelector />` in `.sk-section-left` and removed the duplicate bottom Sync `SkeletonCard` from `/home?tab=Home`.
+- [x] **Pop-Up Editors with Orb Type Assist, Universal App/Tab/Settings Linking, Extract Link to Clipboard & Clipboard Titles (`appRoutes.ts`, `referenceRoutes.ts`, `search.ts`, `shortcuts.ts`, `clips.ts`, `ClipboardPanel.tsx`, `ResourceLinkPickerModal.tsx`, `GlobalSearch.tsx`, `Orb.tsx`, `TabSelector.tsx`, `panga-ui.css`)**: Kept `BottomPanel` / pop-up editors open above backdrops (`--z-floating: 150`, `.ref-picker-backdrop: 158`, `isOrbUiTarget` dismiss guards, focus/typing-bar restoration after link insertion), indexed all Panga apps (`Greengo`, `Sus-app`, `Vocabulary & Dictionary`, `Offended`) & their saved items, Home tabs/views, Settings sections (`?section=<id>`), Customize Orb, folders, and Clipboard clips (`?clip=<id>`) across Search, Shortcuts, and Insert Link, added **To clip** / **Extract link to clipboard** and custom editable Clipboard item titles + `"Open link"` card action, and fixed `TabSelector` router-less test rendering (`66/66` test files, `348/348` tests, `tsc -b`, `oxlint`, `npm run build` green).
+- [x] **Dropdowns over tab screens, title tab selector, sticky Orb "This screen", Daily insights CI test fix** (verified cleanly in full suite above).
 
 ## Completed work (2026-12-07)
 - [x] **Multi-Select Management, Mass Delete & Mass Move Across TaskFlow and All Tabs (`useMultiSelect`, `BulkActionBar`, `MoveMultipleWorkspacesModal`)**: Added uncluttered Pencil-menu (`Select` / `Done selecting`) + card-menu (`Select multiple`) + long-press multi-select across `TaskListsHome` (lists, `TaskTree` with subtask dedup, All tasks, Priority, Calendar, Archived), `HomeRemindersTab` (batch Undo + repeating delete warn), `ListsHome`, `HomeLinksTab`, `NotesPanel`, `ClipboardPanel`, `HomeMediaTab`, `HomeTrackRecordTab`, `VocabDictionaryPanel`, and `OffendedPanel`, including cross-workspace batch moves (`moveItemsToWorkspace` with 6s Undo) and intra-workspace folder/list moves (`64/64` test files, `333/333` tests, `tsc -b`, `oxlint`, `npm run build` green).
@@ -69,7 +72,8 @@
 3. Tap `Enter` inside the editor -> inserts a newline cleanly; hold `← Word` / `→ Word` to verify continuous step repeat.
 4. Edit without saving, tap `×`/Cancel -> confirms discarding changes; reopen after closing sheet externally to verify draft restore.
 
+## Status
+No further work identified for the requested top-bar sync placement, Orb `This screen` top-layer preservation, and `×` close button safeguards.
+
 ## Blockers
 - **Git commit & push blocked in sandbox**: `/app/applet` contains no `.git` metadata directory, so staging small commits (without `Co-authored-by`), creating issue branches, opening PRs, and merging must be performed from your local git clone (`Musaamanipeace/panga-app`).
-
-

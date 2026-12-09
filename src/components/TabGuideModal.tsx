@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { isOrbUiTarget } from "./orb/orbUi";
 
 export interface TabGuideItem {
   id: string;
@@ -38,7 +39,10 @@ export default function TabGuideModal({ open, title, subtitle, items, onClose }:
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={onClose}
+      onClick={(e) => {
+        if (isOrbUiTarget(e.target)) return;
+        onClose();
+      }}
     >
       <div
         ref={dialogRef}

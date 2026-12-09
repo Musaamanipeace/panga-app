@@ -7,9 +7,17 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Orb from "../orb/Orb";
 import { resetOverlayStateForTests } from "../orb/orbCompose";
-import { SectionShell } from "../skeleton";
+import { describeLayerRoot, scanClosableOverlays } from "../orb/orbScreenMap";
+import AppShell from "../AppShell";
+import { BottomPanel, CardActionMenu, SectionShell } from "../skeleton";
+import WorkspaceSwitcher from "../WorkspaceSwitcher";
+import { MoveWorkspaceModal } from "../MoveToWorkspaceButton";
+import ShortcutsBar from "../home/ShortcutsBar";
+import InstallButton from "../InstallButton";
+import { ProofreadTrigger } from "../Proofread";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 import { resetGuestSession } from "../../auth/session";
+import { switchWorkspaceDb } from "../../data/db";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -79,6 +87,12 @@ describe("Screen title tab selector", () => {
       );
     });
 
+    const leftGroup = host.querySelector<HTMLElement>(".sk-section-row .sk-section-left")!;
+    expect(leftGroup).not.toBeNull();
+    expect([...leftGroup.children].map((c) => c.tagName.toLowerCase())).toEqual(["div", "button"]);
+    const syncBtn = leftGroup.querySelector<HTMLButtonElement>("button.pg-connection-status.sk-section-sync");
+    expect(syncBtn).not.toBeNull();
+    expect(syncBtn!.getAttribute("aria-label")).toMatch(/^Sync:/);
     const trigger = host.querySelector<HTMLButtonElement>(".sk-section-row button.sk-tab-trigger")!;
     expect(trigger).not.toBeNull();
     expect(trigger.textContent).toContain("Notes");
@@ -365,4 +379,249 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
     });
     expect(host.querySelector(".sk-tab-menu")).toBeNull();
   });
+
+  it("keeps TabSelector, WorkspaceSwitcher, Header Menu, Header Shortcuts, CardActionMenu, BottomPanel, and MoveWorkspaceModal open when Orb This screen activates", async () => {
+    await switchWorkspaceDb();
+    let moveOpen = true;
+    let bottomOpen = true;
+    let cardMenuOpen = true;
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <Routes>
+            <Route element={<AppShell />}>
+              <Route
+                path="/home"
+                element={
+                  <SectionShell sectionName="Notes" pageTitle="Notes">
+                    <WorkspaceSwitcher compact={false} onChanged={() => {}} />
+                    <ShortcutsBar />
+                    <CardActionMenu
+                      open={cardMenuOpen}
+                      anchorEl={null}
+                      ariaLabel="Actions for note"
+                      items={[{ id: "edit", label: "Edit note", onSelect: () => {} }]}
+                      onClose={() => {
+                        cardMenuOpen = false;
+                      }}
+                    />
+                    <BottomPanel
+                      open={bottomOpen}
+                      title="Edit reminder"
+                      onClose={() => {
+                        bottomOpen = false;
+                      }}
+                    >
+                      <input type="text" aria-label="Reminder message" defaultValue="Call back" />
+                    </BottomPanel>
+                    <MoveWorkspaceModal
+                      open={moveOpen}
+                      kind="note"
+                      id="n1"
+                      itemLabel="Meeting note"
+                      onClose={() => {
+                        moveOpen = false;
+                      }}
+                    />
+                  </SectionShell>
+                }
+              />
+            </Route>
+          </Routes>
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    // 1) Open TabSelector alongside non-exclusive pop-ups (CardActionMenu, BottomPanel, MoveWorkspaceModal) and activate Orb This screen.
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+    });
+    expect(document.body.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector(".sk-card-menu")).not.toBeNull();
+    expect(document.body.querySelector(".sk-bottom-panel")).not.toBeNull();
+    expect(document.body.querySelector(".move-workspace-modal")).not.toBeNull();
+
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    const triggerThisScreen = async () => {
+      await act(async () => {
+        orb.dispatchEvent(pointerEvent("pointerdown"));
+        orb.dispatchEvent(pointerEvent("pointerup"));
+      });
+      await act(async () => {
+        document.body.querySelector<HTMLButtonElement>('button[aria-label="Actions for this screen"]')!.click();
+      });
+      await settle();
+    };
+    const exitThisScreen = async () => {
+      await act(async () => {
+        orb.dispatchEvent(pointerEvent("pointerdown"));
+        orb.dispatchEvent(pointerEvent("pointerup"));
+      });
+      await settle();
+    };
+
+    await triggerThisScreen();
+    expect(document.body.querySelector('[aria-label="This screen highlights"]')).not.toBeNull();
+    expect(document.body.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector(".sk-card-menu")).not.toBeNull();
+    expect(document.body.querySelector(".sk-bottom-panel")).not.toBeNull();
+    expect(document.body.querySelector(".move-workspace-modal")).not.toBeNull();
+    expect(cardMenuOpen).toBe(true);
+    expect(bottomOpen).toBe(true);
+    expect(moveOpen).toBe(true);
+
+    // 2) Switch to WorkspaceSwitcher and verify Orb This screen keeps it (and pop-ups) open.
+    await exitThisScreen();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>(".sk-section-ws button.workspace-trigger")!.click();
+    });
+    expect(document.body.querySelector(".workspace-menu")).not.toBeNull();
+    await triggerThisScreen();
+    expect(document.body.querySelector(".workspace-menu")).not.toBeNull();
+    expect(document.body.querySelector(".sk-card-menu")).not.toBeNull();
+    expect(document.body.querySelector(".sk-bottom-panel")).not.toBeNull();
+    expect(document.body.querySelector(".move-workspace-modal")).not.toBeNull();
+
+    // 3) Switch to Header App Menu and verify Orb This screen keeps it open.
+    await exitThisScreen();
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('button[aria-label="Menu"]')!.click();
+    });
+    expect(document.body.querySelector('.header-popover[aria-label="App menu"]')).not.toBeNull();
+    await triggerThisScreen();
+    expect(document.body.querySelector('.header-popover[aria-label="App menu"]')).not.toBeNull();
+
+    // 4) Explicitly check Keyboard shortcuts popover exemption via panga-close-overlays({ except: "this_screen" }).
+    await act(async () => {
+      const menuShortcutBtn = [...document.body.querySelectorAll('.header-popover[aria-label="App menu"] button')].find(
+        (b) => b.textContent?.trim() === "Shortcuts"
+      ) as HTMLButtonElement;
+      menuShortcutBtn.click();
+    });
+    expect(document.body.querySelector('.header-popover[aria-label="Keyboard shortcuts"]')).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "this_screen" } }));
+    });
+    expect(document.body.querySelector('.header-popover[aria-label="Keyboard shortcuts"]')).not.toBeNull();
+  });
+
+  it("renders × close safeguard buttons across dropdowns and dialogs and maps top layers in orbScreenMap", async () => {
+    function Harness() {
+      return (
+        <div>
+          <SectionShell sectionName="Notes" showWorkspaceSwitcher={false}>
+            <ShortcutsBar />
+            <InstallButton />
+            <ProofreadTrigger value="teh text" onApply={() => {}} />
+          </SectionShell>
+          <CardActionMenu
+            open
+            anchorEl={null}
+            ariaLabel="Actions for note"
+            items={[{ id: "copy", label: "Copy", onSelect: () => {} }]}
+            onClose={() => {
+              document.body.dataset.cardMenuClosed = "1";
+            }}
+          />
+          <BottomPanel open title="Edit note" onClose={() => {}}>
+            <input type="text" aria-label="Note title" />
+          </BottomPanel>
+        </div>
+      );
+    }
+    delete document.body.dataset.cardMenuClosed;
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Notes"]}>
+          <Harness />
+          <ToastContainer />
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    // Open TabSelector, ShortcutsBar picker & paste bar, InstallHelp, and ProofreadTrigger.
+    const pasteBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Paste link"
+    )!;
+    const installBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Install app"
+    );
+    const proofreadBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.includes("Grammar")
+    )!;
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+      host.querySelector<HTMLButtonElement>(".shortcuts-actions button[aria-expanded]")!.click();
+      pasteBtn.click();
+      installBtn?.click();
+      proofreadBtn.click();
+    });
+    await settle();
+
+    // Verify describeLayerRoot names for BottomPanel and CardActionMenu.
+    expect(describeLayerRoot(document.body.querySelector<HTMLElement>(".sk-bottom-panel")!)).toBe("Edit note");
+    expect(describeLayerRoot(document.body.querySelector<HTMLElement>(".sk-card-menu")!)).toBe("Actions for note");
+
+    // Verify scanClosableOverlays maps CardActionMenu, Tab list, and Edit note dialog.
+    const closables = scanClosableOverlays().map((c) => c.label);
+    expect(closables).toContain("Actions for note");
+    expect(closables).toContain("Tab routes");
+    expect(closables).toContain("Edit note");
+
+    // Click × close buttons to collapse TabSelector, CardActionMenu, Shortcuts paste row, picker, InstallHelp, and Proofread modal.
+    const closeTabBtn = host.querySelector<HTMLButtonElement>('.sk-tab-menu button.modal-close-x[aria-label="Close tab menu"]')!;
+    expect(closeTabBtn.textContent?.trim()).toBe("×");
+    await act(async () => closeTabBtn.click());
+    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+
+    const closeCardMenuBtn = document.body.querySelector<HTMLButtonElement>(
+      '.sk-card-menu button.modal-close-x[aria-label="Close Actions for note"]'
+    )!;
+    expect(closeCardMenuBtn.textContent?.trim()).toBe("×");
+    await act(async () => closeCardMenuBtn.click());
+    expect(document.body.dataset.cardMenuClosed).toBe("1");
+
+    const closePasteBtn = host.querySelector<HTMLButtonElement>(
+      '.shortcuts-paste-row button.modal-close-x[aria-label="Close paste quick link"]'
+    )!;
+    expect(closePasteBtn.textContent?.trim()).toBe("×");
+    await act(async () => closePasteBtn.click());
+    expect(host.querySelector(".shortcuts-paste-row")).toBeNull();
+
+    const closePickerBtn = host.querySelector<HTMLButtonElement>(
+      '.shortcuts-picker button.modal-close-x[aria-label="Close add quick link picker"]'
+    )!;
+    expect(closePickerBtn.textContent?.trim()).toBe("×");
+    await act(async () => closePickerBtn.click());
+    expect(host.querySelector(".shortcuts-picker")).toBeNull();
+
+    const closeProofreadBtn = document.body.querySelector<HTMLButtonElement>(
+      'button.modal-close-x[aria-label="Close Grammar & Spelling"]'
+    )!;
+    expect(closeProofreadBtn.textContent?.trim()).toBe("×");
+    await act(async () => closeProofreadBtn.click());
+    expect(document.body.querySelector('[aria-label="Grammar & Spelling"]')).toBeNull();
+
+    const closeInstallBtn = document.body.querySelector<HTMLButtonElement>(
+      'button.modal-close-x[aria-label="Close install instructions"]'
+    );
+    if (closeInstallBtn) {
+      expect(closeInstallBtn.textContent?.trim()).toBe("×");
+      await act(async () => closeInstallBtn.click());
+      expect(document.body.querySelector('[aria-label="Install Panga"]')).toBeNull();
+    }
+  });
 });
+

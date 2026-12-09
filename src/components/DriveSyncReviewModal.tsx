@@ -2,6 +2,7 @@
 // Explicit user confirmation & conflict-resolution modal for Google Drive sync.
 
 import { useEffect } from "react";
+import { isOrbUiTarget } from "./orb/orbUi";
 import type { DriveSyncReport, SnapshotSummary } from "../sync/googleDriveSync";
 
 interface DriveSyncReviewModalProps {
@@ -98,6 +99,7 @@ export default function DriveSyncReviewModal({
       className="confirm-backdrop"
       role="presentation"
       onMouseDown={(e) => {
+        if (isOrbUiTarget(e.target)) return;
         if (e.target === e.currentTarget && !busy) onClose();
       }}
     >

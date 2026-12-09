@@ -75,6 +75,7 @@ export default function PangaHome() {
   const viewParam = params.get("view") ?? null;
   const rviewParam = params.get("rview") ?? null;
   const mediaId = params.get("media") ?? null;
+  const clipId = params.get("clip") ?? null;
   const isRemindersTarget =
     isLegacyReminders ||
     Boolean(reminderId) ||
@@ -233,26 +234,6 @@ export default function PangaHome() {
           </div>
 
           <ShortcutsBar />
-
-          <SkeletonCard
-            leading={
-              <span
-                className="pg-status-dot"
-                data-sync={sync.state}
-                style={{ width: 10, height: 10, borderRadius: "50%", display: "inline-block" }}
-                aria-hidden="true"
-              />
-            }
-            title={`Sync: ${sync.label}`}
-            subtitle={sync.detail}
-            onPress={() => {
-              if (sync.state === "conflict") {
-                window.dispatchEvent(new Event("panga-drive-sync-review"));
-              } else {
-                window.dispatchEvent(new Event("panga-drive-sync-request"));
-              }
-            }}
-          />
         </SectionShell>
       ) : (
         <div className="sweep-on-mount" key={tab}>
@@ -290,7 +271,7 @@ export default function PangaHome() {
               initialBrowse={browseParam}
             />
           )}
-          {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} />}
+          {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
           {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
           {tab === "Daily insights" && <HomeDailyInsightsTab />}
           {tab === "Track record" && <HomeTrackRecordTab />}

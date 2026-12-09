@@ -334,7 +334,7 @@ export function triggerSaveForTarget(el: HTMLInputElement | HTMLTextAreaElement 
     }
   }
   const container = el.closest(
-    ".thought-editor-sheet, .thought-input-row, .assistant-sheet, .composer, .panel, .card, section, main",
+    ".thought-editor-sheet, .thought-input-row, .sk-bottom-panel, .modal, .assistant-sheet, .composer, .panel, .card, section, main",
   );
   if (container) {
     const btn = container.querySelector<HTMLButtonElement>(

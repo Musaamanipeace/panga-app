@@ -566,7 +566,10 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     <div
       id="assistant-panel"
       className="drawer-backdrop assistant-sheet-backdrop"
-      onClick={closeSheet}
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest("[data-orb-ui]")) return;
+        closeSheet();
+      }}
       role="dialog"
       aria-modal="true"
       aria-label="Assistant"
