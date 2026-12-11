@@ -20,8 +20,10 @@ import {
   toggleTaskCompletionInWorkspace,
   type ActivityLog,
   type Link,
+  type LinkFolder,
   type MediaItem,
   type Note,
+  type NoteFolder,
   type PangaDB,
   type Resource,
   type SavedList,
@@ -32,6 +34,7 @@ import {
   type WorkspaceSearchTables,
 } from "./db";
 import { createLink, deleteLink, updateLink } from "./links";
+import { createLinkFolder, updateLinkFolder } from "./linkFolders";
 import {
   addSavedListItem,
   createSavedList,
@@ -41,6 +44,7 @@ import {
   updateSavedListItem,
 } from "./lists";
 import { createNote, deleteNote, updateNote } from "./notes";
+import { createNoteFolder, updateNoteFolder } from "./noteFolders";
 import { isReminderOpen, listReminders, viewOf } from "./reminders";
 import { archiveTaskList, deleteTaskList, renameTaskList } from "./taskLists";
 import {
@@ -528,6 +532,112 @@ export async function createLinkInWorkspace(
       return link;
     },
     { mutate: true, ensureExists: true }
+  );
+}
+
+export async function createNoteFolderInWorkspace(
+  workspaceId: string,
+  input: { title: string; parentFolderId?: string | null }
+): Promise<NoteFolder | null> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    return createNoteFolder(input);
+  }
+  return runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const t = now();
+      const folders = await conn.noteFolders.toArray();
+      const order = folders.length ? Math.max(...folders.map((f) => f.order)) + 1 : 0;
+      const folder: NoteFolder = {
+        id: newId(),
+        parentFolderId: input.parentFolderId ?? null,
+        title: input.title.trim(),
+        order,
+        createdAt: t,
+        updatedAt: t,
+        syncStatus: "pending",
+      };
+      await conn.noteFolders.add(folder);
+      return folder;
+    },
+    { mutate: true, ensureExists: true }
+  );
+}
+
+export async function updateNoteFolderInWorkspace(
+  workspaceId: string,
+  folderId: string,
+  changes: Partial<Pick<NoteFolder, "title" | "order" | "parentFolderId">>
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await updateNoteFolder(folderId, changes);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const nextChanges =
+        typeof changes.title === "string" ? { ...changes, title: changes.title.trim() } : changes;
+      await conn.noteFolders.update(folderId, {
+        ...nextChanges,
+        updatedAt: now(),
+        syncStatus: "pending",
+      });
+    },
+    { mutate: true }
+  );
+}
+
+export async function createLinkFolderInWorkspace(
+  workspaceId: string,
+  input: { title: string; parentFolderId?: string | null }
+): Promise<LinkFolder | null> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    return createLinkFolder(input);
+  }
+  return runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const t = now();
+      const folders = await conn.linkFolders.toArray();
+      const order = folders.length ? Math.max(...folders.map((f) => f.order)) + 1 : 0;
+      const folder: LinkFolder = {
+        id: newId(),
+        parentFolderId: input.parentFolderId ?? null,
+        title: input.title.trim(),
+        order,
+        createdAt: t,
+        updatedAt: t,
+        syncStatus: "pending",
+      };
+      await conn.linkFolders.add(folder);
+      return folder;
+    },
+    { mutate: true, ensureExists: true }
+  );
+}
+
+export async function updateLinkFolderInWorkspace(
+  workspaceId: string,
+  folderId: string,
+  changes: Partial<Pick<LinkFolder, "title" | "order" | "parentFolderId">>
+): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    await updateLinkFolder(folderId, changes);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      const nextChanges =
+        typeof changes.title === "string" ? { ...changes, title: changes.title.trim() } : changes;
+      await conn.linkFolders.update(folderId, {
+        ...nextChanges,
+        updatedAt: now(),
+        syncStatus: "pending",
+      });
+    },
+    { mutate: true }
   );
 }
 

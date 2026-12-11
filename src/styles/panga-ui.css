@@ -5595,6 +5595,21 @@ button.sk-card-body:focus-visible {
   font-weight: 600;
 }
 
+.sk-move-new-folder-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  margin-top: 4px;
+  border-top: 1px solid var(--color-border);
+}
+
+.sk-move-new-folder-form input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
 /* ---- Landing page polish: uniform fading indigo, orange tagline, Panga + machete mark ---- */
 :root[data-theme="dark"] body:has(.landing) {
   background: linear-gradient(180deg, #1d1858 0%, #110e36 48%, #080720 100%);
@@ -5637,7 +5652,7 @@ button.sk-card-body:focus-visible {
   font-weight: 800;
   letter-spacing: -0.02em;
   line-height: 1;
-  color: #ffffff;
+  color: #4ade80;
 }
 
 .landing .landing-mark-icon {

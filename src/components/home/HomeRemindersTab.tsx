@@ -50,6 +50,7 @@ import {
   useRouteReference,
 } from "../../data/routeLinkExtractor";
 import FolderTree from "./FolderTree";
+import { MoveNewFolderForm, collectDescendantFolderIds } from "./MoveNewFolderForm";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
@@ -331,6 +332,8 @@ export default function HomeRemindersTab({
 
   // Move sheet & cross-workspace modal
   const [moveTarget, setMoveTarget] = useState<Reminder | null>(null);
+  const [moveFolderTarget, setMoveFolderTarget] = useState<ReminderFolder | null>(null);
+  const [reopenFoldersOnMoveClose, setReopenFoldersOnMoveClose] = useState(false);
   const [moveWorkspaceTarget, setMoveWorkspaceTarget] = useState<Reminder | null>(null);
   const {
     selectMode,
@@ -1002,6 +1005,21 @@ export default function HomeRemindersTab({
     await reload();
   }
 
+  async function handleMoveReminderFolder(
+    folder: ReminderFolder,
+    parentFolderId: string | null,
+    targetTitle?: string
+  ) {
+    await updateReminderFolder(folder.id, { parentFolderId });
+    setMoveFolderTarget(null);
+    await reload();
+    showToast(targetTitle ? `Moved to ${targetTitle}.` : "Moved to Root.", "success");
+    if (reopenFoldersOnMoveClose) {
+      setReopenFoldersOnMoveClose(false);
+      setFoldersPanelOpen(true);
+    }
+  }
+
   function renderReminderCard(r: Reminder, bucket: ReminderDayBucket) {
     const rTimed = isReminderTimed(r);
     const folderName = r.folderId ? folderById.get(r.folderId) : null;
@@ -1200,6 +1218,18 @@ export default function HomeRemindersTab({
       label: folders.length > 0 ? `Folders (${folders.length})` : "Folders",
       onSelect: () => setFoldersPanelOpen(true),
     },
+    ...(selectedFolderObj
+      ? [
+          {
+            id: "move-folder",
+            label: "Move folder",
+            onSelect: () => {
+              setReopenFoldersOnMoveClose(false);
+              setMoveFolderTarget(selectedFolderObj);
+            },
+          },
+        ]
+      : []),
     {
       id: "import",
       label: importingIcs ? "Importing…" : "Import .ics / .zip",
@@ -1799,6 +1829,13 @@ export default function HomeRemindersTab({
             onCreateFolder={handleCreateFolder}
             onRenameFolder={handleRenameFolder}
             onDeleteFolder={handleDeleteFolder}
+            onMoveFolder={(id) => {
+              const target = folders.find((f) => f.id === id);
+              if (!target) return;
+              setFoldersPanelOpen(false);
+              setReopenFoldersOnMoveClose(true);
+              setMoveFolderTarget(target);
+            }}
             newFolderPlaceholder={
               selectedFolderObj ? `New folder under "${selectedFolderObj.title}"…` : "New folder…"
             }
@@ -1850,6 +1887,16 @@ export default function HomeRemindersTab({
                 Move to {f.title}
               </button>
             ))}
+            <MoveNewFolderForm
+              placeholder="New folder name…"
+              onCreateAndMove={async (title) => {
+                const created = await createReminderFolder({
+                  title,
+                  parentFolderId: selFolderId ?? null,
+                });
+                await handleMoveToFolder(moveTarget, created.id);
+              }}
+            />
             {canMoveAcrossWorkspaces() && (
               <button
                 type="button"
@@ -1870,6 +1917,76 @@ export default function HomeRemindersTab({
             </div>
           </div>
         )}
+      </BottomPanel>
+
+      {/* Move Reminder Folder Bottom Panel */}
+      <BottomPanel
+        open={Boolean(moveFolderTarget)}
+        title={moveFolderTarget ? `Move folder "${moveFolderTarget.title}"` : "Move folder"}
+        onClose={() => {
+          setMoveFolderTarget(null);
+          if (reopenFoldersOnMoveClose) {
+            setReopenFoldersOnMoveClose(false);
+            setFoldersPanelOpen(true);
+          }
+        }}
+      >
+        {moveFolderTarget && (() => {
+          const blocked = collectDescendantFolderIds(folders, [moveFolderTarget.id]);
+          const validTargets = folders.filter((f) => !blocked.has(f.id));
+          return (
+            <div className="sk-cards-stack">
+              <button
+                type="button"
+                className={`btn-secondary clickable${moveFolderTarget.parentFolderId === null ? " chip-active" : ""}`}
+                style={{ justifyContent: "flex-start" }}
+                onClick={() => void handleMoveReminderFolder(moveFolderTarget, null)}
+              >
+                Root (no parent)
+              </button>
+              {validTargets.map((f) => (
+                <button
+                  key={f.id}
+                  type="button"
+                  className={`btn-secondary clickable${moveFolderTarget.parentFolderId === f.id ? " chip-active" : ""}`}
+                  style={{ justifyContent: "flex-start" }}
+                  onClick={() => void handleMoveReminderFolder(moveFolderTarget, f.id, f.title)}
+                >
+                  Move to {f.title}
+                </button>
+              ))}
+              <MoveNewFolderForm
+                placeholder="New folder name…"
+                onCreateAndMove={async (title) => {
+                  const parentId =
+                    selFolderId && !blocked.has(selFolderId)
+                      ? selFolderId
+                      : (moveFolderTarget.parentFolderId ?? null);
+                  const created = await createReminderFolder({
+                    title,
+                    parentFolderId: parentId,
+                  });
+                  await handleMoveReminderFolder(moveFolderTarget, created.id, created.title);
+                }}
+              />
+              <div className="panel-foot-row">
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => {
+                    setMoveFolderTarget(null);
+                    if (reopenFoldersOnMoveClose) {
+                      setReopenFoldersOnMoveClose(false);
+                      setFoldersPanelOpen(true);
+                    }
+                  }}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          );
+        })()}
       </BottomPanel>
 
       {moveWorkspaceTarget && (
@@ -1915,6 +2032,17 @@ export default function HomeRemindersTab({
               Move to {f.title}
             </button>
           ))}
+          <MoveNewFolderForm
+            placeholder="New folder name…"
+            disabled={bulkBusy}
+            onCreateAndMove={async (title) => {
+              const created = await createReminderFolder({
+                title,
+                parentFolderId: selFolderId ?? null,
+              });
+              await handleBulkMoveFolder(created.id);
+            }}
+          />
           {canMoveAcrossWorkspaces() && (
             <button
               type="button"

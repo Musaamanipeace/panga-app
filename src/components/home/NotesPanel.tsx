@@ -2,8 +2,10 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   collectGlobalWorkspaceSnapshot,
+  createNoteFolderInWorkspace,
   deleteNoteInWorkspace,
   isGodWorkspaceMode,
+  updateNoteFolderInWorkspace,
   updateNoteInWorkspace,
 } from "../../data/globalWorkspace";
 import {
@@ -21,6 +23,7 @@ import {
   updateNoteFolder,
   type NoteFolder,
 } from "../../data/noteFolders";
+import { MoveNewFolderForm, collectDescendantFolderIds } from "./MoveNewFolderForm";
 import { db } from "../../data/db";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
@@ -244,6 +247,10 @@ export default function NotesPanel({
   const [saving, setSaving] = useState(false);
 
   const [moveTarget, setMoveTarget] = useState<{ note: Note; workspaceId: string } | null>(null);
+  const [moveFolderTarget, setMoveFolderTarget] = useState<{
+    folder: NoteFolder;
+    workspaceId: string;
+  } | null>(null);
   const [moveWsOpen, setMoveWsOpen] = useState(false);
 
   const [exportOpen, setExportOpen] = useState(false);
@@ -875,6 +882,11 @@ export default function NotesPanel({
         onSelect: () => openRenameFolderForm(f),
       },
       {
+        id: "move",
+        label: "Move",
+        onSelect: () => setMoveFolderTarget({ folder: f, workspaceId: activeWsId }),
+      },
+      {
         id: "select",
         label: "Select multiple",
         onSelect: () => enterSelectMode(folderKey),
@@ -921,23 +933,44 @@ export default function NotesPanel({
     }
   }
 
-  async function handleBulkMoveNotesToFolder(workspaceId: string, folderId: string | null) {
-    const movable = selectedNoteRows.filter(
+  async function handleBulkMoveNotesToFolder(
+    workspaceId: string,
+    folderId: string | null,
+    targetTitle?: string
+  ) {
+    const movableNotes = selectedNoteRows.filter(
       (r) => r.workspaceId === workspaceId && (r.note.folderId ?? null) !== folderId
     );
-    if (movable.length === 0 || bulkBusy) {
+    const movableFolders = selectedFolderRows.filter(
+      (r) =>
+        r.workspaceId === workspaceId &&
+        r.folder.id !== folderId &&
+        (r.folder.parentFolderId ?? null) !== folderId
+    );
+    const totalMovable = movableNotes.length + movableFolders.length;
+    if (totalMovable === 0 || bulkBusy) {
       setBulkMoveOpen(false);
       return;
     }
     setBulkBusy(true);
     try {
-      for (const entry of movable) {
+      for (const entry of movableNotes) {
         await updateNoteInWorkspace(entry.workspaceId, entry.note.id, { folderId });
+      }
+      for (const entry of movableFolders) {
+        await updateNoteFolderInWorkspace(entry.workspaceId, entry.folder.id, {
+          parentFolderId: folderId,
+        });
       }
       setBulkMoveOpen(false);
       exitSelectMode();
       await reload();
-      showToast(`Moved ${movable.length} note${movable.length === 1 ? "" : "s"}.`, "success");
+      showToast(
+        targetTitle
+          ? `Moved ${totalMovable} item${totalMovable === 1 ? "" : "s"} to ${targetTitle}.`
+          : `Moved ${totalMovable} item${totalMovable === 1 ? "" : "s"}.`,
+        "success"
+      );
     } finally {
       setBulkBusy(false);
     }
@@ -1388,6 +1421,27 @@ export default function NotesPanel({
                   }}
                 />
               ))}
+              <MoveNewFolderForm
+                placeholder="New folder name…"
+                onCreateAndMove={async (title) => {
+                  const parentId =
+                    moveTarget.workspaceId === activeWsId ? (currentFolder?.id ?? null) : null;
+                  const created = await createNoteFolderInWorkspace(moveTarget.workspaceId, {
+                    title,
+                    parentFolderId: parentId,
+                  });
+                  if (!created) return;
+                  await updateNoteInWorkspace(moveTarget.workspaceId, moveTarget.note.id, {
+                    folderId: created.id,
+                  });
+                  if (draft?.id === moveTarget.note.id) {
+                    setDraft({ ...draft, folderId: created.id });
+                  }
+                  setMoveTarget(null);
+                  await reload();
+                  showToast(`Moved to ${created.title}.`, "success");
+                }}
+              />
               {canMoveAcrossWorkspaces() && (
                 <button
                   type="button"
@@ -1399,6 +1453,79 @@ export default function NotesPanel({
               )}
             </div>
           )}
+        </BottomPanel>
+
+        <BottomPanel
+          open={Boolean(moveFolderTarget)}
+          title={moveFolderTarget ? `Move folder "${moveFolderTarget.folder.title}"` : "Move folder"}
+          onClose={() => setMoveFolderTarget(null)}
+        >
+          {moveFolderTarget && (() => {
+            const wsFolders =
+              groups.find((g) => g.workspaceId === moveFolderTarget.workspaceId)?.folders ?? folders;
+            const blocked = collectDescendantFolderIds(wsFolders, [moveFolderTarget.folder.id]);
+            const validTargets = wsFolders.filter((f) => !blocked.has(f.id));
+            return (
+              <div className="sk-cards-stack">
+                <SkeletonCard
+                  title="Root (no parent)"
+                  highlighted={(moveFolderTarget.folder.parentFolderId ?? null) === null}
+                  onPress={async () => {
+                    await updateNoteFolderInWorkspace(
+                      moveFolderTarget.workspaceId,
+                      moveFolderTarget.folder.id,
+                      { parentFolderId: null }
+                    );
+                    setMoveFolderTarget(null);
+                    await reload();
+                    showToast("Moved to Root.", "success");
+                  }}
+                />
+                {validTargets.map((f) => (
+                  <SkeletonCard
+                    key={f.id}
+                    leading={<IconFolder />}
+                    title={f.title}
+                    highlighted={moveFolderTarget.folder.parentFolderId === f.id}
+                    onPress={async () => {
+                      await updateNoteFolderInWorkspace(
+                        moveFolderTarget.workspaceId,
+                        moveFolderTarget.folder.id,
+                        { parentFolderId: f.id }
+                      );
+                      setMoveFolderTarget(null);
+                      await reload();
+                      showToast(`Moved to ${f.title}.`, "success");
+                    }}
+                  />
+                ))}
+                <MoveNewFolderForm
+                  placeholder="New folder name…"
+                  onCreateAndMove={async (title) => {
+                    const fallbackParent =
+                      moveFolderTarget.workspaceId === activeWsId &&
+                      currentFolder &&
+                      !blocked.has(currentFolder.id)
+                        ? currentFolder.id
+                        : (moveFolderTarget.folder.parentFolderId ?? null);
+                    const created = await createNoteFolderInWorkspace(
+                      moveFolderTarget.workspaceId,
+                      { title, parentFolderId: fallbackParent }
+                    );
+                    if (!created) return;
+                    await updateNoteFolderInWorkspace(
+                      moveFolderTarget.workspaceId,
+                      moveFolderTarget.folder.id,
+                      { parentFolderId: created.id }
+                    );
+                    setMoveFolderTarget(null);
+                    await reload();
+                    showToast(`Moved to ${created.title}.`, "success");
+                  }}
+                />
+              </div>
+            );
+          })()}
         </BottomPanel>
 
         {moveTarget && moveWsOpen && (
@@ -1615,45 +1742,81 @@ export default function NotesPanel({
 
         <BottomPanel
           open={bulkMoveOpen}
-          title={`Move ${selectedNoteRows.length} note${selectedNoteRows.length === 1 ? "" : "s"}`}
+          title={
+            selectedFolderRows.length === 0
+              ? `Move ${selectedNoteRows.length} note${selectedNoteRows.length === 1 ? "" : "s"}`
+              : selectedNoteRows.length === 0
+                ? `Move ${selectedFolderRows.length} folder${selectedFolderRows.length === 1 ? "" : "s"}`
+                : `Move ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}`
+          }
           onClose={() => setBulkMoveOpen(false)}
         >
           {(() => {
-            const distinctNoteWs = Array.from(new Set(selectedNoteRows.map((r) => r.workspaceId)));
-            const singleWsId = distinctNoteWs.length === 1 ? distinctNoteWs[0] : null;
+            const distinctWs = Array.from(
+              new Set([
+                ...selectedNoteRows.map((r) => r.workspaceId),
+                ...selectedFolderRows.map((r) => r.workspaceId),
+              ])
+            );
+            const singleWsId = distinctWs.length === 1 ? distinctWs[0] : null;
             const singleWsFolders = singleWsId
               ? groups.find((g) => g.workspaceId === singleWsId)?.folders ?? []
               : [];
+            const blockedIds = collectDescendantFolderIds(
+              singleWsFolders,
+              selectedFolderRows.map((r) => r.folder.id)
+            );
+            const validTargets = singleWsFolders.filter((f) => !blockedIds.has(f.id));
             return (
               <div className="sk-cards-stack">
                 {singleWsId && (
                   <>
                     <SkeletonCard
-                      title="Unfiled"
+                      title={selectedFolderRows.length > 0 ? "Root / Unfiled" : "Unfiled"}
                       onPress={() => void handleBulkMoveNotesToFolder(singleWsId, null)}
                     />
-                    {singleWsFolders.map((f) => (
+                    {validTargets.map((f) => (
                       <SkeletonCard
                         key={f.id}
                         leading={<IconFolder />}
                         title={f.title}
-                        onPress={() => void handleBulkMoveNotesToFolder(singleWsId, f.id)}
+                        onPress={() => void handleBulkMoveNotesToFolder(singleWsId, f.id, f.title)}
                       />
                     ))}
+                    <MoveNewFolderForm
+                      placeholder="New folder name…"
+                      disabled={bulkBusy}
+                      onCreateAndMove={async (title) => {
+                        const parentId =
+                          singleWsId === activeWsId &&
+                          currentFolder &&
+                          !blockedIds.has(currentFolder.id)
+                            ? currentFolder.id
+                            : null;
+                        const created = await createNoteFolderInWorkspace(singleWsId, {
+                          title,
+                          parentFolderId: parentId,
+                        });
+                        if (!created) return;
+                        await handleBulkMoveNotesToFolder(singleWsId, created.id, created.title);
+                      }}
+                    />
                   </>
                 )}
-                {canMoveAcrossWorkspaces() && (
-                  <button
-                    type="button"
-                    className="btn-secondary clickable"
-                    onClick={() => {
-                      setBulkMoveOpen(false);
-                      setBulkMoveWsOpen(true);
-                    }}
-                  >
-                    Move to another workspace…
-                  </button>
-                )}
+                {selectedNoteRows.length > 0 &&
+                  selectedFolderRows.length === 0 &&
+                  canMoveAcrossWorkspaces() && (
+                    <button
+                      type="button"
+                      className="btn-secondary clickable"
+                      onClick={() => {
+                        setBulkMoveOpen(false);
+                        setBulkMoveWsOpen(true);
+                      }}
+                    >
+                      Move to another workspace…
+                    </button>
+                  )}
               </div>
             );
           })()}
@@ -1712,6 +1875,11 @@ export default function NotesPanel({
             onSelect: () => openRenameFolderForm(currentFolder),
           },
           {
+            id: "move-folder",
+            label: "Move folder",
+            onSelect: () => setMoveFolderTarget({ folder: currentFolder, workspaceId: activeWsId }),
+          },
+          {
             id: "delete-folder",
             label: "Delete folder",
             danger: true,
@@ -1733,16 +1901,17 @@ export default function NotesPanel({
           { id: "cancel", label: "Cancel", onSelect: () => {} },
         ];
 
-  const distinctNoteWs = Array.from(new Set(selectedNoteRows.map((r) => r.workspaceId)));
-  const singleNoteWsId = distinctNoteWs.length === 1 ? distinctNoteWs[0] : null;
-  const singleNoteWsFolders = singleNoteWsId
-    ? groups.find((g) => g.workspaceId === singleNoteWsId)?.folders ?? []
-    : [];
+  const distinctMoveWs = Array.from(
+    new Set([
+      ...selectedNoteRows.map((r) => r.workspaceId),
+      ...selectedFolderRows.map((r) => r.workspaceId),
+    ])
+  );
+  const singleMoveWsId = distinctMoveWs.length === 1 ? distinctMoveWs[0] : null;
   const canMoveSelectedNotes =
-    selectedNoteRows.length > 0 &&
-    (canMoveAcrossWorkspaces() ||
-      singleNoteWsFolders.length > 0 ||
-      selectedNoteRows.some((r) => Boolean(r.note.folderId)));
+    activeSelectedCount > 0 &&
+    (Boolean(singleMoveWsId) ||
+      (selectedFolderRows.length === 0 && canMoveAcrossWorkspaces()));
 
   const bulkPrimaryActions: BulkActionItem[] = [
     ...(canMoveSelectedNotes
@@ -1751,10 +1920,7 @@ export default function NotesPanel({
             id: "bulk-move",
             label: "Move",
             onSelect: () => {
-              if (
-                singleNoteWsId &&
-                (singleNoteWsFolders.length > 0 || selectedNoteRows.some((r) => Boolean(r.note.folderId)))
-              ) {
+              if (singleMoveWsId) {
                 setBulkMoveOpen(true);
               } else {
                 setBulkMoveWsOpen(true);

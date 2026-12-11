@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   collectGlobalWorkspaceSnapshot,
+  createLinkFolderInWorkspace,
   createLinkInWorkspace,
   deleteLinkInWorkspace,
   isGodWorkspaceMode,
+  updateLinkFolderInWorkspace,
   updateLinkInWorkspace,
 } from "../../data/globalWorkspace";
 import { listAllLinks, type Link } from "../../data/links";
@@ -14,6 +16,7 @@ import {
   updateLinkFolder,
   type LinkFolder,
 } from "../../data/linkFolders";
+import { MoveNewFolderForm, collectDescendantFolderIds } from "./MoveNewFolderForm";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { copyToClipboard, confirmAction, confirmDelete, showToast } from "../ui";
@@ -129,6 +132,10 @@ export default function HomeLinksTab({
   const [renameFolderTarget, setRenameFolderTarget] = useState<LinkFolder | null>(null);
 
   const [moveTarget, setMoveTarget] = useState<{ link: Link; workspaceId: string } | null>(null);
+  const [moveFolderTarget, setMoveFolderTarget] = useState<{
+    folder: LinkFolder;
+    workspaceId: string;
+  } | null>(null);
   const [moveWsOpen, setMoveWsOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -528,23 +535,44 @@ export default function HomeLinksTab({
     }
   }
 
-  async function handleBulkMoveLinksToFolder(workspaceId: string, folderId: string | null) {
-    const movable = selectedLinkRows.filter(
+  async function handleBulkMoveLinksToFolder(
+    workspaceId: string,
+    folderId: string | null,
+    targetTitle?: string
+  ) {
+    const movableLinks = selectedLinkRows.filter(
       (r) => r.workspaceId === workspaceId && (r.link.folderId ?? null) !== folderId
     );
-    if (movable.length === 0 || bulkBusy) {
+    const movableFolders = selectedFolderRows.filter(
+      (r) =>
+        r.workspaceId === workspaceId &&
+        r.folder.id !== folderId &&
+        (r.folder.parentFolderId ?? null) !== folderId
+    );
+    const totalMovable = movableLinks.length + movableFolders.length;
+    if (totalMovable === 0 || bulkBusy) {
       setBulkMoveOpen(false);
       return;
     }
     setBulkBusy(true);
     try {
-      for (const row of movable) {
+      for (const row of movableLinks) {
         await updateLinkInWorkspace(row.workspaceId, row.link.id, { folderId });
+      }
+      for (const row of movableFolders) {
+        await updateLinkFolderInWorkspace(row.workspaceId, row.folder.id, {
+          parentFolderId: folderId,
+        });
       }
       setBulkMoveOpen(false);
       exitSelectMode();
       await reload();
-      showToast(`Moved ${movable.length} link${movable.length === 1 ? "" : "s"}.`, "success");
+      showToast(
+        targetTitle
+          ? `Moved ${totalMovable} item${totalMovable === 1 ? "" : "s"} to ${targetTitle}.`
+          : `Moved ${totalMovable} item${totalMovable === 1 ? "" : "s"}.`,
+        "success"
+      );
     } finally {
       setBulkBusy(false);
     }
@@ -630,6 +658,11 @@ export default function HomeLinksTab({
         },
       },
       {
+        id: "move",
+        label: "Move",
+        onSelect: () => setMoveFolderTarget({ folder, workspaceId: activeWsId }),
+      },
+      {
         id: "select",
         label: "Select multiple",
         onSelect: () => enterSelectMode(folderKey),
@@ -684,6 +717,11 @@ export default function HomeLinksTab({
             },
           },
           {
+            id: "move-folder",
+            label: "Move folder",
+            onSelect: () => setMoveFolderTarget({ folder: currentFolder, workspaceId: activeWsId }),
+          },
+          {
             id: "delete-folder",
             label: "Delete",
             danger: true,
@@ -713,16 +751,25 @@ export default function HomeLinksTab({
     ? groups.find((g) => g.workspaceId === moveTarget.workspaceId)?.folders ?? []
     : [];
 
-  const distinctLinkWs = Array.from(new Set(selectedLinkRows.map((r) => r.workspaceId)));
-  const singleLinkWsId = distinctLinkWs.length === 1 ? distinctLinkWs[0] : null;
-  const singleLinkWsFolders = singleLinkWsId
-    ? groups.find((g) => g.workspaceId === singleLinkWsId)?.folders ?? []
+  const distinctMoveWs = Array.from(
+    new Set([
+      ...selectedLinkRows.map((r) => r.workspaceId),
+      ...selectedFolderRows.map((r) => r.workspaceId),
+    ])
+  );
+  const singleMoveWsId = distinctMoveWs.length === 1 ? distinctMoveWs[0] : null;
+  const singleMoveWsFolders = singleMoveWsId
+    ? groups.find((g) => g.workspaceId === singleMoveWsId)?.folders ?? []
     : [];
+  const bulkMoveBlockedIds = collectDescendantFolderIds(
+    singleMoveWsFolders,
+    selectedFolderRows.map((r) => r.folder.id)
+  );
+  const singleLinkWsValidFolders = singleMoveWsFolders.filter((f) => !bulkMoveBlockedIds.has(f.id));
   const canMoveSelectedLinks =
-    selectedLinkRows.length > 0 &&
-    (canMoveAcrossWorkspaces() ||
-      singleLinkWsFolders.length > 0 ||
-      selectedLinkRows.some((r) => Boolean(r.link.folderId)));
+    activeSelectedCount > 0 &&
+    (Boolean(singleMoveWsId) ||
+      (selectedFolderRows.length === 0 && canMoveAcrossWorkspaces()));
 
   const bulkPrimaryActions: BulkActionItem[] = [
     ...(canMoveSelectedLinks
@@ -731,7 +778,7 @@ export default function HomeLinksTab({
             id: "bulk-move",
             label: "Move",
             onSelect: () => {
-              if (singleLinkWsId && (singleLinkWsFolders.length > 0 || selectedLinkRows.some((r) => Boolean(r.link.folderId)))) {
+              if (singleMoveWsId) {
                 setBulkMoveOpen(true);
               } else {
                 setBulkMoveWsOpen(true);
@@ -1192,6 +1239,24 @@ export default function HomeLinksTab({
                 }}
               />
             ))}
+            <MoveNewFolderForm
+              placeholder="New folder name…"
+              onCreateAndMove={async (title) => {
+                const parentId =
+                  moveTarget.workspaceId === activeWsId ? (currentFolder?.id ?? null) : null;
+                const created = await createLinkFolderInWorkspace(moveTarget.workspaceId, {
+                  title,
+                  parentFolderId: parentId,
+                });
+                if (!created) return;
+                await updateLinkInWorkspace(moveTarget.workspaceId, moveTarget.link.id, {
+                  folderId: created.id,
+                });
+                setMoveTarget(null);
+                await reload();
+                showToast(`Moved to ${created.title}.`, "success");
+              }}
+            />
             {canMoveAcrossWorkspaces() && (
               <button
                 type="button"
@@ -1203,6 +1268,79 @@ export default function HomeLinksTab({
             )}
           </div>
         )}
+      </BottomPanel>
+
+      <BottomPanel
+        open={Boolean(moveFolderTarget)}
+        title={moveFolderTarget ? `Move folder "${moveFolderTarget.folder.title}"` : "Move folder"}
+        onClose={() => setMoveFolderTarget(null)}
+      >
+        {moveFolderTarget && (() => {
+          const wsFolders =
+            groups.find((g) => g.workspaceId === moveFolderTarget.workspaceId)?.folders ?? folders;
+          const blocked = collectDescendantFolderIds(wsFolders, [moveFolderTarget.folder.id]);
+          const validTargets = wsFolders.filter((f) => !blocked.has(f.id));
+          return (
+            <div className="sk-cards-stack">
+              <SkeletonCard
+                title="Root (no parent)"
+                highlighted={(moveFolderTarget.folder.parentFolderId ?? null) === null}
+                onPress={async () => {
+                  await updateLinkFolderInWorkspace(
+                    moveFolderTarget.workspaceId,
+                    moveFolderTarget.folder.id,
+                    { parentFolderId: null }
+                  );
+                  setMoveFolderTarget(null);
+                  await reload();
+                  showToast("Moved to Root.", "success");
+                }}
+              />
+              {validTargets.map((f) => (
+                <SkeletonCard
+                  key={f.id}
+                  leading={<IconFolder />}
+                  title={f.title}
+                  highlighted={moveFolderTarget.folder.parentFolderId === f.id}
+                  onPress={async () => {
+                    await updateLinkFolderInWorkspace(
+                      moveFolderTarget.workspaceId,
+                      moveFolderTarget.folder.id,
+                      { parentFolderId: f.id }
+                    );
+                    setMoveFolderTarget(null);
+                    await reload();
+                    showToast(`Moved to ${f.title}.`, "success");
+                  }}
+                />
+              ))}
+              <MoveNewFolderForm
+                placeholder="New folder name…"
+                onCreateAndMove={async (title) => {
+                  const fallbackParent =
+                    moveFolderTarget.workspaceId === activeWsId &&
+                    currentFolder &&
+                    !blocked.has(currentFolder.id)
+                      ? currentFolder.id
+                      : (moveFolderTarget.folder.parentFolderId ?? null);
+                  const created = await createLinkFolderInWorkspace(
+                    moveFolderTarget.workspaceId,
+                    { title, parentFolderId: fallbackParent }
+                  );
+                  if (!created) return;
+                  await updateLinkFolderInWorkspace(
+                    moveFolderTarget.workspaceId,
+                    moveFolderTarget.folder.id,
+                    { parentFolderId: created.id }
+                  );
+                  setMoveFolderTarget(null);
+                  await reload();
+                  showToast(`Moved to ${created.title}.`, "success");
+                }}
+              />
+            </div>
+          );
+        })()}
       </BottomPanel>
 
       {moveTarget && moveWsOpen && (
@@ -1223,38 +1361,64 @@ export default function HomeLinksTab({
 
       <BottomPanel
         open={bulkMoveOpen}
-        title={`Move ${selectedLinkRows.length} link${selectedLinkRows.length === 1 ? "" : "s"}`}
+        title={
+          selectedFolderRows.length === 0
+            ? `Move ${selectedLinkRows.length} link${selectedLinkRows.length === 1 ? "" : "s"}`
+            : selectedLinkRows.length === 0
+              ? `Move ${selectedFolderRows.length} folder${selectedFolderRows.length === 1 ? "" : "s"}`
+              : `Move ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}`
+        }
         onClose={() => setBulkMoveOpen(false)}
       >
         <div className="sk-cards-stack">
-          {singleLinkWsId && (
+          {singleMoveWsId && (
             <>
               <SkeletonCard
-                title="Unfiled (root)"
-                onPress={() => void handleBulkMoveLinksToFolder(singleLinkWsId, null)}
+                title={selectedFolderRows.length > 0 ? "Root / Unfiled" : "Unfiled (root)"}
+                onPress={() => void handleBulkMoveLinksToFolder(singleMoveWsId, null)}
               />
-              {singleLinkWsFolders.map((f) => (
+              {singleLinkWsValidFolders.map((f) => (
                 <SkeletonCard
                   key={f.id}
                   leading={<IconFolder />}
                   title={f.title}
-                  onPress={() => void handleBulkMoveLinksToFolder(singleLinkWsId, f.id)}
+                  onPress={() => void handleBulkMoveLinksToFolder(singleMoveWsId, f.id, f.title)}
                 />
               ))}
+              <MoveNewFolderForm
+                placeholder="New folder name…"
+                disabled={bulkBusy}
+                onCreateAndMove={async (title) => {
+                  const parentId =
+                    singleMoveWsId === activeWsId &&
+                    currentFolder &&
+                    !bulkMoveBlockedIds.has(currentFolder.id)
+                      ? currentFolder.id
+                      : null;
+                  const created = await createLinkFolderInWorkspace(singleMoveWsId, {
+                    title,
+                    parentFolderId: parentId,
+                  });
+                  if (!created) return;
+                  await handleBulkMoveLinksToFolder(singleMoveWsId, created.id, created.title);
+                }}
+              />
             </>
           )}
-          {canMoveAcrossWorkspaces() && (
-            <button
-              type="button"
-              className="btn-secondary clickable"
-              onClick={() => {
-                setBulkMoveOpen(false);
-                setBulkMoveWsOpen(true);
-              }}
-            >
-              Move to another workspace…
-            </button>
-          )}
+          {selectedLinkRows.length > 0 &&
+            selectedFolderRows.length === 0 &&
+            canMoveAcrossWorkspaces() && (
+              <button
+                type="button"
+                className="btn-secondary clickable"
+                onClick={() => {
+                  setBulkMoveOpen(false);
+                  setBulkMoveWsOpen(true);
+                }}
+              >
+                Move to another workspace…
+              </button>
+            )}
         </div>
       </BottomPanel>
 

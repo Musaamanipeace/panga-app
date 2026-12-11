@@ -62,6 +62,7 @@ describe("Landing page branding and indigo layout", () => {
 
     expect(pangaUiCss).toContain(":root[data-theme=\"dark\"] body:has(.landing)");
     expect(pangaUiCss).toMatch(/\.page\.landing\s*\{[^}]*background:\s*transparent/);
+    expect(pangaUiCss).toMatch(/\.landing\s+\.landing-mark\s+h1\s*\{[^}]*color:\s*#4ade80/);
     expect(pangaUiCss).toMatch(/\.landing\s+p\.landing-tagline\s*\{[^}]*color:\s*#fb923c/);
     expect(pangaUiCss).toMatch(/\.landing\s+p\.landing-tagline\s*\{[^}]*font-size:\s*clamp\(1\.28rem/);
   });

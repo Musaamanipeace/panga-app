@@ -23,6 +23,7 @@ export interface FolderTreeProps<F, I> {
   onCreateFolder: (parentId: string | null, title: string) => void;
   onRenameFolder: (id: string, title: string) => void;
   onDeleteFolder: (id: string) => void;
+  onMoveFolder?: (id: string) => void;
   onItemAction?: (item: I) => void;
   renderFolderTitle?: (f: F, selected: boolean) => ReactNode;
   renderFolderMeta?: (f: F, selected: boolean) => ReactNode;
@@ -51,6 +52,7 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
     onCreateFolder,
     onRenameFolder,
     onDeleteFolder,
+    onMoveFolder,
     onItemAction,
     renderFolderTitle,
     renderFolderMeta,
@@ -348,6 +350,16 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
                 >
                   Delete
                 </button>
+                {onMoveFolder && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    onClick={(e) => { e.stopPropagation(); onMoveFolder(id); }}
+                    data-tip="Move folder"
+                  >
+                    Move
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
@@ -511,6 +523,16 @@ export default function FolderTree<F, I>(props: FolderTreeProps<F, I>) {
                 >
                   Delete
                 </button>
+                {onMoveFolder && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    onClick={(e) => { e.stopPropagation(); onMoveFolder(id); }}
+                    data-tip="Move folder"
+                  >
+                    Move
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
