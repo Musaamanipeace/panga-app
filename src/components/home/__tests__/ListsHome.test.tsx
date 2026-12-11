@@ -2,8 +2,9 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import ListsHome from "../ListsHome";
+import GlobalSearch from "../../../components/GlobalSearch";
 import { ConfirmDialogHost, ToastContainer } from "../../../components/ui";
 import Orb from "../../../components/orb/Orb";
 import { resetOverlayStateForTests } from "../../../components/orb/orbCompose";
@@ -102,10 +103,13 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     await renameSavedList(list.id, "Trip Essentials");
 
     const hits = await globalSearch("Essentials");
-    expect(hits.some((h) => h.type === "list" && h.title === "Trip Essentials" && h.route === `/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
+    expect(hits.some((h) => h.type === "list" && h.title === "Trip Essentials" && h.subtitle === "List" && h.route === `/home?tab=Lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
+
+    const tabHits = await globalSearch("Lists");
+    expect(tabHits.some((h) => h.type === "tab" && h.title === "Lists" && h.route === "/home?tab=Lists")).toBe(true);
 
     const itemHits = await globalSearch("Passport");
-    expect(itemHits.some((h) => h.title === "Passport" && h.subtitle === "List · Trip Essentials" && h.route === `/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
+    expect(itemHits.some((h) => h.title === "Passport" && h.subtitle === "List · Trip Essentials" && h.route === `/home?tab=Lists&list=${encodeURIComponent(list.id)}`)).toBe(true);
 
     const targetWs = await createWorkspace("Travel");
     await switchWorkspace(DEFAULT_WORKSPACE_ID);
@@ -316,5 +320,42 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     expect(kbBtn).not.toBeNull();
     await click(kbBtn);
     expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).not.toBeNull();
+  });
+
+  it("finds Lists tab and saved lists in GlobalSearch UI and navigates to /home?tab=Lists", async () => {
+    const list = await createSavedList({ title: "Groceries" });
+    await addSavedListItem({ listId: list.id, text: "Avocados" });
+
+    let currentLoc = "";
+    function LocSpy() {
+      const l = useLocation();
+      currentLoc = `${l.pathname}${l.search}`;
+      return null;
+    }
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home"]}>
+          <LocSpy />
+          <GlobalSearch open onOpenChange={() => {}} hideTrigger />
+          <ToastContainer />
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    const searchInput = host.querySelector<HTMLInputElement>('input[aria-label="Search across all workspaces"]')!;
+    await type(searchInput, "Groceries");
+    await settle(80);
+
+    const hitBtn = [...host.querySelectorAll<HTMLButtonElement>("button.search-card")].find((b) =>
+      b.textContent?.includes("Groceries")
+    );
+    expect(hitBtn).toBeDefined();
+    await click(hitBtn);
+    expect(currentLoc).toBe(`/home?tab=Lists&list=${encodeURIComponent(list.id)}`);
   });
 });

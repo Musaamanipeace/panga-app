@@ -11,6 +11,7 @@ export interface HomeTabDef {
 export const HOME_TABS: readonly HomeTabDef[] = [
   { id: "TaskFlow", code: "KeyT", shortcut: "Alt+T", description: "TaskFlow" },
   { id: "Notes", code: "KeyN", shortcut: "Alt+N", description: "Notes" },
+  { id: "Lists", code: "KeyU", shortcut: "Alt+U", description: "Lists" },
   { id: "Links", code: "KeyL", shortcut: "Alt+L", description: "Links" },
   { id: "Clipboard", code: "KeyC", shortcut: "Alt+C", description: "Clipboard" },
   { id: "Media", code: "KeyM", shortcut: "Alt+M", description: "Media" },
@@ -28,9 +29,6 @@ export function normalizeHomeTabId(raw?: string | null): HomeTabId | null {
   const lower = trimmed.toLowerCase();
   if (lower === "task lists" || lower === "taskflow" || lower === "reminders") {
     return "TaskFlow";
-  }
-  if (lower === "lists") {
-    return "Notes";
   }
   const byCase = HOME_TABS.find((t) => t.id.toLowerCase() === lower);
   return byCase ? byCase.id : null;
@@ -109,9 +107,6 @@ export function homeTabRoute(tabId: string): string {
   const lower = tabId.trim().toLowerCase();
   if (lower === "reminders") {
     return "/home?tab=TaskFlow&view=reminders";
-  }
-  if (lower === "lists") {
-    return "/home?tab=Notes&view=lists";
   }
   const normalized = normalizeHomeTabId(tabId);
   if (normalized === "TaskFlow") return "/home";

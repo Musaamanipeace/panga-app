@@ -213,9 +213,9 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
   {
     id: "Lists",
     label: "Lists",
-    description: "Reusable checklists inside Notes",
-    route: "/home?tab=Notes&view=lists",
-    targetTab: "Notes",
+    description: "Reusable checklists and quick-copy lists",
+    route: "/home?tab=Lists",
+    targetTab: "Lists",
     keywords: "lists checklist shopping packing",
   },
   {

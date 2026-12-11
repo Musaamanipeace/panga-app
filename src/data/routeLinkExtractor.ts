@@ -702,8 +702,12 @@ export async function resolveRouteReferenceFromLocation(
     return descriptorForHomeTabRoute("TaskFlow");
   }
 
+  if (normalized === "Lists") {
+    return descriptorForHomeTabRoute("Lists");
+  }
+
   if (normalized === "Notes") {
-    if (rawLower === "lists" || view === "lists") return descriptorForHomeTabRoute("Lists");
+    if (view === "lists") return descriptorForHomeTabRoute("Lists");
     if (view === "folders") return descriptorForHomeTabRoute("NotesFolders");
     return descriptorForHomeTabRoute("Notes");
   }

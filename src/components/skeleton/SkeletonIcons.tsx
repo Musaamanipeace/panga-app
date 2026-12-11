@@ -257,3 +257,32 @@ export function IconMove(props: IconProps) {
     </svg>
   );
 }
+
+/** Panga (machete) brand emblem icon. */
+export function IconMachete(props: IconProps) {
+  return (
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      {/* Machete blade: straight back spine + wide curved panga belly */}
+      <path
+        d="M8.5 13.5 19.6 2.4c1.3 1.4 1.6 4.1-.3 6.8L11.4 16.5Z"
+        fill="currentColor"
+        fillOpacity="0.22"
+      />
+      {/* Guard notch */}
+      <path d="m7.6 12.6 4.4 4.4" />
+      {/* Handle grip with pommel hook */}
+      <path d="m8.6 15.6-3.7 3.7a1.6 1.6 0 0 1-2.3-2.3l3.7-3.7" />
+    </svg>
+  );
+}

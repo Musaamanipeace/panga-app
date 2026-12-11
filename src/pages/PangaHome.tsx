@@ -4,6 +4,7 @@ import ShortcutsBar from "../components/home/ShortcutsBar";
 import TaskListsHome from "../components/home/TaskListsHome";
 import HomeLinksTab from "../components/home/HomeLinksTab";
 import NotesPanel from "../components/home/NotesPanel";
+import ListsHome from "../components/home/ListsHome";
 import ClipboardPanel from "../components/home/ClipboardPanel";
 import HomeMediaTab from "../components/home/HomeMediaTab";
 import HomeDailyInsightsTab from "../components/home/HomeDailyInsightsTab";
@@ -27,7 +28,8 @@ import {
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
-  Notes: "Notes, reusable lists, proofreading, read-aloud, and export.",
+  Notes: "Notes, folders, proofreading, read-aloud, and export.",
+  Lists: "Reusable plain lists and quick-copy items.",
   Links: "Saved bookmarks and web references by folder.",
   Clipboard: "Captured clipboard snippets to copy or convert.",
   Media: "Images, audio, and text files with Drive backup.",
@@ -70,7 +72,6 @@ export default function PangaHome() {
   const isHomeOverview = raw === "Home";
   const tab: HomeTabId = normalizeHomeTabId(raw) ?? "TaskFlow";
   const isLegacyReminders = raw?.trim().toLowerCase() === "reminders";
-  const isLegacyLists = raw?.trim().toLowerCase() === "lists";
 
   const folderId = params.get("folder") ?? null;
   const listId = params.get("list") ?? null;
@@ -109,6 +110,15 @@ export default function PangaHome() {
       return () => window.clearTimeout(t);
     }
   }, [params]);
+
+  // Redirect legacy /home?tab=Notes&view=lists bookmarks to the standalone Lists tab.
+  useEffect(() => {
+    if (tab === "Notes" && viewParam === "lists") {
+      navigate(`/home?tab=Lists${listId ? `&list=${encodeURIComponent(listId)}` : ""}`, {
+        replace: true,
+      });
+    }
+  }, [tab, viewParam, listId, navigate]);
 
   // First arrival at /home: one-time dismissible notice when Read aloud is not Ready offline.
   useEffect(() => {
@@ -289,11 +299,11 @@ export default function PangaHome() {
             <NotesPanel
               initialFolderId={folderId}
               initialNoteId={noteId}
-              initialListId={listId}
-              initialView={isLegacyLists ? "lists" : viewParam}
+              initialView={viewParam}
               initialBrowse={browseParam}
             />
           )}
+          {tab === "Lists" && <ListsHome initialListId={listId} />}
           {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
           {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
           {tab === "Daily insights" && <HomeDailyInsightsTab />}

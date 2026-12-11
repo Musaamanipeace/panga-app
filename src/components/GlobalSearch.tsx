@@ -207,7 +207,7 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
             </div>
             <div className="search-results">
               {query.trim() === "" ? (
-                <p className="empty-state">Start typing to search apps, tabs, settings, notes, tasks, links, media, and folders.</p>
+                <p className="empty-state">Start typing to search apps, tabs, settings, notes, lists, tasks, links, media, and folders.</p>
               ) : results.length === 0 ? (
                 <p className="empty-state">No matches found.</p>
               ) : (

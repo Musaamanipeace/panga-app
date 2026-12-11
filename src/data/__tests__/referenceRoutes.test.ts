@@ -75,7 +75,7 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
         itemType: "list",
         itemId: "sl1",
       })
-    ).toBe("/home?tab=Notes&view=lists&list=sl1");
+    ).toBe("/home?tab=Lists&list=sl1");
     expect(
       buildHomeReferenceRoute({
         itemType: "media",

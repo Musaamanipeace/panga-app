@@ -2,7 +2,7 @@ import "fake-indexeddb/auto";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import PangaHome from "../PangaHome";
 import { ensureSeedData, db } from "../../data/db";
 
@@ -11,13 +11,23 @@ import { ensureSeedData, db } from "../../data/db";
 let root: Root | null = null;
 let host: HTMLElement;
 
+let latestLocation = "";
+
+function LocationTracker() {
+  const loc = useLocation();
+  latestLocation = `${loc.pathname}${loc.search}`;
+  return null;
+}
+
 async function mount(url = "/home") {
+  latestLocation = url;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
       <MemoryRouter initialEntries={[url]}>
+        <LocationTracker />
         <PangaHome />
       </MemoryRouter>
     );
@@ -133,7 +143,7 @@ describe("Panga home (smoke)", () => {
     expect(writeText).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
   });
 
-  it("hosts Lists under the Notes tab where you can add a note or a list, and keeps legacy ?tab=Lists compatible", async () => {
+  it("separates Lists from Notes into its own top-level tab and redirects legacy ?tab=Notes&view=lists", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, "clipboard", {
       configurable: true,
@@ -144,26 +154,17 @@ describe("Panga home (smoke)", () => {
     const list = await createSavedList({ title: "Addresses" });
     await addSavedListItem({ listId: list.id, text: "221B Baker St" });
 
-    // Inside Notes tab, bottom nav offers Notes, Folders, Lists AND top control lets you create a new list right away
+    // Inside Notes tab, bottom nav offers only Notes and Folders (no Lists tab or + New list button)
     await mount("/home?tab=Notes");
     await settle(80);
     const notesTabs = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].map((b) =>
       b.textContent?.trim()
     );
-    expect(notesTabs).toEqual(["Notes", "Folders", "Lists"]);
+    expect(notesTabs).toEqual(["Notes", "Folders"]);
     expect(host.querySelector('button[aria-label="Add note"]')).not.toBeNull();
-    expect(host.querySelector('button[aria-label="New list"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="New list"]')).toBeNull();
 
-    // Creating a list from Notes via "+ New list" opens the new list inside Notes -> Lists
-    await click(host.querySelector('button[aria-label="New list"]'));
-    const listInput = document.body.querySelector<HTMLInputElement>('input[aria-label="New list name"]')!;
-    expect(listInput).not.toBeNull();
-    await type(listInput, "Weekend Packing");
-    await click(listInput.closest("form")!.querySelector('button[type="submit"]'));
-    await settle(80);
-    expect(host.textContent).toContain("Weekend Packing");
-
-    // Unmount and verify legacy /home?tab=Lists routes into Notes' Lists view with copy and no checkboxes
+    // Unmount and mount standalone /home?tab=Lists
     await act(async () => root?.unmount());
     host.remove();
     root = null;
@@ -171,7 +172,19 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=Lists");
     await settle(80);
 
+    expect(host.querySelector(".sk-tab-trigger")?.textContent).toContain("Lists");
     expect(host.textContent).toContain("Addresses");
+
+    // Creating a list inside /home?tab=Lists works via its own + button
+    await click(host.querySelector('button[aria-label="New list"]'));
+    const listInput = document.body.querySelector<HTMLInputElement>('input[aria-label="New list name"]')!;
+    expect(listInput).not.toBeNull();
+    await type(listInput, "Weekend Packing");
+    await click(listInput.closest("form")!.querySelector('button[type="submit"]'));
+    await settle(80);
+    expect(host.textContent).toContain("Weekend Packing");
+    await click(host.querySelector('button[aria-label="Back to lists"]'));
+
     await click([...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) => b.textContent?.includes("Addresses")));
     expect(host.textContent).toContain("221B Baker St");
     expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
@@ -181,6 +194,16 @@ describe("Panga home (smoke)", () => {
     );
     await click(itemCardBtn?.closest(".sk-card")?.querySelector("button.sk-copy-btn"));
     expect(writeText).toHaveBeenCalledWith("221B Baker St");
+
+    // Verify legacy /home?tab=Notes&view=lists&list=<id> redirects to /home?tab=Lists&list=<id>
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
+
+    await mount(`/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`);
+    await settle(80);
+    expect(latestLocation).toBe(`/home?tab=Lists&list=${encodeURIComponent(list.id)}`);
+    expect(host.textContent).toContain("221B Baker St");
   });
 
   it("no longer has a Proofread tab; Grammar & Spelling is offered inside Notes", async () => {

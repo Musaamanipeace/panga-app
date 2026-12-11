@@ -12,6 +12,7 @@ import { ensureSeedData } from "./data/db";
 import { startReminderScheduler } from "./data/reminders";
 import { canUseApp, restoreSession } from "./auth/session";
 import { ToastContainer, ConfirmDialogHost } from "./components/ui";
+import { IconMachete } from "./components/skeleton/SkeletonIcons";
 import "./index.css";
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -36,9 +37,11 @@ function App() {
   if (!ready) {
     return (
       <div className="page landing">
-        <div className="landing-mark" data-tip="Panga">P</div>
-        <h1>Panga</h1>
-        <p>Catch your thoughts. Tick off tasks.</p>
+        <div className="landing-mark" data-tip="Panga">
+          <IconMachete className="landing-mark-icon" width={30} height={30} />
+          <h1>Panga</h1>
+        </div>
+        <p className="landing-tagline">Catch your thoughts. Tick off tasks.</p>
         <p style={{ color: "var(--color-text-muted)" }}>Loading…</p>
       </div>
     );

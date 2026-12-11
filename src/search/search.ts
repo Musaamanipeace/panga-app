@@ -142,11 +142,11 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           type: "list",
           key: `ws-${wsId}-list-${lst.id}`,
           title: lst.title,
-          subtitle: "Notes · List",
+          subtitle: "List",
           workspaceId: wsId,
           workspaceName: label,
           refToken: `[[ref:list:${lst.id}|${sanitizeSearchRefLabel(lst.title)}]]`,
-          route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(lst.id)}`,
+          route: `/home?tab=Lists&list=${encodeURIComponent(lst.id)}`,
         });
       }
     }
@@ -163,7 +163,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           workspaceId: wsId,
           workspaceName: label,
           refToken: `[[ref:list:${li.listId}|${itemLabel}]]`,
-          route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(li.listId)}`,
+          route: `/home?tab=Lists&list=${encodeURIComponent(li.listId)}`,
         });
       }
     }

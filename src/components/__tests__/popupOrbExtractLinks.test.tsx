@@ -724,7 +724,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
       { route: "/home?tab=Clipboard", element: <ClipboardPanel />, expectedCopy: "Clip snippet text" },
       { route: "/home?tab=Links", element: <HomeLinksTab />, expectedCopy: "https://example.com/docs" },
       { route: "/home?tab=Notes", element: <NotesPanel />, expectedCopy: "Color hierarchy details" },
-      { route: "/home?tab=Notes&view=lists", element: <ListsHome />, expectedCopy: "Packing List" },
+      { route: "/home?tab=Lists", element: <ListsHome />, expectedCopy: "Packing List" },
       { route: "/home?tab=TaskFlow&view=reminders", element: <HomeRemindersTab />, expectedCopy: "Call dentist" },
       { route: "/home?tab=TaskFlow", element: <TaskListsHome />, expectedCopy: "Ship release build" },
     ];

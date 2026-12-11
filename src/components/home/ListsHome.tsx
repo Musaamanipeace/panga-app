@@ -599,7 +599,7 @@ export default function ListsHome({
       ? {
           token: buildRefToken("list", list.id, list.title),
           label: list.title,
-          route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`,
+          route: `/home?tab=Lists&list=${encodeURIComponent(list.id)}`,
         }
       : descriptorForHomeTabRoute("Lists"),
     2
@@ -807,7 +807,7 @@ export default function ListsHome({
                 copyAriaLabel={`Copy ${itemLabel}`}
                 extractToken={buildRefToken("list", list.id, list.title)}
                 extractLabel={itemLabel}
-                extractRoute={`/home?tab=Notes&view=lists&list=${encodeURIComponent(list.id)}`}
+                extractRoute={`/home?tab=Lists&list=${encodeURIComponent(list.id)}`}
                 menuTriggerMode="card"
                 menuAriaLabel={`Actions for ${item.title ?? item.text}`}
                 menuItems={itemMenuItems(selectedGroup.workspace.id, item)}
@@ -854,7 +854,7 @@ export default function ListsHome({
                   copyAriaLabel={`Copy ${l.title}`}
                   extractToken={buildRefToken("list", l.id, l.title)}
                   extractLabel={l.title}
-                  extractRoute={`/home?tab=Notes&view=lists&list=${encodeURIComponent(l.id)}`}
+                  extractRoute={`/home?tab=Lists&list=${encodeURIComponent(l.id)}`}
                   menuTriggerMode="dots"
                   menuAriaLabel={`Actions for ${l.title}`}
                   menuItems={listMenuItems(g.workspace.id, l)}
@@ -885,7 +885,7 @@ export default function ListsHome({
               copyAriaLabel={`Copy ${l.title}`}
               extractToken={buildRefToken("list", l.id, l.title)}
               extractLabel={l.title}
-              extractRoute={`/home?tab=Notes&view=lists&list=${encodeURIComponent(l.id)}`}
+              extractRoute={`/home?tab=Lists&list=${encodeURIComponent(l.id)}`}
               menuTriggerMode="dots"
               menuAriaLabel={`Actions for ${l.title}`}
               menuItems={listMenuItems(wsId, l)}

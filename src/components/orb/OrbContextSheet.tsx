@@ -38,15 +38,9 @@ function resolveHomeTab(pathname: string, search: string): { tab: string | null;
   const viewParam = params.get("view");
   const lowerTab = tabParam?.trim().toLowerCase() ?? "";
   const isLegacyRem = lowerTab === "reminders";
-  const isLegacyLists = lowerTab === "lists";
   return {
     tab: normalizeHomeTabId(tabParam) ?? "TaskFlow",
-    view:
-      isLegacyRem && !viewParam
-        ? "reminders"
-        : isLegacyLists && !viewParam
-          ? "lists"
-          : viewParam,
+    view: isLegacyRem && !viewParam ? "reminders" : viewParam,
   };
 }
 
@@ -189,9 +183,7 @@ export default function OrbContextSheet({
       homeCtx.view === "today" ||
       homeCtx.view === "overdue" ||
       homeCtx.view === "upcoming");
-  const domListsActive =
-    typeof document !== "undefined" && Boolean(document.querySelector('[data-notes-tab="lists"]'));
-  const isListsContext = currentTab === "Notes" && (homeCtx.view === "lists" || domListsActive);
+  const isListsContext = currentTab === "Lists";
 
   let screenLabel = "This screen";
   let actions: ContextActionItem[] = [];
@@ -565,12 +557,6 @@ export default function OrbContextSheet({
         label: "Add note",
         sublabel: "Start a fresh blank note",
         run: () => dispatchDomainAction("notes", "add_note"),
-      },
-      {
-        id: "new_list",
-        label: "New list",
-        sublabel: "Open Lists inside Notes and create a list",
-        run: () => dispatchDomainAction("notes", "new_list"),
       },
       {
         id: "add_folder",

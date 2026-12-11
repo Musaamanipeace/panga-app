@@ -140,7 +140,7 @@ describe("AppShell header, menus and shortcuts", () => {
     const dialog = host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]');
     expect(dialog).not.toBeNull();
     expect(dialog!.textContent).toContain("Alt+T");
-    expect(dialog!.textContent).not.toContain("Alt+U");
+    expect(dialog!.textContent).toContain("Alt+U");
     expect(dialog!.textContent).toContain("Alt+L");
     expect(dialog!.textContent).toContain("Alt+N");
     expect(dialog!.textContent).toContain("Alt+R");

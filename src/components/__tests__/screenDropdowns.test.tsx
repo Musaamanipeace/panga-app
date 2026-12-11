@@ -108,6 +108,7 @@ describe("Screen title tab selector", () => {
       "Home",
       "TaskFlow",
       "Notes",
+      "Lists",
       "Links",
       "Clipboard",
       "Media",

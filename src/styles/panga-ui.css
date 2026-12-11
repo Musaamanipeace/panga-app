@@ -5594,3 +5594,74 @@ button.sk-card-body:focus-visible {
   justify-content: flex-start;
   font-weight: 600;
 }
+
+/* ---- Landing page polish: uniform fading indigo, orange tagline, Panga + machete mark ---- */
+:root[data-theme="dark"] body:has(.landing) {
+  background: linear-gradient(180deg, #1d1858 0%, #110e36 48%, #080720 100%);
+  background-attachment: fixed;
+}
+
+:root[data-theme="light"] body:has(.landing) {
+  background: linear-gradient(180deg, #e8e6ff 0%, #f1efff 52%, #f7f6ff 100%);
+  background-attachment: fixed;
+}
+
+.page.landing {
+  background: transparent;
+  color: var(--color-text);
+  max-width: 480px;
+  min-height: 100vh;
+  padding-top: 48px;
+}
+
+.landing .landing-mark {
+  width: fit-content;
+  min-width: 64px;
+  height: auto;
+  min-height: 64px;
+  padding: 14px 24px;
+  margin: 0 auto 18px;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #4f46e5, #7c3aed);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  box-shadow: 0 12px 28px rgba(79, 70, 229, 0.35);
+}
+
+.landing .landing-mark h1 {
+  margin: 0;
+  font-size: clamp(1.65rem, 5vw, 2rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.landing .landing-mark-icon {
+  flex-shrink: 0;
+  color: #ffffff;
+}
+
+.landing p.landing-tagline {
+  font-size: clamp(1.28rem, 4.5vw, 1.55rem);
+  font-weight: 600;
+  line-height: 1.38;
+  color: #fb923c;
+  margin: 0 0 18px;
+}
+
+:root[data-theme="light"] .landing p.landing-tagline {
+  color: #ea580c;
+}
+
+.landing-panel {
+  background: color-mix(in srgb, var(--color-surface) 84%, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  padding: 18px;
+  text-align: left;
+}
+

@@ -215,8 +215,10 @@ function GoToContent({
           tab.id === "TaskFlow"
             ? "tasks calendar reminders priority"
             : tab.id === "Notes"
-              ? "notes folders lists"
-              : "";
+              ? "notes folders"
+              : tab.id === "Lists"
+                ? "lists checklist packing"
+                : "";
         return {
           key: `tab-${tab.id}`,
           kind: "Tab" as const,

@@ -147,6 +147,7 @@ function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
     case "thought":
       return "TaskFlow";
     case "list":
+      return "Lists";
     case "note":
       return "Notes";
     case "link":
@@ -299,8 +300,6 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
     } else {
       params.set("view", "reminders");
     }
-  } else if (isSavedListTarget && tabId === "Notes") {
-    params.set("view", "lists");
   }
   if (target.folderId) params.set("folder", target.folderId);
   if (target.listId && (!isSavedListTarget ? tabId !== "TaskFlow" : true)) {
@@ -455,7 +454,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         label: sl.title,
         workspaceId: workspace.id,
         workspaceName: label,
-        targetTab: "Notes",
+        targetTab: "Lists",
         listId: sl.id,
       });
     }

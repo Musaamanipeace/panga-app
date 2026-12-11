@@ -284,8 +284,8 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
       targetId: l.id,
       name: l.title.trim() || "Untitled list",
       categoryLabel: "List",
-      subtitle: "Notes · Lists",
-      route: `/home?tab=Notes&view=lists&list=${encodeURIComponent(l.id)}`,
+      subtitle: "Lists",
+      route: `/home?tab=Lists&list=${encodeURIComponent(l.id)}`,
     });
   }
 
@@ -366,7 +366,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     { id: "tab:Reminders", label: "Reminders", route: "/home?tab=TaskFlow&view=reminders" },
     { id: "tab:Priority", label: "Priority", route: "/home?tab=TaskFlow&view=priority", sub: "TaskFlow view" },
     { id: "tab:Notes", label: "Notes", route: "/home?tab=Notes" },
-    { id: "tab:Lists", label: "Lists", route: "/home?tab=Notes&view=lists" },
+    { id: "tab:Lists", label: "Lists", route: "/home?tab=Lists" },
     { id: "tab:Links", label: "Links", route: "/home?tab=Links" },
     { id: "tab:Clipboard", label: "Clipboard", route: "/home?tab=Clipboard" },
     { id: "tab:Media", label: "Media", route: "/home?tab=Media" },

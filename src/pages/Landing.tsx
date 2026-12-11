@@ -9,6 +9,7 @@ import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness } from "../sync/syncStatus";
 import { confirmAction, showToast } from "../components/ui";
+import { IconMachete } from "../components/skeleton/SkeletonIcons";
 import { shareApp } from "../utils/shareApp";
 
 export default function Landing() {
@@ -130,8 +131,10 @@ export default function Landing() {
 
   return (
     <div className="page landing">
-      <div className="landing-mark" data-tip="Panga">P</div>
-      <h1>Panga</h1>
+      <div className="landing-mark" data-tip="Panga">
+        <IconMachete className="landing-mark-icon" width={30} height={30} />
+        <h1>Panga</h1>
+      </div>
       <p className="landing-tagline">
         Capture thoughts, tick off tasks, keep links and notes — all offline-first.
       </p>

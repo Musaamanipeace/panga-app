@@ -1219,8 +1219,8 @@ button:active,
   justify-content: center;
   text-align: center;
   gap: 8px;
-  background: var(--color-text);
-  color: var(--color-bg-subtle);
+  background: transparent;
+  color: var(--color-text);
 }
 .landing-mark {
   font-size: 40px;
@@ -1971,7 +1971,7 @@ body {
   border: 2px dashed var(--color-border-strong);
   border-radius: var(--radius);
   padding: 20px 16px;
-  background: rgba(255, 255, 255, 0.7);
+  background: var(--color-bg-subtle);
   cursor: pointer;
   transition: var(--transition);
   display: flex;
