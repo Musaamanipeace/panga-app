@@ -1,5 +1,16 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-12 — Wheel Typer app and window
+- **Summary**: Ported Write Swag's wheel typing into Panga (`/apps?app=wheel`), with Copy, Save as Thought/Note/Clip into Main, English/Kiswahili suggestions, a `/wheel` window, a Menu item and a default Quick link.
+- **Issue / PR links**: None (delivered as a zip; no `.git` directory).
+- **Files touched**: new `src/wheel/`, `src/components/apps/WheelTyperPanel.tsx`, `src/pages/WheelWindow.tsx`; registration in `App.tsx`, `PangaApps.tsx`, `AppShell.tsx`, `ShortcutsBar.tsx`, Orb sheets, `appRoutes.ts`, `shortcuts.ts`, `search.ts`, `routeLinkExtractor.ts`, `TabSelector.tsx`, `PangaHome.tsx`; `clips.ts` exports `MAX_CLIPS`; `db.ts` clears Wheel Typer data with "clear all data"; styles, tests, docs.
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build`: **not run** (dependencies not installed; installs blocked in the sandbox). No baseline either.
+  - TypeScript 6 type check of `src/wheel` core, predictor, storage and hook: passed. Whole `src` compared with the original without third-party types: the only new messages are ones caused by the missing React/Dexie types.
+  - Core and predictor tests run in Chrome with a small Vitest stand-in: 12 passed.
+  - Real panel in Chrome with real mouse/wheel/touch emulation and the database layer stubbed: all checks passed (after fixing lost keystrokes while typing was on).
+  - **Not run**: `WheelTyperPanel.test.tsx`, updated `ShortcutsBar.test.tsx` and `PangaApps.test.tsx`; real IndexedDB saves; `/wheel` window inside the running app; Vercel build.
+
 ## 2026-12-11 — Instant New Folder on Move Across All Folder-Divided Tabs & Green Landing `Panga` Text
 - **Summary**:
   - **1. Instant New Folder Creation Inside Move Panels (`src/components/home/MoveNewFolderForm.tsx`, `src/data/globalWorkspace.ts`, `src/styles/panga-ui.css`)**: Created reusable non-autofocused `<MoveNewFolderForm />` (`New folder name…` + `Create & move`) and `collectDescendantFolderIds` cycle guard; added cross-workspace folder helpers (`createNoteFolderInWorkspace`, `updateNoteFolderInWorkspace`, `createLinkFolderInWorkspace`, `updateLinkFolderInWorkspace`) and `.sk-move-new-folder-form` layout styles.

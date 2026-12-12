@@ -4,6 +4,7 @@ import GreengoPanel from "../components/apps/GreengoPanel";
 import SusAppPanel from "../components/apps/SusAppPanel";
 import VocabDictionaryPanel from "../components/apps/VocabDictionaryPanel";
 import OffendedPanel from "../components/apps/OffendedPanel";
+import WheelTyperPanel from "../components/apps/WheelTyperPanel";
 import TabGuideModal, { type TabGuideItem } from "../components/TabGuideModal";
 import type { GreengoProblem, OffendedEntry, OffendedStatus, SusCase, VocabEntry } from "../data/db";
 import {
@@ -18,6 +19,7 @@ import {
   BottomNavBar,
   IconBell,
   IconNotes,
+  IconPencil,
   IconOverview,
   IconPriority,
   SectionShell,
@@ -25,7 +27,7 @@ import {
 } from "../components/skeleton";
 import { descriptorForPangaApp, useRouteReference } from "../data/routeLinkExtractor";
 
-export type PangaAppTab = "greengo" | "sus" | "vocabulary" | "offended";
+export type PangaAppTab = "greengo" | "sus" | "vocabulary" | "offended" | "wheel";
 
 const APP_TABS: ReadonlyArray<{
   id: PangaAppTab;
@@ -61,6 +63,13 @@ const APP_TABS: ReadonlyArray<{
     description:
       "Record people who offended you, what they did, severity, and boundaries, and track whether each incident is unresolved, addressed, or let go.",
   },
+  {
+    id: "wheel",
+    shortLabel: "Wheel",
+    label: "Wheel Typer",
+    description:
+      "Type with a mouse wheel: scroll to pick a character or suggested word and click to enter it. Copy the text, or save it as a Thought, Note or Clip.",
+  },
 ];
 
 export default function PangaApps() {
@@ -68,7 +77,9 @@ export default function PangaApps() {
 
   const rawApp = params.get("app");
   const activeTab: PangaAppTab =
-    rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" ? rawApp : "greengo";
+    rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
+      ? rawApp
+      : "greengo";
 
   const [problems, setProblems] = useState<GreengoProblem[]>([]);
   const [susCases, setSusCases] = useState<SusCase[]>([]);
@@ -139,6 +150,7 @@ export default function PangaApps() {
       else if (act === "switch_sus") setParams({ app: "sus" }, { replace: true });
       else if (act === "switch_vocabulary") setParams({ app: "vocabulary" }, { replace: true });
       else if (act === "switch_offended") setParams({ app: "offended" }, { replace: true });
+      else if (act === "switch_wheel") setParams({ app: "wheel" }, { replace: true });
       else if (act === "new_greengo") {
         setParams({}, { replace: true });
         setSelectedProblemId(null);
@@ -284,18 +296,20 @@ export default function PangaApps() {
                 onSelect: () => setDictSearchFocusSignal((n) => n + 1),
               },
             ]
-          : [
-              {
-                id: "filter-unresolved",
-                label: "Show unresolved",
-                onSelect: () => setOffendedExternalFilter("unresolved"),
-              },
-              {
-                id: "filter-all",
-                label: "Show all",
-                onSelect: () => setOffendedExternalFilter("all"),
-              },
-            ]),
+          : activeTab === "wheel"
+            ? []
+            : [
+                {
+                  id: "filter-unresolved",
+                  label: "Show unresolved",
+                  onSelect: () => setOffendedExternalFilter("unresolved"),
+                },
+                {
+                  id: "filter-all",
+                  label: "Show all",
+                  onSelect: () => setOffendedExternalFilter("all"),
+                },
+              ]),
     {
       id: "what-tabs-do",
       label: "What each tab does",
@@ -311,7 +325,7 @@ export default function PangaApps() {
       setSusComposeSignal((n) => n + 1);
     } else if (activeTab === "vocabulary") {
       setVocabFocusSignal((n) => n + 1);
-    } else {
+    } else if (activeTab === "offended") {
       setOffendedComposeSignal((n) => n + 1);
     }
   }
@@ -335,6 +349,8 @@ export default function PangaApps() {
         return <IconNotes />;
       case "offended":
         return <IconBell />;
+      case "wheel":
+        return <IconPencil />;
     }
   }
 
@@ -344,15 +360,17 @@ export default function PangaApps() {
         sectionName="Panga apps"
         showWorkspaceSwitcher={false}
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={activeTab === "wheel" ? undefined : setSearchQuery}
         searchPlaceholder={`Filter ${activeTabMeta.shortLabel.toLowerCase()}…`}
         pageTitle={activeTabMeta.label}
         pageActions={pageActions}
         pencilAriaLabel="Panga apps actions"
-        hasAddFab
+        hasAddFab={activeTab !== "wheel"}
         hasBottomBar
       >
-        {loading ? (
+        {activeTab === "wheel" ? (
+          <WheelTyperPanel slot="tab" />
+        ) : loading ? (
           <p className="empty-state">Loading Panga apps…</p>
         ) : activeTab === "greengo" ? (
           <GreengoPanel
@@ -390,7 +408,9 @@ export default function PangaApps() {
         )}
       </SectionShell>
 
-      <AddFab ariaLabel={fabLabel} hasBottomBar onClick={handleFabClick} />
+      {activeTab !== "wheel" && (
+        <AddFab ariaLabel={fabLabel} hasBottomBar onClick={handleFabClick} />
+      )}
 
       <BottomNavBar
         ariaLabel="Panga apps"

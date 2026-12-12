@@ -130,3 +130,7 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 - "Phone layout is broken. Workspace selector is too far to the left. Yested on samsung galaxy AO7. I cant change tabs in panga apps, its stuck on greengo. When i browse tabs in panga apps, i should either browse different panga apps tabs or go home. In the edit thought tab, for some reason the mic icon sticks to the top left of the screen. It should be on the orb. This is the phone layout which i struggle with. This mic icon i speak of is a second mic and its stuck there. On top of the save button. The duplicate mic icon seems global. I just need the orb mic."
 - "Move the sync button next to panga on the header."
+
+## 2026-12-12 — Wheel Typer
+- "implement the plan and provide a zip, keeping in mind this project is deployed on vercel."
+- Controls, from the approved plan: scroll moves; left click or wheel press types; right click is space; hold left and scroll deletes; hold right and scroll changes layer; scroll up to a suggestion then left click; click in the text area turns typing on; click outside or Escape turns it off.

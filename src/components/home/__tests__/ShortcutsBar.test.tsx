@@ -87,15 +87,17 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(autoNameFromUrl("https://docs.google.com/document/d/1A2B3C4D5E6F7G8H9I0J/edit")).toBe("docs.google.com");
   });
 
-  it("pins non-removable Panga apps, Global workspace, and Clipboard quicklinks by default and routes to /apps", async () => {
+  it("pins non-removable Panga apps, Global workspace, Clipboard and Wheel Typer window quicklinks by default and routes to /apps", async () => {
     await mount();
     const tiles = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile")];
-    expect(tiles).toHaveLength(3);
+    expect(tiles).toHaveLength(4);
     expect(tiles.map((t) => t.querySelector(".shortcuts-tile-name")?.textContent)).toEqual([
       "Panga apps",
       "Global workspace",
       "Clipboard",
+      "Wheel Typer window",
     ]);
+    expect(tiles[3].querySelector(".shortcuts-tile-remove")).toBeNull();
     expect(tiles[0].querySelector(".shortcuts-tile-remove")).toBeNull();
     expect(tiles[1].querySelector(".shortcuts-tile-remove")).toBeNull();
     expect(tiles[2].querySelector(".shortcuts-tile-remove")).toBeNull();
@@ -125,7 +127,7 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(extLink.querySelector(".shortcuts-tile-name")?.textContent).toBe("youtube.com");
 
     const saved = await listShortcuts();
-    expect(saved.map((s) => s.name)).toEqual(["Panga apps", "Global workspace", "Clipboard", "youtube.com"]);
+    expect(saved.map((s) => s.name)).toEqual(["Panga apps", "Global workspace", "Clipboard", "Wheel Typer window", "youtube.com"]);
   });
 
   it("falls back to inline paste input when clipboard read is blocked and adds on paste event", async () => {
@@ -183,26 +185,48 @@ describe("ShortcutsBar & shortcuts data", () => {
     await click(folderBtn);
 
     const tiles = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile")];
-    expect(tiles).toHaveLength(5);
+    expect(tiles).toHaveLength(6);
     expect(tiles[0].querySelector(".shortcuts-tile-name")?.textContent).toBe("Panga apps");
     expect(tiles[1].querySelector(".shortcuts-tile-name")?.textContent).toBe("Global workspace");
     expect(tiles[2].querySelector(".shortcuts-tile-name")?.textContent).toBe("Clipboard");
-    expect(tiles[3].querySelector(".shortcuts-tile-name")?.textContent).toBe("Packing Checklist");
-    expect(tiles[4].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
-
-    await click(tiles[3].querySelector(".shortcuts-tile-link"));
-    expect(currentRoute).toBe(`/home?tab=Lists&list=${encodeURIComponent(list.id)}`);
+    expect(tiles[3].querySelector(".shortcuts-tile-name")?.textContent).toBe("Wheel Typer window");
+    expect(tiles[4].querySelector(".shortcuts-tile-name")?.textContent).toBe("Packing Checklist");
+    expect(tiles[5].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
 
     await click(tiles[4].querySelector(".shortcuts-tile-link"));
+    expect(currentRoute).toBe(`/home?tab=Lists&list=${encodeURIComponent(list.id)}`);
+
+    await click(tiles[5].querySelector(".shortcuts-tile-link"));
     expect(currentRoute).toBe(`/home?tab=Notes&folder=${encodeURIComponent(folder.id)}`);
 
-    await click(tiles[3].querySelector(".shortcuts-tile-remove"));
-    expect(host.querySelectorAll(".shortcuts-grid .shortcuts-tile")).toHaveLength(4);
+    await click(tiles[4].querySelector(".shortcuts-tile-remove"));
+    expect(host.querySelectorAll(".shortcuts-grid .shortcuts-tile")).toHaveLength(5);
     expect((await listShortcuts()).map((s) => s.name)).toEqual([
       "Panga apps",
       "Global workspace",
       "Clipboard",
+      "Wheel Typer window",
       "Field Notes",
     ]);
+  });
+
+  it("opens the Wheel Typer window from its quick link without navigating", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue({ focus: () => {} } as Window);
+    await mount();
+    const before = currentRoute;
+    await click(
+      [...host.querySelectorAll(".shortcuts-tile-link")].find((el) =>
+        el.textContent?.includes("Wheel Typer window"),
+      ),
+    );
+    expect(open).toHaveBeenCalledWith("/wheel", "panga-wheel-typer", expect.stringContaining("popup"));
+    expect(currentRoute).toBe(before);
+    open.mockRestore();
+  });
+
+  it("leaves the Wheel Typer window link out on touch-only devices", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("pointer: coarse") }));
+    expect((await listShortcuts()).map((s) => s.name)).not.toContain("Wheel Typer window");
+    vi.unstubAllGlobals();
   });
 });

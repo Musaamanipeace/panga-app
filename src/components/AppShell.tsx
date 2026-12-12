@@ -27,6 +27,8 @@ import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 import { shareApp } from "../utils/shareApp";
+import { isTouchOnly } from "../wheel/device";
+import { openWheelWindow } from "../wheel/openWindow";
 import ScreenLinkExtractOverlay from "./ScreenLinkExtractOverlay";
 import {
   isScreenLinkExtractActive,
@@ -402,6 +404,19 @@ export default function AppShell() {
                   >
                     Panga apps
                   </Link>
+                  {!isTouchOnly() && (
+                    <button
+                      type="button"
+                      className="header-menu-item clickable"
+                      role="menuitem"
+                      onClick={() => {
+                        if (!openWheelWindow()) showToast("Allow pop-ups to open the window.", "error");
+                        setMenuOpen(false);
+                      }}
+                    >
+                      Wheel Typer window
+                    </button>
+                  )}
                   <Link
                     to="/settings"
                     className="header-menu-item clickable"

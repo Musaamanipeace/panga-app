@@ -74,7 +74,7 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
 ];
 
 export interface PangaAppRouteMeta {
-  id: "greengo" | "sus" | "vocabulary" | "offended";
+  id: "greengo" | "sus" | "vocabulary" | "offended" | "wheel";
   label: string;
   sub: string;
   route: string;
@@ -109,6 +109,13 @@ export const PANGA_APP_ROUTES: ReadonlyArray<PangaAppRouteMeta> = [
     sub: "Log who offended you & what happened",
     route: "/apps?app=offended",
     keywords: "panga apps grievance boundary resolution log",
+  },
+  {
+    id: "wheel",
+    label: "Wheel Typer",
+    sub: "Type with the mouse wheel",
+    route: "/apps?app=wheel",
+    keywords: "panga apps wheel typer scroll mouse keyboard swahili",
   },
 ];
 

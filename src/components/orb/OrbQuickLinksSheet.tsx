@@ -10,11 +10,13 @@ import {
   SHORTCUT_KIND_FILTERS,
   type QuickShortcut,
   type ShortcutTargetOption,
+  DEFAULT_WHEEL_SHORTCUT,
 } from "../../data/shortcuts";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import { notifyWorkspaceUpdated } from "../../ai/agent";
 import { showToast } from "../ui";
+import { openWheelWindow } from "../../wheel/openWindow";
 import type { OrbSide } from "./orbPrefs";
 
 interface Props {
@@ -213,6 +215,12 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
   }
 
   async function handleShortcutClick(s: QuickShortcut) {
+    if (s.id === DEFAULT_WHEEL_SHORTCUT.id) {
+      // No await before this: popup blockers need the click itself.
+      if (!openWheelWindow()) showToast("Allow pop-ups to open the window.", "error");
+      else onClose();
+      return;
+    }
     if (s.kind === "workspace") {
       await switchWorkspace(s.targetId || DEFAULT_WORKSPACE_ID);
       notifyWorkspaceUpdated();

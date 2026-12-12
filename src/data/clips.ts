@@ -7,7 +7,7 @@ import { createResource, deleteResource, updateResource } from "./resources";
 import { getUserScopedKey } from "../auth/session";
 
 export const CLIPBOARD_CATEGORY = "clipboard";
-const MAX_CLIPS = 200;
+export const MAX_CLIPS = 200;
 
 export type AddClipResult = "saved" | "empty" | "duplicate";
 

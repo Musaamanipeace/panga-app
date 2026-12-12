@@ -538,7 +538,7 @@ export async function resolveRouteReferenceFromLocation(
     const rawApp = params.get("app");
     const itemId = params.get("id");
     const activeApp =
-      rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended"
+      rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
         ? rawApp
         : "greengo";
 

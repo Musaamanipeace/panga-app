@@ -2,6 +2,15 @@
 
 Decisions made + why (short): what, why, alternatives rejected.
 
+## 2026-12-12 — Wheel Typer
+- **Plan recommendations taken** (open questions were not answered separately): own app tab; touch message with tap buttons; wheel captured only over the panel; learned words in `localStorage`; separate drafts for tab and window; default Quick link.
+- **Saves go to `Main` explicitly** (`wheel/save.ts`): the existing creators write to the active workspace, and the second window can hold a connection to a workspace that is no longer active.
+- **Storage keys are per account**, so drafts and learned words do not cross accounts.
+- **Panel sits in the page**, not as a fixed overlay like Write Swag, to stay clear of the Orb and bottom bar.
+- **Language switch included**; without it the Kiswahili data would be unused. The mouse/trackpad setting (plan Step 8) was not built.
+- **`/wheel` skips** the reminder scheduler, speech warmup and `VoiceProvider`.
+- **No new dependencies**, so `package-lock.json` and `vercel.json` are unchanged; the existing SPA rewrite already serves `/wheel`.
+
 ## 2026-12-11 — Instant New Folder Upon Moving Resources/Folders & Green Landing `Panga` Text
 - **Inline Non-Autofocused `MoveNewFolderForm` & Shared Cycle Guard (`MoveNewFolderForm.tsx`, `globalWorkspace.ts`, `FolderTree.tsx`, `NotesPanel.tsx`, `HomeLinksTab.tsx`, `HomeRemindersTab.tsx`)**: Added an inline `<MoveNewFolderForm />` (`New folder name…` + `Create & move`) directly inside single-item, folder, and multi-select Move panels across all folder-divided tabs (Notes, Links, and Reminders) rather than opening a nested second modal, and kept the input non-autofocused (`USER_RULES.md`) so tapping existing folders never pops the mobile keyboard prematurely. Enabled single-workspace bulk `Move` even when `0` folders exist (`canMoveSelectedNotes` / `canMoveSelectedLinks`) and added `collectDescendantFolderIds` so moving a folder (via card/tree `Move`, page `Move folder`, or multi-select) excludes the folder itself and its descendants from target/parent choices to avoid cycles. Alternative rejected: requiring a separate folder-creation trip before moving or pushing another nested `BottomPanel`.
 - **Green `"Panga"` Brand Heading on Landing (`src/styles/panga-ui.css`, `Landing.test.tsx`)**: Set `.landing .landing-mark h1 { color: #4ade80; }` (`#ffffff` `IconMachete` beside `#4ade80` `"Panga"` over the indigo gradient `.landing-mark` badge), matching `--color-logo` brand green with strong contrast across both Light and Dark themes. Alternative rejected: bright yellow-green `#22c55e` or keeping `#ffffff` (which failed the green brand request).

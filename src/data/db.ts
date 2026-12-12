@@ -3,6 +3,7 @@
 // Every other module (UI, sync, search) goes through the functions exported
 // from this /data folder — never imports Dexie itself.
 
+import { clearWheelStorage } from "../wheel/storage";
 import Dexie, { type Table } from "dexie";
 import { getActiveWorkspaceId, workspaceDbSuffix } from "./workspaceState";
 import { clearAccountSettings } from "./accountSettings";
@@ -1808,6 +1809,7 @@ export async function clearAllLocalData(): Promise<void> {
   ];
 
   clearAccountSettings();
+  clearWheelStorage();
   await clearAccountDbData();
   suppressChangeHooks = true;
   try {

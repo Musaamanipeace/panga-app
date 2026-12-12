@@ -23,7 +23,7 @@ function RouterTabSelector({ sectionName }: TabSelectorProps) {
   const isPangaApps = location.pathname === "/apps" || location.pathname === "/apps/";
   const rawApp = searchParams.get("app");
   const activePangaApp: PangaAppRouteMeta["id"] | null = isPangaApps
-    ? rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended"
+    ? rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
       ? rawApp
       : "greengo"
     : null;

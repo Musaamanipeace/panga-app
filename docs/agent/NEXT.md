@@ -7,6 +7,12 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
+## Wheel Typer (2026-12-12)
+- [ ] Run `npm ci`, `npx tsc -b`, `npm test`, `npm run lint`, `npm run build`.
+- [ ] Hand-check on a real mouse: left, right and wheel clicks, hold-to-delete, suggestion picking; window from Menu, Quick link and the installed app; each Save.
+- [ ] Open: is the deployment or repo public or commercial? Part of the word data is non-commercial (`src/wheel/data/SOURCES.md`).
+- Suggestions (not approved): trackpad mode; wheel typing in other Panga text fields via the Orb.
+
 ## Next up (2026-12-11)
 - [ ] Thought titles: optional `title` on `ThoughtEntry` (not indexed, no Dexie bump), auto from first line, editable in `ThoughtEditorSheet`; also carry through workspace-scoped saves, snapshot/sync and export.
 - [ ] Thought Copy popup: system clipboard / Panga clipboard (`addClip`) / Notes (pick workspace + folder first; new note or append to existing).

@@ -369,12 +369,12 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
   }
 
   const routeResults: SearchResult[] = [];
-  if (matches(q, "Panga apps", "apps", "suite", "greengo sus vocabulary offended")) {
+  if (matches(q, "Panga apps", "apps", "suite", "greengo sus vocabulary offended wheel typer")) {
     routeResults.push({
       type: "app",
       key: "app-suite",
       title: "Panga apps",
-      subtitle: "Greengo, Sus-app, Vocabulary & Offended suite",
+      subtitle: "Greengo, Sus-app, Vocabulary, Offended & Wheel Typer suite",
       workspaceId: activeWsId,
       workspaceName: "Panga apps",
       skipWorkspaceSwitch: true,

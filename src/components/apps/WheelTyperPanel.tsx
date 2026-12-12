@@ -1,0 +1,266 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { canUseApp } from "../../auth/session";
+import { getSessionUserId } from "../../auth/sessionUserId";
+import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { current, reduce } from "../../wheel/core";
+import { isTouchOnly } from "../../wheel/device";
+import { loadPack, predict, type Language, type Pack } from "../../wheel/predict";
+import { saveToMain, type SaveKind } from "../../wheel/save";
+import {
+  learnWord,
+  loadDraft,
+  loadLanguage,
+  loadLearned,
+  saveDraft,
+  saveLanguage,
+  type DraftSlot,
+} from "../../wheel/storage";
+import { useWheelTyper } from "../../wheel/useWheelTyper";
+import { showToast } from "../ui";
+
+const OFFSETS = [-2, -1, 0, 1, 2];
+const SAVE_LABELS: Record<SaveKind, string> = { thought: "Thought", note: "Note", clip: "Clip" };
+
+export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
+  const [touchOnly] = useState(isTouchOnly);
+  const [text, setText] = useState(() => loadDraft(slot));
+  const [language, setLanguage] = useState<Language>(loadLanguage);
+  const [loaded, setLoaded] = useState<{ language: Language; pack: Pack } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const zoneRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef<HTMLTextAreaElement>(null);
+  const { enabled: spellCheck } = useSpellCheckEnabled();
+
+  useEffect(() => saveDraft(slot, text), [slot, text]);
+
+  useEffect(() => {
+    let cancelled = false;
+    loadPack(language).then(
+      (pack) => {
+        if (!cancelled) setLoaded({ language, pack });
+      },
+      () => {
+        if (!cancelled) showToast("Word suggestions could not load.", "error");
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [language]);
+
+  const pack = loaded?.language === language ? loaded.pack : null;
+  const suggest = useMemo(
+    () =>
+      pack
+        ? (before: string) => predict(pack, before, loadLearned(language))
+        : // Not loaded yet: clear the other language's suggestions.
+          () => ({ words: [] as string[] }),
+    [pack, language],
+  );
+  const onWord = useCallback((word: string) => learnWord(language, word), [language]);
+
+  const { state, active, dispatch, exit } = useWheelTyper({
+    zoneRef,
+    textRef,
+    value: text,
+    onText: setText,
+    predict: suggest,
+    onWord,
+  });
+
+  // The window has no app shell, so sign-out in another window must be noticed here.
+  useEffect(() => {
+    const user = getSessionUserId();
+    const onStorage = () => {
+      if (!canUseApp() || getSessionUserId() !== user) window.location.reload();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+
+  const copy = useCallback(async () => {
+    const value = textRef.current?.value ?? "";
+    if (!value) return showToast("Nothing to copy yet.", "info");
+    try {
+      await navigator.clipboard.writeText(value);
+      showToast("Copied.", "success");
+    } catch {
+      showToast("Copy failed. Select the text and copy it by hand.", "error");
+    }
+  }, []);
+
+  const save = useCallback(async (kind: SaveKind) => {
+    const label = SAVE_LABELS[kind];
+    setSaving(true);
+    try {
+      const result = await saveToMain(kind, textRef.current?.value ?? "");
+      if (result === "saved") showToast(`Saved as ${label} in Main (Global).`, "success");
+      else if (result === "duplicate") showToast("Already the latest Clip.", "info");
+      else showToast("Nothing to save yet.", "info");
+    } catch (error) {
+      console.error("Wheel Typer save failed", error);
+      showToast(`Could not save the ${label}.`, "error");
+    } finally {
+      setSaving(false);
+    }
+  }, []);
+
+  // Orb "This screen" actions.
+  useEffect(() => {
+    const onContextAction = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ domain?: string; action?: string; actionId?: string }>)
+        .detail;
+      if (detail?.domain !== "panga_apps") return;
+      const action = detail.action ?? detail.actionId;
+      if (action === "wheel_copy") void copy();
+      else if (action === "wheel_save_thought") void save("thought");
+      else if (action === "wheel_save_note") void save("note");
+      else if (action === "wheel_save_clip") void save("clip");
+    };
+    window.addEventListener("panga-context-action", onContextAction);
+    return () => window.removeEventListener("panga-context-action", onContextAction);
+  }, [copy, save]);
+
+  const empty = text.trim().length === 0;
+  // Panel buttons must not take focus from the text area.
+  const keepFocus = (e: React.MouseEvent) => e.preventDefault();
+
+  return (
+    <section aria-label="Wheel Typer" className="wt">
+      <div ref={zoneRef} className="wt-zone pg-card">
+        {touchOnly && (
+          <p className="wt-note">
+            Scroll typing needs a mouse or trackpad. On this device, tap the buttons below.
+          </p>
+        )}
+        <textarea
+          ref={textRef}
+          className="wt-text"
+          aria-label="Wheel Typer text"
+          rows={6}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          {...spellCheckInputProps(spellCheck)}
+        />
+
+        <div className="wt-status">
+          <button
+            type="button"
+            className="wt-layer clickable"
+            aria-label={`Character layer ${state.layer}. Show next layer`}
+            onMouseDown={keepFocus}
+            onClick={() => dispatch({ type: "layer", steps: 1 })}
+          >
+            {state.layer}
+          </button>
+          {!touchOnly && (
+            <span role="status" className={active ? "wt-on" : undefined}>
+              {active ? "Typing on" : "Click the text to start typing"}
+            </span>
+          )}
+          <select
+            aria-label="Suggestion language"
+            value={language}
+            onChange={(e) => {
+              const next: Language = e.target.value === "sw" ? "sw" : "en";
+              saveLanguage(next);
+              setLanguage(next);
+            }}
+          >
+            <option value="en">English</option>
+            <option value="sw">Kiswahili</option>
+          </select>
+        </div>
+
+        <div className="wt-row" role="group" aria-label="Suggested words">
+          {(state.words ?? []).map((word, i) => (
+            <button
+              key={word}
+              type="button"
+              className={`wt-word clickable${state.pick === i + 1 ? " wt-current" : ""}`}
+              onMouseDown={keepFocus}
+              onClick={() => dispatch({ type: "accept", pick: i + 1 })}
+            >
+              {word}
+            </button>
+          ))}
+        </div>
+
+        <div className="wt-row" role="group" aria-label="Characters">
+          {OFFSETS.map((offset) => (
+            <button
+              key={offset}
+              type="button"
+              className={`wt-tile clickable${offset === 0 ? " wt-current" : ""}`}
+              data-testid={offset === 0 ? "wheel-current" : undefined}
+              onMouseDown={keepFocus}
+              onClick={() =>
+                dispatch(offset === 0 ? { type: "select" } : { type: "move", steps: offset })
+              }
+            >
+              {/* Show exactly what scrolling would reach, including suggested words. */}
+              {current(reduce(state, { type: "move", steps: offset }))}
+            </button>
+          ))}
+        </div>
+
+        <div className="wt-row">
+          {(["space", "newline", "delete"] as const).map((type) => (
+            <button
+              key={type}
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onMouseDown={keepFocus}
+              onClick={() => dispatch({ type })}
+            >
+              {type === "space" ? "Space" : type === "newline" ? "New line" : "Delete"}
+            </button>
+          ))}
+          {active && !touchOnly && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onMouseDown={keepFocus}
+              onClick={exit}
+            >
+              Stop (Esc)
+            </button>
+          )}
+        </div>
+
+        {!touchOnly && (
+          <ul className="wt-help">
+            <li>Scroll: move</li>
+            <li>Left or wheel click: type</li>
+            <li>Right click: space</li>
+            <li>Hold left and scroll: delete</li>
+            <li>Hold right and scroll: layer</li>
+          </ul>
+        )}
+      </div>
+
+      <div className="wt-actions">
+        <button
+          type="button"
+          className="btn-primary clickable"
+          disabled={!text}
+          onClick={() => void copy()}
+        >
+          Copy
+        </button>
+        <span className="wt-save-label">Save as</span>
+        {(Object.keys(SAVE_LABELS) as SaveKind[]).map((kind) => (
+          <button
+            key={kind}
+            type="button"
+            className="btn-secondary clickable"
+            disabled={empty || saving}
+            onClick={() => void save(kind)}
+          >
+            {SAVE_LABELS[kind]}
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}

@@ -3,6 +3,8 @@ import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Landing from "./pages/Landing";
 import PangaHome from "./pages/PangaHome";
 import PangaApps from "./pages/PangaApps";
+import WheelWindow from "./pages/WheelWindow";
+import { WHEEL_WINDOW_PATH } from "./wheel/openWindow";
 import Settings from "./pages/Settings";
 import OrbCustomize from "./pages/OrbCustomize";
 import AppShell from "./components/AppShell";
@@ -22,17 +24,22 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 function App() {
   const [ready, setReady] = useState(false);
+  // The Wheel Typer window is a second copy of the app: it must not schedule
+  // reminders twice, load the speech model or show the floating mic.
+  const [isWheelWindow] = useState(
+    () => window.location.pathname.replace(/\/$/, "") === WHEEL_WINDOW_PATH,
+  );
 
   useEffect(() => {
     void restoreSession().then(async () => {
       await ensureSeedData();
-      if (canUseApp()) {
+      if (canUseApp() && !isWheelWindow) {
         void startReminderScheduler();
       }
       setReady(true);
-      warmupVoiceModel();
+      if (!isWheelWindow) warmupVoiceModel();
     });
-  }, []);
+  }, [isWheelWindow]);
 
   if (!ready) {
     return (
@@ -47,30 +54,38 @@ function App() {
     );
   }
 
-  return (
-    <VoiceProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/" element={<Landing />} />
-          <Route
-            element={
-              <RequireAuth>
-                <AppShell />
-              </RequireAuth>
-            }
-          >
-            <Route path="/home" element={<PangaHome />} />
-            <Route path="/apps" element={<PangaApps />} />
-            <Route path="/customize" element={<OrbCustomize />} />
-            <Route path="/settings" element={<Settings />} />
-          </Route>
-          <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />
-        </Routes>
-        <ToastContainer />
-        <ConfirmDialogHost />
-      </BrowserRouter>
-    </VoiceProvider>
+  const routes = (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        <Route
+          path={WHEEL_WINDOW_PATH}
+          element={
+            <RequireAuth>
+              <WheelWindow />
+            </RequireAuth>
+          }
+        />
+        <Route
+          element={
+            <RequireAuth>
+              <AppShell />
+            </RequireAuth>
+          }
+        >
+          <Route path="/home" element={<PangaHome />} />
+          <Route path="/apps" element={<PangaApps />} />
+          <Route path="/customize" element={<OrbCustomize />} />
+          <Route path="/settings" element={<Settings />} />
+        </Route>
+        <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />
+      </Routes>
+      <ToastContainer />
+      <ConfirmDialogHost />
+    </BrowserRouter>
   );
+
+  return isWheelWindow ? routes : <VoiceProvider>{routes}</VoiceProvider>;
 }
 
 export default App;

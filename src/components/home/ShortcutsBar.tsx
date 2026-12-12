@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import {
   addShortcut,
   addUrlShortcut,
+  DEFAULT_WHEEL_SHORTCUT,
   listAvailableShortcutTargets,
   listShortcuts,
   matchesShortcutFilter,
@@ -13,6 +14,7 @@ import {
   type ShortcutTargetOption,
 } from "../../data/shortcuts";
 import { showToast } from "../ui";
+import { openWheelWindow } from "../../wheel/openWindow";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import {
@@ -372,6 +374,10 @@ export default function ShortcutsBar() {
                   title={s.name}
                   {...shortcutExtractAttrs(s)}
                   onClick={() => {
+                    if (s.id === DEFAULT_WHEEL_SHORTCUT.id) {
+                      if (!openWheelWindow()) showToast("Allow pop-ups to open the window.", "error");
+                      return;
+                    }
                     if (s.kind === "workspace") {
                       void switchWorkspace(s.targetId || DEFAULT_WORKSPACE_ID).then(() => {
                         if (s.route) navigate(s.route);

@@ -303,8 +303,34 @@ export default function OrbContextSheet({
   } else if (routeLoc.pathname === "/apps") {
     const rawApp = new URLSearchParams(routeLoc.search).get("app");
     const appTab =
-      rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" ? rawApp : "greengo";
-    if (appTab === "sus") {
+      rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
+        ? rawApp
+        : "greengo";
+    const openWheel = {
+      id: "switch_wheel",
+      label: "Open Wheel Typer",
+      sublabel: "Type with the mouse wheel",
+      run: () => dispatchDomainAction("panga_apps", "switch_wheel"),
+    };
+    if (appTab === "wheel") {
+      screenLabel = "Wheel Typer actions";
+      const items: Array<[string, string, string]> = [
+        ["wheel_copy", "Copy text", "Copy to the system clipboard"],
+        ["wheel_save_thought", "Save as Thought", "Saved in Main (Global)"],
+        ["wheel_save_note", "Save as Note", "Saved in Main (Global)"],
+        ["wheel_save_clip", "Save as Clip", "Saved in Main (Global)"],
+        ["switch_greengo", "Open Greengo", "Switch to Greengo decisions"],
+        ["switch_sus", "Open Sus-app", "Switch to Sus-app red-flag checks"],
+        ["switch_vocabulary", "Open Vocabulary & Dictionary", "Switch to daily vocabulary & offline dictionary"],
+        ["switch_offended", "Open Offended", "Log people who offended you & what happened"],
+      ];
+      actions = items.map(([id, label, sublabel]) => ({
+        id,
+        label,
+        sublabel,
+        run: () => dispatchDomainAction("panga_apps", id),
+      }));
+    } else if (appTab === "sus") {
       screenLabel = "Sus-app actions";
       actions = [
         {
@@ -459,6 +485,7 @@ export default function OrbContextSheet({
         },
       ];
     }
+    if (appTab !== "wheel") actions = [...actions, openWheel];
   } else if (routeLoc.pathname === "/customize") {
     screenLabel = "Customize Orb";
     actions = [

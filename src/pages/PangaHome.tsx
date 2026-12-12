@@ -54,7 +54,7 @@ const HOME_DESTINATIONS: HomeDestination[] = [
   {
     id: "apps",
     label: "Panga apps",
-    description: "Greengo, Sus-app, Vocabulary, and Offended tools.",
+    description: "Greengo, Sus-app, Vocabulary, Offended, and Wheel Typer tools.",
     route: "/apps",
   },
   {
@@ -328,7 +328,7 @@ export default function PangaHome() {
             title: "Panga apps",
             meta: "Global suite",
             description:
-              "AI-assisted tools across workspaces: Greengo (Green/Red decisions), Sus-app (Red-flag Sus-Score), and Vocabulary & offline Dictionary.",
+              "AI-assisted tools across workspaces: Greengo (Green/Red decisions), Sus-app (Red-flag Sus-Score), Vocabulary & offline Dictionary, and Wheel Typer.",
             onOpen: () => navigate("/apps"),
           },
         ]}

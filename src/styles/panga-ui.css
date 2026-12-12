@@ -5680,3 +5680,48 @@ button.sk-card-body:focus-visible {
   text-align: left;
 }
 
+
+/* ---- Wheel Typer ---------------------------------------------------- */
+.wt { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.wt-zone.pg-card { display: flex; flex-direction: column; gap: 10px; margin: 0; }
+.wt-note { margin: 0; color: var(--color-text-muted); }
+.wt-text {
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  font: inherit;
+  font-size: 16px; /* below 16px iOS zooms on focus */
+  line-height: 1.5;
+}
+.wt-status { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--color-text-muted); }
+.wt-status select { margin-left: auto; width: auto; }
+.wt-on { color: var(--color-accent-primary); font-weight: 700; }
+.wt-layer, .wt-word, .wt-tile {
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  cursor: pointer;
+  user-select: none;
+}
+.wt-layer { border-radius: 999px; padding: 4px 12px; font-weight: 600; }
+.wt-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; user-select: none; }
+.wt-row[aria-label="Suggested words"] { min-height: 36px; }
+.wt-row[aria-label="Characters"] { flex-wrap: nowrap; min-height: 56px; }
+.wt-word { border-radius: 8px; padding: 6px 12px; }
+.wt-tile { min-width: 44px; max-width: 40%; height: 44px; padding: 0 8px; border-radius: 10px; font-size: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wt-word.wt-current, .wt-tile.wt-current {
+  background: var(--color-accent-primary);
+  border-color: var(--color-accent-primary);
+  color: var(--color-on-accent);
+  font-weight: 700;
+}
+.wt-tile.wt-current { min-width: 56px; height: 56px; font-size: 24px; }
+.wt-help { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 14px; margin: 0; padding: 0; list-style: none; font-size: 12px; color: var(--color-text-muted); }
+.wt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wt-save-label { margin-left: auto; font-size: 13px; color: var(--color-text-muted); }
+.wt-window { max-width: 640px; margin: 0 auto; padding: 12px; min-height: 100dvh; box-sizing: border-box; }
+.wt-window-title { margin: 0 0 10px; font-size: 18px; }
+@media (max-width: 420px) {
+  .wt-actions { gap: 6px; }
+  .wt-actions .btn-primary, .wt-actions .btn-secondary { padding: 8px 10px; }
+}

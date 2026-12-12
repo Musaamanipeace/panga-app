@@ -235,7 +235,7 @@ function GoToContent({
         key: "apps-root",
         kind: "App",
         title: "Panga apps",
-        sub: "Greengo, Sus, Vocab & Offended",
+        sub: "Greengo, Sus, Vocab, Offended & Wheel",
         active: activeRoute.startsWith("/apps"),
         searchText: "panga apps greengo sus vocab dictionary offended",
         refToken: "[[ref:app:suite|Panga apps]]",
@@ -600,7 +600,7 @@ function GoToContent({
                           onClick={() => onNavigate("/apps")}
                         >
                           <span className="pg-orb-sheet-row-title">Panga apps</span>
-                          <span className="pg-orb-sheet-row-sub">Greengo, Sus, Vocab &amp; Offended</span>
+                          <span className="pg-orb-sheet-row-sub">Greengo, Sus, Vocab, Offended &amp; Wheel</span>
                         </button>
                         <button
                           type="button"

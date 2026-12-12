@@ -24,3 +24,5 @@ Panga is a local-first quick-capture organizer built around **task lists (nested
 - **Web search UI (`6.2`)**: Pending approval of per-provider web search table from `6.1`.
 - **Other approval-gated items**: Word-snap selection (`1B.11`), Notes/Tasks reuse of `ThoughtEditorSheet`, desktop `beforeunload` warning (`1C.10`), `navigator.storage.persist()` (`1C.11`), Restore points DB (`1C.12`), Conflict resolution redesign & deletion tombstones (`1C.15–16`), Notes `Move note` handler (`5.1`), and Routing Issue 2.
 
+## Wheel Typer (2026-12-12)
+- New Panga app for mouse-wheel typing (`src/wheel/`, `src/components/apps/WheelTyperPanel.tsx`), a standalone `/wheel` window, a Menu item and a default Quick link.

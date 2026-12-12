@@ -364,6 +364,7 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
       "Sus-app",
       "Vocabulary & Dictionary",
       "Offended",
+      "Wheel Typer",
     ]);
     expect(menu.querySelector('a[aria-current="page"]')?.textContent).toBe("Greengo");
 

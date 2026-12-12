@@ -14,6 +14,7 @@ import { listReminderFolders } from "./reminderFolders";
 import { formatReminderSummaryWhen, listReminders } from "./reminders";
 import { DEFAULT_WORKSPACE_ID } from "./workspaceState";
 import { PANGA_APP_ROUTES } from "./appRoutes";
+import { isTouchOnly } from "../wheel/device";
 
 export const QUICK_SHORTCUTS_KEY = "quickShortcuts";
 
@@ -72,10 +73,22 @@ export const DEFAULT_CLIPBOARD_SHORTCUT: QuickShortcut = {
   createdAt: 0,
 };
 
+/** Opens the separate window; `route` is the in-app tab, used by links to it. */
+export const DEFAULT_WHEEL_SHORTCUT: QuickShortcut = {
+  id: "default:wheel-window",
+  kind: "app",
+  name: "Wheel Typer window",
+  targetId: "wheel",
+  route: "/apps?app=wheel",
+  readonly: true,
+  createdAt: 0,
+};
+
 export const DEFAULT_QUICK_SHORTCUTS: readonly QuickShortcut[] = [
   DEFAULT_PANGA_APPS_SHORTCUT,
   DEFAULT_GLOBAL_WORKSPACE_SHORTCUT,
   DEFAULT_CLIPBOARD_SHORTCUT,
+  DEFAULT_WHEEL_SHORTCUT,
 ];
 
 const DEFAULT_SHORTCUT_IDS = new Set(DEFAULT_QUICK_SHORTCUTS.map((s) => s.id));
@@ -186,7 +199,11 @@ export async function listShortcuts(): Promise<QuickShortcut[]> {
           !item.readonly
       )
     : [];
-  return [...DEFAULT_QUICK_SHORTCUTS, ...custom];
+  // A phone opens the window as an ordinary tab, so the link is left out there.
+  const defaults = isTouchOnly()
+    ? DEFAULT_QUICK_SHORTCUTS.filter((s) => s !== DEFAULT_WHEEL_SHORTCUT)
+    : DEFAULT_QUICK_SHORTCUTS;
+  return [...defaults, ...custom];
 }
 
 async function saveShortcuts(items: QuickShortcut[]): Promise<void> {
@@ -381,7 +398,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     targetId: DEFAULT_PANGA_APPS_SHORTCUT.id,
     name: "Panga apps",
     categoryLabel: "App suite",
-    subtitle: "Greengo, Sus-app, Vocabulary & Offended",
+    subtitle: "Greengo, Sus-app, Vocabulary, Offended & Wheel Typer",
     route: "/apps",
   });
 
