@@ -7,6 +7,7 @@ import { pasteWithFeedback } from "../quickPaste";
 import { copyToClipboard, showToast } from "../ui";
 import { isDictatable } from "../../voice/eligibility";
 import { isScreenLinkExtractActive } from "../../data/routeLinkExtractor";
+import { IconTabs } from "../skeleton/SkeletonIcons";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
 import {
   COMPOSE_TARGET_EVENT,
@@ -47,7 +48,9 @@ import OrbRemoteRing, {
 } from "./OrbRemoteRing";
 import OrbQuickLinksSheet from "./OrbQuickLinksSheet";
 import OrbGoToSheet from "./OrbGoToSheet";
+import OrbTabsSheet from "./OrbTabsSheet";
 import OrbScreenHighlighter from "./OrbScreenHighlighter";
+import OrbWheelTyper from "./OrbWheelTyper";
 import {
   findInitialViewportHighlightIndex,
   isTargetInViewportSegment,
@@ -277,7 +280,7 @@ export default function Orb() {
 
   const [ringOpen, setRingOpen] = useState(false);
   const [ringRotationOffset, setRingRotationOffset] = useState(0);
-  const [activeSheet, setActiveSheet] = useState<"quick_links" | "go_to" | null>(null);
+  const [activeSheet, setActiveSheet] = useState<"quick_links" | "go_to" | "tabs" | null>(null);
   const [highlightActive, setHighlightActive] = useState(false);
   const [highlightTargets, setHighlightTargets] = useState<ScreenHighlightTarget[]>([]);
   const [highlightIndex, setHighlightIndex] = useState(0);
@@ -300,6 +303,7 @@ export default function Orb() {
   const [reminderAlertIds, setReminderAlertIds] = useState<string[]>([]);
   const [selectionCopy, setSelectionCopy] = useState<SelectionDetail | null>(null);
   const [composeTarget, setComposeTarget] = useState<ComposeTargetInfo | null>(() => getComposeTarget());
+  const [wheelTargetEl, setWheelTargetEl] = useState<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [globalLinkReq, setGlobalLinkReq] = useState<{
     el: HTMLInputElement | HTMLTextAreaElement;
     start: number;
@@ -1135,10 +1139,11 @@ export default function Orb() {
   const showTypingBar =
     !ringOpen && activeSheet === null && !highlightActive && typingOpen && Boolean(activeCompose);
   const showKeyboardTrigger = Boolean(activeCompose);
+  const showSearchTrigger = !dragging;
   const showComposeBar =
     !ringOpen &&
     activeSheet === null &&
-    (showMicAbove || showKeyboardTrigger);
+    (showMicAbove || showKeyboardTrigger || showSearchTrigger);
   const showThumbControls =
     activeSheet === null && !dragging && (ringOpen || highlightActive || showTypingBar);
 
@@ -1230,14 +1235,22 @@ export default function Orb() {
         ? belowOrbTop
         : Math.max(bounds.minTop, Math.min(bounds.maxBottom - stripHeight, bounds.minTop));
 
+  const canUseWheelOnTarget = Boolean(activeCompose && !activeCompose.el.closest(".wt-zone"));
+  const isWheelForActive = Boolean(
+    canUseWheelOnTarget && activeCompose && wheelTargetEl === activeCompose.el,
+  );
+  const showWheelTyper = Boolean(
+    isWheelForActive && activeCompose && !ringOpen && !highlightActive && activeSheet === null,
+  );
+
   const typingStripItems = useMemo(() => {
     if (!activeCompose) return [];
     const items: Array<{
-      id: ComposeActionId;
+      id: ComposeActionId | "wheel_typer";
       shortLabel: string;
       ariaLabel: string;
       title: string;
-      kind: "save" | "tool" | "close";
+      kind: "save" | "active" | "tool" | "close";
     }> = [
       {
         id: "save",
@@ -1246,6 +1259,21 @@ export default function Orb() {
         title: `Save ${activeCompose.label}`,
         kind: "save",
       },
+      ...(canUseWheelOnTarget
+        ? [
+            {
+              id: "wheel_typer" as const,
+              shortLabel: isWheelForActive ? "Wheel ✓" : "Wheel",
+              ariaLabel: isWheelForActive
+                ? `Close Wheel Typer for ${activeCompose.label}`
+                : `Use Wheel Typer in ${activeCompose.label}`,
+              title: isWheelForActive
+                ? `Close Wheel Typer for ${activeCompose.label}`
+                : `Use Wheel Typer in ${activeCompose.label}`,
+              kind: (isWheelForActive ? "active" : "tool") as "active" | "tool",
+            },
+          ]
+        : []),
       ...prefs.typingAssistantItems.map((toolId) => {
         const def = TYPING_ITEM_DEFS[toolId];
         return {
@@ -1265,7 +1293,7 @@ export default function Orb() {
       },
     ];
     return items;
-  }, [activeCompose, prefs.typingAssistantItems]);
+  }, [activeCompose, canUseWheelOnTarget, isWheelForActive, prefs.typingAssistantItems]);
 
   const activeTypingIndex =
     typingStripItems.length > 0 ? Math.min(typingFocusIndex, typingStripItems.length - 1) : 0;
@@ -1353,7 +1381,12 @@ export default function Orb() {
     }
     if (showTypingBar && focusedTypingBarItem) {
       if (focusedTypingBarItem.id === "close") {
+        setWheelTargetEl(null);
         closeTypingAssistant(true);
+      } else if (focusedTypingBarItem.id === "wheel_typer") {
+        if (activeCompose) {
+          setWheelTargetEl((prev) => (prev === activeCompose.el ? null : activeCompose.el));
+        }
       } else {
         applyComposeAction(focusedTypingBarItem.id);
       }
@@ -1432,6 +1465,73 @@ export default function Orb() {
               <span>{voiceState.listening ? voiceState.label || "Listening…" : "Mic"}</span>
             </button>
           )}
+          {showSearchTrigger && (
+            <>
+              <button
+                type="button"
+                data-orb-ui
+                data-voice-ui
+                className="pg-orb-search-pill clickable"
+                aria-label="Open global search"
+                title="Open global search"
+                onMouseDown={preventFocusLoss}
+                onPointerDown={preventFocusLoss}
+                onClick={() => {
+                  wakeOrb();
+                  triggerHaptic(8);
+                  setHighlightActive(false);
+                  setRingOpen(false);
+                  setRingRotationOffset(0);
+                  setWheelTargetEl(null);
+                  closeTypingAssistant(false);
+                  if (
+                    document.activeElement instanceof HTMLElement &&
+                    isEditableField(document.activeElement)
+                  ) {
+                    document.activeElement.blur();
+                  }
+                  window.dispatchEvent(
+                    new CustomEvent("panga-close-overlays", { detail: { except: "search" } }),
+                  );
+                  window.dispatchEvent(
+                    new CustomEvent("panga-open-search", { detail: { focus: false } }),
+                  );
+                }}
+              >
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="11" cy="11" r="7" />
+                  <line x1="20" y1="20" x2="16.65" y2="16.65" />
+                </svg>
+                <span className="sr-only">Global search</span>
+              </button>
+              <button
+                type="button"
+                data-orb-ui
+                data-voice-ui
+                className="pg-orb-tabs-pill clickable"
+                aria-label="Open tabs"
+                title="Switch tab"
+                onMouseDown={preventFocusLoss}
+                onPointerDown={preventFocusLoss}
+                onClick={() => {
+                  wakeOrb();
+                  triggerHaptic(8);
+                  setHighlightActive(false);
+                  setRingOpen(false);
+                  setRingRotationOffset(0);
+                  setWheelTargetEl(null);
+                  closeTypingAssistant(false);
+                  window.dispatchEvent(
+                    new CustomEvent("panga-close-overlays", { detail: { except: "orb_tabs" } }),
+                  );
+                  setActiveSheet("tabs");
+                }}
+              >
+                <IconTabs width={15} height={15} />
+                <span className="sr-only">Tabs</span>
+              </button>
+            </>
+          )}
           {showKeyboardTrigger && activeCompose && (
             <button
               type="button"
@@ -1453,6 +1553,7 @@ export default function Orb() {
               onPointerDown={preventFocusLoss}
               onClick={() => {
                 if (showTypingBar) {
+                  setWheelTargetEl(null);
                   closeTypingAssistant(false);
                 } else {
                   setHighlightActive(false);
@@ -1489,9 +1590,11 @@ export default function Orb() {
             const kindClass =
               item.kind === "save"
                 ? " pg-orb-tool-pill-save"
-                : item.kind === "close"
-                  ? " pg-orb-tool-pill-close"
-                  : "";
+                : item.kind === "active"
+                  ? " pg-orb-tool-pill-active"
+                  : item.kind === "close"
+                    ? " pg-orb-tool-pill-close"
+                    : "";
             const focusedClass = isFocused ? " pg-orb-tool-pill-focused" : "";
             return (
               <button
@@ -1502,13 +1605,19 @@ export default function Orb() {
                 data-typing-focus={isFocused ? "true" : undefined}
                 className={`pg-orb-tool-pill${kindClass}${focusedClass} clickable`}
                 aria-label={item.ariaLabel}
+                aria-pressed={item.id === "wheel_typer" ? isWheelForActive : undefined}
                 title={item.title}
                 onMouseDown={preventFocusLoss}
                 onPointerDown={preventFocusLoss}
                 onClick={() => {
                   setTypingFocusIndex(idx);
                   if (item.id === "close") {
+                    setWheelTargetEl(null);
                     closeTypingAssistant(true);
+                  } else if (item.id === "wheel_typer") {
+                    setWheelTargetEl((prev) =>
+                      prev === activeCompose.el ? null : activeCompose.el,
+                    );
                   } else {
                     applyComposeAction(item.id);
                   }
@@ -1591,7 +1700,7 @@ export default function Orb() {
         )}
       </button>
 
-      {!prefs.firstRunHintDismissed && !ringOpen && !highlightActive && activeSheet === null && !dragging && !showComposeBar && !showTypingBar && (
+      {!prefs.firstRunHintDismissed && !ringOpen && !highlightActive && activeSheet === null && !dragging && !showMicAbove && !showKeyboardTrigger && !showTypingBar && (
         <div
           className="pg-orb-hint"
           data-orb-ui
@@ -1600,8 +1709,15 @@ export default function Orb() {
           style={{
             top:
               curY - bounds.minTop >= 60
-                ? curY - 56
-                : Math.min(bounds.maxBottom - 44, curY + diameter + 8),
+                ? showComposeBar && composeBarTop < curY
+                  ? Math.max(bounds.minTop, composeBarTop - 52)
+                  : curY - 56
+                : Math.min(
+                    bounds.maxBottom - 44,
+                    showComposeBar && composeBarTop >= curY
+                      ? composeBarTop + composeH + 6
+                      : curY + diameter + 8,
+                  ),
             ...(floatingBarLeft !== undefined ? { left: floatingBarLeft } : {}),
             ...(floatingBarRight !== undefined ? { right: floatingBarRight } : {}),
           }}
@@ -1781,6 +1897,12 @@ export default function Orb() {
         }}
       />
 
+      <OrbTabsSheet
+        open={activeSheet === "tabs"}
+        side={effectiveSide}
+        onClose={() => setActiveSheet(null)}
+      />
+
       <OrbScreenHighlighter
         open={highlightActive}
         targets={highlightTargets}
@@ -1829,6 +1951,15 @@ export default function Orb() {
           }
         }}
       />
+      {showWheelTyper && activeCompose && (
+        <OrbWheelTyper
+          target={activeCompose.el}
+          label={activeCompose.label}
+          minTop={bounds.minTop}
+          viewportH={viewport.h}
+          onClose={() => setWheelTargetEl(null)}
+        />
+      )}
     </div>
   );
 

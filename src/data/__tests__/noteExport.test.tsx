@@ -174,7 +174,7 @@ describe("free note export (Downloads & Google Drive)", () => {
     });
     await settle();
 
-    const addFab = host.querySelector('button[aria-label="Add note"]') as HTMLButtonElement;
+    const addFab = document.body.querySelector('button[aria-label="Add note"]') as HTMLButtonElement;
     expect(addFab).not.toBeNull();
     await act(async () => {
       addFab.click();

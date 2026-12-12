@@ -55,6 +55,7 @@ import {
   isScreenLinkExtractActive,
   useRouteReference,
 } from "../../data/routeLinkExtractor";
+import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
 
 interface ScopedMediaEntry {
   workspaceId: string;
@@ -151,7 +152,7 @@ export default function HomeMediaTab({
       const snap = await collectGlobalWorkspaceSnapshot();
       const next: ScopedMediaEntry[] = [];
       for (const g of snap.groups) {
-        const sorted = g.tables.mediaItems.slice().sort((a, b) => b.createdAt - a.createdAt);
+        const sorted = g.tables.mediaItems.slice().sort(compareByDateTimeDesc);
         for (const item of sorted) {
           next.push({
             workspaceId: g.workspace.id,
@@ -166,7 +167,7 @@ export default function HomeMediaTab({
       return;
     }
 
-    const all = await listMediaItems();
+    const all = (await listMediaItems()).slice().sort(compareByDateTimeDesc);
     const wsId = getActiveWorkspaceId();
     setGodMode(false);
     setEntries(
@@ -694,12 +695,14 @@ export default function HomeMediaTab({
         : item.uploadStatus === "error"
           ? "Upload failed"
           : "Cached locally";
+    const stamp = formatDateTime(getResourceTimestamp(item));
     const metaParts = [
       item.kind === "audio" ? "Audio" : item.kind === "text" ? "Text" : "Image",
       formatBytes(item.size),
     ];
     if (item.durationSeconds) metaParts.push(formatDuration(item.durationSeconds));
     metaParts.push(statusLabel);
+    if (stamp) metaParts.push(stamp);
     if (item.notes?.trim()) metaParts.push(item.notes.trim().slice(0, 60));
 
     const textPreview = textPreviews[item.id];

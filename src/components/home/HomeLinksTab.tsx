@@ -48,6 +48,7 @@ import {
   extractTargetToClipboard,
   useRouteReference,
 } from "../../data/routeLinkExtractor";
+import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
 
 interface WorkspaceLinkGroup {
   workspaceId: string;
@@ -93,6 +94,8 @@ function formatLinkSubtitle(link: Link, folderName?: string | null): string | un
   if (link.tags.length > 0) {
     parts.push(link.tags.map((t) => `#${t}`).join(" "));
   }
+  const stamp = formatDateTime(getResourceTimestamp(link));
+  if (stamp) parts.push(stamp);
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
@@ -326,7 +329,7 @@ export default function HomeLinksTab({
     const branch = folders
       .filter((f) => (f.parentFolderId ?? null) === parentId)
       .slice()
-      .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+      .sort((a, b) => compareByDateTimeDesc(a, b) || a.title.localeCompare(b.title));
     if (!q) return branch;
     return branch.filter((f) => f.title.toLowerCase().includes(q));
   }, [folders, currentFolder, q]);
@@ -337,7 +340,7 @@ export default function HomeLinksTab({
     return links
       .filter((l) => (l.folderId ?? null) === folderId)
       .filter((l) => matchesLinkQuery(l, l.folderId ? folderMap.get(l.folderId) : null))
-      .sort((a, b) => a.order - b.order || b.updatedAt - a.updatedAt);
+      .sort(compareByDateTimeDesc);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [links, folders, currentFolder, q]);
 
@@ -347,7 +350,7 @@ export default function HomeLinksTab({
         const folderNames = new Map(g.folders.map((f) => [f.id, f.title]));
         const items = g.links
           .filter((l) => matchesLinkQuery(l, l.folderId ? folderNames.get(l.folderId) : null))
-          .sort((a, b) => a.order - b.order || b.updatedAt - a.updatedAt);
+          .sort(compareByDateTimeDesc);
         return { group: g, folderNames, items };
       })
       .filter((x) => x.items.length > 0);
@@ -961,6 +964,12 @@ export default function HomeLinksTab({
             {visibleFoldersInBranch.map((folder) => {
               const count = links.filter((l) => l.folderId === folder.id).length;
               const folderKey = `folder::${activeWsId}::${folder.id}`;
+              const folderMeta = [
+                count > 0 ? `${count} ${count === 1 ? "link" : "links"}` : null,
+                formatDateTime(getResourceTimestamp(folder)) || null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <SkeletonCard
                   key={folder.id}
@@ -970,7 +979,7 @@ export default function HomeLinksTab({
                   onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={folder.title}
-                  subtitle={count > 0 ? `${count} ${count === 1 ? "link" : "links"}` : undefined}
+                  subtitle={folderMeta || undefined}
                   onPress={() => setSelectedFolderId(folder.id)}
                   extractToken={buildRefToken("folder", folder.id, folder.title)}
                   extractLabel={folder.title}

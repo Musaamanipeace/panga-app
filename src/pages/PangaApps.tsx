@@ -367,6 +367,26 @@ export default function PangaApps() {
         pencilAriaLabel="Panga apps actions"
         hasAddFab={activeTab !== "wheel"}
         hasBottomBar
+        viewBar={
+          <BottomNavBar
+            ariaLabel="Panga apps"
+            items={APP_TABS.map((t) => {
+              const d = descriptorForPangaApp(t.id);
+              return {
+                id: t.id,
+                label: t.shortLabel,
+                ariaLabel: t.label,
+                className: "pa-tab-btn",
+                icon: appIcon(t.id),
+                active: activeTab === t.id,
+                onClick: () => setParams(t.id === "greengo" ? {} : { app: t.id }, { replace: true }),
+                extractToken: d.token,
+                extractLabel: d.label,
+                extractRoute: d.route,
+              };
+            })}
+          />
+        }
       >
         {activeTab === "wheel" ? (
           <WheelTyperPanel slot="tab" />
@@ -411,25 +431,6 @@ export default function PangaApps() {
       {activeTab !== "wheel" && (
         <AddFab ariaLabel={fabLabel} hasBottomBar onClick={handleFabClick} />
       )}
-
-      <BottomNavBar
-        ariaLabel="Panga apps"
-        items={APP_TABS.map((t) => {
-          const d = descriptorForPangaApp(t.id);
-          return {
-            id: t.id,
-            label: t.shortLabel,
-            ariaLabel: t.label,
-            className: "pa-tab-btn",
-            icon: appIcon(t.id),
-            active: activeTab === t.id,
-            onClick: () => setParams(t.id === "greengo" ? {} : { app: t.id }, { replace: true }),
-            extractToken: d.token,
-            extractLabel: d.label,
-            extractRoute: d.route,
-          };
-        })}
-      />
 
       <TabGuideModal
         open={guideOpen}

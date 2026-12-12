@@ -93,7 +93,10 @@ export default function OffendedPanel({
     if (composeSignal && composeSignal > 0) {
       setCreating(true);
       setEditing(false);
-      window.setTimeout(() => personInputRef.current?.focus(), 0);
+      window.setTimeout(() => {
+        personInputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        personInputRef.current?.focus();
+      }, 0);
     }
   }, [composeSignal]);
 

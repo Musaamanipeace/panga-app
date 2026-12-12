@@ -38,6 +38,7 @@ import {
   type SkeletonMenuItem,
 } from "../skeleton";
 import { buildRefToken, descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
+import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
 
 interface WorkspaceClipGroup {
   workspaceId: string;
@@ -97,7 +98,7 @@ export default function ClipboardPanel({
         workspaceId: g.workspace.id,
         workspaceName: g.label,
         isMain: g.isMain,
-        clips: g.tables.clips.slice().sort((a, b) => b.createdAt - a.createdAt),
+        clips: g.tables.clips.slice().sort(compareByDateTimeDesc),
       }));
       setGodMode(true);
       setGroups(wsGroups);
@@ -105,7 +106,7 @@ export default function ClipboardPanel({
       return;
     }
 
-    const rows = await listClips();
+    const rows = (await listClips()).slice().sort(compareByDateTimeDesc);
     setGodMode(false);
     setClips(rows);
     setGroups([
@@ -432,16 +433,11 @@ export default function ClipboardPanel({
 
   function renderClipCard(c: Resource, workspaceId: string) {
     const selectKey = `clip::${workspaceId}::${c.id}`;
-    const stamp = new Date(c.createdAt).toLocaleString(undefined, {
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+    const stamp = formatDateTime(getResourceTimestamp(c));
     const customTitled = hasCustomClipTitle(c);
     const preview = formatClipPreview(c.body ?? "", customTitled ? c.title : undefined);
     const displayTitle = customTitled ? c.title : preview;
-    const displaySubtitle = customTitled ? `${preview} · ${stamp}` : stamp;
+    const displaySubtitle = customTitled ? [preview, stamp].filter(Boolean).join(" · ") : stamp;
     return (
       <SkeletonCard
         key={`${workspaceId}:${c.id}`}

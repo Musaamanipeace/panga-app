@@ -39,6 +39,7 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
+  const suppressAutoFocusRef = useRef(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -55,8 +56,20 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
     }
     window.addEventListener("keydown", onKeyDown);
     const onAssistantSearch = (e: Event) => {
-      const q = (e as CustomEvent<{ query?: string }>).detail?.query;
+      const detail = (e as CustomEvent<{ query?: string; focus?: boolean }>).detail;
+      const q = detail?.query;
       if (typeof q === "string") setQuery(q);
+      if (detail?.focus === false) {
+        suppressAutoFocusRef.current = true;
+        if (open && inputRef.current) {
+          if (document.activeElement === inputRef.current) {
+            inputRef.current.blur();
+          }
+          publishComposeTarget(inputRef.current, "Search");
+        }
+      } else {
+        suppressAutoFocusRef.current = false;
+      }
       if (controlledOpen === undefined) setUncontrolledOpen(true);
     };
     window.addEventListener("panga-open-search", onAssistantSearch);
@@ -69,6 +82,14 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
   useEffect(() => {
     setOverlayOpen("globalSearch", open);
     if (open) {
+      const suppressFocus = suppressAutoFocusRef.current;
+      suppressAutoFocusRef.current = false;
+      if (suppressFocus) {
+        if (inputRef.current) {
+          publishComposeTarget(inputRef.current, "Search");
+        }
+        return () => setOverlayOpen("globalSearch", false);
+      }
       const t = window.setTimeout(() => {
         focusComposerSync(inputRef.current, { caretToEnd: true, label: "Search" });
       }, 0);
@@ -77,6 +98,7 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
         setOverlayOpen("globalSearch", false);
       };
     }
+    suppressAutoFocusRef.current = false;
     clearComposeTarget(inputRef.current);
     return () => setOverlayOpen("globalSearch", false);
   }, [open]);

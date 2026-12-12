@@ -120,7 +120,7 @@ describe("HomeRemindersTab (Stage 2 dated checklist)", () => {
     expect(host.textContent).not.toContain("Already dismissed old");
 
     const openAddPanel = async () => {
-      await click(host.querySelector('button[aria-label="Add a reminder"]'));
+      await click(document.body.querySelector('button[aria-label="Add a reminder"]'));
       return document.body.querySelector('[role="dialog"][aria-label="Add a reminder"]')!;
     };
     const closePanel = async (title = "Add a reminder") => {
@@ -156,7 +156,7 @@ describe("HomeRemindersTab (Stage 2 dated checklist)", () => {
     await mountTab();
 
     const panel = await (async () => {
-      await click(host.querySelector('button[aria-label="Add a reminder"]'));
+      await click(document.body.querySelector('button[aria-label="Add a reminder"]'));
       return document.body.querySelector('[role="dialog"][aria-label="Add a reminder"]')!;
     })();
     const input = panel.querySelector('input[placeholder="Add a reminder"]') as HTMLInputElement;

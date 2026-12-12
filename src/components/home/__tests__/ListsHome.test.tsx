@@ -159,7 +159,7 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     await settle();
 
     // Create a list via + button (BottomPanel)
-    const newBtn = host.querySelector('button[aria-label="New list"]');
+    const newBtn = document.body.querySelector('button[aria-label="New list"]');
     await click(newBtn);
     const listTitleInput = document.body.querySelector<HTMLInputElement>('input[aria-label="New list name"]')!;
     await type(listTitleInput, "Quick Replies");
@@ -170,7 +170,7 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     expect(host.textContent).not.toContain("0 items");
 
     // Add two items via + button (BottomPanel stays open for multi-add)
-    const addItemBtn = host.querySelector('button[aria-label="Add a list item"]');
+    const addItemBtn = document.body.querySelector('button[aria-label="Add a list item"]');
     await click(addItemBtn);
     const itemInput = document.body.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
     await type(itemInput, "On my way!");

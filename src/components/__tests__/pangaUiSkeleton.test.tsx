@@ -85,7 +85,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     await mountTasks();
 
     // Add task with Today due date & High priority via + AddFab BottomPanel (directly creates task, no list selector)
-    await click(host.querySelector('button[aria-label="Add a task"]'));
+    await click(document.body.querySelector('button[aria-label="Add a task"]'));
     const panel = document.body.querySelector('[role="dialog"][aria-label="Add a task"]')!;
     expect(panel).not.toBeNull();
     expect(panel.querySelector('select[aria-label="Task list"]')).toBeNull();
@@ -153,32 +153,34 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
 
   it("shows tick and strikethrough instantaneously before moving a completed task to the bottom after delay", async () => {
     await createTask({ listId: null, title: "First task" });
+    await new Promise((r) => setTimeout(r, 5));
     await createTask({ listId: null, title: "Second task" });
+    await new Promise((r) => setTimeout(r, 5));
     await createTask({ listId: null, title: "Third task" });
 
     await mountTasks();
 
     const getOrder = () =>
       [...host.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
-    expect(getOrder()).toEqual(["First task", "Second task", "Third task"]);
+    expect(getOrder()).toEqual(["Third task", "Second task", "First task"]);
 
-    const firstBox = host.querySelector<HTMLInputElement>('input[aria-label="Tick off First task"]')!;
+    const thirdBox = host.querySelector<HTMLInputElement>('input[aria-label="Tick off Third task"]')!;
     await act(async () => {
-      firstBox.click();
+      thirdBox.click();
     });
 
     // Immediately after click (before the 550ms settle delay):
     // 1) Checkbox is already ticked, card is muted, and strikethrough is visible
     // 2) Task stays in its visual slot before dropping to the bottom
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="Tick off First task"]')?.checked).toBe(true);
-    expect(host.querySelector(".sk-card-title-done")?.textContent).toBe("First task");
-    expect(getOrder()).toEqual(["First task", "Second task", "Third task"]);
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Tick off Third task"]')?.checked).toBe(true);
+    expect(host.querySelector(".sk-card-title-done")?.textContent).toBe("Third task");
+    expect(getOrder()).toEqual(["Third task", "Second task", "First task"]);
 
     // After settle delay (~650ms): completed task smoothly moves to the bottom
     await settle(650);
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="Tick off First task"]')?.checked).toBe(true);
-    expect(host.querySelector(".sk-card-title-done")?.textContent).toBe("First task");
-    expect(getOrder()).toEqual(["Second task", "Third task", "First task"]);
+    expect(host.querySelector<HTMLInputElement>('input[aria-label="Tick off Third task"]')?.checked).toBe(true);
+    expect(host.querySelector(".sk-card-title-done")?.textContent).toBe("Third task");
+    expect(getOrder()).toEqual(["Second task", "First task", "Third task"]);
   });
 
   it("renders Calendar week strip, Month toggle, dots, and Overdue pinned on Today", async () => {

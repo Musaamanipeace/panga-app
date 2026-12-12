@@ -158,7 +158,7 @@ describe("Instant new folder on move & folder moves across Notes, Links, and Rem
     await click(host!.querySelector('button[aria-label="Notes actions"]'));
     await click(findButton(document.body.querySelector('[role="menu"]')!, "Select"));
 
-    const bar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButton(bar, "Select all"));
     const moveBtn = findButton(bar, "Move");
     expect(moveBtn).toBeDefined();
@@ -214,7 +214,7 @@ describe("Instant new folder on move & folder moves across Notes, Links, and Rem
     // Bulk move with multiple links -> Create & move into a fresh folder
     await click(host!.querySelector('button[aria-label="Links actions"]'));
     await click(findButton(document.body.querySelector('[role="menu"]')!, "Select"));
-    const bar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButton(bar, "Select all"));
     await click(findButton(bar, "Move"));
     const bulkDlg = document.body.querySelector('[role="dialog"][aria-label="Move 2 links"]')!;
@@ -279,7 +279,7 @@ describe("Instant new folder on move & folder moves across Notes, Links, and Rem
     // Bulk move reminders -> Create & move
     await click(host!.querySelector('button[aria-label="Reminders actions"]'));
     await click(findButton(document.body.querySelector('[role="menu"]')!, "Select"));
-    const bar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButton(bar, "Select all"));
     await click(findButton(bar, "Move"));
     const bulkDlg = document.body.querySelector('[role="dialog"][aria-label="Move 2 reminders"]')!;

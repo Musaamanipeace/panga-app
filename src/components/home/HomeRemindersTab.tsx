@@ -1124,13 +1124,15 @@ export default function HomeRemindersTab({
     : activeTabMeta.label;
   const pageSubtitle = selectedFolderObj ? activeTabMeta.label : undefined;
 
-  const lastAddNonce = useRef(0);
+  const openAddPanelRef = useRef(openAddPanel);
+  openAddPanelRef.current = openAddPanel;
+  const lastAddNonce = useRef(openAddNonce);
   useEffect(() => {
     if (openAddNonce && openAddNonce !== lastAddNonce.current) {
       lastAddNonce.current = openAddNonce;
-      openAddPanel();
+      openAddPanelRef.current();
     }
-  });
+  }, [openAddNonce]);
 
   const lastFoldersNonce = useRef(0);
   useEffect(() => {

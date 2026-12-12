@@ -74,7 +74,7 @@ describe("Viewport, layout & z-index regressions", () => {
     const linksTitleRow = host.querySelector(".sk-page-title-row");
     expect(linksTitleRow).not.toBeNull();
     expect(linksTop!.compareDocumentPosition(linksTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(host.querySelector(".sk-add-fab")).not.toBeNull();
+    expect(document.body.querySelector(".sk-add-fab")).not.toBeNull();
 
     await act(async () => root?.unmount());
     host.remove();
@@ -86,7 +86,7 @@ describe("Viewport, layout & z-index regressions", () => {
     const remTitleRow = host.querySelector(".sk-page-title-row");
     expect(remTitleRow).not.toBeNull();
     expect(remTop!.compareDocumentPosition(remTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(host.querySelector(".sk-add-fab")).not.toBeNull();
+    expect(document.body.querySelector(".sk-add-fab")).not.toBeNull();
   });
 
   it("switches NotesPanel between Notes and Folders via bottom bar and closes BottomPanel on Escape", async () => {

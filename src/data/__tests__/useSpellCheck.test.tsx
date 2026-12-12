@@ -73,7 +73,7 @@ describe("spellCheckInputProps & app-wide Spellcheck toggle", () => {
     expect(searchInput.getAttribute("spellcheck")).toBe("false");
 
     // Open the full-screen note editor via the + button
-    const newNoteBtn = host.querySelector('button[aria-label="Add note"]') as HTMLButtonElement;
+    const newNoteBtn = document.body.querySelector('button[aria-label="Add note"]') as HTMLButtonElement;
     expect(newNoteBtn).not.toBeNull();
     await act(async () => {
       newNoteBtn.click();

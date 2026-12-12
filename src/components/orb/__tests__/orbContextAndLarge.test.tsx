@@ -276,7 +276,7 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     });
 
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click();
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click();
     });
     await act(async () => {
       Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))

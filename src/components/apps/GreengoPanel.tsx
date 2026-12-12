@@ -76,7 +76,10 @@ export default function GreengoPanel({
   useEffect(() => {
     if (composeSignal && composeSignal > 0) {
       setCreating(true);
-      window.setTimeout(() => statementRef.current?.focus(), 0);
+      window.setTimeout(() => {
+        statementRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        statementRef.current?.focus();
+      }, 0);
     }
   }, [composeSignal]);
 

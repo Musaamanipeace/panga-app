@@ -134,3 +134,18 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-12 — Wheel Typer
 - "implement the plan and provide a zip, keeping in mind this project is deployed on vercel."
 - Controls, from the approved plan: scroll moves; left click or wheel press types; right click is space; hold left and scroll deletes; hold right and scroll changes layer; scroll up to a suggestion then left click; click in the text area turns typing on; click outside or Escape turns it off.
+
+## 2026-12-12 — Orb Global Search button & Wheel Typer speed control
+- "i think the orb by default has the mic and type button.add a global search tool button, when clicked, it just moves you to the global search tool. it doesnnt open the keyboard. i can open the keyboard with the type toll."
+- "to panfa apps wheel typer, add a speed controll to the "wheel. " i need to be able to scroll as slow as possible to feel comfortable while typing."
+- "add physical left right scroller icons for scrolling, incase i dont want to scroll using two finger movement."
+- "i need to try something. the orb has the type assistant buton. once you press it, to those options, add the option to use wheel typer in that specific text box."
+- "you see the search icon by default on the orb, very good feature. another static icon just like the search, is a tabs icon. itll be those two."
+- "whats more important is to make wheel typer installable as an extension, straight from the app or the browser. plan and wait approval" (target browsers: "chrome and firefox")
+- "add an icon to represent add a subtask on every task card"
+- "the lists tab has a problem which might be present in other tabs as well. the add button does not work at all. inpect and make a correction plan for me to approve"
+- "arrange resources by date and time. display it."
+
+
+
+

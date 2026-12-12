@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
-import { IconCalendar, IconCheck, IconCopy, IconMoreDots, IconMove, IconPencil } from "./SkeletonIcons";
+import { IconCalendar, IconCheck, IconCopy, IconMoreDots, IconMove, IconPencil, IconSubtask } from "./SkeletonIcons";
 import { sanitizeRefLabel } from "../../data/routeLinkExtractor";
 
 interface Props {
@@ -61,14 +61,15 @@ export default function SkeletonCard({
   const allItems = menuItems ?? [];
   const findQuick = (ids: string[]) => allItems.find((i) => ids.includes(i.id) && !i.disabled);
   const editItem = findQuick(["edit", "rename"]);
+  const subtaskItem = findQuick(["subtask"]);
   const moveItem = findQuick(["move"]);
   const rescheduleItem = findQuick(["reschedule"]);
   const copyItem = findQuick(["copy"]);
-  /** Quick mode: Copy / Edit / Move (and Reschedule) show as icons; the rest sit behind a three-dot menu. */
-  const quickMode = !selectable && Boolean(editItem || moveItem || rescheduleItem);
+  /** Quick mode: Copy / Add subtask / Edit / Reschedule / Move show as icons; the rest sit behind a three-dot menu. */
+  const quickMode = !selectable && Boolean(editItem || subtaskItem || moveItem || rescheduleItem);
   const quickCopy = onCopy ?? (quickMode && copyItem ? copyItem.onSelect : undefined);
   const quickIds = new Set(
-    [editItem, moveItem, rescheduleItem, quickCopy && copyItem ? copyItem : undefined]
+    [editItem, subtaskItem, moveItem, rescheduleItem, quickCopy && copyItem ? copyItem : undefined]
       .filter(Boolean)
       .map((i) => (i as SkeletonMenuItem).id)
   );
@@ -202,6 +203,23 @@ export default function SkeletonCard({
               onClick={triggerQuickCopy}
             >
               {copiedJustNow ? <IconCheck /> : <IconCopy />}
+            </button>
+          )}
+          {quickMode && subtaskItem && (
+            <button
+              type="button"
+              className="sk-icon-btn sk-quick-btn clickable"
+              aria-label={
+                typeof title === "string"
+                  ? `Add subtask to ${title}`
+                  : extractLabel
+                    ? `Add subtask to ${extractLabel}`
+                    : subtaskItem.label
+              }
+              title={subtaskItem.label}
+              onClick={subtaskItem.onSelect}
+            >
+              <IconSubtask />
             </button>
           )}
           {quickMode && editItem && (

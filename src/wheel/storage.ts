@@ -3,6 +3,14 @@
 // None of this is part of JSON snapshots or Drive sync.
 import { getSessionUserId } from "../auth/sessionUserId";
 import type { Language, Learned } from "./predict";
+import {
+  clampWheelSpeed,
+  DEFAULT_WHEEL_SPEED,
+  MAX_WHEEL_SPEED,
+  MIN_WHEEL_SPEED,
+} from "./speed";
+
+export { clampWheelSpeed, DEFAULT_WHEEL_SPEED, MAX_WHEEL_SPEED, MIN_WHEEL_SPEED };
 
 /** The in-app tab and the separate window keep their own drafts. */
 export type DraftSlot = "tab" | "window";
@@ -32,6 +40,16 @@ export const saveDraft = (slot: DraftSlot, text: string): void =>
 
 export const loadLanguage = (): Language => (read(scoped("language")) === "sw" ? "sw" : "en");
 export const saveLanguage = (language: Language): void => write(scoped("language"), language);
+
+export function loadWheelSpeed(): number {
+  const raw = read(scoped("speed"));
+  if (raw === null) return DEFAULT_WHEEL_SPEED;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? clampWheelSpeed(parsed) : DEFAULT_WHEEL_SPEED;
+}
+
+export const saveWheelSpeed = (speed: number): void =>
+  write(scoped("speed"), String(clampWheelSpeed(speed)));
 
 export function loadLearned(language: Language): Learned {
   try {

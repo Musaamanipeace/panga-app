@@ -80,6 +80,7 @@ import {
   extractTargetToClipboard,
   useRouteReference,
 } from "../../data/routeLinkExtractor";
+import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
 
 const UNFILED = "__unfiled__";
 const NOTES_STATE_PREFIX = "panga_notes_editor_state";
@@ -420,7 +421,7 @@ export default function NotesPanel({
         });
       }
     }
-    return out.sort((a, b) => b.note.updatedAt - a.note.updatedAt);
+    return out.sort((a, b) => compareByDateTimeDesc(a.note, b.note));
   }, [groups]);
 
   useEffect(() => {
@@ -486,7 +487,7 @@ export default function NotesPanel({
     const list = folders
       .filter((f) => (f.parentFolderId ?? null) === parentId)
       .slice()
-      .sort((a, b) => a.order - b.order || a.title.localeCompare(b.title));
+      .sort((a, b) => compareByDateTimeDesc(a, b) || a.title.localeCompare(b.title));
     if (!q) return list;
     return list.filter((f) => f.title.toLowerCase().includes(q));
   }, [folders, currentFolder, q]);
@@ -1041,8 +1042,10 @@ export default function NotesPanel({
   function renderNoteCard(entry: ScopedNote) {
     const n = entry.note;
     const snippet = n.body ? stripMarkdown(n.body).trim().slice(0, 120) : "";
+    const stamp = formatDateTime(getResourceTimestamp(n));
     const metaParts: string[] = [];
     if (entry.folderName) metaParts.push(entry.folderName);
+    if (stamp) metaParts.push(stamp);
     if (snippet) metaParts.push(snippet);
     const noteKey = `note::${entry.workspaceId}::${n.id}`;
     const noteTitle = n.title || "Untitled note";
@@ -2054,6 +2057,12 @@ export default function NotesPanel({
             {visibleFoldersInBranch.map((f) => {
               const count = mainNotes.filter((n) => n.folderId === f.id).length;
               const folderKey = `folder::${activeWsId}::${f.id}`;
+              const folderMeta = [
+                count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : null,
+                formatDateTime(getResourceTimestamp(f)) || null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <SkeletonCard
                   key={f.id}
@@ -2063,7 +2072,7 @@ export default function NotesPanel({
                   onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={f.title}
-                  subtitle={count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : undefined}
+                  subtitle={folderMeta || undefined}
                   onPress={() => setSelectedFolderId(f.id)}
                   extractToken={buildRefToken("folder", f.id, f.title)}
                   extractLabel={f.title}
@@ -2087,6 +2096,12 @@ export default function NotesPanel({
             {visibleFoldersInBranch.map((f) => {
               const count = mainNotes.filter((n) => n.folderId === f.id).length;
               const folderKey = `folder::${activeWsId}::${f.id}`;
+              const folderMeta = [
+                count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : null,
+                formatDateTime(getResourceTimestamp(f)) || null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <SkeletonCard
                   key={f.id}
@@ -2096,7 +2111,7 @@ export default function NotesPanel({
                   onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={f.title}
-                  subtitle={count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : undefined}
+                  subtitle={folderMeta || undefined}
                   onPress={() => setSelectedFolderId(f.id)}
                   extractToken={buildRefToken("folder", f.id, f.title)}
                   extractLabel={f.title}

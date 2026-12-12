@@ -17,7 +17,8 @@ export function AddFab({
   onClick: () => void;
   testId?: string;
 }) {
-  return (
+  if (typeof document === "undefined") return null;
+  return createPortal(
     <button
       type="button"
       data-testid={testId}
@@ -28,7 +29,8 @@ export function AddFab({
       onClick={onClick}
     >
       <IconPlus />
-    </button>
+    </button>,
+    document.body,
   );
 }
 

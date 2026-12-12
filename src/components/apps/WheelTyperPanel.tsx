@@ -7,16 +7,28 @@ import { isTouchOnly } from "../../wheel/device";
 import { loadPack, predict, type Language, type Pack } from "../../wheel/predict";
 import { saveToMain, type SaveKind } from "../../wheel/save";
 import {
+  clampWheelSpeed,
+  HOLD_DELAY_MS,
+  holdRepeatMs,
+  MAX_WHEEL_SPEED,
+  MIN_WHEEL_SPEED,
+  SPEED_STEP,
+  wheelSpeedLabel,
+} from "../../wheel/speed";
+import {
   learnWord,
   loadDraft,
   loadLanguage,
   loadLearned,
+  loadWheelSpeed,
   saveDraft,
   saveLanguage,
+  saveWheelSpeed,
   type DraftSlot,
 } from "../../wheel/storage";
 import { useWheelTyper } from "../../wheel/useWheelTyper";
 import { showToast } from "../ui";
+import WheelExtensionModal from "./WheelExtensionModal";
 
 const OFFSETS = [-2, -1, 0, 1, 2];
 const SAVE_LABELS: Record<SaveKind, string> = { thought: "Thought", note: "Note", clip: "Clip" };
@@ -25,8 +37,10 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
   const [touchOnly] = useState(isTouchOnly);
   const [text, setText] = useState(() => loadDraft(slot));
   const [language, setLanguage] = useState<Language>(loadLanguage);
+  const [speed, setSpeed] = useState<number>(loadWheelSpeed);
   const [loaded, setLoaded] = useState<{ language: Language; pack: Pack } | null>(null);
   const [saving, setSaving] = useState(false);
+  const [extModalOpen, setExtModalOpen] = useState(false);
   const zoneRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const { enabled: spellCheck } = useSpellCheckEnabled();
@@ -59,6 +73,12 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
   );
   const onWord = useCallback((word: string) => learnWord(language, word), [language]);
 
+  const updateSpeed = useCallback((next: number) => {
+    const clamped = clampWheelSpeed(next);
+    saveWheelSpeed(clamped);
+    setSpeed(clamped);
+  }, []);
+
   const { state, active, dispatch, exit } = useWheelTyper({
     zoneRef,
     textRef,
@@ -66,6 +86,7 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
     onText: setText,
     predict: suggest,
     onWord,
+    speed,
   });
 
   // The window has no app shell, so sign-out in another window must be noticed here.
@@ -125,6 +146,53 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
   // Panel buttons must not take focus from the text area.
   const keepFocus = (e: React.MouseEvent) => e.preventDefault();
 
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
+  const holdDelayRef = useRef<number | null>(null);
+  const holdIntervalRef = useRef<number | null>(null);
+  const pointerSteppedRef = useRef(false);
+
+  const stopHoldScroll = useCallback(() => {
+    if (holdDelayRef.current !== null) {
+      window.clearTimeout(holdDelayRef.current);
+      holdDelayRef.current = null;
+    }
+    if (holdIntervalRef.current !== null) {
+      window.clearInterval(holdIntervalRef.current);
+      holdIntervalRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => stopHoldScroll, [stopHoldScroll]);
+
+  const startHoldScroll = useCallback(
+    (steps: -1 | 1, e: React.PointerEvent<HTMLButtonElement>) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      stopHoldScroll();
+      pointerSteppedRef.current = true;
+      dispatch({ type: "move", steps });
+      holdDelayRef.current = window.setTimeout(() => {
+        holdDelayRef.current = null;
+        dispatch({ type: "move", steps });
+        holdIntervalRef.current = window.setInterval(() => {
+          dispatch({ type: "move", steps });
+        }, holdRepeatMs(speedRef.current));
+      }, HOLD_DELAY_MS);
+    },
+    [dispatch, stopHoldScroll],
+  );
+
+  const onClickScrollBtn = useCallback(
+    (steps: -1 | 1) => {
+      if (pointerSteppedRef.current) {
+        pointerSteppedRef.current = false;
+        return;
+      }
+      dispatch({ type: "move", steps });
+    },
+    [dispatch],
+  );
+
   return (
     <section aria-label="Wheel Typer" className="wt">
       <div ref={zoneRef} className="wt-zone pg-card">
@@ -172,6 +240,48 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
           </select>
         </div>
 
+        {!touchOnly && (
+          <div className="wt-speed" role="group" aria-label="Wheel scroll speed">
+            <label htmlFor={`wt-speed-${slot}`} className="wt-speed-label">
+              Wheel speed
+            </label>
+            <button
+              type="button"
+              className="btn-secondary btn-small wt-speed-step clickable"
+              aria-label="Slower wheel speed"
+              disabled={speed <= MIN_WHEEL_SPEED}
+              onMouseDown={keepFocus}
+              onClick={() => updateSpeed(speed - SPEED_STEP)}
+            >
+              −
+            </button>
+            <input
+              id={`wt-speed-${slot}`}
+              type="range"
+              className="wt-speed-slider"
+              aria-label="Wheel speed"
+              min={MIN_WHEEL_SPEED}
+              max={MAX_WHEEL_SPEED}
+              step={1}
+              value={speed}
+              onChange={(e) => updateSpeed(Number(e.target.value))}
+            />
+            <button
+              type="button"
+              className="btn-secondary btn-small wt-speed-step clickable"
+              aria-label="Faster wheel speed"
+              disabled={speed >= MAX_WHEEL_SPEED}
+              onMouseDown={keepFocus}
+              onClick={() => updateSpeed(speed + SPEED_STEP)}
+            >
+              +
+            </button>
+            <span className="wt-speed-value" aria-live="polite">
+              {wheelSpeedLabel(speed)}
+            </span>
+          </div>
+        )}
+
         <div className="wt-row" role="group" aria-label="Suggested words">
           {(state.words ?? []).map((word, i) => (
             <button
@@ -187,6 +297,23 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
         </div>
 
         <div className="wt-row" role="group" aria-label="Characters">
+          <button
+            type="button"
+            className="wt-scroll-btn clickable"
+            aria-label="Scroll wheel left"
+            title="Scroll left (hold to keep scrolling)"
+            onMouseDown={keepFocus}
+            onPointerDown={(e) => startHoldScroll(-1, e)}
+            onPointerUp={stopHoldScroll}
+            onPointerLeave={stopHoldScroll}
+            onPointerCancel={stopHoldScroll}
+            onBlur={stopHoldScroll}
+            onClick={() => onClickScrollBtn(-1)}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="15 18 9 12 15 6" />
+            </svg>
+          </button>
           {OFFSETS.map((offset) => (
             <button
               key={offset}
@@ -202,6 +329,23 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
               {current(reduce(state, { type: "move", steps: offset }))}
             </button>
           ))}
+          <button
+            type="button"
+            className="wt-scroll-btn clickable"
+            aria-label="Scroll wheel right"
+            title="Scroll right (hold to keep scrolling)"
+            onMouseDown={keepFocus}
+            onPointerDown={(e) => startHoldScroll(1, e)}
+            onPointerUp={stopHoldScroll}
+            onPointerLeave={stopHoldScroll}
+            onPointerCancel={stopHoldScroll}
+            onBlur={stopHoldScroll}
+            onClick={() => onClickScrollBtn(1)}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
         </div>
 
         <div className="wt-row">
@@ -248,6 +392,13 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
         >
           Copy
         </button>
+        <button
+          type="button"
+          className="btn-secondary clickable"
+          onClick={() => setExtModalOpen(true)}
+        >
+          Browser extension
+        </button>
         <span className="wt-save-label">Save as</span>
         {(Object.keys(SAVE_LABELS) as SaveKind[]).map((kind) => (
           <button
@@ -261,6 +412,8 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
           </button>
         ))}
       </div>
+
+      <WheelExtensionModal open={extModalOpen} onClose={() => setExtModalOpen(false)} />
     </section>
   );
 }

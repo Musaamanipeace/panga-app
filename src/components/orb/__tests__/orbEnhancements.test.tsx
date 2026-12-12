@@ -1,9 +1,10 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act } from "react";
+import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Orb from "../Orb";
+import GlobalSearch from "../../GlobalSearch";
 import OrbCustomize from "../../../pages/OrbCustomize";
 import { ConfirmDialogHost, ToastContainer } from "../../ui";
 import { resetGuestSession } from "../../../auth/session";
@@ -633,5 +634,231 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(orbTop).toBeLessThan(800);
 
     navBar.remove();
+  });
+
+  it("shows a Global Search button on the Orb by default that opens Global Search without opening the keyboard until Type is clicked", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home"]}>
+          <VoiceProvider testEngine={testVoiceEngine}>
+            <textarea aria-label="Background field" defaultValue="hello" />
+            <GlobalSearch hideTrigger />
+            <Orb />
+            <ToastContainer />
+            <ConfirmDialogHost />
+          </VoiceProvider>
+        </MemoryRouter>
+      );
+    });
+
+    const bgField = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Background field"]')!;
+    const searchBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-search-pill")!;
+    expect(searchBtn).not.toBeNull();
+    expect(searchBtn.getAttribute("aria-label")).toBe("Open global search");
+
+    // Even if another field was focused, clicking the Orb Global Search button opens Search without focusing any input
+    await act(async () => {
+      bgField.focus();
+    });
+    expect(document.activeElement).toBe(bgField);
+
+    await act(async () => {
+      searchBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const searchDialog = document.body.querySelector('[role="dialog"][aria-label="Global cross-workspace search"]');
+    expect(searchDialog).not.toBeNull();
+    const searchInput = document.body.querySelector<HTMLInputElement>('input[aria-label="Search across all workspaces"]')!;
+    expect(searchInput).not.toBeNull();
+    expect(document.activeElement).not.toBe(searchInput);
+    expect(document.activeElement).not.toBe(bgField);
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).toBeNull();
+
+    // The Orb Type tool is ready for Search and opens the keyboard + typing assistant when clicked
+    const typeBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-keyboard-btn")!;
+    expect(typeBtn).not.toBeNull();
+    expect(typeBtn.getAttribute("aria-label")).toBe("Open keyboard for Search");
+
+    await act(async () => {
+      typeBtn.click();
+    });
+    expect(document.activeElement).toBe(searchInput);
+    expect(document.body.querySelector('.pg-orb-typing-strip[role="toolbar"][aria-label="Orb typing assistant"]')).not.toBeNull();
+  });
+
+  it("lets the user launch Wheel Typer from the Orb typing assistant to type directly into a specific controlled text box", async () => {
+    let latestReactValue = "";
+    function ControlledBoxHost() {
+      const [val, setVal] = useState("");
+      latestReactValue = val;
+      return (
+        <div>
+          <input
+            aria-label="Quick task title"
+            value={val}
+            onChange={(e) => setVal(e.target.value)}
+          />
+          <div className="wt-zone">
+            <textarea aria-label="Wheel app field" defaultValue="" />
+          </div>
+        </div>
+      );
+    }
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home"]}>
+          <VoiceProvider testEngine={testVoiceEngine}>
+            <ControlledBoxHost />
+            <Orb />
+            <ToastContainer />
+            <ConfirmDialogHost />
+          </VoiceProvider>
+        </MemoryRouter>
+      );
+    });
+
+    const input = host.querySelector<HTMLInputElement>('input[aria-label="Quick task title"]')!;
+    await act(async () => {
+      publishComposeTarget(input, "Quick task title");
+    });
+
+    // Open Orb typing assistant
+    const typeBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-keyboard-btn")!;
+    await act(async () => {
+      typeBtn.click();
+    });
+
+    const wheelToggle = document.body.querySelector<HTMLButtonElement>(
+      'button[aria-label="Use Wheel Typer in Quick task title"]',
+    )!;
+    expect(wheelToggle).not.toBeNull();
+    expect(wheelToggle.textContent?.trim()).toBe("Wheel");
+
+    // Click Wheel -> opens OrbWheelTyper dock bound to this specific text box
+    await act(async () => {
+      wheelToggle.click();
+    });
+    const dock = document.body.querySelector<HTMLElement>(
+      '.pg-orb-wheel-dock[aria-label="Wheel Typer for Quick task title"]',
+    )!;
+    expect(dock).not.toBeNull();
+    expect(wheelToggle.getAttribute("aria-pressed")).toBe("true");
+    // Single-line input hides New line button
+    expect(Array.from(dock.querySelectorAll("button")).some((b) => b.textContent === "New line")).toBe(false);
+
+    // Step right with the physical scroller button, type center tile, and insert Space
+    const currentTile = () => dock.querySelector<HTMLButtonElement>('[data-testid="orb-wheel-current"]')!;
+    const firstChar = currentTile().textContent!;
+    await act(async () => {
+      dock.querySelector<HTMLButtonElement>('button[aria-label="Scroll wheel right"]')!.click();
+    });
+    const secondChar = currentTile().textContent!;
+    expect(secondChar).not.toBe(firstChar);
+
+    await act(async () => {
+      currentTile().click();
+    });
+    expect(input.value).toBe(secondChar);
+    expect(latestReactValue).toBe(secondChar);
+
+    // Mouse wheel over the target text box itself rotates the wheel, and left-clicking it types
+    await act(async () => {
+      input.dispatchEvent(new WheelEvent("wheel", { deltaY: 100, bubbles: true, cancelable: true }));
+    });
+    const thirdChar = currentTile().textContent!;
+    expect(thirdChar).not.toBe(secondChar);
+
+    await act(async () => {
+      input.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }));
+      input.dispatchEvent(new MouseEvent("mouseup", { button: 0, bubbles: true, cancelable: true }));
+    });
+    expect(input.value).toBe(`${secondChar}${thirdChar}`);
+    expect(latestReactValue).toBe(`${secondChar}${thirdChar}`);
+
+    // Pressing Escape closes the Wheel Typer dock
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.body.querySelector(".pg-orb-wheel-dock")).toBeNull();
+
+    // Inside Wheel Typer's own .wt-zone, Orb typing assistant does not offer a duplicate Wheel button
+    const wtArea = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Wheel app field"]')!;
+    await act(async () => {
+      publishComposeTarget(wtArea, "Wheel app field");
+    });
+    expect(document.body.querySelector('button[aria-label^="Use Wheel Typer"]')).toBeNull();
+  });
+
+  it("shows a static Tabs icon beside Search on the Orb by default and switches Home tabs and Panga apps", async () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=TaskFlow"]}>
+          <Routes>
+            <Route path="*" element={<RouteSpy />} />
+          </Routes>
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    const searchBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-search-pill");
+    const tabsBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-tabs-pill")!;
+    expect(searchBtn).not.toBeNull();
+    expect(tabsBtn).not.toBeNull();
+    expect(tabsBtn.getAttribute("aria-label")).toBe("Open tabs");
+
+    // Click Tabs -> opens bottom Tabs sheet listing Home tabs and Panga apps
+    await act(async () => {
+      tabsBtn.click();
+    });
+    const tabsDialog = document.body.querySelector('[role="dialog"][aria-label="Tabs"]')!;
+    expect(tabsDialog).not.toBeNull();
+    const notesItem = Array.from(tabsDialog.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
+      (b) => b.textContent?.trim() === "Notes",
+    )!;
+    expect(notesItem).not.toBeNull();
+
+    await act(async () => {
+      notesItem.click();
+    });
+    expect(currentRoute).toBe("/home?tab=Notes");
+    expect(document.body.querySelector('[role="dialog"][aria-label="Tabs"]')).toBeNull();
+
+    // Open Tabs -> drill into Panga apps -> pick Wheel Typer
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-tabs-pill")!.click();
+    });
+    const dialog2 = document.body.querySelector('[role="dialog"][aria-label="Tabs"]')!;
+    const appsBtn = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
+      (b) => b.textContent?.includes("Panga apps"),
+    )!;
+    await act(async () => {
+      appsBtn.click();
+    });
+    const wheelItem = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
+      (b) => b.textContent?.trim() === "Wheel Typer",
+    )!;
+    await act(async () => {
+      wheelItem.click();
+    });
+    expect(currentRoute).toBe("/apps?app=wheel");
   });
 });

@@ -2,6 +2,9 @@
 import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
 import { isOrbUiTarget } from "../components/orb/orbUi";
 import { type Action, initialState, reduce, type State } from "./core";
+import { DEFAULT_WHEEL_SPEED, normalizeWheelDeltaY, wheelSpeedParams } from "./speed";
+
+export { wheelSpeedParams };
 
 export type Predict = (before: string) => { words: string[]; start?: string | undefined };
 
@@ -14,6 +17,8 @@ export interface WheelTyperOptions {
   onText: (text: string) => void;
   predict?: Predict | undefined;
   onWord?: (word: string) => void;
+  /** Scroll speed from 1 (ultra-slow) to 100 (instant per wheel event). */
+  speed?: number;
 }
 
 export function useWheelTyper(options: WheelTyperOptions) {
@@ -114,11 +119,20 @@ export function useWheelTyper(options: WheelTyperOptions) {
     let pressToActivate = false;
     let left = { down: false, scrolled: false };
     let right = { down: false, scrolled: false };
+    let wheelAccum = 0;
+    let lastWheelStepAt = 0;
+    let lastWheelMode: "move" | "delete" | "layer" = "move";
+
+    const resetWheel = () => {
+      wheelAccum = 0;
+      lastWheelStepAt = 0;
+    };
 
     const release = () => {
       pressToActivate = false;
       left = { down: false, scrolled: false };
       right = { down: false, scrolled: false };
+      resetWheel();
     };
     const leave = () => {
       release();
@@ -185,12 +199,42 @@ export function useWheelTyper(options: WheelTyperOptions) {
       // ctrlKey means pinch or browser zoom; leave it alone.
       if (!activeRef.current || e.deltaY === 0 || e.ctrlKey) return;
       e.preventDefault();
-      const steps = e.deltaY > 0 ? 1 : -1;
-      if (left.down) {
-        left.scrolled = true;
+      const mode: "move" | "delete" | "layer" = left.down
+        ? "delete"
+        : right.down
+          ? "layer"
+          : "move";
+      if (mode === "delete") left.scrolled = true;
+      else if (mode === "layer") right.scrolled = true;
+
+      if (mode !== lastWheelMode) {
+        lastWheelMode = mode;
+        resetWheel();
+      }
+
+      const { thresholdPx, cooldownMs } = wheelSpeedParams(
+        latest.current.speed ?? DEFAULT_WHEEL_SPEED,
+      );
+      const now = performance.now();
+      if (cooldownMs > 0 && lastWheelStepAt > 0 && now - lastWheelStepAt < cooldownMs) {
+        return;
+      }
+
+      const delta = normalizeWheelDeltaY(e);
+      if (delta === 0) return;
+      if (wheelAccum !== 0 && Math.sign(delta) !== Math.sign(wheelAccum)) {
+        wheelAccum = 0;
+      }
+      wheelAccum += delta;
+      if (Math.abs(wheelAccum) < thresholdPx) return;
+
+      const steps = wheelAccum > 0 ? 1 : -1;
+      wheelAccum = 0;
+      lastWheelStepAt = now;
+
+      if (mode === "delete") {
         dispatch({ type: "delete" });
-      } else if (right.down) {
-        right.scrolled = true;
+      } else if (mode === "layer") {
         dispatch({ type: "layer", steps });
       } else {
         dispatch({ type: "move", steps });

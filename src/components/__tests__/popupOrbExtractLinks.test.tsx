@@ -287,7 +287,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     await settle();
 
     // Open "+ Paste from clipboard" panel and create a titled Panga link clip
-    await click(host.querySelector('button[aria-label="Paste from clipboard"]'));
+    await click(document.body.querySelector('button[aria-label="Paste from clipboard"]'));
     await type(
       document.body.querySelector<HTMLInputElement>('input[aria-label="Clipboard title (optional)"]')!,
       "Open Sus-app"
@@ -650,7 +650,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     expect(host.querySelector(".sk-subtask-group")?.textContent).toContain("Verify SSL certificate");
 
     // Open Add a task BottomPanel popup while subtasks are expanded
-    await click(host.querySelector('button[aria-label="Add a task"]'));
+    await click(document.body.querySelector('button[aria-label="Add a task"]'));
     expect(document.body.querySelector('[role="dialog"][aria-label="Add a task"]')).not.toBeNull();
 
     // Start interactive screen link extraction -> picker appears while BottomPanel + expanded subtasks stay open

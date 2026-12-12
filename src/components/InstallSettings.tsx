@@ -1,8 +1,11 @@
+import { useState } from "react";
 import InstallButton from "./InstallButton";
+import WheelExtensionModal from "./apps/WheelExtensionModal";
 import { useInstallState } from "../pwa/install";
 
 export default function InstallSettings() {
   const state = useInstallState();
+  const [extModalOpen, setExtModalOpen] = useState(false);
   return (
     <section className="settings-section">
       <h2>Install &amp; Offline</h2>
@@ -15,6 +18,22 @@ export default function InstallSettings() {
       ) : (
         <InstallButton variant="large" />
       )}
+
+      <div className="wt-ext-settings-block">
+        <h3>Wheel Typer browser extension</h3>
+        <p className="settings-help">
+          Install Wheel Typer in Chrome, Edge, Brave, or Firefox to scroll-type into any webpage text box.
+        </p>
+        <button
+          type="button"
+          className="btn-secondary clickable"
+          onClick={() => setExtModalOpen(true)}
+        >
+          Install browser extension
+        </button>
+      </div>
+
+      <WheelExtensionModal open={extModalOpen} onClose={() => setExtModalOpen(false)} />
     </section>
   );
 }

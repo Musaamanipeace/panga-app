@@ -437,7 +437,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     expect(fullEditor!.value).toContain("Draft before expand");
 
     // Open Notes composer via + button, insert hypertext link token, and verify clickable Preview navigation
-    await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click());
+    await act(async () => document.body.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click());
     await act(async () => {
       Array.from(document.body.querySelectorAll<HTMLButtonElement>("button"))
         .find((b) => b.textContent?.trim() === "New note")

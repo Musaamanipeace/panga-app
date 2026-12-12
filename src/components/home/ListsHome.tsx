@@ -45,6 +45,7 @@ import {
   extractTargetToClipboard,
   useRouteReference,
 } from "../../data/routeLinkExtractor";
+import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
 
 interface SelectedPlainListRef {
   workspaceId: string;
@@ -126,6 +127,7 @@ export default function ListsHome({
   const searchQuery = embedded ? externalSearchQuery : internalSearchQuery;
   const setSearchQuery = setInternalSearchQuery;
   const [addPanelOpen, setAddPanelOpen] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [newListTitle, setNewListTitle] = useState("");
   const [newItemTitle, setNewItemTitle] = useState("");
   const [newItemText, setNewItemText] = useState("");
@@ -196,7 +198,8 @@ export default function ListsHome({
     if (!list || !selectedGroup) return [];
     return selectedGroup.items
       .filter((item) => item.listId === list.id)
-      .sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
+      .slice()
+      .sort(compareByDateTimeDesc);
   }, [selectedGroup, list]);
 
   const q = searchQuery.trim().toLowerCase();
@@ -210,8 +213,12 @@ export default function ListsHome({
   }, [activeItems, q]);
 
   const filteredGroups = useMemo(() => {
-    if (!q) return groups;
-    return groups
+    const sortedGroups = groups.map((g) => ({
+      ...g,
+      lists: g.lists.slice().sort(compareByDateTimeDesc),
+    }));
+    if (!q) return sortedGroups;
+    return sortedGroups
       .map((g) => ({
         ...g,
         lists: g.lists.filter((l) => {
@@ -293,15 +300,24 @@ export default function ListsHome({
 
   async function handleAddList(e: React.FormEvent) {
     e.preventDefault();
+    if (adding) return;
     const title = newListTitle.trim();
     if (!title) return;
-    const created = godMode
-      ? await createSavedListInWorkspace(DEFAULT_WORKSPACE_ID, { title })
-      : await createSavedList({ title });
-    setNewListTitle("");
-    setAddPanelOpen(false);
-    await reload();
-    if (created?.id) setSel({ workspaceId: getActiveWorkspaceId(), listId: created.id });
+    setAdding(true);
+    try {
+      const targetWsId = godMode ? DEFAULT_WORKSPACE_ID : getActiveWorkspaceId();
+      const created = godMode
+        ? await createSavedListInWorkspace(DEFAULT_WORKSPACE_ID, { title })
+        : await createSavedList({ title });
+      setNewListTitle("");
+      setAddPanelOpen(false);
+      await reload();
+      if (created?.id) setSel({ workspaceId: targetWsId, listId: created.id });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not create list.", "error");
+    } finally {
+      setAdding(false);
+    }
   }
 
   async function commitRename(e: React.FormEvent) {
@@ -324,19 +340,27 @@ export default function ListsHome({
 
   async function handleAddItem(e: React.FormEvent) {
     e.preventDefault();
-    if (!list || !selectedGroup) return;
+    if (adding || !list || !selectedGroup) return;
     const text = newItemText.trim();
     if (!text) return;
     const title = newItemTitle.trim();
-    await addSavedListItemInWorkspace(selectedGroup.workspace.id, {
-      listId: list.id,
-      text,
-      ...(title ? { title } : {}),
-    });
-    setNewItemTitle("");
-    setNewItemText("");
-    await reload();
-    newItemInputRef.current?.focus();
+    setAdding(true);
+    try {
+      await addSavedListItemInWorkspace(selectedGroup.workspace.id, {
+        listId: list.id,
+        text,
+        ...(title ? { title } : {}),
+      });
+      setNewItemTitle("");
+      setNewItemText("");
+      await reload();
+      showToast("Item added.", "success");
+      newItemInputRef.current?.focus();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not add item.", "error");
+    } finally {
+      setAdding(false);
+    }
   }
 
   async function handleSaveItemEdit(e: React.FormEvent) {
@@ -510,7 +534,7 @@ export default function ListsHome({
     }
   }, [clearSelectedListNonce, exitSelectMode]);
 
-  const lastAddNonceRef = useRef(0);
+  const lastAddNonceRef = useRef(openAddNonce);
   useEffect(() => {
     if (openAddNonce !== lastAddNonceRef.current) {
       lastAddNonceRef.current = openAddNonce;
@@ -794,6 +818,12 @@ export default function ListsHome({
           {filteredItems.map((item) => {
             const itemKey = `item::${selectedGroup.workspace.id}::${item.id}`;
             const itemLabel = item.title || item.text;
+            const itemMeta = [
+              item.title ? item.text : null,
+              formatDateTime(getResourceTimestamp(item)) || null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return (
               <SkeletonCard
                 key={item.id}
@@ -802,7 +832,7 @@ export default function ListsHome({
                 selectAriaLabel={`Select ${item.title ?? item.text}`}
                 onToggleSelect={() => toggleKey(itemKey)}
                 title={itemLabel}
-                subtitle={item.title ? item.text : undefined}
+                subtitle={itemMeta || undefined}
                 onCopy={() => void copyToClipboard(item.text)}
                 copyAriaLabel={`Copy ${itemLabel}`}
                 extractToken={buildRefToken("list", list.id, list.title)}
@@ -840,6 +870,12 @@ export default function ListsHome({
               const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
               const listKey = `list::${g.workspace.id}::${l.id}`;
               const itemsInList = visibleListMap.get(listKey)?.items ?? g.items.filter((i) => i.listId === l.id);
+              const listMeta = [
+                count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : null,
+                formatDateTime(getResourceTimestamp(l)) || null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
               return (
                 <SkeletonCard
                   key={`${g.workspace.id}:${l.id}`}
@@ -848,7 +884,7 @@ export default function ListsHome({
                   selectAriaLabel={`Select list ${l.title}`}
                   onToggleSelect={() => toggleKey(listKey)}
                   title={l.title}
-                  subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
+                  subtitle={listMeta || undefined}
                   onPress={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
                   onCopy={() => void copyToClipboard(formatSavedListForCopy(l.title, itemsInList))}
                   copyAriaLabel={`Copy ${l.title}`}
@@ -871,6 +907,12 @@ export default function ListsHome({
           const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
           const listKey = `list::${wsId}::${l.id}`;
           const itemsInList = visibleListMap.get(listKey)?.items ?? [];
+          const listMeta = [
+            count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : null,
+            formatDateTime(getResourceTimestamp(l)) || null,
+          ]
+            .filter(Boolean)
+            .join(" · ");
           return (
             <SkeletonCard
               key={l.id}
@@ -879,7 +921,7 @@ export default function ListsHome({
               selectAriaLabel={`Select list ${l.title}`}
               onToggleSelect={() => toggleKey(listKey)}
               title={l.title}
-              subtitle={count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : undefined}
+              subtitle={listMeta || undefined}
               onPress={() => setSel({ workspaceId: wsId, listId: l.id })}
               onCopy={() => void copyToClipboard(formatSavedListForCopy(l.title, itemsInList))}
               copyAriaLabel={`Copy ${l.title}`}
@@ -1045,7 +1087,7 @@ export default function ListsHome({
               <button
                 type="submit"
                 className="btn-primary btn-small clickable"
-                disabled={!newItemText.trim()}
+                disabled={adding || !newItemText.trim()}
               >
                 Add
               </button>
@@ -1074,7 +1116,7 @@ export default function ListsHome({
               <button
                 type="submit"
                 className="btn-primary btn-small clickable"
-                disabled={!newListTitle.trim()}
+                disabled={adding || !newListTitle.trim()}
               >
                 Create list
               </button>

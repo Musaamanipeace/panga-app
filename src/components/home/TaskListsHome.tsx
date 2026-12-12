@@ -67,6 +67,7 @@ import {
   extractTargetToClipboard,
   useRouteReference,
 } from "../../data/routeLinkExtractor";
+import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
 
 const TASK_COMPLETE_SORT_DELAY_MS = 550;
 
@@ -238,8 +239,7 @@ function sortAndFilterTaskNodes(
   out.sort(
     (a, b) =>
       Number(getSortDone(a.task)) - Number(getSortDone(b.task)) ||
-      a.task.order - b.task.order ||
-      a.task.createdAt - b.task.createdAt
+      compareByDateTimeDesc(a.task, b.task)
   );
   return out;
 }
@@ -1352,6 +1352,7 @@ export default function TaskListsHome({
             onEditTask={openEditTaskSheet}
             onDueTask={openDueDateSheet}
             onPriorityTask={openPrioritySheet}
+            onAddSubtask={openSubtaskSheet}
             onArchiveTask={(wsId, t) => void handleArchiveTask(wsId, t, true)}
             onMoveTask={(wsId, t) =>
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
@@ -1415,6 +1416,7 @@ export default function TaskListsHome({
             onEditTask={openEditTaskSheet}
             onDueTask={openDueDateSheet}
             onPriorityTask={openPrioritySheet}
+            onAddSubtask={openSubtaskSheet}
             onArchiveTask={(wsId, t) => void handleArchiveTask(wsId, t, true)}
             onMoveTask={(wsId, t) =>
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
@@ -1431,7 +1433,10 @@ export default function TaskListsHome({
               <p className="tl-empty">No archived tasks.</p>
             ) : (
               groups.map((g) => {
-                const matchTasks = g.archivedTasks.filter((t) => !q || t.title.toLowerCase().includes(q));
+                const matchTasks = g.archivedTasks
+                  .filter((t) => !q || t.title.toLowerCase().includes(q))
+                  .slice()
+                  .sort(compareByDateTimeDesc);
                 if (matchTasks.length === 0) return null;
                 return (
                   <div key={g.workspaceId} className="sk-cards-stack">
@@ -1445,6 +1450,7 @@ export default function TaskListsHome({
                       const prioLabel = formatPriorityLabel(t.priority);
                       const taskKey = makeScopedTaskKey("arch-task", g.workspaceId, t.id);
                       const done = isTaskDone(t);
+                      const stamp = formatDateTime(getResourceTimestamp(t));
                       return (
                         <SkeletonCard
                           key={`arch-task-${t.id}`}
@@ -1458,6 +1464,7 @@ export default function TaskListsHome({
                             [
                               t.dueDate ? `Due ${formatShortDate(t.dueDate)}` : null,
                               prioLabel || null,
+                              stamp || null,
                             ]
                               .filter(Boolean)
                               .join(" · ") || "Archived task"
@@ -2233,7 +2240,8 @@ function TaskTreeNode({
   const subtaskStats = node.children.length > 0 ? countSubtasksStats(node.children, isTaskDone) : null;
   const isOverdue = Boolean(!done && task.dueDate && startOfLocalDay(task.dueDate) < startOfLocalDay(Date.now()));
   const prioLabel = formatPriorityLabel(task.priority);
-  const hasMeta = Boolean(task.dueDate || prioLabel || task.notes.trim());
+  const stamp = formatDateTime(getResourceTimestamp(task));
+  const hasMeta = Boolean(task.dueDate || prioLabel || task.notes.trim() || stamp);
   const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
 
   const menuItems: SkeletonMenuItem[] = [
@@ -2281,6 +2289,9 @@ function TaskTreeNode({
   }
   if (task.notes.trim()) {
     metaNodes.push(<span key="note">Note</span>);
+  }
+  if (stamp) {
+    metaNodes.push(<span key="stamp">{stamp}</span>);
   }
 
   return (
@@ -2414,6 +2425,7 @@ function TasksCalendarView({
   onEditTask,
   onDueTask,
   onPriorityTask,
+  onAddSubtask,
   onArchiveTask,
   onMoveTask,
   onDeleteTask,
@@ -2441,6 +2453,7 @@ function TasksCalendarView({
   onEditTask: (wsId: string, task: Task) => void;
   onDueTask: (wsId: string, task: Task) => void;
   onPriorityTask: (wsId: string, task: Task) => void;
+  onAddSubtask: (wsId: string, parentTask: Task) => void;
   onArchiveTask: (wsId: string, task: Task) => void;
   onMoveTask: (wsId: string, task: Task) => void;
   onDeleteTask: (wsId: string, task: Task) => Promise<void>;
@@ -2595,6 +2608,10 @@ function TasksCalendarView({
         </span>
       );
     }
+    const stamp = formatDateTime(getResourceTimestamp(task));
+    if (stamp) {
+      metaNodes.push(<span key="stamp">{stamp}</span>);
+    }
     const taskKey = makeScopedTaskKey("cal-task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(task.title) },
@@ -2606,6 +2623,7 @@ function TasksCalendarView({
       { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
       { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
       { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
+      { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(workspaceId, task) },
       ...(!task.parentId && canMoveAcrossWorkspaces()
         ? [{ id: "move", label: "Move", onSelect: () => onMoveTask(workspaceId, task) }]
         : []),
@@ -2889,6 +2907,7 @@ function TasksPriorityView({
   onEditTask,
   onDueTask,
   onPriorityTask,
+  onAddSubtask,
   onArchiveTask,
   onMoveTask,
   onDeleteTask,
@@ -2908,6 +2927,7 @@ function TasksPriorityView({
   onEditTask: (wsId: string, task: Task) => void;
   onDueTask: (wsId: string, task: Task) => void;
   onPriorityTask: (wsId: string, task: Task) => void;
+  onAddSubtask: (wsId: string, parentTask: Task) => void;
   onArchiveTask: (wsId: string, task: Task) => void;
   onMoveTask: (wsId: string, task: Task) => void;
   onDeleteTask: (wsId: string, task: Task) => Promise<void>;
@@ -2997,6 +3017,8 @@ function TasksPriorityView({
       );
     }
     if (task.notes.trim()) metaNodes.push(<span key="note">Note</span>);
+    const stamp = formatDateTime(getResourceTimestamp(task));
+    if (stamp) metaNodes.push(<span key="stamp">{stamp}</span>);
 
     const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [
@@ -3009,6 +3031,7 @@ function TasksPriorityView({
       { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
       { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
       { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
+      { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(workspaceId, task) },
       ...(!task.parentId && canMoveAcrossWorkspaces()
         ? [{ id: "move", label: "Move", onSelect: () => onMoveTask(workspaceId, task) }]
         : []),

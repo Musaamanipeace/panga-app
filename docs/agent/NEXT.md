@@ -7,11 +7,18 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
-## Wheel Typer (2026-12-12)
-- [ ] Run `npm ci`, `npx tsc -b`, `npm test`, `npm run lint`, `npm run build`.
-- [ ] Hand-check on a real mouse: left, right and wheel clicks, hold-to-delete, suggestion picking; window from Menu, Quick link and the installed app; each Save.
+## Wheel Typer, Add Button Fix, Subtask Icon & Resource Date/Time (2026-12-12)
+- [x] Static Orb Global Search & Tabs icons in default bar (Search opens without summoning keyboard; Tabs opens `OrbTabsSheet` for Home tabs & Panga apps).
+- [x] Wheel Typer `Wheel speed` control (`1%` Ultra slow – `100%` Fast, persisted per account, normalized delta accumulation + cooldown, hidden on touch-only devices).
+- [x] Wheel Typer physical left/right scroller icon buttons flanking the character wheel (click/tap to step, press-and-hold auto-scroll paced by wheel speed).
+- [x] Orb typing assistant `Wheel` option launching Wheel Typer directly in the active text box (`OrbWheelTyper.tsx`).
+- [x] Installable Chrome & Firefox MV3 Wheel Typer browser extension packages (`public/extensions/panga-wheel-typer-{chrome,firefox}.zip`) and in-app install guide (`WheelExtensionModal.tsx` from Wheel Typer & Install Settings).
+- [x] Global `+` Add button (`AddFab`) & `BulkActionBar` `document.body` portal fix, `.page`/`.tab-panel` `backwards` animation fill, hardened `ListsHome` add flow, `PangaApps` `SectionShell.viewBar`, and `HomeRemindersTab` `openAddNonce` fix.
+- [x] Inline Add subtask icon (`IconSubtask`) on every task card across Tasks, Calendar, and Priority views (no duplicate in 3-dot overflow menu).
+- [x] Arrange resources newest-first by date & time and display formatted date & time across Notes, Links, Lists, Clipboard, Media, Tasks, and `ResourceLinkPickerModal`.
+- [ ] Hand-check on a real mouse/trackpad & desktop Chrome/Firefox: load the downloaded Wheel Typer Chrome/Firefox extension ZIPs on external sites (`chrome://extensions` / `about:debugging#/runtime/this-firefox`), verify `Alt+Shift+W`, left/right scroller arrows, speed slider, and English/Kiswahili predictions; optionally publish to Chrome Web Store / Firefox Add-ons and set `VITE_WHEEL_CHROME_STORE_URL` / `VITE_WHEEL_FIREFOX_ADDON_URL`.
 - [ ] Open: is the deployment or repo public or commercial? Part of the word data is non-commercial (`src/wheel/data/SOURCES.md`).
-- Suggestions (not approved): trackpad mode; wheel typing in other Panga text fields via the Orb.
+- Suggestions (not approved): trackpad mode.
 
 ## Next up (2026-12-11)
 - [ ] Thought titles: optional `title` on `ThoughtEntry` (not indexed, no Dexie bump), auto from first line, editable in `ThoughtEditorSheet`; also carry through workspace-scoped saves, snapshot/sync and export.

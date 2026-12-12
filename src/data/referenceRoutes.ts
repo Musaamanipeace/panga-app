@@ -71,6 +71,7 @@ export interface IndexedEntity {
   listId?: string | null;
   view?: ReminderView | null;
   secondaryText?: string;
+  timestamp?: number;
 }
 
 export interface ReferenceIndex {
@@ -419,6 +420,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         targetTab: "TaskFlow",
         folderId: tf.id,
         route: `/home?tab=TaskFlow&folder=${encodeURIComponent(tf.id)}`,
+        timestamp: tf.updatedAt || tf.createdAt,
       });
     }
 
@@ -432,6 +434,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         targetTab: "TaskFlow",
         folderId: tl.folderId,
         listId: tl.id,
+        timestamp: tl.updatedAt || tl.createdAt,
       });
     }
 
@@ -444,6 +447,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "TaskFlow",
         listId: t.listId,
+        timestamp: t.updatedAt || t.createdAt,
       });
     }
 
@@ -456,6 +460,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "Lists",
         listId: sl.id,
+        timestamp: sl.updatedAt || sl.createdAt,
       });
     }
 
@@ -468,6 +473,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "Notes",
         folderId: n.folderId,
+        timestamp: n.updatedAt || n.createdAt,
       });
     }
 
@@ -480,6 +486,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "Notes",
         folderId: nf.id,
+        timestamp: nf.updatedAt || nf.createdAt,
       });
     }
 
@@ -492,6 +499,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "Links",
         folderId: lf.id,
+        timestamp: lf.updatedAt || lf.createdAt,
       });
     }
 
@@ -504,6 +512,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "Links",
         folderId: l.folderId,
+        timestamp: l.updatedAt || l.createdAt,
       });
     }
 
@@ -515,6 +524,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceId: workspace.id,
         workspaceName: label,
         targetTab: "Media",
+        timestamp: m.updatedAt || m.createdAt,
       });
     }
 
@@ -530,6 +540,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         targetTab: "Clipboard",
         route: `/home?tab=Clipboard&clip=${encodeURIComponent(c.id)}`,
         secondaryText: c.body ?? undefined,
+        timestamp: c.updatedAt || c.createdAt,
       });
     }
 
@@ -544,6 +555,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         workspaceName: label,
         targetTab: "TaskFlow",
         secondaryText: th.text,
+        timestamp: th.updatedAt || th.createdAt,
       });
     }
   }
@@ -559,6 +571,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       targetTab: "TaskFlow",
       folderId: r.folderId,
       view: viewOf(r, nowMs),
+      timestamp: r.updatedAt || r.createdAt || r.triggerAt,
     });
   }
 
@@ -608,6 +621,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       targetTab: "Home",
       route: `/apps?app=greengo&id=${encodeURIComponent(g.id)}`,
       secondaryText: g.context || undefined,
+      timestamp: g.updatedAt || g.createdAt,
     });
   }
   for (const s of susCases) {
@@ -620,6 +634,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       targetTab: "Home",
       route: `/apps?app=sus&id=${encodeURIComponent(s.id)}`,
       secondaryText: s.claim || undefined,
+      timestamp: s.updatedAt || s.createdAt,
     });
   }
   for (const v of vocabEntries) {
@@ -632,6 +647,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       targetTab: "Home",
       route: `/apps?app=vocabulary&id=${encodeURIComponent(v.id)}`,
       secondaryText: v.meaning || undefined,
+      timestamp: v.updatedAt || v.createdAt,
     });
   }
   for (const o of offendedEntries) {
@@ -644,6 +660,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       targetTab: "Home",
       route: `/apps?app=offended&id=${encodeURIComponent(o.id)}`,
       secondaryText: o.whatHappened || undefined,
+      timestamp: o.updatedAt || o.createdAt,
     });
   }
 

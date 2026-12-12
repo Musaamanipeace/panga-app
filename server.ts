@@ -783,9 +783,15 @@ async function start() {
           if (rel.startsWith("assets/") || rel.startsWith("ort/") || rel.startsWith("icons/")) {
             // Content-hashed (or versioned) files never change in place.
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
-          } else if (rel === "sw.js" || rel === "index.html" || rel === "manifest.webmanifest" || rel.startsWith("workbox-")) {
-            // The service worker and app shell must be re-checked on every load
-            // so new releases reach installed apps.
+          } else if (
+            rel === "sw.js" ||
+            rel === "index.html" ||
+            rel === "manifest.webmanifest" ||
+            rel.startsWith("workbox-") ||
+            rel.startsWith("extensions/")
+          ) {
+            // The service worker, app shell, and extension downloads must be re-checked
+            // so new releases reach users immediately.
             res.setHeader("Cache-Control", "no-cache");
           }
         },

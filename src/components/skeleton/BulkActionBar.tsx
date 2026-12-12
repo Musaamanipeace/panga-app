@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { createPortal } from "react-dom";
 import { BottomPanel } from "./AddFabAndPanel";
 import { IconClose } from "./SkeletonIcons";
 
@@ -39,66 +40,69 @@ export default function BulkActionBar({
 }: BulkActionBarProps) {
   const [moreOpen, setMoreOpen] = useState(false);
 
-  if (!open) return null;
+  if (!open || typeof document === "undefined") return null;
 
   const visibleMore = moreActions.filter((a) => !a.disabled || selectedCount === 0);
 
   return (
     <>
-      <div
-        className={`sk-bulk-bar${hasBottomBar ? " sk-bulk-bar-above-bar" : ""}`}
-        role="region"
-        aria-label={ariaLabel}
-        data-orb-avoid="true"
-      >
-        <div className="sk-bulk-left">
-          <button
-            type="button"
-            className="sk-bulk-icon-btn clickable"
-            aria-label="Done selecting"
-            title="Done selecting"
-            disabled={busy}
-            onClick={onDone}
-          >
-            <IconClose />
-          </button>
-          <span className="sk-bulk-count" aria-live="polite">
-            {selectedCount} selected
-          </span>
-          <button
-            type="button"
-            className="sk-bulk-btn clickable"
-            disabled={busy || totalVisibleCount === 0}
-            onClick={onToggleSelectAll}
-          >
-            {allSelected && selectedCount > 0 ? "Clear" : "Select all"}
-          </button>
-        </div>
-
-        <div className="sk-bulk-actions">
-          {primaryActions.map((act) => (
+      {createPortal(
+        <div
+          className={`sk-bulk-bar${hasBottomBar ? " sk-bulk-bar-above-bar" : ""}`}
+          role="region"
+          aria-label={ariaLabel}
+          data-orb-avoid="true"
+        >
+          <div className="sk-bulk-left">
             <button
-              key={act.id}
               type="button"
-              className={`sk-bulk-btn clickable${act.danger ? " sk-bulk-btn-danger" : ""}`}
-              disabled={busy || selectedCount === 0 || Boolean(act.disabled)}
-              onClick={() => void act.onSelect()}
+              className="sk-bulk-icon-btn clickable"
+              aria-label="Done selecting"
+              title="Done selecting"
+              disabled={busy}
+              onClick={onDone}
             >
-              {act.label}
+              <IconClose />
             </button>
-          ))}
-          {visibleMore.length > 0 && (
+            <span className="sk-bulk-count" aria-live="polite">
+              {selectedCount} selected
+            </span>
             <button
               type="button"
               className="sk-bulk-btn clickable"
-              disabled={busy || selectedCount === 0}
-              onClick={() => setMoreOpen(true)}
+              disabled={busy || totalVisibleCount === 0}
+              onClick={onToggleSelectAll}
             >
-              More
+              {allSelected && selectedCount > 0 ? "Clear" : "Select all"}
             </button>
-          )}
-        </div>
-      </div>
+          </div>
+
+          <div className="sk-bulk-actions">
+            {primaryActions.map((act) => (
+              <button
+                key={act.id}
+                type="button"
+                className={`sk-bulk-btn clickable${act.danger ? " sk-bulk-btn-danger" : ""}`}
+                disabled={busy || selectedCount === 0 || Boolean(act.disabled)}
+                onClick={() => void act.onSelect()}
+              >
+                {act.label}
+              </button>
+            ))}
+            {visibleMore.length > 0 && (
+              <button
+                type="button"
+                className="sk-bulk-btn clickable"
+                disabled={busy || selectedCount === 0}
+                onClick={() => setMoreOpen(true)}
+              >
+                More
+              </button>
+            )}
+          </div>
+        </div>,
+        document.body,
+      )}
 
       <BottomPanel
         open={moreOpen}

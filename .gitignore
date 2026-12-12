@@ -33,3 +33,7 @@ dist-ssr
 
 # Self-hosted ONNX runtime (copied by scripts/copy-ort.mjs)
 /public/ort
+
+# Generated Wheel Typer browser extension artifacts
+/public/extensions
+/dist-extension

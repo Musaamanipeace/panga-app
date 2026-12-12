@@ -63,7 +63,7 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     );
 
     expect(host!.querySelector('input[aria-label="Note title"]')).toBeNull();
-    const addNoteBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!;
+    const addNoteBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!;
     expect(addNoteBtn).not.toBeNull();
     await act(async () => {
       addNoteBtn.click();

@@ -88,6 +88,7 @@ export default function VocabDictionaryPanel({
 
   useEffect(() => {
     if (focusWordSignal && focusWordSignal > 0) {
+      newWordInputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
       focusComposerSync(newWordInputRef.current, { label: "Vocabulary word" });
     }
   }, [focusWordSignal]);

@@ -80,7 +80,7 @@ describe("Panga home (smoke)", () => {
   it("saves a categorised note", async () => {
     await mount("/home?tab=Notes");
     await settle(120);
-    await click(host.querySelector('button[aria-label="Add note"]'));
+    await click(document.body.querySelector('button[aria-label="Add note"]'));
     await click(inBody("New note"));
     await settle(50);
     const body = host.querySelector('textarea[placeholder="Write your note"]') as HTMLTextAreaElement;
@@ -94,7 +94,7 @@ describe("Panga home (smoke)", () => {
 
   it("saves pasted text into the Clipboard tab", async () => {
     await mount("/home?tab=Clipboard");
-    await click(host.querySelector('button[aria-label="Paste from clipboard"]'));
+    await click(document.body.querySelector('button[aria-label="Paste from clipboard"]'));
     const box = document.body.querySelector('textarea[aria-label="Clipboard text"]') as HTMLTextAreaElement;
     expect(box).not.toBeNull();
     await act(async () => {
@@ -161,8 +161,8 @@ describe("Panga home (smoke)", () => {
       b.textContent?.trim()
     );
     expect(notesTabs).toEqual(["Notes", "Folders"]);
-    expect(host.querySelector('button[aria-label="Add note"]')).not.toBeNull();
-    expect(host.querySelector('button[aria-label="New list"]')).toBeNull();
+    expect(document.body.querySelector('button[aria-label="Add note"]')).not.toBeNull();
+    expect(document.body.querySelector('button[aria-label="New list"]')).toBeNull();
 
     // Unmount and mount standalone /home?tab=Lists
     await act(async () => root?.unmount());
@@ -176,7 +176,7 @@ describe("Panga home (smoke)", () => {
     expect(host.textContent).toContain("Addresses");
 
     // Creating a list inside /home?tab=Lists works via its own + button
-    await click(host.querySelector('button[aria-label="New list"]'));
+    await click(document.body.querySelector('button[aria-label="New list"]'));
     const listInput = document.body.querySelector<HTMLInputElement>('input[aria-label="New list name"]')!;
     expect(listInput).not.toBeNull();
     await type(listInput, "Weekend Packing");
@@ -210,7 +210,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=Notes");
     await settle(150);
     expect(byText("Proofread", ".chip")).toBeUndefined();
-    await click(host.querySelector('button[aria-label="Add note"]'));
+    await click(document.body.querySelector('button[aria-label="Add note"]'));
     await click(inBody("New note"));
     expect(byText("Grammar & Spelling")).toBeDefined();
   });

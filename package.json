@@ -9,8 +9,9 @@
     "start": "node server.ts",
     "lint": "oxlint",
     "preview": "vite preview",
-    "predev": "node scripts/copy-ort.mjs",
-    "prebuild": "node scripts/copy-ort.mjs",
+    "build:extension": "node scripts/build-wheel-extension.mjs",
+    "predev": "node scripts/copy-ort.mjs && node scripts/build-wheel-extension.mjs",
+    "prebuild": "node scripts/copy-ort.mjs && node scripts/build-wheel-extension.mjs",
     "test": "vitest run",
     "dev:pwa": "VITE_PWA_DEV=true tsx server.ts",
     "dev:static": "vite"

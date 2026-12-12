@@ -12,6 +12,7 @@ import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellChec
 import { isOrbUiTarget } from "./orb/orbUi";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import { showToast } from "./ui";
+import { formatDateTime } from "../utils/formatDateTime";
 
 interface Props {
   open: boolean;
@@ -175,9 +176,9 @@ export default function ResourceLinkPickerModal({
       }
       seenKeys.add(dedupeKey);
       results.push(e);
-      if (results.length >= 100) break;
     }
-    return results;
+    results.sort((a, b) => (b.timestamp ?? 0) - (a.timestamp ?? 0));
+    return results.slice(0, 100);
   }, [index, query, typeFilter]);
 
   if (!open) return null;
@@ -402,7 +403,13 @@ export default function ResourceLinkPickerModal({
                         >
                           <span className="ref-picker-item-title">{ent.label}</span>
                           <span className="ref-picker-item-meta">
-                            {ent.workspaceName} · {TYPE_LABELS[ent.type]}
+                            {[
+                              ent.workspaceName,
+                              TYPE_LABELS[ent.type],
+                              ent.timestamp ? formatDateTime(ent.timestamp) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         </button>
                         <button

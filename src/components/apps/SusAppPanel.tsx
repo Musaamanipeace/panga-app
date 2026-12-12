@@ -57,7 +57,10 @@ export default function SusAppPanel({
   useEffect(() => {
     if (composeSignal && composeSignal > 0) {
       setCreating(true);
-      window.setTimeout(() => subjectInputRef.current?.focus(), 0);
+      window.setTimeout(() => {
+        subjectInputRef.current?.scrollIntoView?.({ behavior: "smooth", block: "center" });
+        subjectInputRef.current?.focus();
+      }, 0);
     }
   }, [composeSignal]);
 

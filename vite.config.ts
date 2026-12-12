@@ -59,15 +59,16 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,svg,png,ico}"],
         // The speech runtime (WebAssembly) is ~40 MB. Never precache it at
         // install time; it is cached the first time voice input is used.
-        globIgnores: ["ort/**", "assets/aistudio/**"],
+        globIgnores: ["ort/**", "assets/aistudio/**", "extensions/**"],
         // The speech-model worker bundle is larger than Workbox's 2 MB default.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: "index.html",
-        // Never serve the SPA shell for API routes, assets, runtime WASM, or the SW files themselves.
+        // Never serve the SPA shell for API routes, assets, runtime WASM, extension ZIPs, or the SW files themselves.
         navigateFallbackDenylist: [
           /^\/api\//,
           /^\/health/,
           /^\/ort\//,
+          /^\/extensions\//,
           /^\/assets\//,
           /^\/icons\//,
           /^\/voice\//,

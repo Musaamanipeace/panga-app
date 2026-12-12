@@ -201,12 +201,12 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
 
     // Enter select mode in unified Tasks view via Pencil menu
     await openPencilAction("TaskFlow actions", "Select");
-    expect(host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')).not.toBeNull();
+    expect(document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')).not.toBeNull();
     // AddFab should stay hidden during select mode
-    expect(host!.querySelector('button[aria-label="Add a task"]')).toBeNull();
+    expect(document.body.querySelector('button[aria-label="Add a task"]')).toBeNull();
 
     // Select both solo task and parent+subtask via Select all
-    const bar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(bar, "Select all"));
     expect(bar.textContent).toContain("3 selected");
 
@@ -220,7 +220,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
 
     // Archive and restore Solo task cleanly
     await openPencilAction("TaskFlow actions", "Select");
-    const soloBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const soloBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     const soloCheckbox = host!.querySelector('input[aria-label="Select Solo task"]') as HTMLInputElement;
     await click(soloCheckbox);
     await click(findButtonByText(soloBar, "More"));
@@ -229,7 +229,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
 
     await openPencilAction("TaskFlow actions", "Archived", false);
     await openPencilAction("TaskFlow actions", "Select");
-    const archBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const archBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(archBar, "Select all"));
     await click(findButtonByText(archBar, "Restore"));
     expect((await listAllTasks()).some((t) => t.id === taskSolo.id)).toBe(true);
@@ -238,7 +238,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await click(host!.querySelector("button.sk-back-btn"));
     await click(host!.querySelector('button[aria-label="0 of 1 subtasks"]'));
     await openPencilAction("TaskFlow actions", "Select");
-    const bar2 = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(host!.querySelector('input[aria-label="Select Parent job"]') as HTMLInputElement);
     await click(host!.querySelector('input[aria-label="Select Child step"]') as HTMLInputElement);
     await click(findButtonByText(bar2, "Delete"));
@@ -268,7 +268,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
 
     await mount(<HomeRemindersTab />);
     await openPencilAction("Reminders actions", "Select");
-    const bar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(bar, "Select all"));
     await click(findButtonByText(bar, "More"));
     await click(findButtonByText(document.body, "Mark done"));
@@ -280,7 +280,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
 
     // Mass delete including a repeating reminder shows repeating series warning
     await openPencilAction("Reminders actions", "Select");
-    const bar2 = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(bar2, "Select all"));
     await click(findButtonByText(bar2, "Delete"));
     const dlg = document.body.querySelector(".confirm-dialog")!;
@@ -298,7 +298,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await mount(<ListsHome initialListId={list1.id} />);
     await openPencilAction("Groceries actions", "Select");
     await click(host!.querySelector('input[aria-label="Select Screwdriver"]'));
-    const bar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const bar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(bar, "Move"));
     const moveDialog = document.body.querySelector('[role="dialog"][aria-label="Move 1 item to list"]')!;
     await click(findButtonByText(moveDialog, "Hardware"));
@@ -308,7 +308,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
 
     await click(host!.querySelector('button[aria-label="Back to lists"]'));
     await openPencilAction("Lists actions", "Select");
-    const overviewBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const overviewBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(overviewBar, "Select all"));
     await click(findButtonByText(overviewBar, "Delete"));
     await confirmDialog("Yes, Delete");
@@ -323,14 +323,14 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await mount(<HomeLinksTab initialView="all" />);
     await openPencilAction("Links actions", "Select");
     await click(host!.querySelector('input[aria-label="Select Vite Docs"]'));
-    const linkBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const linkBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(linkBar, "Move"));
     const linkMoveDlg = document.body.querySelector('[role="dialog"][aria-label="Move 1 link"]')!;
     await click(findButtonByText(linkMoveDlg, "Docs"));
     expect((await listAllLinks()).find((l) => l.id === linkA.id)?.folderId).toBe(linkFolder.id);
 
     await openPencilAction("Links actions", "Select");
-    const linkBar2 = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const linkBar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(linkBar2, "Select all"));
     await click(findButtonByText(linkBar2, "Delete"));
     await confirmDialog("Yes, Delete");
@@ -346,14 +346,14 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await click(findButtonByText(host!.querySelector('nav[aria-label="Notes views"]')!, "Notes"));
     await openPencilAction("Notes actions", "Select");
     await click(host!.querySelector('input[aria-label="Select note Draft 1"]'));
-    const noteBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const noteBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(noteBar, "Move"));
     const noteMoveDlg = document.body.querySelector('[role="dialog"][aria-label="Move 1 note"]')!;
     await click(findButtonByText(noteMoveDlg, "Ideas"));
     expect((await listAllNotes()).find((n) => n.id === noteA.id)?.folderId).toBe(noteFolder.id);
 
     await openPencilAction("Notes actions", "Select");
-    const noteBar2 = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const noteBar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(noteBar2, "Select all"));
     await click(findButtonByText(noteBar2, "Delete"));
     await confirmDialog("Yes, Delete");
@@ -365,13 +365,13 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await addClip("Order standing desk");
     await mount(<ClipboardPanel />);
     await openPencilAction("Clipboard actions", "Select");
-    const clipBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const clipBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(clipBar, "Select all"));
     await click(findButtonByText(clipBar, "Save as tasks"));
     expect((await listAllTasks()).length).toBe(2);
 
     await openPencilAction("Clipboard actions", "Select");
-    const clipBar2 = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const clipBar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(clipBar2, "Select all"));
     await click(findButtonByText(clipBar2, "Delete"));
     await confirmDialog("Delete all");
@@ -385,7 +385,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await createMediaFromFile(new File(["two"], "two.txt", { type: "text/plain" }));
     await mount(<HomeMediaTab />);
     await openPencilAction("Media actions", "Select");
-    const mediaBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const mediaBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(mediaBar, "Select all"));
     await click(findButtonByText(mediaBar, "Delete"));
     await confirmDialog("Delete all");
@@ -401,7 +401,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await mount(<HomeTrackRecordTab />);
     await click(findButtonByText(host!, "Completed"));
     await openPencilAction("Track record options", "Select");
-    const trBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const trBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(trBar, "Select all"));
     await click(findButtonByText(trBar, "Reopen"));
     expect((await listAllTasks()).find((t) => t.id === done1.id)?.completed).toBe(false);
@@ -414,7 +414,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
 
     await mount(<VocabDictionaryPanel entries={vocabEntries} />);
     await click(findButtonByText(host!, "Select"));
-    const vBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const vBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(vBar, "Select all"));
     await click(findButtonByText(vBar, "Delete"));
     await confirmDialog("Delete all");
@@ -431,7 +431,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
       <OffendedPanel entries={offended} selectedId={offended[0].id} onSelectEntry={() => {}} />
     );
     await click(findButtonByText(host!, "Select"));
-    const oBar = host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
+    const oBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(oBar, "Select all"));
     await click(findButtonByText(oBar, "Addressed"));
     expect((await listOffendedEntries()).every((e) => e.status === "addressed")).toBe(true);
