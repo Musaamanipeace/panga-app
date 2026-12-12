@@ -1,12 +1,17 @@
 import { useEffect, useState } from "react";
 import { homeTabRoute, normalizeHomeTabId } from "../shortcuts";
 import { accountDb } from "./accountDb";
-import { APP_TAB_ROUTES, PANGA_APP_ROUTES, SETTINGS_GROUPS } from "./appRoutes";
+import {
+  APP_TAB_ROUTES,
+  PANGA_APP_ROUTES,
+  SETTINGS_GROUPS,
+  sanitizeExternalHttpUrl,
+  type ReferenceEntityType,
+} from "./appRoutes";
 import { addClip, clipTitle } from "./clips";
 import { isTaskListArchived, readWorkspaceTablesForSearch } from "./db";
 import { listReminderFolders } from "./reminderFolders";
 import { listReminders } from "./reminders";
-import { sanitizeExternalHttpUrl, type ReferenceEntityType } from "./referenceRoutes";
 import { getActiveWorkspaceId } from "./workspaceState";
 import { showToast } from "../components/ui";
 

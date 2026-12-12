@@ -359,7 +359,11 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
       document.body.querySelector<HTMLButtonElement>('button[aria-label="Go to section or workspace"]')!.click();
     });
 
-    const goDialog = document.body.querySelector('[role="dialog"][aria-label="Go to section or workspace"]')!;
+    const goDialog = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Go to section or workspace"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
     const text = goDialog.textContent ?? "";
     expect(text).toContain("Home");
     expect(text).toContain("Workspaces");
@@ -750,10 +754,13 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     await act(async () => {
       wheelToggle.click();
     });
-    const dock = document.body.querySelector<HTMLElement>(
-      '.pg-orb-wheel-dock[aria-label="Wheel Typer for Quick task title"]',
-    )!;
-    expect(dock).not.toBeNull();
+    const dock = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLElement>(
+        '.pg-orb-wheel-dock[aria-label="Wheel Typer for Quick task title"]',
+      );
+      expect(el).not.toBeNull();
+      return el!;
+    });
     expect(wheelToggle.getAttribute("aria-pressed")).toBe("true");
     // Single-line input hides New line button
     expect(Array.from(dock.querySelectorAll("button")).some((b) => b.textContent === "New line")).toBe(false);
@@ -829,8 +836,11 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     await act(async () => {
       tabsBtn.click();
     });
-    const tabsDialog = document.body.querySelector('[role="dialog"][aria-label="Tabs"]')!;
-    expect(tabsDialog).not.toBeNull();
+    const tabsDialog = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Tabs"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
     const notesItem = Array.from(tabsDialog.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
       (b) => b.textContent?.trim() === "Notes",
     )!;

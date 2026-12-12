@@ -7,7 +7,7 @@ import {
 } from "../../data/pangaApps";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { publishComposeTarget } from "../orb/orbCompose";
-import { ProofreadTrigger } from "../Proofread";
+import { ProofreadTrigger } from "../ProofreadTrigger";
 import { CopyButton, confirmAction, confirmDelete, showToast } from "../ui";
 import { BulkActionBar, useMultiSelect } from "../skeleton";
 import { descriptorForPangaApp, extractAttr } from "../../data/routeLinkExtractor";

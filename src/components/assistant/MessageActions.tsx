@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { notifyWorkspaceUpdated } from "../../ai/agent";
+import { notifyWorkspaceUpdated } from "../../data/events";
 import { createNote } from "../../data/notes";
 import { createTask } from "../../data/tasks";
 import ReadAloudButton from "../ReadAloudButton";

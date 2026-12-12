@@ -34,9 +34,10 @@ import {
   searchOfflineLexicon,
 } from "./pangaAppsLexicon";
 import { findConfiguredAIProvider, getAIApiKey, getAIProvider } from "./settings";
+import { PANGA_APPS_UPDATED_EVENT } from "./events";
 import { newId, now } from "./utils";
 
-export const PANGA_APPS_UPDATED_EVENT = "panga-apps-updated";
+export { PANGA_APPS_UPDATED_EVENT };
 
 function emitAppsUpdated(): void {
   notifyLocalDataMutated();

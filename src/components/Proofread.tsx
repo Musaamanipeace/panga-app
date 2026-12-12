@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { Link } from "react-router-dom";
 import { chatCompletion, type ChatMessage } from "../ai/chat";
 import {
@@ -8,10 +7,11 @@ import {
   type ProofreadMode,
 } from "../proofread/prompt";
 import { copyToClipboard } from "./ui";
-import { isOrbUiTarget } from "./orb/orbUi";
 import {
   correctTextOffline,
   primeOfflineSpellVocabulary,
+} from "../data/spellCorrector";
+import {
   spellCheckInputProps,
   useSpellCheckEnabled,
 } from "../data/useSpellCheck";
@@ -347,83 +347,4 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
   );
 }
 
-export function ProofreadTrigger({
-  value,
-  onApply,
-  className = "btn-secondary btn-small clickable",
-}: {
-  value: string;
-  onApply: (next: string) => void;
-  className?: string;
-}) {
-  const [open, setOpen] = useState(false);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
-
-  return (
-    <>
-      <button
-        type="button"
-        className={className}
-        onClick={() => setOpen(true)}
-        data-tip="Check grammar, spelling, or formatting"
-      >
-        Grammar &amp; Spelling
-      </button>
-      {open &&
-        createPortal(
-          <div
-            className="modal-backdrop"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Grammar & Spelling"
-            onClick={(e) => {
-              if (isOrbUiTarget(e.target)) return;
-              setOpen(false);
-            }}
-          >
-            <div className="modal" onClick={(e) => e.stopPropagation()}>
-              <header className="modal-header">
-                <span>Grammar &amp; Spelling</span>
-                <button
-                  type="button"
-                  className="modal-close-x clickable"
-                  aria-label="Close Grammar & Spelling"
-                  onClick={() => setOpen(false)}
-                >
-                  ×
-                </button>
-              </header>
-              <div className="modal-body">
-                <Proofread
-                  initialText={value}
-                  onApply={(next) => {
-                    onApply(next);
-                    setOpen(false);
-                  }}
-                  onClose={() => setOpen(false)}
-                />
-                <div className="panel-foot-row" style={{ marginTop: 12 }}>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    onClick={() => setOpen(false)}
-                  >
-                    Close
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
-    </>
-  );
-}
+export { ProofreadTrigger } from "./ProofreadTrigger";

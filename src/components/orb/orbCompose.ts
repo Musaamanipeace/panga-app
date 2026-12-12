@@ -1,6 +1,20 @@
 import { prevWordOffset, nextWordOffset, wordBoundsAt } from "../thoughtTokens";
-import { correctWordAtCaretOffline } from "../../data/spellCorrector";
 import { showToast } from "../ui";
+
+type SpellFixFn = typeof import("../../data/spellCorrector").correctWordAtCaretOffline;
+let cachedSpellFix: SpellFixFn | null = null;
+let spellLoader: Promise<SpellFixFn> | null = null;
+
+function loadSpellCorrector(): Promise<SpellFixFn> {
+  if (cachedSpellFix) return Promise.resolve(cachedSpellFix);
+  if (!spellLoader) {
+    spellLoader = import("../../data/spellCorrector").then((mod) => {
+      cachedSpellFix = mod.correctWordAtCaretOffline;
+      return cachedSpellFix;
+    });
+  }
+  return spellLoader;
+}
 
 export type OverlayKey = "thoughtEditor" | "thoughtTrain" | "assistantChat" | "globalSearch";
 
@@ -106,6 +120,7 @@ export function isTypingAssistantOpen(): boolean {
 }
 
 export function setTypingAssistantOpen(open: boolean): void {
+  if (open) void loadSpellCorrector();
   if (typingAssistantOpen === open) return;
   typingAssistantOpen = open;
   if (typeof window !== "undefined") {
@@ -114,6 +129,7 @@ export function setTypingAssistantOpen(open: boolean): void {
 }
 
 export function openTypingAssistant(): void {
+  void loadSpellCorrector();
   setTypingAssistantOpen(true);
 }
 
@@ -427,21 +443,31 @@ export function applyComposeAction(action: ComposeActionId): boolean {
     return true;
   }
   if (action === "spell_fix") {
-    const fix = correctWordAtCaretOffline(el.value, start, end);
-    if (fix.corrected.length > 0 && fix.nextText !== el.value) {
-      recordComposeSnapshot(el, el.value, end);
-      setElementValueAndCaret(el, fix.nextText, fix.nextStart, fix.nextEnd);
-      recordComposeSnapshot(el, fix.nextText, fix.nextEnd);
-      const first = fix.corrected[0];
-      const msg =
-        fix.corrected.length === 1
-          ? `Fixed "${first.from}" → "${first.to}"`
-          : `Fixed ${fix.corrected.length} words offline`;
-      showToast(msg, "success");
-      return true;
+    const applyFix = (fixFn: SpellFixFn): boolean => {
+      const fix = fixFn(el.value, start, end);
+      if (fix.corrected.length > 0 && fix.nextText !== el.value) {
+        recordComposeSnapshot(el, el.value, end);
+        setElementValueAndCaret(el, fix.nextText, fix.nextStart, fix.nextEnd);
+        recordComposeSnapshot(el, fix.nextText, fix.nextEnd);
+        const first = fix.corrected[0];
+        const msg =
+          fix.corrected.length === 1
+            ? `Fixed "${first.from}" → "${first.to}"`
+            : `Fixed ${fix.corrected.length} words offline`;
+        showToast(msg, "success");
+        return true;
+      }
+      showToast("No offline spelling fixes needed", "info");
+      return false;
+    };
+    if (cachedSpellFix) {
+      return applyFix(cachedSpellFix);
     }
-    showToast("No offline spelling fixes needed", "info");
-    return false;
+    void loadSpellCorrector().then((fixFn) => {
+      if (!el.isConnected) return;
+      applyFix(fixFn);
+    });
+    return true;
   }
   if (action === "add_link") {
     const registered = composeHandlers.get(el);

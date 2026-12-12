@@ -91,13 +91,15 @@ import {
   listSusCases,
   listVocabEntries,
   lookupDictionary,
-  PANGA_APPS_UPDATED_EVENT,
   restoreGreengoProblem,
   restoreSusCase,
   restoreVocabEntry,
   saveVocabWord,
   searchDictionary,
 } from "../data/pangaApps";
+import { notifyWorkspaceUpdated } from "../data/events";
+
+export { notifyWorkspaceUpdated };
 
 export type AgentActionType =
   | "create_task_list"
@@ -286,13 +288,6 @@ export interface AgentAction {
 export interface AgentExecResult {
   summary: string;
   undo?: () => Promise<void>;
-}
-
-export function notifyWorkspaceUpdated(): void {
-  if (typeof window === "undefined") return;
-  window.dispatchEvent(new CustomEvent("panga-data-updated"));
-  window.dispatchEvent(new CustomEvent("panga-clips-updated"));
-  window.dispatchEvent(new Event(PANGA_APPS_UPDATED_EVENT));
 }
 
 function normalizeUrl(raw: string): string {

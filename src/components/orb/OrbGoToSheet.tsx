@@ -8,7 +8,7 @@ import {
 } from "../../data/workspaces";
 import type { WorkspaceInfo } from "../../data/workspaceState";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
-import { notifyWorkspaceUpdated } from "../../ai/agent";
+import { notifyWorkspaceUpdated } from "../../data/events";
 import { showToast } from "../ui";
 import { PANGA_APP_ROUTES } from "../../data/appRoutes";
 import {

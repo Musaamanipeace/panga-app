@@ -5,17 +5,6 @@ import {
   toggleSpellCheckEnabled,
 } from "./accountSettings";
 
-export {
-  addOfflineSpellWord,
-  correctTextOffline,
-  correctWordAtCaretOffline,
-  findOfflineMisspellings,
-  isKnownWordOffline,
-  primeOfflineSpellVocabulary,
-  suggestOfflineCorrections,
-  type OfflineSpellingIssue,
-} from "./spellCorrector";
-
 export function spellCheckInputProps(enabled: boolean): {
   spellCheck: boolean;
   autoCorrect: "on" | "off";

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { globalSearch, type SearchResult } from "../search/search";
 import { getActiveWorkspaceId, switchWorkspace } from "../data/workspaces";
-import { notifyWorkspaceUpdated } from "../ai/agent";
+import { notifyWorkspaceUpdated } from "../data/events";
 import { clearComposeTarget, focusComposerSync, publishComposeTarget, setOverlayOpen } from "./orb/orbCompose";
 import { addClip } from "../data/clips";
 import { showToast } from "./ui";
@@ -24,9 +24,15 @@ interface Props {
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
   hideTrigger?: boolean;
+  initialDetail?: { query?: string; focus?: boolean; nonce: number } | null;
 }
 
-export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideTrigger = false }: Props = {}) {
+export default function GlobalSearch({
+  open: controlledOpen,
+  onOpenChange,
+  hideTrigger = false,
+  initialDetail = null,
+}: Props = {}) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
@@ -36,11 +42,19 @@ export default function GlobalSearch({ open: controlledOpen, onOpenChange, hideT
     else setUncontrolledOpen(next);
   };
 
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => initialDetail?.query ?? "");
   const [results, setResults] = useState<SearchResult[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
-  const suppressAutoFocusRef = useRef(false);
+  const suppressAutoFocusRef = useRef(initialDetail?.focus === false);
+  const lastAppliedDetailNonceRef = useRef<number | null>(initialDetail?.nonce ?? null);
   const navigate = useNavigate();
+
+  useEffect(() => {
+    if (!initialDetail || initialDetail.nonce === lastAppliedDetailNonceRef.current) return;
+    lastAppliedDetailNonceRef.current = initialDetail.nonce;
+    if (typeof initialDetail.query === "string") setQuery(initialDetail.query);
+    if (initialDetail.focus === false) suppressAutoFocusRef.current = true;
+  }, [initialDetail]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {

@@ -4,11 +4,16 @@
 // to the right workspace, tab, filter view, and exact item.
 
 import { homeTabRoute, normalizeHomeTabId, type HomeTabId } from "../shortcuts";
-import { APP_TAB_ROUTES, PANGA_APP_ROUTES, SETTINGS_GROUPS } from "./appRoutes";
+import {
+  APP_TAB_ROUTES,
+  PANGA_APP_ROUTES,
+  SETTINGS_GROUPS,
+  sanitizeExternalHttpUrl,
+  type ReferenceEntityType,
+} from "./appRoutes";
 import { clipTitle } from "./clips";
 import {
   readWorkspaceTablesForSearch,
-  type DailyInsightItemType,
   type DailyInsightReferenceFields,
 } from "./db";
 import {
@@ -26,19 +31,7 @@ import {
   switchWorkspace,
 } from "./workspaces";
 
-export type ReferenceEntityType =
-  | DailyInsightItemType
-  | "workspace"
-  | "folder"
-  | "clip"
-  | "app"
-  | "greengo"
-  | "sus"
-  | "vocab"
-  | "offended"
-  | "tab"
-  | "settings"
-  | "customize";
+export { sanitizeExternalHttpUrl, type ReferenceEntityType };
 
 export interface ReferenceRouteTarget {
   workspaceId?: string | null;
@@ -1130,20 +1123,6 @@ export type ExplicitHypertextSegment =
   | { kind: "text"; text: string; start: number; end: number }
   | { kind: "ref"; label: string; target: ReferenceRouteTarget; start: number; end: number }
   | { kind: "url"; label: string; url: string; start: number; end: number };
-
-export function sanitizeExternalHttpUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = new URL(trimmed);
-    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
-      return parsed.href;
-    }
-  } catch {
-    /* invalid url */
-  }
-  return null;
-}
 
 /**
  * Splits text into plain text spans and ONLY explicit hypertext links:

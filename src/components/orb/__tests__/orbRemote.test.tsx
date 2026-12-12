@@ -346,8 +346,12 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       await new Promise((r) => setTimeout(r, 30));
     });
 
-    const qlDialog = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Quick links"]')!;
-    expect(qlDialog.textContent).toContain("My Notes Shortcut");
+    const qlDialog = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Quick links"]');
+      expect(el).not.toBeNull();
+      expect(el!.textContent).toContain("My Notes Shortcut");
+      return el!;
+    });
 
     // Expand + Add quick link directly inside Quick links remote sheet
     const addToggle = [...qlDialog.querySelectorAll("button")].find((b) =>
@@ -420,7 +424,11 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       document.body.querySelector<HTMLButtonElement>('button[aria-label="Go to section or workspace"]')!.click();
     });
 
-    const goDialog = document.body.querySelector('[role="dialog"][aria-label="Go to section or workspace"]')!;
+    const goDialog = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Go to section or workspace"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
     expect(goDialog.textContent).toContain("TaskFlow");
     expect(goDialog.textContent).toContain("Links");
     expect(goDialog.textContent).toContain("Track record");

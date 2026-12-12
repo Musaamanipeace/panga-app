@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import ChatSheet from "./assistant/ChatSheet";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { UNDO_EXPIRY_MS, UNDO_SNACKBAR_MS } from "./assistant/types";
+
+const ChatSheet = lazy(() => import("./assistant/ChatSheet"));
 
 export { UNDO_EXPIRY_MS, UNDO_SNACKBAR_MS };
 
@@ -10,11 +11,18 @@ interface Props {
 
 export default function AssistantPanel({ suppressFab = false }: Props) {
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const fabRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    const onOpenAssistant = () => setOpen(true);
-    const onToggleAssistant = () => setOpen((v) => !v);
+    const onOpenAssistant = () => {
+      setHasOpened(true);
+      setOpen(true);
+    };
+    const onToggleAssistant = () => {
+      setHasOpened(true);
+      setOpen((v) => !v);
+    };
     const onCloseOverlays = (e: Event) => {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
       if (except === "assistant" || except === "chat" || except === "this_screen") return;
@@ -37,7 +45,10 @@ export default function AssistantPanel({ suppressFab = false }: Props) {
           ref={fabRef}
           type="button"
           className="assistant-fab clickable"
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            setHasOpened(true);
+            setOpen((v) => !v);
+          }}
           aria-expanded={open}
           aria-controls="assistant-panel"
           data-tip="Open the AI Assistant agent"
@@ -47,7 +58,11 @@ export default function AssistantPanel({ suppressFab = false }: Props) {
         </button>
       )}
 
-      <ChatSheet open={open} onOpenChange={setOpen} restoreFocusTo={fabRef.current} />
+      {hasOpened && (
+        <Suspense fallback={null}>
+          <ChatSheet open={open} onOpenChange={setOpen} restoreFocusTo={fabRef.current} />
+        </Suspense>
+      )}
     </>
   );
 }
