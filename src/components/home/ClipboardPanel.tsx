@@ -437,7 +437,17 @@ export default function ClipboardPanel({
     const customTitled = hasCustomClipTitle(c);
     const preview = formatClipPreview(c.body ?? "", customTitled ? c.title : undefined);
     const displayTitle = customTitled ? c.title : preview;
-    const displaySubtitle = customTitled ? [preview, stamp].filter(Boolean).join(" · ") : stamp;
+    const displaySubtitle = customTitled ? (
+      preview || stamp ? (
+        <>
+          {preview && <span>{preview}</span>}
+          {preview && stamp && <span aria-hidden="true">·</span>}
+          {stamp && <span className="sk-meta-date">{stamp}</span>}
+        </>
+      ) : undefined
+    ) : stamp ? (
+      <span className="sk-meta-date">{stamp}</span>
+    ) : undefined;
     return (
       <SkeletonCard
         key={`${workspaceId}:${c.id}`}

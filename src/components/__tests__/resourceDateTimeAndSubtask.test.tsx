@@ -226,6 +226,10 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     const olderLabel = formatDateTime(olderTs);
     const newerLabel = formatDateTime(newerTs);
 
+    const pangaUiCss = fs.readFileSync(path.resolve("src/styles/panga-ui.css"), "utf8");
+    expect(pangaUiCss).toMatch(/\.sk-meta-date\s*\{[^}]*color:\s*#52c484;/);
+    expect(pangaUiCss).toMatch(/:root\[data-theme="dark"\]\s+\.sk-meta-date\s*\{[^}]*color:\s*#bbf7d0;/);
+
     // Seed Notes
     const noteOld = await createNote({ folderId: null, title: "Old Note", body: "Earlier" });
     const noteNew = await createNote({ folderId: null, title: "New Note", body: "Latest" });
@@ -235,8 +239,10 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     await mountNode(<NotesPanel />, "/home?tab=Notes");
     const noteTitles = [...host!.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
     expect(noteTitles).toEqual(["New Note", "Old Note"]);
-    expect(host!.textContent).toContain(newerLabel);
-    expect(host!.textContent).toContain(olderLabel);
+    expect([...host!.querySelectorAll(".sk-meta-date")].map((el) => el.textContent?.trim())).toEqual([
+      newerLabel,
+      olderLabel,
+    ]);
     await unmountNode();
 
     // Seed Links
@@ -248,7 +254,10 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     await mountNode(<HomeLinksTab initialView="all" />, "/home?tab=Links");
     const linkTitles = [...host!.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
     expect(linkTitles).toEqual(["New Link", "Old Link"]);
-    expect(host!.textContent).toContain(newerLabel);
+    expect([...host!.querySelectorAll(".sk-meta-date")].map((el) => el.textContent?.trim())).toEqual([
+      newerLabel,
+      olderLabel,
+    ]);
     await unmountNode();
 
     // Seed Lists & List Items
@@ -264,13 +273,19 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     await mountNode(<ListsHome />, "/home?tab=Lists");
     const listTitles = [...host!.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
     expect(listTitles).toEqual(["New List", "Old List"]);
-    expect(host!.textContent).toContain(newerLabel);
+    expect([...host!.querySelectorAll(".sk-meta-date")].map((el) => el.textContent?.trim())).toEqual([
+      newerLabel,
+      olderLabel,
+    ]);
     await unmountNode();
 
     await mountNode(<ListsHome initialListId={listNew.id} />, `/home?tab=Lists&list=${listNew.id}`);
     const itemTitles = [...host!.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
     expect(itemTitles).toEqual(["Second item", "First item"]);
-    expect(host!.textContent).toContain(newerLabel);
+    expect([...host!.querySelectorAll(".sk-meta-date")].map((el) => el.textContent?.trim())).toEqual([
+      newerLabel,
+      olderLabel,
+    ]);
     await unmountNode();
 
     // Seed Clipboard
@@ -285,7 +300,10 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     await mountNode(<ClipboardPanel />, "/home?tab=Clipboard");
     const clipTitles = [...host!.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
     expect(clipTitles).toEqual(["New Clip", "Old Clip"]);
-    expect(host!.textContent).toContain(newerLabel);
+    expect([...host!.querySelectorAll(".sk-meta-date")].map((el) => el.textContent?.trim())).toEqual([
+      newerLabel,
+      olderLabel,
+    ]);
     await unmountNode();
 
     // Seed Media
@@ -297,7 +315,10 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     await mountNode(<HomeMediaTab />, "/home?tab=Media");
     const mediaTitles = [...host!.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
     expect(mediaTitles).toEqual(["New File", "Old File"]);
-    expect(host!.textContent).toContain(newerLabel);
+    expect([...host!.querySelectorAll(".sk-meta-date")].map((el) => el.textContent?.trim())).toEqual([
+      newerLabel,
+      olderLabel,
+    ]);
     await unmountNode();
 
     // Seed Tasks
@@ -309,10 +330,13 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     await mountNode(<TaskListsHome />, "/home?tab=TaskFlow");
     const taskTitles = [...host!.querySelectorAll(".sk-card .sk-card-title")].map((el) => el.textContent?.trim());
     expect(taskTitles).toEqual(["New Task", "Old Task"]);
-    expect(host!.textContent).toContain(newerLabel);
+    expect([...host!.querySelectorAll(".sk-meta-date")].map((el) => el.textContent?.trim())).toEqual([
+      newerLabel,
+      olderLabel,
+    ]);
     await unmountNode();
 
-    // ResourceLinkPickerModal orders Notes newest-first and displays date/time metadata
+    // ResourceLinkPickerModal orders Notes newest-first and displays date/time metadata in .sk-meta-date
     await mountNode(
       <ResourceLinkPickerModal open onInsert={() => {}} onClose={() => {}} />,
       "/home?tab=Notes"
@@ -325,6 +349,8 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
       el.textContent?.trim()
     );
     expect(pickerTitles).toEqual(["New Note", "Old Note"]);
-    expect(document.body.querySelector(".ref-picker-modal")?.textContent).toContain(newerLabel);
+    expect(
+      [...document.body.querySelectorAll(".ref-picker-modal .sk-meta-date")].map((el) => el.textContent?.trim())
+    ).toEqual([newerLabel, olderLabel]);
   });
 });

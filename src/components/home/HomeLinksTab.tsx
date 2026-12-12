@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   collectGlobalWorkspaceSnapshot,
   createLinkFolderInWorkspace,
@@ -77,26 +77,32 @@ function safeOpenExternal(rawUrl: string) {
   a.remove();
 }
 
-function formatLinkSubtitle(link: Link, folderName?: string | null): string | undefined {
-  const parts: string[] = [];
-  if (folderName) parts.push(folderName);
+function formatLinkSubtitle(link: Link, folderName?: string | null): ReactNode {
+  const parts: Array<{ key: string; node: ReactNode }> = [];
+  if (folderName) parts.push({ key: "folder", node: <span>{folderName}</span> });
   if (link.url) {
     try {
       const host = new URL(normalizeUrl(link.url)).hostname.replace(/^www\./, "");
-      if (host && host !== link.title) parts.push(host);
+      if (host && host !== link.title) parts.push({ key: "host", node: <span>{host}</span> });
     } catch {
-      if (link.url !== link.title) parts.push(link.url);
+      if (link.url !== link.title) parts.push({ key: "url", node: <span>{link.url}</span> });
     }
   }
   if (link.notes?.trim()) {
-    parts.push(link.notes.trim().split("\n")[0].slice(0, 72));
+    parts.push({ key: "notes", node: <span>{link.notes.trim().split("\n")[0].slice(0, 72)}</span> });
   }
   if (link.tags.length > 0) {
-    parts.push(link.tags.map((t) => `#${t}`).join(" "));
+    parts.push({ key: "tags", node: <span>{link.tags.map((t) => `#${t}`).join(" ")}</span> });
   }
   const stamp = formatDateTime(getResourceTimestamp(link));
-  if (stamp) parts.push(stamp);
-  return parts.length > 0 ? parts.join(" · ") : undefined;
+  if (stamp) parts.push({ key: "stamp", node: <span className="sk-meta-date">{stamp}</span> });
+  if (parts.length === 0) return undefined;
+  return parts.map((item, idx) => (
+    <Fragment key={item.key}>
+      {idx > 0 && <span aria-hidden="true">·</span>}
+      {item.node}
+    </Fragment>
+  ));
 }
 
 export default function HomeLinksTab({
@@ -964,12 +970,15 @@ export default function HomeLinksTab({
             {visibleFoldersInBranch.map((folder) => {
               const count = links.filter((l) => l.folderId === folder.id).length;
               const folderKey = `folder::${activeWsId}::${folder.id}`;
-              const folderMeta = [
-                count > 0 ? `${count} ${count === 1 ? "link" : "links"}` : null,
-                formatDateTime(getResourceTimestamp(folder)) || null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
+              const folderStamp = formatDateTime(getResourceTimestamp(folder));
+              const folderSubtitle =
+                count > 0 || folderStamp ? (
+                  <>
+                    {count > 0 && <span>{`${count} ${count === 1 ? "link" : "links"}`}</span>}
+                    {count > 0 && folderStamp && <span aria-hidden="true">·</span>}
+                    {folderStamp && <span className="sk-meta-date">{folderStamp}</span>}
+                  </>
+                ) : undefined;
               return (
                 <SkeletonCard
                   key={folder.id}
@@ -979,7 +988,7 @@ export default function HomeLinksTab({
                   onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={folder.title}
-                  subtitle={folderMeta || undefined}
+                  subtitle={folderSubtitle}
                   onPress={() => setSelectedFolderId(folder.id)}
                   extractToken={buildRefToken("folder", folder.id, folder.title)}
                   extractLabel={folder.title}

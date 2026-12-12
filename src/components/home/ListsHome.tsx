@@ -818,12 +818,15 @@ export default function ListsHome({
           {filteredItems.map((item) => {
             const itemKey = `item::${selectedGroup.workspace.id}::${item.id}`;
             const itemLabel = item.title || item.text;
-            const itemMeta = [
-              item.title ? item.text : null,
-              formatDateTime(getResourceTimestamp(item)) || null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
+            const itemStamp = formatDateTime(getResourceTimestamp(item));
+            const itemSubtitle =
+              item.title || itemStamp ? (
+                <>
+                  {item.title && <span>{item.text}</span>}
+                  {item.title && itemStamp && <span aria-hidden="true">·</span>}
+                  {itemStamp && <span className="sk-meta-date">{itemStamp}</span>}
+                </>
+              ) : undefined;
             return (
               <SkeletonCard
                 key={item.id}
@@ -832,7 +835,7 @@ export default function ListsHome({
                 selectAriaLabel={`Select ${item.title ?? item.text}`}
                 onToggleSelect={() => toggleKey(itemKey)}
                 title={itemLabel}
-                subtitle={itemMeta || undefined}
+                subtitle={itemSubtitle}
                 onCopy={() => void copyToClipboard(item.text)}
                 copyAriaLabel={`Copy ${itemLabel}`}
                 extractToken={buildRefToken("list", list.id, list.title)}
@@ -870,12 +873,16 @@ export default function ListsHome({
               const count = countsByKey[`${g.workspace.id}:${l.id}`] ?? 0;
               const listKey = `list::${g.workspace.id}::${l.id}`;
               const itemsInList = visibleListMap.get(listKey)?.items ?? g.items.filter((i) => i.listId === l.id);
-              const listMeta = [
-                count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : null,
-                formatDateTime(getResourceTimestamp(l)) || null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
+              const countLabel = count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : null;
+              const listStamp = formatDateTime(getResourceTimestamp(l));
+              const listSubtitle =
+                countLabel || listStamp ? (
+                  <>
+                    {countLabel && <span>{countLabel}</span>}
+                    {countLabel && listStamp && <span aria-hidden="true">·</span>}
+                    {listStamp && <span className="sk-meta-date">{listStamp}</span>}
+                  </>
+                ) : undefined;
               return (
                 <SkeletonCard
                   key={`${g.workspace.id}:${l.id}`}
@@ -884,7 +891,7 @@ export default function ListsHome({
                   selectAriaLabel={`Select list ${l.title}`}
                   onToggleSelect={() => toggleKey(listKey)}
                   title={l.title}
-                  subtitle={listMeta || undefined}
+                  subtitle={listSubtitle}
                   onPress={() => setSel({ workspaceId: g.workspace.id, listId: l.id })}
                   onCopy={() => void copyToClipboard(formatSavedListForCopy(l.title, itemsInList))}
                   copyAriaLabel={`Copy ${l.title}`}
@@ -907,12 +914,16 @@ export default function ListsHome({
           const count = countsByKey[`${wsId}:${l.id}`] ?? 0;
           const listKey = `list::${wsId}::${l.id}`;
           const itemsInList = visibleListMap.get(listKey)?.items ?? [];
-          const listMeta = [
-            count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : null,
-            formatDateTime(getResourceTimestamp(l)) || null,
-          ]
-            .filter(Boolean)
-            .join(" · ");
+          const countLabel = count > 0 ? `${count} ${count === 1 ? "item" : "items"}` : null;
+          const listStamp = formatDateTime(getResourceTimestamp(l));
+          const listSubtitle =
+            countLabel || listStamp ? (
+              <>
+                {countLabel && <span>{countLabel}</span>}
+                {countLabel && listStamp && <span aria-hidden="true">·</span>}
+                {listStamp && <span className="sk-meta-date">{listStamp}</span>}
+              </>
+            ) : undefined;
           return (
             <SkeletonCard
               key={l.id}
@@ -921,7 +932,7 @@ export default function ListsHome({
               selectAriaLabel={`Select list ${l.title}`}
               onToggleSelect={() => toggleKey(listKey)}
               title={l.title}
-              subtitle={listMeta || undefined}
+              subtitle={listSubtitle}
               onPress={() => setSel({ workspaceId: wsId, listId: l.id })}
               onCopy={() => void copyToClipboard(formatSavedListForCopy(l.title, itemsInList))}
               copyAriaLabel={`Copy ${l.title}`}

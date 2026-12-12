@@ -1460,15 +1460,23 @@ export default function TaskListsHome({
                           selectAriaLabel={`Select archived task ${t.title}`}
                           onToggleSelect={() => toggleKey(taskKey)}
                           title={<span className={done ? "sk-card-title-done" : undefined}>{t.title}</span>}
-                          subtitle={
-                            [
-                              t.dueDate ? `Due ${formatShortDate(t.dueDate)}` : null,
-                              prioLabel || null,
-                              stamp || null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ") || "Archived task"
-                          }
+                          subtitle={(() => {
+                            const parts: ReactElement[] = [];
+                            if (t.dueDate) parts.push(<span key="due">Due {formatShortDate(t.dueDate)}</span>);
+                            if (prioLabel) parts.push(<span key="prio">{prioLabel}</span>);
+                            if (stamp) parts.push(<span key="stamp" className="sk-meta-date">{stamp}</span>);
+                            if (parts.length === 0) return "Archived task";
+                            return (
+                              <>
+                                {parts.map((p, idx) => (
+                                  <span key={p.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                                    {idx > 0 && <span aria-hidden="true">·</span>}
+                                    {p}
+                                  </span>
+                                ))}
+                              </>
+                            );
+                          })()}
                           onCopy={() => void copyToClipboard(t.title)}
                           copyAriaLabel={`Copy ${t.title}`}
                           extractToken={buildRefToken("task", t.id, t.title)}
@@ -2291,7 +2299,7 @@ function TaskTreeNode({
     metaNodes.push(<span key="note">Note</span>);
   }
   if (stamp) {
-    metaNodes.push(<span key="stamp">{stamp}</span>);
+    metaNodes.push(<span key="stamp" className="sk-meta-date">{stamp}</span>);
   }
 
   return (
@@ -2610,7 +2618,7 @@ function TasksCalendarView({
     }
     const stamp = formatDateTime(getResourceTimestamp(task));
     if (stamp) {
-      metaNodes.push(<span key="stamp">{stamp}</span>);
+      metaNodes.push(<span key="stamp" className="sk-meta-date">{stamp}</span>);
     }
     const taskKey = makeScopedTaskKey("cal-task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [
@@ -3018,7 +3026,7 @@ function TasksPriorityView({
     }
     if (task.notes.trim()) metaNodes.push(<span key="note">Note</span>);
     const stamp = formatDateTime(getResourceTimestamp(task));
-    if (stamp) metaNodes.push(<span key="stamp">{stamp}</span>);
+    if (stamp) metaNodes.push(<span key="stamp" className="sk-meta-date">{stamp}</span>);
 
     const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
     const menuItems: SkeletonMenuItem[] = [

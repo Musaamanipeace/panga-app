@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   collectGlobalWorkspaceSnapshot,
@@ -1043,10 +1043,10 @@ export default function NotesPanel({
     const n = entry.note;
     const snippet = n.body ? stripMarkdown(n.body).trim().slice(0, 120) : "";
     const stamp = formatDateTime(getResourceTimestamp(n));
-    const metaParts: string[] = [];
-    if (entry.folderName) metaParts.push(entry.folderName);
-    if (stamp) metaParts.push(stamp);
-    if (snippet) metaParts.push(snippet);
+    const metaNodes: Array<{ key: string; node: ReactNode }> = [];
+    if (entry.folderName) metaNodes.push({ key: "folder", node: <span>{entry.folderName}</span> });
+    if (stamp) metaNodes.push({ key: "stamp", node: <span className="sk-meta-date">{stamp}</span> });
+    if (snippet) metaNodes.push({ key: "snippet", node: <span>{snippet}</span> });
     const noteKey = `note::${entry.workspaceId}::${n.id}`;
     const noteTitle = n.title || "Untitled note";
     return (
@@ -1057,7 +1057,18 @@ export default function NotesPanel({
         selectAriaLabel={`Select note ${noteTitle}`}
         onToggleSelect={() => toggleKey(noteKey)}
         title={noteTitle}
-        subtitle={metaParts.length > 0 ? metaParts.join(" · ") : undefined}
+        subtitle={
+          metaNodes.length > 0 ? (
+            <>
+              {metaNodes.map((m, idx) => (
+                <span key={m.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  {idx > 0 && <span aria-hidden="true">·</span>}
+                  {m.node}
+                </span>
+              ))}
+            </>
+          ) : undefined
+        }
         onPress={() => openNote(entry)}
         onCopy={() => void copyToClipboard(n.body || n.title)}
         copyAriaLabel={`Copy ${noteTitle}`}
@@ -2057,12 +2068,16 @@ export default function NotesPanel({
             {visibleFoldersInBranch.map((f) => {
               const count = mainNotes.filter((n) => n.folderId === f.id).length;
               const folderKey = `folder::${activeWsId}::${f.id}`;
-              const folderMeta = [
-                count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : null,
-                formatDateTime(getResourceTimestamp(f)) || null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
+              const folderCountLabel = count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : null;
+              const folderStamp = formatDateTime(getResourceTimestamp(f));
+              const folderSubtitle =
+                folderCountLabel || folderStamp ? (
+                  <>
+                    {folderCountLabel && <span>{folderCountLabel}</span>}
+                    {folderCountLabel && folderStamp && <span aria-hidden="true">·</span>}
+                    {folderStamp && <span className="sk-meta-date">{folderStamp}</span>}
+                  </>
+                ) : undefined;
               return (
                 <SkeletonCard
                   key={f.id}
@@ -2072,7 +2087,7 @@ export default function NotesPanel({
                   onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={f.title}
-                  subtitle={folderMeta || undefined}
+                  subtitle={folderSubtitle}
                   onPress={() => setSelectedFolderId(f.id)}
                   extractToken={buildRefToken("folder", f.id, f.title)}
                   extractLabel={f.title}
@@ -2096,12 +2111,16 @@ export default function NotesPanel({
             {visibleFoldersInBranch.map((f) => {
               const count = mainNotes.filter((n) => n.folderId === f.id).length;
               const folderKey = `folder::${activeWsId}::${f.id}`;
-              const folderMeta = [
-                count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : null,
-                formatDateTime(getResourceTimestamp(f)) || null,
-              ]
-                .filter(Boolean)
-                .join(" · ");
+              const folderCountLabel = count > 0 ? `${count} ${count === 1 ? "note" : "notes"}` : null;
+              const folderStamp = formatDateTime(getResourceTimestamp(f));
+              const folderSubtitle =
+                folderCountLabel || folderStamp ? (
+                  <>
+                    {folderCountLabel && <span>{folderCountLabel}</span>}
+                    {folderCountLabel && folderStamp && <span aria-hidden="true">·</span>}
+                    {folderStamp && <span className="sk-meta-date">{folderStamp}</span>}
+                  </>
+                ) : undefined;
               return (
                 <SkeletonCard
                   key={f.id}
@@ -2111,7 +2130,7 @@ export default function NotesPanel({
                   onToggleSelect={() => toggleKey(folderKey)}
                   leading={<IconFolder />}
                   title={f.title}
-                  subtitle={folderMeta || undefined}
+                  subtitle={folderSubtitle}
                   onPress={() => setSelectedFolderId(f.id)}
                   extractToken={buildRefToken("folder", f.id, f.title)}
                   extractLabel={f.title}

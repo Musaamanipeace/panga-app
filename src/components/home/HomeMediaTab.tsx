@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   collectGlobalWorkspaceSnapshot,
   deleteMediaItemInWorkspace,
@@ -696,14 +696,20 @@ export default function HomeMediaTab({
           ? "Upload failed"
           : "Cached locally";
     const stamp = formatDateTime(getResourceTimestamp(item));
-    const metaParts = [
-      item.kind === "audio" ? "Audio" : item.kind === "text" ? "Text" : "Image",
-      formatBytes(item.size),
+    const metaNodes: Array<{ key: string; node: ReactNode }> = [
+      { key: "kind", node: <span>{item.kind === "audio" ? "Audio" : item.kind === "text" ? "Text" : "Image"}</span> },
+      { key: "size", node: <span>{formatBytes(item.size)}</span> },
     ];
-    if (item.durationSeconds) metaParts.push(formatDuration(item.durationSeconds));
-    metaParts.push(statusLabel);
-    if (stamp) metaParts.push(stamp);
-    if (item.notes?.trim()) metaParts.push(item.notes.trim().slice(0, 60));
+    if (item.durationSeconds) {
+      metaNodes.push({ key: "duration", node: <span>{formatDuration(item.durationSeconds)}</span> });
+    }
+    metaNodes.push({ key: "status", node: <span>{statusLabel}</span> });
+    if (stamp) {
+      metaNodes.push({ key: "stamp", node: <span className="sk-meta-date">{stamp}</span> });
+    }
+    if (item.notes?.trim()) {
+      metaNodes.push({ key: "notes", node: <span>{item.notes.trim().slice(0, 60)}</span> });
+    }
 
     const textPreview = textPreviews[item.id];
     const quickCopyText =
@@ -736,7 +742,12 @@ export default function HomeMediaTab({
             )
           }
           title={item.title}
-          subtitle={metaParts.join(" · ")}
+          subtitle={metaNodes.map((part, idx) => (
+            <Fragment key={part.key}>
+              {idx > 0 && <span aria-hidden="true">·</span>}
+              {part.node}
+            </Fragment>
+          ))}
           onPress={() => setLightboxEntry(entry)}
           onCopy={() => void copyToClipboard(quickCopyText)}
           copyAriaLabel={`Copy ${mediaLabel}`}

@@ -145,6 +145,7 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "add an icon to represent add a subtask on every task card"
 - "the lists tab has a problem which might be present in other tabs as well. the add button does not work at all. inpect and make a correction plan for me to approve"
 - "arrange resources by date and time. display it."
+- "display the date in a light green color. very light green"
 
 
 

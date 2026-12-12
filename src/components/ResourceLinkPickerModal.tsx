@@ -403,13 +403,13 @@ export default function ResourceLinkPickerModal({
                         >
                           <span className="ref-picker-item-title">{ent.label}</span>
                           <span className="ref-picker-item-meta">
-                            {[
-                              ent.workspaceName,
-                              TYPE_LABELS[ent.type],
-                              ent.timestamp ? formatDateTime(ent.timestamp) : null,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
+                            {[ent.workspaceName, TYPE_LABELS[ent.type]].filter(Boolean).join(" · ")}
+                            {ent.timestamp ? (
+                              <>
+                                {" · "}
+                                <span className="sk-meta-date">{formatDateTime(ent.timestamp)}</span>
+                              </>
+                            ) : null}
                           </span>
                         </button>
                         <button

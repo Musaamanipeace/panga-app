@@ -5099,6 +5099,12 @@ button.sk-card-body:focus-visible {
 :root[data-theme="dark"] .sk-meta-priority-medium {
   color: #fcd34d;
 }
+.sk-meta-date {
+  color: #52c484;
+}
+:root[data-theme="dark"] .sk-meta-date {
+  color: #bbf7d0;
+}
 .sk-card-trailing {
   display: flex;
   align-items: center;
