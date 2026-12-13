@@ -60,8 +60,8 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
   {
     id: "orb",
     label: "Orb",
-    description: "Size, handedness, large controls, remote-only mode, customize",
-    keywords: "floating orb size left hand remote only bottom bar customize ring",
+    description: "Size, handedness, large controls, remote-only mode, static bar tools",
+    keywords: "floating orb size left hand remote only bottom bar static buttons tools customize ring",
   },
   {
     id: "appearance",

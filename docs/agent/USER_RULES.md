@@ -150,3 +150,5 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-13 — Landing page like the supplied image; npm test
 - "i just need a landing page like this image. dont add any pricing details. and npm run test also fails. its already deployed on vercel."
 
+## 2026-12-13 — Select up to three changeable Orb static bar tools in Settings
+- "the orb has default static buttons. search and tabs. in the settings, place settings to select upto three tools . i can change the tools as well. if you understand, proceed."

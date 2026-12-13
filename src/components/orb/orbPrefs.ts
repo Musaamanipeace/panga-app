@@ -15,6 +15,8 @@ export type OrbRemoteItemId =
   | "customize"
   | "settings";
 
+export type OrbStaticToolId = OrbRemoteItemId | "tabs";
+
 export type TypingAssistantItemId =
   | "word_back"
   | "word_forward"
@@ -42,6 +44,7 @@ export interface OrbPrefs {
     landscape: OrbPosition;
   };
   remoteItems: OrbRemoteItemId[];
+  staticTools: OrbStaticToolId[];
   typingAssistantItems: TypingAssistantItemId[];
   largeControls: boolean;
   remoteOnlyMode: boolean;
@@ -70,6 +73,23 @@ export const DEFAULT_REMOTE_ITEMS: OrbRemoteItemId[] = [
 ];
 
 export const ALL_REMOTE_ITEM_IDS: OrbRemoteItemId[] = [...DEFAULT_REMOTE_ITEMS];
+
+export const MAX_STATIC_TOOLS = 3;
+
+export const DEFAULT_STATIC_TOOLS: OrbStaticToolId[] = ["search", "tabs"];
+
+export const ALL_STATIC_TOOL_IDS: OrbStaticToolId[] = [
+  "search",
+  "tabs",
+  "chat",
+  "quick_links",
+  "thought",
+  "go_to",
+  "this_screen",
+  "paste",
+  "customize",
+  "settings",
+];
 
 export const DEFAULT_TYPING_ASSISTANT_ITEMS: TypingAssistantItemId[] = [
   "word_back",
@@ -149,6 +169,19 @@ function normalizeTypingList(raw: unknown): TypingAssistantItemId[] {
   return Array.from(new Set(valid));
 }
 
+export function normalizeStaticTools(raw: unknown): OrbStaticToolId[] {
+  if (!Array.isArray(raw)) return [...DEFAULT_STATIC_TOOLS];
+  const valid = Array.from(
+    new Set(
+      raw.filter(
+        (id): id is OrbStaticToolId =>
+          typeof id === "string" && (ALL_STATIC_TOOL_IDS as string[]).includes(id),
+      ),
+    ),
+  );
+  return valid.slice(0, MAX_STATIC_TOOLS);
+}
+
 export function defaultOrbPrefs(): OrbPrefs {
   return {
     size: "M",
@@ -158,6 +191,7 @@ export function defaultOrbPrefs(): OrbPrefs {
       landscape: { side: "right", xFraction: 1, yFraction: DEFAULT_Y_FRACTION },
     },
     remoteItems: [...DEFAULT_REMOTE_ITEMS],
+    staticTools: [...DEFAULT_STATIC_TOOLS],
     typingAssistantItems: [...DEFAULT_TYPING_ASSISTANT_ITEMS],
     largeControls: false,
     remoteOnlyMode: false,
@@ -205,6 +239,7 @@ export function getOrbPrefs(): OrbPrefs {
         landscape: normalizePosition(posObj.landscape, defaultSide),
       },
       remoteItems: normalizeRemoteList(mergedRemoteRaw, DEFAULT_REMOTE_ITEMS, false),
+      staticTools: normalizeStaticTools(parsed.staticTools),
       typingAssistantItems: normalizeTypingList(parsed.typingAssistantItems),
       largeControls: Boolean(parsed.largeControls),
       remoteOnlyMode: Boolean(parsed.remoteOnlyMode),
@@ -248,6 +283,8 @@ export function updateOrbPrefs(patch: Partial<OrbPrefs>): OrbPrefs {
   const next: OrbPrefs = {
     ...cur,
     ...patch,
+    staticTools:
+      patch.staticTools !== undefined ? normalizeStaticTools(patch.staticTools) : cur.staticTools,
     positions: patch.positions ?? cur.positions,
   };
   return writeOrbPrefs(next);

@@ -6,11 +6,18 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Orb from "../Orb";
 import GlobalSearch from "../../GlobalSearch";
 import OrbCustomize from "../../../pages/OrbCustomize";
+import OrbSettings from "../OrbSettings";
 import { ConfirmDialogHost, ToastContainer } from "../../ui";
 import { resetGuestSession } from "../../../auth/session";
 import { db, switchWorkspaceDb } from "../../../data/db";
 import { createWorkspace } from "../../../data/workspaces";
-import { getOrbPrefs } from "../orbPrefs";
+import {
+  DEFAULT_STATIC_TOOLS,
+  MAX_STATIC_TOOLS,
+  getOrbPrefs,
+  normalizeStaticTools,
+  updateOrbPrefs,
+} from "../orbPrefs";
 import { applyComposeAction, clearComposeTarget, closeTypingAssistant, focusComposerSync, publishComposeTarget } from "../orbCompose";
 import VoiceProvider from "../../../voice/VoiceProvider";
 import type { VoiceEngine } from "../../../voice/types";
@@ -875,5 +882,110 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
       wheelItem.click();
     });
     expect(currentRoute).toBe("/home?tab=Wheel%20Typer");
+  });
+
+  it("lets Settings choose up to 3 static Orb bar tools, change/reorder/remove/reset them, and run them directly from the Orb", async () => {
+    expect(MAX_STATIC_TOOLS).toBe(3);
+    expect(getOrbPrefs().staticTools).toEqual(DEFAULT_STATIC_TOOLS);
+    expect(normalizeStaticTools(["chat", "search", "tabs", "thought", "chat"])).toEqual([
+      "chat",
+      "search",
+      "tabs",
+    ]);
+    expect(normalizeStaticTools([])).toEqual([]);
+    expect(normalizeStaticTools("invalid")).toEqual(DEFAULT_STATIC_TOOLS);
+
+    const openThoughtSpy = vi.fn();
+    const openChatSpy = vi.fn();
+    window.addEventListener("panga-open-thoughts", openThoughtSpy);
+    window.addEventListener("panga-open-assistant", openChatSpy);
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/settings?section=orb"]}>
+          <OrbSettings />
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    const settingsBox = host.querySelector<HTMLElement>('[data-testid="orb-static-tools-settings"]')!;
+    expect(settingsBox).not.toBeNull();
+    expect(settingsBox.textContent).toContain("Orb static bar tools (2 / 3)");
+
+    // Add a 3rd tool (Thought) -> updates to 3 / 3, disables extra + Add chips, and appears on Orb compose bar
+    await act(async () => {
+      settingsBox.querySelector<HTMLButtonElement>('button[aria-label="Add Thought to Orb bar"]')!.click();
+    });
+    expect(getOrbPrefs().staticTools).toEqual(["search", "tabs", "thought"]);
+    expect(settingsBox.textContent).toContain("Orb static bar tools (3 / 3)");
+    expect(
+      settingsBox.querySelector<HTMLButtonElement>('button[aria-label="Add Chat to Orb bar"]')!.disabled,
+    ).toBe(true);
+
+    const orbStaticBtns = () =>
+      Array.from(document.body.querySelectorAll<HTMLButtonElement>(".pg-orb-compose-bar [data-static-tool]"));
+    expect(orbStaticBtns().map((b) => b.dataset.staticTool)).toEqual(["search", "tabs", "thought"]);
+
+    // Clicking the newly added Thought static button fires Thought capture
+    await act(async () => {
+      orbStaticBtns().find((b) => b.dataset.staticTool === "thought")!.click();
+    });
+    expect(openThoughtSpy).toHaveBeenCalledTimes(1);
+
+    // Change slot 2 (Tabs) directly to Chat using the slot <select> even at 3 / 3 max
+    const slot2Select = settingsBox.querySelector<HTMLSelectElement>('select[aria-label="Change Orb static tool 2"]')!;
+    await act(async () => {
+      slot2Select.value = "chat";
+      slot2Select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    expect(getOrbPrefs().staticTools).toEqual(["search", "chat", "thought"]);
+    expect(orbStaticBtns().map((b) => b.dataset.staticTool)).toEqual(["search", "chat", "thought"]);
+
+    // Move Chat earlier -> becomes first button on Orb bar and opens Chat on click
+    await act(async () => {
+      settingsBox.querySelector<HTMLButtonElement>('button[aria-label="Move Chat earlier"]')!.click();
+    });
+    expect(getOrbPrefs().staticTools).toEqual(["chat", "search", "thought"]);
+    expect(orbStaticBtns().map((b) => b.dataset.staticTool)).toEqual(["chat", "search", "thought"]);
+
+    await act(async () => {
+      orbStaticBtns()[0].click();
+    });
+    expect(openChatSpy).toHaveBeenCalledTimes(1);
+
+    // Clamping via updateOrbPrefs also enforces <= 3 tools
+    await act(async () => {
+      updateOrbPrefs({ staticTools: ["paste", "go_to", "quick_links", "settings"] });
+    });
+    expect(getOrbPrefs().staticTools).toEqual(["paste", "go_to", "quick_links"]);
+    expect(orbStaticBtns().map((b) => b.dataset.staticTool)).toEqual(["paste", "go_to", "quick_links"]);
+
+    // Remove all 3 -> compose bar hides cleanly when no compose field or mic is shown
+    for (const label of ["Paste", "Go to", "Quick links"]) {
+      await act(async () => {
+        settingsBox.querySelector<HTMLButtonElement>(`button[aria-label="Remove ${label} from Orb bar"]`)!.click();
+      });
+    }
+    expect(getOrbPrefs().staticTools).toEqual([]);
+    expect(document.body.querySelector(".pg-orb-compose-bar")).toBeNull();
+
+    // Reset restores default Search + Tabs
+    await act(async () => {
+      Array.from(settingsBox.querySelectorAll("button"))
+        .find((b) => b.textContent?.trim() === "Reset static tools")!
+        .click();
+    });
+    expect(getOrbPrefs().staticTools).toEqual(["search", "tabs"]);
+    expect(orbStaticBtns().map((b) => b.dataset.staticTool)).toEqual(["search", "tabs"]);
+
+    window.removeEventListener("panga-open-thoughts", openThoughtSpy);
+    window.removeEventListener("panga-open-assistant", openChatSpy);
   });
 });

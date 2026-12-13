@@ -1,4 +1,4 @@
-import type { OrbRemoteItemId, TypingAssistantItemId } from "./orbPrefs";
+import type { OrbRemoteItemId, OrbStaticToolId, TypingAssistantItemId } from "./orbPrefs";
 
 export interface OrbRemoteItemDef {
   id: OrbRemoteItemId;
@@ -16,6 +16,18 @@ export const REMOTE_ITEM_DEFS: Record<OrbRemoteItemId, OrbRemoteItemDef> = {
   paste: { id: "paste", label: "Paste", ariaLabel: "Paste from clipboard" },
   customize: { id: "customize", label: "Customize", ariaLabel: "Customize Orb screen" },
   settings: { id: "settings", label: "Settings", ariaLabel: "Open Settings" },
+};
+
+export interface OrbStaticToolDef {
+  id: OrbStaticToolId;
+  label: string;
+  ariaLabel: string;
+}
+
+export const STATIC_TOOL_DEFS: Record<OrbStaticToolId, OrbStaticToolDef> = {
+  ...REMOTE_ITEM_DEFS,
+  search: { id: "search", label: "Search", ariaLabel: "Open global search" },
+  tabs: { id: "tabs", label: "Tabs", ariaLabel: "Open tabs" },
 };
 
 export interface TypingAssistantItemDef {

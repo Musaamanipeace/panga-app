@@ -7,7 +7,6 @@ import { pasteWithFeedback } from "../quickPaste";
 import { copyToClipboard, showToast } from "../ui";
 import { isDictatable } from "../../voice/eligibility";
 import { isScreenLinkExtractActive } from "../../data/routeLinkExtractor";
-import { IconTabs } from "../skeleton/SkeletonIcons";
 import {
   COMPOSE_TARGET_EVENT,
   GLOBAL_LINK_PICKER_EVENT,
@@ -36,10 +35,12 @@ import {
   xFromFraction,
   yFromFraction,
   type OrbSide,
+  type OrbStaticToolId,
 } from "./orbPrefs";
-import { REMOTE_ITEM_DEFS, TYPING_ITEM_DEFS } from "./remoteItems";
+import { REMOTE_ITEM_DEFS, STATIC_TOOL_DEFS, TYPING_ITEM_DEFS } from "./remoteItems";
 import { registerOrbSelectionHost, registerOrbVoiceHost } from "./orbHostState";
 import OrbRemoteRing, {
+  OrbToolIcon,
   computeRingControlAnchors,
   getMiddleFocusIndex,
   getVisibleRingItems,
@@ -957,6 +958,51 @@ export default function Orb() {
     }
   }
 
+  function handleSelectStaticTool(id: OrbStaticToolId) {
+    wakeOrb();
+    if (id === "search") {
+      triggerHaptic(8);
+      setHighlightActive(false);
+      setRingOpen(false);
+      setRingRotationOffset(0);
+      setWheelTargetEl(null);
+      closeTypingAssistant(false);
+      if (
+        document.activeElement instanceof HTMLElement &&
+        isEditableField(document.activeElement)
+      ) {
+        document.activeElement.blur();
+      }
+      window.dispatchEvent(
+        new CustomEvent("panga-close-overlays", { detail: { except: "search" } }),
+      );
+      window.dispatchEvent(
+        new CustomEvent("panga-open-search", { detail: { focus: false } }),
+      );
+      return;
+    }
+    if (id === "tabs") {
+      triggerHaptic(8);
+      setHighlightActive(false);
+      setRingOpen(false);
+      setRingRotationOffset(0);
+      setWheelTargetEl(null);
+      closeTypingAssistant(false);
+      window.dispatchEvent(
+        new CustomEvent("panga-close-overlays", { detail: { except: "orb_tabs" } }),
+      );
+      setActiveSheet("tabs");
+      return;
+    }
+    if (id === "paste") {
+      handleSelectRemoteItem("paste");
+      return;
+    }
+    setWheelTargetEl(null);
+    closeTypingAssistant(false);
+    handleSelectRemoteItem(id);
+  }
+
   function onPointerDown(e: React.PointerEvent<HTMLButtonElement>) {
     if (e.button !== 0 && e.pointerType === "mouse") return;
     wakeOrb();
@@ -1140,11 +1186,11 @@ export default function Orb() {
   const showTypingBar =
     !ringOpen && activeSheet === null && !highlightActive && typingOpen && Boolean(activeCompose);
   const showKeyboardTrigger = Boolean(activeCompose);
-  const showSearchTrigger = !dragging;
+  const showStaticTools = !dragging && prefs.staticTools.length > 0;
   const showComposeBar =
     !ringOpen &&
     activeSheet === null &&
-    (showMicAbove || showKeyboardTrigger || showSearchTrigger);
+    (showMicAbove || showKeyboardTrigger || showStaticTools);
   const showThumbControls =
     activeSheet === null && !dragging && (ringOpen || highlightActive || showTypingBar);
 
@@ -1466,73 +1512,35 @@ export default function Orb() {
               <span>{voiceState.listening ? voiceState.label || "Listening…" : "Mic"}</span>
             </button>
           )}
-          {showSearchTrigger && (
-            <>
-              <button
-                type="button"
-                data-orb-ui
-                data-voice-ui
-                className="pg-orb-search-pill clickable"
-                aria-label="Open global search"
-                title="Open global search"
-                onMouseDown={preventFocusLoss}
-                onPointerDown={preventFocusLoss}
-                onClick={() => {
-                  wakeOrb();
-                  triggerHaptic(8);
-                  setHighlightActive(false);
-                  setRingOpen(false);
-                  setRingRotationOffset(0);
-                  setWheelTargetEl(null);
-                  closeTypingAssistant(false);
-                  if (
-                    document.activeElement instanceof HTMLElement &&
-                    isEditableField(document.activeElement)
-                  ) {
-                    document.activeElement.blur();
-                  }
-                  window.dispatchEvent(
-                    new CustomEvent("panga-close-overlays", { detail: { except: "search" } }),
-                  );
-                  window.dispatchEvent(
-                    new CustomEvent("panga-open-search", { detail: { focus: false } }),
-                  );
-                }}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <circle cx="11" cy="11" r="7" />
-                  <line x1="20" y1="20" x2="16.65" y2="16.65" />
-                </svg>
-                <span className="sr-only">Global search</span>
-              </button>
-              <button
-                type="button"
-                data-orb-ui
-                data-voice-ui
-                className="pg-orb-tabs-pill clickable"
-                aria-label="Open tabs"
-                title="Switch tab"
-                onMouseDown={preventFocusLoss}
-                onPointerDown={preventFocusLoss}
-                onClick={() => {
-                  wakeOrb();
-                  triggerHaptic(8);
-                  setHighlightActive(false);
-                  setRingOpen(false);
-                  setRingRotationOffset(0);
-                  setWheelTargetEl(null);
-                  closeTypingAssistant(false);
-                  window.dispatchEvent(
-                    new CustomEvent("panga-close-overlays", { detail: { except: "orb_tabs" } }),
-                  );
-                  setActiveSheet("tabs");
-                }}
-              >
-                <IconTabs width={15} height={15} />
-                <span className="sr-only">Tabs</span>
-              </button>
-            </>
-          )}
+          {showStaticTools &&
+            prefs.staticTools.map((toolId) => {
+              const def = STATIC_TOOL_DEFS[toolId];
+              const pillClass =
+                toolId === "search"
+                  ? "pg-orb-search-pill pg-orb-static-pill clickable"
+                  : toolId === "tabs"
+                    ? "pg-orb-tabs-pill pg-orb-static-pill clickable"
+                    : "pg-orb-static-pill clickable";
+              const titleText = toolId === "tabs" ? "Switch tab" : def.ariaLabel;
+              return (
+                <button
+                  key={toolId}
+                  type="button"
+                  data-orb-ui
+                  data-voice-ui
+                  data-static-tool={toolId}
+                  className={pillClass}
+                  aria-label={def.ariaLabel}
+                  title={titleText}
+                  onMouseDown={preventFocusLoss}
+                  onPointerDown={preventFocusLoss}
+                  onClick={() => handleSelectStaticTool(toolId)}
+                >
+                  <OrbToolIcon id={toolId} size={15} />
+                  <span className="sr-only">{toolId === "search" ? "Global search" : def.label}</span>
+                </button>
+              );
+            })}
           {showKeyboardTrigger && activeCompose && (
             <button
               type="button"
