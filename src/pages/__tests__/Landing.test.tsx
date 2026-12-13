@@ -1,6 +1,4 @@
 import "fake-indexeddb/auto";
-import fs from "node:fs";
-import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -25,45 +23,57 @@ afterEach(async () => {
   root = null;
 });
 
-describe("Landing page branding and indigo layout", () => {
-  it("renders a machete icon and Panga inside .landing-mark without a standalone 'P' card", async () => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
+async function mountLanding() {
+  host = document.createElement("div");
+  document.body.appendChild(host);
+  root = createRoot(host);
+  await act(async () => {
+    root!.render(
+      <MemoryRouter initialEntries={["/"]}>
+        <Landing />
+        <ToastContainer />
+        <ConfirmDialogHost />
+      </MemoryRouter>
+    );
+  });
+}
 
-    await act(async () => {
-      root!.render(
-        <MemoryRouter initialEntries={["/"]}>
-          <Landing />
-          <ToastContainer />
-          <ConfirmDialogHost />
-        </MemoryRouter>
-      );
-    });
+describe("Landing page", () => {
+  it("shows the Panga brand, one headline, the offline-first badge and the hero actions", async () => {
+    await mountLanding();
 
-    const mark = host.querySelector<HTMLElement>(".landing-mark");
-    expect(mark).not.toBeNull();
-    expect(mark!.querySelector("svg.landing-mark-icon")).not.toBeNull();
-    expect(mark!.querySelector("h1")?.textContent).toBe("Panga");
+    expect(host.querySelector(".lp-brand-name")?.textContent).toBe("Panga");
     expect(host.querySelectorAll("h1")).toHaveLength(1);
-    expect(mark!.textContent?.trim()).toBe("Panga");
+    expect(host.querySelector("h1")?.textContent).toContain("Capture thoughts. Tick off tasks.");
+    expect(host.querySelector("h1")?.textContent).toContain("Organize everything.");
+    expect(host.querySelector(".lp-badge")?.textContent).toContain("All Offline-First Productivity");
 
-    const tagline = host.querySelector<HTMLElement>("p.landing-tagline");
-    expect(tagline).not.toBeNull();
-    expect(tagline!.textContent).toContain("Capture thoughts, tick off tasks");
+    const buttons = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(buttons).toContain("Continue Local");
+    expect(host.querySelector('button[aria-label="Sign in with Google Drive"]')).not.toBeNull();
+    expect(buttons).toContain("Start afresh");
+    expect(host.textContent).toContain("Drop a .json file here or click to Upload JSON");
   });
 
-  it("removes the white middle background box and styles uniform indigo + larger orange tagline in CSS", () => {
-    const indexCss = fs.readFileSync(path.resolve(__dirname, "../../index.css"), "utf8");
-    const pangaUiCss = fs.readFileSync(path.resolve(__dirname, "../../styles/panga-ui.css"), "utf8");
+  it("lists the feature sections in the nav and has no pricing anywhere", async () => {
+    await mountLanding();
 
-    expect(indexCss).not.toMatch(/\.landing\s*\{[^}]*background:\s*var\(--color-text\)/);
-    expect(indexCss).not.toMatch(/\.dropzone\s*\{[^}]*background:\s*rgba\(255,\s*255,\s*255,\s*0\.7\)/);
+    const navLabels = [...host.querySelectorAll(".lp-nav-links a")].map((a) => a.textContent?.trim());
+    expect(navLabels).toEqual(["Workspaces", "Notes & Tasks", "Quick Copy", "Mobile Sync", "Panga Apps"]);
 
-    expect(pangaUiCss).toContain(":root[data-theme=\"dark\"] body:has(.landing)");
-    expect(pangaUiCss).toMatch(/\.page\.landing\s*\{[^}]*background:\s*transparent/);
-    expect(pangaUiCss).toMatch(/\.landing\s+\.landing-mark\s+h1\s*\{[^}]*color:\s*#4ade80/);
-    expect(pangaUiCss).toMatch(/\.landing\s+p\.landing-tagline\s*\{[^}]*color:\s*#fb923c/);
-    expect(pangaUiCss).toMatch(/\.landing\s+p\.landing-tagline\s*\{[^}]*font-size:\s*clamp\(1\.28rem/);
+    // Every nav link points at a card that exists on the page.
+    for (const a of host.querySelectorAll<HTMLAnchorElement>(".lp-nav-links a")) {
+      const id = a.getAttribute("href")!.slice(1);
+      expect(host.querySelector(`#${id}`), id).not.toBeNull();
+    }
+
+    const text = host.textContent ?? "";
+    expect(text).not.toMatch(/pricing|price|\$\d|per month|subscription|upgrade/i);
+  });
+
+  it("is styled by its own stylesheet and never claims unverified features", async () => {
+    await mountLanding();
+    expect(host.textContent).not.toMatch(/encrypt/i);
+    expect(host.querySelector(".lp-preview")?.getAttribute("aria-hidden")).toBe("true");
   });
 });

@@ -12,6 +12,7 @@ import { getSyncReadiness } from "../sync/syncStatus";
 import { confirmAction, showToast } from "../components/ui";
 import { IconMachete } from "../components/skeleton/SkeletonIcons";
 import { shareApp } from "../utils/shareApp";
+import "../styles/landing.css";
 
 export default function Landing() {
   const navigate = useNavigate();
@@ -131,157 +132,202 @@ export default function Landing() {
   const isBusy = loading || drive.auth.signingIn || drive.checking || drive.busy;
 
   return (
-    <div className="page landing">
-      <div className="landing-mark" data-tip="Panga">
-        <IconMachete className="landing-mark-icon" width={30} height={30} />
-        <h1>Panga</h1>
-      </div>
-      <p className="landing-tagline">
-        Capture thoughts, tick off tasks, keep links and notes — all offline-first.
-      </p>
-      <div style={{ display: "flex", justifyContent: "center", alignItems: "center", gap: 10, flexWrap: "wrap", marginBottom: 16 }}>
-        <InstallButton variant="large" />
-        <button
-          type="button"
-          className="btn-secondary clickable"
-          style={{ whiteSpace: "nowrap" }}
-          onClick={() => void shareApp()}
-        >
-          Share this app
-        </button>
-      </div>
+    <div className="lp">
+      <div className="lp-glow" aria-hidden="true" />
+      <div className="lp-shell">
+        <header className="lp-nav">
+          <a className="lp-brand" href="/" aria-label="Panga">
+            <IconMachete className="lp-brand-icon" width={24} height={24} />
+            <span className="lp-brand-name">Panga</span>
+          </a>
+          <nav className="lp-nav-links" aria-label="Sections">
+            <a href="#lp-workspaces">Workspaces</a>
+            <a href="#lp-notes-tasks">Notes &amp; Tasks</a>
+            <a href="#lp-quick-copy">Quick Copy</a>
+            <a href="#lp-mobile-sync">Mobile Sync</a>
+            <a href="#lp-apps">Panga Apps</a>
+          </nav>
+          <div className="lp-nav-actions">
+            <InstallButton />
+          </div>
+        </header>
 
-      <div className="landing-actions" style={{ maxWidth: 460, margin: "0 auto", display: "flex", flexDirection: "column", gap: 14 }}>
-        <section className="landing-panel">
-          <h2 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 700 }}>Continue local</h2>
-          <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-text-muted)" }}>
-            Keep your existing local data on this device.
-          </p>
-          <button
-            type="button"
-            className="btn-primary btn-large clickable"
-            disabled={isBusy}
-            onClick={() => void handleContinueLocal()}
-            style={{ width: "100%" }}
-          >
-            {loading ? "Opening..." : "Continue local"}
-          </button>
-        </section>
+        <main>
+          <section className="lp-hero">
+            <p className="lp-badge">
+              <span className="lp-badge-dot" aria-hidden="true" />
+              All Offline-First Productivity
+            </p>
+            <h1 className="lp-title">
+              Capture thoughts. Tick off tasks.
+              <br />
+              Organize <span className="lp-title-accent">everything.</span>
+            </h1>
+            <p className="lp-sub">
+              Panga is your ultra-fast offline-first workspace. Task lists with subtasks, instant copy-paste,
+              mobile navigation assist, and small built-in apps — built to stay local or back up to Google Drive.
+            </p>
 
-        <section className="landing-panel">
-          <h2 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 700 }}>Google Drive</h2>
-          <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-text-muted)" }}>
-            {drive.auth.user
-              ? `Signed in as ${drive.auth.user.email || drive.auth.user.displayName || "Google account"}. Check for remote backups or resolve changes with local data.`
-              : "Sign in with Google to restore or sync your JSON backup across devices."}
-          </p>
-          {!drive.auth.user ? (
-            <GoogleSignInButton
-              fullWidth
-              loading={drive.auth.signingIn || drive.checking}
-              disabled={isBusy}
-              onClick={() => void handleGoogleDriveAuth()}
-            />
-          ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {drive.auth.needsAuth ? (
+            <div className="lp-cta">
+              <button
+                type="button"
+                className="lp-btn lp-btn-primary"
+                disabled={isBusy}
+                onClick={() => void handleContinueLocal()}
+              >
+                {loading ? "Opening..." : "Continue Local"}
+              </button>
+              <div className="lp-google">
                 <GoogleSignInButton
-                  fullWidth
-                  label="Reconnect Google Drive"
+                  label={drive.auth.user && !drive.auth.needsAuth ? "Sync & open with Google Drive" : "Sign in with Google Drive"}
                   loading={drive.auth.signingIn || drive.checking}
                   disabled={isBusy}
                   onClick={() => void handleGoogleDriveAuth()}
                 />
-              ) : (
-                <button
-                  type="button"
-                  className="btn-primary btn-large clickable"
-                  disabled={isBusy}
-                  onClick={() => void handleGoogleDriveAuth()}
-                  style={{ width: "100%" }}
-                >
-                  {drive.checking ? "Checking Google Drive..." : "Sync & open with Google Drive"}
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                disabled={isBusy}
-                onClick={() => void drive.handleSignOut()}
-              >
-                Sign out of Google
-              </button>
+              </div>
+              <InstallButton variant="large" />
             </div>
-          )}
-          <p style={{ margin: "10px 0 0", fontSize: 12, color: "var(--color-text-muted)" }}>
-            See how Panga uses your Google data in the{" "}
-            <a href="/privacy.html" target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline" }}>
-              Privacy Policy
-            </a>
-            .
-          </p>
-        </section>
+            <p className="lp-trust">100% Offline-First • Your data stays on your device • No account required</p>
 
-        <section className="landing-panel">
-          <h2 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 700 }}>Start afresh</h2>
-          <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-text-muted)" }}>
-            Wipe local data after confirmation and start a clean workspace.
-          </p>
-          <button
-            type="button"
-            className="btn-secondary btn-large clickable"
-            disabled={isBusy}
-            onClick={() => void handleStartAfresh()}
-            style={{ width: "100%" }}
-          >
-            Start afresh
-          </button>
-        </section>
+            {(error || drive.error) && <p className="otp-error lp-msg">{error || drive.error}</p>}
+            {successNotice && <p className="otp-success lp-msg">{successNotice}</p>}
+          </section>
 
-        <section className="landing-panel">
-          <h2 style={{ margin: "0 0 6px", fontSize: 17, fontWeight: 700 }}>Upload JSON</h2>
-          <p style={{ margin: "0 0 10px", fontSize: 13, color: "var(--color-text-muted)" }}>
-            Restore a previously exported Panga JSON backup.
-          </p>
-          <div
-            className={`dropzone ${loading ? "dropzone-active" : ""}`}
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={onDrop}
-            onClick={() => fileInputRef.current?.click()}
-            role="button"
-            tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                fileInputRef.current?.click();
-              }
-            }}
-            style={{
-              border: "2px dashed var(--color-border)",
-              borderRadius: "var(--radius)",
-              padding: "16px",
-              textAlign: "center",
-              cursor: "pointer",
-              background: "var(--color-bg-subtle)",
-            }}
-          >
-            <strong>Drop a .json file here or click to Upload JSON</strong>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".json,application/json"
-              style={{ display: "none" }}
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleJsonImport(f);
-                e.target.value = "";
-              }}
-            />
+          {/* Illustration only: shows the real tab and workspace names, no user data. */}
+          <div className="lp-preview" aria-hidden="true">
+            <div className="lp-window">
+              <div className="lp-window-bar">
+                <i /><i /><i />
+                <span>Panga</span>
+              </div>
+              <div className="lp-window-body">
+                <ul className="lp-side">
+                  <li className="is-on">Main</li>
+                  <li>Developer</li>
+                  <li>Daily routine</li>
+                  <li>Social events</li>
+                </ul>
+                <div className="lp-tiles">
+                  <span>Tasks</span>
+                  <span>Notes</span>
+                  <span>Lists</span>
+                  <span>Links</span>
+                  <span>Clipboard</span>
+                  <span>Reminders</span>
+                </div>
+              </div>
+            </div>
+            <div className="lp-phone">
+              <div className="lp-phone-notch" />
+              <div className="lp-phone-row" />
+              <div className="lp-phone-row short" />
+              <div className="lp-phone-row" />
+              <div className="lp-phone-orb"><span /></div>
+            </div>
+            <div className="lp-apps-float">
+              <b>Panga Apps</b>
+              <span>Greengo</span>
+              <span>Sus-app</span>
+              <span>Wheel Typer</span>
+            </div>
           </div>
-        </section>
 
-        {(error || drive.error) && <p className="otp-error" style={{ margin: 0 }}>{error || drive.error}</p>}
-        {successNotice && <p className="otp-success" style={{ margin: 0 }}>{successNotice}</p>}
+          <section className="lp-features" aria-label="Features">
+            <article className="lp-card" id="lp-workspaces">
+              <IconFolder />
+              <h2>Multiple Workspaces</h2>
+              <p>Separate context for work, life and ideas, with nested workspaces when you need them.</p>
+            </article>
+            <article className="lp-card" id="lp-notes-tasks">
+              <IconChecks />
+              <h2>Notes &amp; Tasks</h2>
+              <p>Task lists with subtasks, notes, links, lists and reminders in one place.</p>
+            </article>
+            <article className="lp-card" id="lp-quick-copy">
+              <IconBolt />
+              <h2>Quick Copy-Paste</h2>
+              <p>An instant snippet clipboard you can save to and copy from in one tap.</p>
+            </article>
+            <article className="lp-card" id="lp-mobile-assist">
+              <IconPhone />
+              <h2>Mobile Assist</h2>
+              <p>A thumb-reach Orb for voice, typing, search and switching tabs on the go.</p>
+            </article>
+            <article className="lp-card" id="lp-mobile-sync">
+              <IconSync />
+              <h2>Mobile Sync</h2>
+              <p>Back up to Google Drive or move a JSON snapshot between your devices.</p>
+            </article>
+            <article className="lp-card" id="lp-apps">
+              <IconPuzzle />
+              <h2>Panga Apps</h2>
+              <p>Small tools inside the app, like Greengo, Sus-app and Wheel Typer.</p>
+            </article>
+          </section>
+
+          <section className="lp-more" aria-label="More ways to start">
+            <h2>More ways to start</h2>
+            <div className="lp-more-grid">
+              <div className="lp-more-item">
+                <h3>Start afresh</h3>
+                <p>Wipe local data after confirmation and start a clean workspace.</p>
+                <button type="button" className="lp-btn lp-btn-ghost" disabled={isBusy} onClick={() => void handleStartAfresh()}>
+                  Start afresh
+                </button>
+              </div>
+              <div className="lp-more-item">
+                <h3>Upload JSON</h3>
+                <p>Restore a previously exported Panga JSON backup.</p>
+                <div
+                  className={`lp-drop ${loading ? "is-active" : ""}`}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={onDrop}
+                  onClick={() => fileInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                >
+                  <strong>Drop a .json file here or click to Upload JSON</strong>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0];
+                      if (f) void handleJsonImport(f);
+                      e.target.value = "";
+                    }}
+                  />
+                </div>
+              </div>
+              {drive.auth.user && (
+                <div className="lp-more-item">
+                  <h3>Google Drive</h3>
+                  <p>Signed in as {drive.auth.user.email || drive.auth.user.displayName || "Google account"}.</p>
+                  <button type="button" className="lp-btn lp-btn-ghost" disabled={isBusy} onClick={() => void drive.handleSignOut()}>
+                    Sign out of Google
+                  </button>
+                </div>
+              )}
+            </div>
+          </section>
+        </main>
+
+        <footer className="lp-footer">
+          <button type="button" className="lp-link" onClick={() => void shareApp()}>
+            Share this app
+          </button>
+          <span aria-hidden="true">•</span>
+          <a href="/privacy.html" target="_blank" rel="noopener noreferrer">
+            Privacy Policy
+          </a>
+        </footer>
       </div>
 
       {drive.modalOpen && (
@@ -313,5 +359,62 @@ export default function Landing() {
         </Suspense>
       )}
     </div>
+  );
+}
+
+const iconProps = {
+  width: 22,
+  height: 22,
+  viewBox: "0 0 24 24",
+  fill: "none",
+  stroke: "currentColor",
+  strokeWidth: 1.8,
+  strokeLinecap: "round" as const,
+  strokeLinejoin: "round" as const,
+  "aria-hidden": true,
+  className: "lp-card-icon",
+};
+
+function IconFolder() {
+  return (
+    <svg {...iconProps}>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    </svg>
+  );
+}
+function IconChecks() {
+  return (
+    <svg {...iconProps}>
+      <path d="m4 7 2 2 3-3M4 17l2 2 3-3M13 8h7M13 18h7" />
+    </svg>
+  );
+}
+function IconBolt() {
+  return (
+    <svg {...iconProps}>
+      <path d="M13 2 4 14h7l-1 8 9-12h-7z" />
+    </svg>
+  );
+}
+function IconPhone() {
+  return (
+    <svg {...iconProps}>
+      <rect x="7" y="2" width="10" height="20" rx="2.5" />
+      <path d="M11 18h2" />
+    </svg>
+  );
+}
+function IconSync() {
+  return (
+    <svg {...iconProps}>
+      <path d="M20 11a8 8 0 0 0-14.5-4M4 13a8 8 0 0 0 14.5 4M5 3v4h4M19 21v-4h-4" />
+    </svg>
+  );
+}
+function IconPuzzle() {
+  return (
+    <svg {...iconProps}>
+      <path d="M10 4a2 2 0 1 1 4 0v2h4v4h-2a2 2 0 1 0 0 4h2v4h-4v-2a2 2 0 1 0-4 0v2H6v-4h2a2 2 0 1 0 0-4H6V6h4z" />
+    </svg>
   );
 }

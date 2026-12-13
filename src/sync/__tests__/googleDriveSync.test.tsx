@@ -210,7 +210,7 @@ describe("Google Drive UI presence on Landing, Settings, and Menu", () => {
         <ConfirmDialogHost />
       </MemoryRouter>
     );
-    expect(host!.textContent).toContain("Continue local");
+    expect(host!.textContent).toContain("Continue Local");
     expect(host!.textContent).toContain("Google Drive");
     expect(host!.textContent).toContain("Sign in with Google");
     expect(host!.textContent).toContain("Start afresh");

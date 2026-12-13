@@ -31,6 +31,15 @@ async function settle(ms = 80) {
   });
 }
 
+
+const findButtonByText = (host: HTMLElement, text: string) =>
+  [...host.querySelectorAll("button")].find((b) => b.textContent?.includes(text));
+
+async function waitForButton(host: HTMLElement, text: string) {
+  await vi.waitFor(() => expect(findButtonByText(host, text)).toBeDefined(), { timeout: 5000 });
+  return findButtonByText(host, text)!;
+}
+
 async function mountHome(initialUrl: string, withSwitcher = false) {
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -105,12 +114,10 @@ describe("Daily insights and Track record tabs UI", () => {
     await mountHome("/home?tab=Daily%20insights");
     expect(host.textContent).toContain("Daily insights");
 
-    const genBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Generate daily insights")
-    );
-    expect(genBtn).toBeDefined();
+    // The tab loads its saved briefing asynchronously; wait for the button instead of a fixed delay.
+    const genBtn = await waitForButton(host, "Generate daily insights");
     await act(async () => {
-      genBtn!.click();
+      genBtn.click();
     });
     await vi.waitFor(
       () => {
@@ -269,24 +276,21 @@ describe("Daily insights and Track record tabs UI", () => {
     await mountHome("/home?tab=Daily%20insights", true);
 
     // Generate daily insights
-    const genBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Generate daily insights")
-    );
+    const genBtn = await waitForButton(host, "Generate daily insights");
     await act(async () => {
-      genBtn!.click();
+      genBtn.click();
     });
     await settle();
 
     // Tapping Workspaces stat card opens workspace switcher picker & focuses filter input
-    const wsStatBtn = host.querySelector<HTMLButtonElement>(
-      'button[aria-label*="Open workspace switcher"]'
-    );
-    expect(wsStatBtn).not.toBeNull();
+    const findWsStatBtn = () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label*="Open workspace switcher"]');
+    await vi.waitFor(() => expect(findWsStatBtn()).not.toBeNull(), { timeout: 5000 });
+    const wsStatBtn = findWsStatBtn();
     await act(async () => {
       wsStatBtn!.click();
     });
-    await settle(40);
-    expect(host.querySelector(".workspace-menu")).not.toBeNull();
+    await vi.waitFor(() => expect(host.querySelector(".workspace-menu")).not.toBeNull(), { timeout: 5000 });
 
     // Close workspace menu by pressing Escape
     await act(async () => {
@@ -295,18 +299,17 @@ describe("Daily insights and Track record tabs UI", () => {
     await settle();
 
     // Tapping "Overdue reminders" stat card pre-selects Overdue view on Reminders tab
-    const overdueStatBtn = host.querySelector<HTMLButtonElement>(
-      'button[aria-label*="Overdue reminders"]'
-    );
-    expect(overdueStatBtn).not.toBeNull();
+    const findOverdueStatBtn = () =>
+      host.querySelector<HTMLButtonElement>('button[aria-label*="Overdue reminders"]');
+    await vi.waitFor(() => expect(findOverdueStatBtn()).not.toBeNull(), { timeout: 5000 });
+    const overdueStatBtn = findOverdueStatBtn();
     await act(async () => {
       overdueStatBtn!.click();
     });
     await settle();
-    const overdueTab = [...host.querySelectorAll<HTMLButtonElement>(".rem-view-tab")].find((t) =>
-      t.textContent?.includes("Overdue")
-    );
-    expect(overdueTab?.getAttribute("aria-selected")).toBe("true");
+    const findOverdueTab = () =>
+      [...host.querySelectorAll<HTMLButtonElement>(".rem-view-tab")].find((t) => t.textContent?.includes("Overdue"));
+    await vi.waitFor(() => expect(findOverdueTab()?.getAttribute("aria-selected")).toBe("true"), { timeout: 5000 });
     expect(host.textContent).toContain("Pay domain invoice");
 
     // Go back to Daily insights and tap "Reminders today" stat card -> pre-selects Today view
@@ -382,15 +385,13 @@ describe("Daily insights and Track record tabs UI", () => {
       aiCheckBtn.click();
     });
     await settle();
-    const auditLink = host.querySelector<HTMLButtonElement>(".tr-audit-card .ref-inline-link");
-    expect(auditLink).not.toBeNull();
+    await vi.waitFor(() => expect(host.querySelector(".tr-audit-card .ref-inline-link")).not.toBeNull(), { timeout: 5000 });
 
     // Direct deep link to Links item highlights target link card inside its folder
     await act(async () => root?.unmount());
     host.remove();
     await mountHome(`/home?tab=Links&folder=${linkFolder.id}&link=${targetLink.id}`);
-    const highlightedLink = host.querySelector(".sk-card-highlight");
-    expect(highlightedLink).not.toBeNull();
-    expect(highlightedLink!.textContent).toContain("Gateway Runbook");
+    await vi.waitFor(() => expect(host.querySelector(".sk-card-highlight")).not.toBeNull(), { timeout: 5000 });
+    expect(host.querySelector(".sk-card-highlight")!.textContent).toContain("Gateway Runbook");
   });
 });

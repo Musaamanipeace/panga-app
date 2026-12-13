@@ -13,7 +13,7 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 ## Features
 
 ### Local-First Core & Workspaces
-- **Four landing choices**: **Continue local** (keep existing IndexedDB data), **Google Drive** (sign in with Google to check, merge, or restore your remote JSON backup), **Start afresh** (confirm, then wipe local data and start clean), or **Upload JSON** (restore a previously exported snapshot).
+- **Four landing choices**: **Continue Local** (keep existing IndexedDB data), **Google Drive** (sign in with Google to check, merge, or restore your remote JSON backup), **Start afresh** (confirm, then wipe local data and start clean), or **Upload JSON** (restore a previously exported snapshot).
 - **Workspaces & Quick links**: Organize items across `Main (Global)` (the God workspace that aggregates **Task lists**, **Lists**, **Notes**, **Links**, **Clipboard**, **Media**, **Thought train** history, and **Track record** from all active workspaces with chronological feeds, workspace badges/filters, and universal **Move** controls) and nested custom workspaces (**same-parent sibling uniqueness**, **collapsible parent subtrees** in the switcher, `+ Add workspace` including **Import shared workspace**, `Manage workspaces` with rename, reparent, **Share** sanitized `.panga-workspace.json` bundles, single/multiselect archive or unarchive, and single/multiselect delete) plus an archive toggle icon above **Filter workspaces…**. A pinned **Quick links** bar sits statically atop Home for one-click shortcuts to lists, folders, notes, reminders, links, URLs, or tabs.
 - **Full Offline Support**: Tasks, links, notes, reminders, clipboard history, thoughts, media metadata/cached previews, daily insights, and settings live on your device in IndexedDB.
 - **JSON Account & Backup / Google Drive sync**: Set a local username in Settings, download or upload unencrypted JSON snapshots, or sign in with Google (`drive.file` scope, in-memory token) with metadata-first quiet auto-sync (10s debounce, 60s max wait, compact JSON + Web Worker digest/serialization, mid-download local edit protection, and request timeouts), page-hide/visibility sync flushing, next-open quiet recovery (`Finishing your last backup...` / persistent `Sync needs review` card on conflict), an actionable sync status button beside **Panga** in the header and in Menu (plus pending count on Menu `Exit`), and a conflict-review modal (`Merge both & sync`, `Overwrite Drive with local`, `Restore Drive to device`). **Exit** and **Sign out** automatically sync pending changes first (with a 10s timeout) or offer **Download JSON backup** / **Leave anyway** / **Stay** if offline, in conflict, or timed out (Sign out clears the Google token only after sync finishes or is bypassed), and **Start afresh** / **Upload JSON** warn before wiping or replacing unsynced local changes. Also includes panel-isolated error recovery (**Reload** / **Copy error details**) and a local 25-entry **Crash log** under **Menu → Settings → Crash log**.
@@ -197,7 +197,7 @@ src/
 
 ```bash
 npx tsc -b      # TypeScript check
-npm test        # Vitest suite
+npm test        # Vitest suite (a pretest step first builds the Wheel Typer extension ZIPs the tests check)
 npm run lint    # Oxlint check
 npm run build   # Production build
 ```

@@ -79,7 +79,7 @@ afterEach(async () => {
 describe("Panga home (smoke)", () => {
   it("saves a categorised note", async () => {
     await mount("/home?tab=Notes");
-    await settle(120);
+    await vi.waitFor(() => expect(document.body.querySelector('button[aria-label="Add note"]')).not.toBeNull(), { timeout: 5000 });
     await click(document.body.querySelector('button[aria-label="Add note"]'));
     await click(inBody("New note"));
     await settle(50);

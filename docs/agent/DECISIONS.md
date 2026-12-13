@@ -2,6 +2,12 @@
 
 Decisions made + why (short): what, why, alternatives rejected.
 
+## 2026-12-13 — Landing page follows the supplied mock; test fixes
+- **Landing look replaces the earlier green `Panga` / orange tagline / indigo canvas**: the user asked for a page "like this image", so the white headline, purple-to-green accent and dark purple canvas win. Old values are kept only for the boot splash. Easy to revert if the old colours were wanted.
+- **Nothing is claimed that the app does not do**: no `Log In` button, no "Local Data Encryption", no Pricing link (user: "dont add any pricing details").
+- **`pretest` builds the extension ZIPs** instead of committing them or removing the test, because the ZIPs are generated artefacts (git-ignored) and the test checks the packaging really works.
+- **Waits in tests use `vi.waitFor`** rather than longer fixed sleeps, so they pass on fast and slow machines alike.
+
 ## 2026-12-12 — Panga Optimization Plan (Phases 0–5 Architecture & Deferrals)
 - **Web Worker Sync Offload With Metadata-First Short-Circuit (`snapshotDigest.ts`, `syncSerialize.worker.ts`, `syncWorkerClient.ts`, `googleDriveSync.ts`, `useGoogleDriveSync.ts`)**: Used Drive file metadata (`id`, `modifiedTime`) in background sync to skip `alt=media` downloads when remote metadata matches the saved baseline, paired with compact JSON serialization (`JSON.stringify(snapshot)`), single-pass canonical FNV-1a hashing on a dedicated Web Worker (with transparent main-thread fallback in non-Worker environments), a `10s` / `60s` `maxWait` debounce, `AbortSignal.timeout` guards, and a `localMutationEpoch` pull abort guard so mid-download user edits are never clobbered.
 - **Scoped `panga-data-updated` Events & Ref-Guarded Viewport Listeners (`events.ts`, `Orb.tsx`, `VoiceProvider.tsx`)**: Added optional table scopes to `dispatchDataUpdated(tables)` so targeted mutations refresh only subscribed tabs instead of every mounted listener (keeping full untagged sync pulls refreshing everything), and coalesced Orb `visualViewport`/resize listeners via rAF + ref equality checks rather than unconditionally setting state per scroll pixel.

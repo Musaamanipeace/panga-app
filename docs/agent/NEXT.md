@@ -7,6 +7,12 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
+## Landing redesign follow-ups (2026-12-13)
+- [ ] Open the deployed `/` on a phone and a desktop and compare with the mock image (layout, nav at 820px, illustration, spacing).
+- [ ] Decide: the boot splash in `App.tsx` still uses the old indigo look (green `Panga`, orange tagline); restyle it to match the new landing?
+- [ ] Decide: the mock shows `Log In` and `Local Data Encryption`. Neither exists on the landing (no login route; no encryption of local data found in `src`), so both were left out.
+- [ ] Decide: should the Google Drive button stay on the landing given the earlier rule to remove Drive and that Google Cloud setup is not possible for the owner?
+
 ## Wheel Typer, Add Button Fix, Subtask Icon & Resource Date/Time (2026-12-12)
 - [x] Static Orb Global Search & Tabs icons in default bar (Search opens without summoning keyboard; Tabs opens `OrbTabsSheet` for Home tabs & Panga apps).
 - [x] Wheel Typer `Wheel speed` control (`1%` Ultra slow – `100%` Fast, persisted per account, normalized delta accumulation + cooldown, hidden on touch-only devices).

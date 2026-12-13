@@ -147,6 +147,6 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "arrange resources by date and time. display it."
 - "display the date in a light green color. very light green"
 
-
-
+## 2026-12-13 — Landing page like the supplied image; npm test
+- "i just need a landing page like this image. dont add any pricing details. and npm run test also fails. its already deployed on vercel."
 

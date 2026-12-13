@@ -184,10 +184,10 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(canUseApp()).toBe(false);
     expect(isLoggedIn()).toBe(false);
     expect(isGuest()).toBe(false);
-    expect(host.textContent).toContain("Continue local");
+    expect(host.textContent).toContain("Continue Local");
     expect(host.textContent).toContain("Upload JSON");
 
-    await click(buttonByText("Continue local"));
+    await click(buttonByText("Continue Local"));
     expect(latestLocation).toBe("/home");
     expect(canUseApp()).toBe(true);
     expect(getSessionUserId()).toBe(guestId);
@@ -204,9 +204,9 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(latestLocation).toBe("/");
     expect(canUseApp()).toBe(false);
     expect(isLoggedIn()).toBe(false);
-    expect(host.textContent).toContain("Continue local");
+    expect(host.textContent).toContain("Continue Local");
 
-    await click(buttonByText("Continue local"));
+    await click(buttonByText("Continue Local"));
     expect(latestLocation).toBe("/home");
     expect(getSessionUserId()).toBe("usr_amani_1");
     expect(isLoggedIn()).toBe(true);
@@ -314,7 +314,8 @@ describe("AppShell header, menus and shortcuts", () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, code: "KeyK", key: "k", bubbles: true }));
     });
-    expect(host.querySelector(".search-overlay")).not.toBeNull();
+    // Search is a lazy-loaded chunk, so wait for it instead of assuming it is already there.
+    await vi.waitFor(() => expect(host.querySelector(".search-overlay")).not.toBeNull(), { timeout: 5000 });
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
@@ -324,7 +325,10 @@ describe("AppShell header, menus and shortcuts", () => {
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, code: "Slash", bubbles: true }));
     });
-    expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).not.toBeNull();
+    await vi.waitFor(
+      () => expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).not.toBeNull(),
+      { timeout: 5000 }
+    );
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
