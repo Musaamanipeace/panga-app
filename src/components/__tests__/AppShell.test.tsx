@@ -10,6 +10,7 @@ import { db } from "../../data/db";
 import * as googleAuth from "../../sync/googleAuth";
 import * as driveSync from "../../sync/googleDriveSync";
 import { resetDriveSyncRuntime } from "../../sync/syncStatus";
+import { updateOrbPrefs } from "../orb/orbPrefs";
 import {
   canUseApp,
   getSessionUserId,
@@ -447,6 +448,65 @@ describe("AppShell header, menus and shortcuts", () => {
     await click(syncBtn);
     await vi.waitFor(() => {
       expect(inspectSpy).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("opens ThoughtTrain when clicking the header Thoughts button, closes it, and reopens it", async () => {
+    await mount("/home");
+    expect(document.body.querySelector(".thought-panel")).toBeNull();
+
+    const headerThoughtsBtn = host.querySelector<HTMLButtonElement>('header.app-header button[aria-label="Thoughts"]');
+    expect(headerThoughtsBtn).not.toBeNull();
+
+    await click(headerThoughtsBtn);
+    await vi.waitFor(() => {
+      expect(document.body.querySelector(".thought-panel")).not.toBeNull();
+    });
+
+    const closeBtn = document.body.querySelector<HTMLButtonElement>('.thought-panel button[aria-label="Close"]');
+    expect(closeBtn).not.toBeNull();
+    await click(closeBtn);
+    expect(document.body.querySelector(".thought-panel")).toBeNull();
+
+    await click(headerThoughtsBtn);
+    await vi.waitFor(() => {
+      expect(document.body.querySelector(".thought-panel")).not.toBeNull();
+    });
+  });
+
+  it("opens ThoughtTrain from both an Orb static Thought tool and the Orb remote ring", async () => {
+    updateOrbPrefs({ staticTools: ["search", "tabs", "thought"] });
+    await mount("/home");
+    expect(document.body.querySelector(".thought-panel")).toBeNull();
+
+    const staticThoughtBtn = document.body.querySelector<HTMLButtonElement>(
+      '.pg-orb-compose-bar button[data-static-tool="thought"]'
+    );
+    expect(staticThoughtBtn).not.toBeNull();
+    await click(staticThoughtBtn);
+    await vi.waitFor(() => {
+      expect(document.body.querySelector(".thought-panel")).not.toBeNull();
+    });
+
+    const closeBtn = document.body.querySelector<HTMLButtonElement>('.thought-panel button[aria-label="Close"]');
+    await click(closeBtn);
+    expect(document.body.querySelector(".thought-panel")).toBeNull();
+
+    // Also verify opening via Orb ring -> Thought button
+    const orbBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]');
+    expect(orbBtn).not.toBeNull();
+    const PtrEv = typeof PointerEvent !== "undefined" ? PointerEvent : MouseEvent;
+    await act(async () => {
+      orbBtn!.dispatchEvent(new PtrEv("pointerdown", { bubbles: true, cancelable: true, clientX: 200, clientY: 200, pointerId: 1, pointerType: "touch" } as PointerEventInit));
+      orbBtn!.dispatchEvent(new PtrEv("pointerup", { bubbles: true, cancelable: true, clientX: 200, clientY: 200, pointerId: 1, pointerType: "touch" } as PointerEventInit));
+    });
+    const ringThoughtBtn = document.body.querySelector<HTMLButtonElement>(
+      '.pg-orb-ring-backdrop button[aria-label="Capture a thought"]'
+    );
+    expect(ringThoughtBtn).not.toBeNull();
+    await click(ringThoughtBtn);
+    await vi.waitFor(() => {
+      expect(document.body.querySelector(".thought-panel")).not.toBeNull();
     });
   });
 });

@@ -1,5 +1,17 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-13 — Fix Header Thoughts Button Not Opening Lazy-Loaded ThoughtTrain
+- **Summary**:
+  - **Root cause (`src/components/AppShell.tsx`)**: Phase 4 lazy-loading gated `<ThoughtTrain />` rendering behind `thoughtsOpened` (`{thoughtsOpened && (<Suspense ...><ThoughtTrain open={thoughtsOpen} ... /></Suspense>)}`). While `panga-open-thoughts` called both `setThoughtsOpened(true)` and `setThoughtsOpen(true)`, the header **Thoughts** button (`button[aria-label="Thoughts"]`) only called `setThoughtsOpen(true)` and left `thoughtsOpened` `false`, so clicking **Thoughts** in the top header never mounted `<ThoughtTrain />`. Extracted a shared `openThoughts` callback setting both `thoughtsOpened` and `thoughtsOpen` and wired both `panga-open-thoughts` and the header **Thoughts** button to `openThoughts()`.
+  - **Regression tests (`src/components/__tests__/AppShell.test.tsx`)**: Added tests clicking the actual header `button[aria-label="Thoughts"]` (open, close via `×`, and reopen) and triggering **Thought** from both a configured Orb static bar tool (`data-static-tool="thought"`) and the Orb remote ring (`button[aria-label="Capture a thought"]`) to confirm `.thought-panel` lazy-mounts and opens cleanly.
+- **Issue / PR links**: None (`no .git directory in sandbox`).
+- **Files touched**: `src/components/AppShell.tsx`, `src/components/__tests__/AppShell.test.tsx`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/DECISIONS.md`.
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: `0` errors.
+  - `npx oxlint`: `0` errors (`188` warnings across `269` files).
+  - Full Vitest suite in 2 clean `--maxWorkers=1` batches across all `76` test files: Batch 1 (`src/ai src/components src/pages src/__tests__`) `37 passed (37)` files / `204 passed (204)` tests; Batch 2 (`src/data src/proofread src/pwa src/search src/speech src/sync src/theme src/utils src/voice src/wheel`) `39 passed (39)` files / `207 passed (207)` tests (total `76 / 76` files, `411 / 411` tests passing).
+  - `NODE_ENV=production npm run build`: succeeded (with `phase4BundleSize` under `700 kB`).
+
 ## 2026-12-13 — Configurable Up-to-3 Static Orb Bar Tools in Settings
 - **Summary**:
   - **1. Persisted Static Tools Config & Catalog (`src/components/orb/orbPrefs.ts`, `src/components/orb/remoteItems.ts`, `src/components/orb/OrbRemoteRing.tsx`)**: Added `OrbStaticToolId` (`OrbRemoteItemId | "tabs"`), `MAX_STATIC_TOOLS = 3`, `DEFAULT_STATIC_TOOLS = ["search", "tabs"]`, `ALL_STATIC_TOOL_IDS`, and `normalizeStaticTools()` (clamping to `<= 3`, deduplicating, allowing `0–3` user selection while falling back to `["search", "tabs"]` when unset/invalid) stored on `OrbPrefs.staticTools` (`panga_orb_prefs_v1`). Added `STATIC_TOOL_DEFS` and exported reusable `<OrbToolIcon id size />` from `OrbRemoteRing.tsx` covering `Search`, `Tabs`, `Chat`, `Quick links`, `Thought`, `Go to`, `This screen`, `Paste`, `Customize`, and `Settings`.

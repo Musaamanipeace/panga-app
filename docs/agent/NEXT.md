@@ -1,5 +1,8 @@
 # NEXT.md — next phase
 
+## Header Thoughts & ThoughtTrain Lazy Mounting (2026-12-13)
+- [x] Shared `openThoughts` callback in `src/components/AppShell.tsx` sets both `thoughtsOpened` and `thoughtsOpen` so clicking header **Thoughts** lazy-mounts and opens `ThoughtTrain` just like `panga-open-thoughts`, backed by header + Orb regression tests in `AppShell.test.tsx`.
+
 ## Configurable Orb static bar tools (2026-12-13)
 - [x] Added `staticTools` (`0–3` tools, default `["search", "tabs"]`, `MAX_STATIC_TOOLS = 3`) in `orbPrefs.ts` & `remoteItems.ts`, an interactive tool picker (`Orb static bar tools (N / 3)`) in `Settings → Orb` (`OrbSettings.tsx`) supporting add, remove, change/swap, reorder, and reset, and dynamic `.pg-orb-compose-bar` rendering in `Orb.tsx` (`panga-ui.css`, `orbEnhancements.test.tsx`).
 - [ ] Live phone/browser check: verify `Settings → Orb → Orb static bar tools` and a 3-button compose bar (+ Mic + Type) on a `360px` phone viewport.

@@ -104,6 +104,11 @@ export default function AppShell() {
     stopSpeaking();
   }, [location.pathname]);
 
+  const openThoughts = useCallback(() => {
+    setThoughtsOpened(true);
+    setThoughtsOpen(true);
+  }, []);
+
   // Global keyboard shortcuts across tabs, search, and the shortcuts popover.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -134,8 +139,7 @@ export default function AppShell() {
     }
     window.addEventListener("keydown", onKeyDown);
     const onOpenThoughts = () => {
-      setThoughtsOpened(true);
-      setThoughtsOpen(true);
+      openThoughts();
     };
     const onOpenSearch = (ev: Event) => {
       const detail = (ev as CustomEvent<{ query?: string; focus?: boolean }>).detail;
@@ -178,7 +182,7 @@ export default function AppShell() {
       window.removeEventListener("panga-drive-sync-request", onDriveSyncRequest);
       window.removeEventListener("panga-drive-sync-review", onDriveSyncReview);
     };
-  }, [navigate, handleContinueSync, drive]);
+  }, [navigate, handleContinueSync, drive, openThoughts]);
 
   // Close popovers when clicking outside them.
   useEffect(() => {
@@ -387,7 +391,7 @@ export default function AppShell() {
               aria-label="Thoughts"
               onClick={() => {
                 window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
-                setThoughtsOpen(true);
+                openThoughts();
               }}
               data-tip="Thought train — capture notes quickly"
               data-tip-pos="bottom"
