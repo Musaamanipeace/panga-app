@@ -1,11 +1,21 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import type { VocabEntry } from "../../data/db";
+import {
+  collectGlobalVocabGroups,
+  isGodWorkspaceMode,
+  type GlobalVocabGroup,
+} from "../../data/globalWorkspace";
 import { listVocabEntries, PANGA_APPS_UPDATED_EVENT } from "../../data/pangaApps";
 import {
   buildRefToken,
   descriptorForHomeTabRoute,
   useRouteReference,
 } from "../../data/routeLinkExtractor";
+import {
+  DEFAULT_WORKSPACE_ID,
+  formatWorkspaceLabel,
+  getActiveWorkspace,
+  listActiveWorkspaces,
+} from "../../data/workspaceState";
 import VocabDictionaryPanel from "../apps/VocabDictionaryPanel";
 import { SectionShell, type SkeletonMenuItem } from "../skeleton";
 
@@ -14,15 +24,32 @@ interface Props {
 }
 
 export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
-  const [entries, setEntries] = useState<VocabEntry[]>([]);
+  const [godMode, setGodMode] = useState(false);
+  const [groups, setGroups] = useState<GlobalVocabGroup[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [focusWordSignal, setFocusWordSignal] = useState(0);
   const [focusDictSearchSignal, setFocusDictSearchSignal] = useState(0);
   const [loading, setLoading] = useState(true);
 
   const reload = useCallback(async () => {
-    const list = await listVocabEntries();
-    setEntries(list);
+    if (isGodWorkspaceMode()) {
+      const globalGroups = await collectGlobalVocabGroups();
+      setGodMode(true);
+      setGroups(globalGroups);
+    } else {
+      const list = await listVocabEntries();
+      const active = getActiveWorkspace();
+      const all = listActiveWorkspaces();
+      setGodMode(false);
+      setGroups([
+        {
+          workspace: active,
+          label: formatWorkspaceLabel(active, all),
+          isMain: active.id === DEFAULT_WORKSPACE_ID,
+          entries: list,
+        },
+      ]);
+    }
     setLoading(false);
   }, []);
 
@@ -31,9 +58,13 @@ export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
     const onUpdated = () => void reload();
     window.addEventListener(PANGA_APPS_UPDATED_EVENT, onUpdated);
     window.addEventListener("panga-data-updated", onUpdated);
+    window.addEventListener("panga-workspace-switched", onUpdated);
+    window.addEventListener("panga-workspaces-updated", onUpdated);
     return () => {
       window.removeEventListener(PANGA_APPS_UPDATED_EVENT, onUpdated);
       window.removeEventListener("panga-data-updated", onUpdated);
+      window.removeEventListener("panga-workspace-switched", onUpdated);
+      window.removeEventListener("panga-workspaces-updated", onUpdated);
     };
   }, [reload]);
 
@@ -53,32 +84,37 @@ export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
     return () => window.removeEventListener("panga-context-action", onContextAction);
   }, []);
 
-  const filteredEntries = useMemo(() => {
+  const filteredGroups = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return entries;
-    return entries.filter(
-      (e) =>
-        e.word.toLowerCase().includes(q) ||
-        e.meaning.toLowerCase().includes(q) ||
-        e.partOfSpeech.toLowerCase().includes(q) ||
-        (e.notes ?? "").toLowerCase().includes(q) ||
-        e.synonyms.some((s) => s.toLowerCase().includes(q)),
-    );
-  }, [entries, searchQuery]);
+    if (!q) return groups;
+    return groups.map((g) => ({
+      ...g,
+      entries: g.entries.filter(
+        (e) =>
+          e.word.toLowerCase().includes(q) ||
+          e.meaning.toLowerCase().includes(q) ||
+          e.partOfSpeech.toLowerCase().includes(q) ||
+          (e.notes ?? "").toLowerCase().includes(q) ||
+          e.synonyms.some((s) => s.toLowerCase().includes(q)),
+      ),
+    }));
+  }, [groups, searchQuery]);
 
   const activeRouteDescriptor = useMemo(() => {
     if (initialVocabId) {
-      const match = entries.find((e) => e.id === initialVocabId);
-      if (match) {
-        return {
-          token: buildRefToken("vocab", match.id, match.word),
-          label: match.word,
-          route: `/home?tab=Vocabulary&id=${encodeURIComponent(match.id)}`,
-        };
+      for (const g of groups) {
+        const match = g.entries.find((e) => e.id === initialVocabId);
+        if (match) {
+          return {
+            token: buildRefToken("vocab", match.id, match.word),
+            label: match.word,
+            route: `/home?tab=Vocabulary&id=${encodeURIComponent(match.id)}`,
+          };
+        }
       }
     }
     return descriptorForHomeTabRoute("Vocabulary");
-  }, [entries, initialVocabId]);
+  }, [groups, initialVocabId]);
 
   useRouteReference("page:vocabulary", activeRouteDescriptor, 1);
 
@@ -94,7 +130,7 @@ export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
   return (
     <SectionShell
       sectionName="Vocabulary"
-      showWorkspaceSwitcher={false}
+      onWorkspaceChanged={() => void reload()}
       searchQuery={searchQuery}
       onSearchChange={setSearchQuery}
       searchPlaceholder="Filter vocabulary…"
@@ -110,10 +146,12 @@ export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
         <p className="empty-state">Loading vocabulary…</p>
       ) : (
         <VocabDictionaryPanel
-          entries={filteredEntries}
+          groups={filteredGroups}
+          godMode={godMode}
           selectedId={initialVocabId}
           focusWordSignal={focusWordSignal}
           focusDictSearchSignal={focusDictSearchSignal}
+          onChanged={reload}
         />
       )}
     </SectionShell>

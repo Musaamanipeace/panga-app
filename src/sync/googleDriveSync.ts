@@ -44,6 +44,7 @@ export interface SnapshotSummary {
   clips: number;
   thoughts: number;
   media?: number;
+  vocab?: number;
 }
 
 export type DriveSyncStatus =
@@ -152,6 +153,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
   let clips = 0;
   let thoughts = 0;
   let media = 0;
+  let vocab = 0;
 
   const scanTimestamps = (rows: any[]) => {
     for (const row of rows) {
@@ -176,6 +178,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
     clips += Array.isArray(data.clips) ? data.clips.length : 0;
     thoughts += Array.isArray(data.thoughts) ? data.thoughts.length : 0;
     media += Array.isArray(data.mediaItems) ? data.mediaItems.length : 0;
+    vocab += Array.isArray(data.vocabEntries) ? data.vocabEntries.length : 0;
 
     for (const rows of Object.values(data)) {
       if (Array.isArray(rows)) scanTimestamps(rows);
@@ -200,6 +203,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
       scanTimestamps(snap.accountData.susCases);
     }
     if (Array.isArray(snap.accountData.vocabEntries)) {
+      vocab += snap.accountData.vocabEntries.length;
       scanTimestamps(snap.accountData.vocabEntries);
     }
     if (Array.isArray(snap.accountData.dictionaryCache)) {
@@ -220,6 +224,7 @@ export function summarizeSnapshot(snap: Snapshot): SnapshotSummary {
     clips,
     thoughts,
     media,
+    vocab,
   };
 }
 
@@ -233,6 +238,7 @@ function hasMeaningfulContent(summary: SnapshotSummary): boolean {
     summary.clips > 0 ||
     summary.thoughts > 0 ||
     (summary.media ?? 0) > 0 ||
+    (summary.vocab ?? 0) > 0 ||
     summary.workspaces > 1
   );
 }
@@ -273,7 +279,6 @@ export function computeSnapshotDigest(snap: Snapshot): string {
               id: w.id,
               name: w.name,
               parentWorkspaceId: w.parentWorkspaceId ?? null,
-              templateId: w.templateId ?? null,
               ...(w.archived === true ? { archived: true } : {}),
               data: sortTablesForDigest(w.data || {}),
             })),
@@ -456,7 +461,6 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
           id: item.id,
           name: item.name || DEFAULT_WORKSPACE_NAME,
           ...(item.parentWorkspaceId !== undefined ? { parentWorkspaceId: item.parentWorkspaceId } : {}),
-          ...(item.templateId ? { templateId: item.templateId } : {}),
           ...(item.archived === true ? { archived: true } : {}),
           data: item.data || {},
         });
@@ -481,7 +485,6 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
     const b = remoteWs.get(id);
     if (a && b) {
       const parentWorkspaceId = a.parentWorkspaceId ?? b.parentWorkspaceId;
-      const templateId = a.templateId ?? b.templateId;
       const archived =
         id === DEFAULT_WORKSPACE_ID
           ? false
@@ -492,7 +495,6 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
         id,
         name: a.name || b.name || DEFAULT_WORKSPACE_NAME,
         ...(parentWorkspaceId !== undefined ? { parentWorkspaceId } : {}),
-        ...(templateId ? { templateId } : {}),
         ...(archived ? { archived: true } : {}),
         data: mergeTableMaps(a.data, b.data, remoteNewer),
       });
@@ -520,7 +522,6 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
         dailyInsights: Array.isArray(snap.accountData.dailyInsights) ? snap.accountData.dailyInsights : [],
         greengoProblems: Array.isArray(snap.accountData.greengoProblems) ? snap.accountData.greengoProblems : [],
         susCases: Array.isArray(snap.accountData.susCases) ? snap.accountData.susCases : [],
-        vocabEntries: Array.isArray(snap.accountData.vocabEntries) ? snap.accountData.vocabEntries : [],
         dictionaryCache: Array.isArray(snap.accountData.dictionaryCache) ? snap.accountData.dictionaryCache : [],
       };
     }
@@ -548,6 +549,35 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
     extractAccountMap(remoteSnap),
     remoteNewer
   );
+
+  // Fold any legacy accountData.vocabEntries into the Main workspace's vocabEntries table.
+  const legacyVocab = mergeTableRows(
+    "vocabEntries",
+    Array.isArray(localSnap.accountData?.vocabEntries) ? localSnap.accountData.vocabEntries : [],
+    Array.isArray(remoteSnap.accountData?.vocabEntries) ? remoteSnap.accountData.vocabEntries : [],
+    remoteNewer
+  );
+  if (legacyVocab.length > 0) {
+    const mainIdx = mergedItems.findIndex((item) => item.id === DEFAULT_WORKSPACE_ID);
+    if (mainIdx >= 0) {
+      const existingMain = Array.isArray(mergedItems[mainIdx].data.vocabEntries)
+        ? mergedItems[mainIdx].data.vocabEntries
+        : [];
+      mergedItems[mainIdx] = {
+        ...mergedItems[mainIdx],
+        data: {
+          ...mergedItems[mainIdx].data,
+          vocabEntries: mergeTableRows("vocabEntries", existingMain, legacyVocab, remoteNewer),
+        },
+      };
+    } else {
+      mergedItems.unshift({
+        id: DEFAULT_WORKSPACE_ID,
+        name: DEFAULT_WORKSPACE_NAME,
+        data: { vocabEntries: legacyVocab },
+      });
+    }
+  }
 
   const stripWorkspaceReminders = (data: Record<string, any[]>): Record<string, any[]> => {
     if (!("reminders" in data) && !("reminderFolders" in data)) return data;
@@ -588,14 +618,13 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
       ...(Array.isArray(mergedAccountMap.susCases) && mergedAccountMap.susCases.length > 0
         ? { susCases: mergedAccountMap.susCases }
         : {}),
-      ...(Array.isArray(mergedAccountMap.vocabEntries) && mergedAccountMap.vocabEntries.length > 0
-        ? { vocabEntries: mergedAccountMap.vocabEntries }
-        : {}),
       ...(Array.isArray(mergedAccountMap.dictionaryCache) && mergedAccountMap.dictionaryCache.length > 0
         ? { dictionaryCache: mergedAccountMap.dictionaryCache }
         : {}),
     },
-    data: stripWorkspaceReminders(activeData),
+    data: stripWorkspaceReminders(
+      cleanedItems.find((w) => w.id === activeId)?.data ?? activeData
+    ),
     ...(cleanedItems.length > 1 ? { workspaces: { activeId, items: cleanedItems } } : {}),
   };
 }

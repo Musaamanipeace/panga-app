@@ -86,10 +86,8 @@ import {
   getGreengoProblem,
   getPangaAppsDigest,
   getSusCase,
-  getVocabEntry,
   listGreengoProblems,
   listSusCases,
-  listVocabEntries,
   lookupDictionary,
   restoreGreengoProblem,
   restoreSusCase,
@@ -451,7 +449,7 @@ export async function buildAgentSystemInstruction(currentRoute = "/home"): Promi
   const appsVocabSummary = appsDigest.vocab
     .map(
       (v) =>
-        `- [account] Vocab id=${v.id} word="${v.word}" status=${v.definitionStatus} date=${v.learnedDate} meaning="${v.meaning.slice(0, 70)}"`
+        `- [ws:${v.workspaceId}|${v.workspaceName}] Vocab id=${v.id} word="${v.word}" status=${v.definitionStatus} date=${v.learnedDate} meaning="${v.meaning.slice(0, 70)}"`
     )
     .join("\n");
 
@@ -460,9 +458,9 @@ Panga is an offline-first personal organizer with: Task lists, Lists (plain reus
 CRITICAL: Panga has NO projects, NO milestones, and NO resources tab. Never mention, assume, or pretend to create projects, milestones, or a resources tab.
 CRITICAL: NEVER write "Approved", "Approved and executed", or pretend any write already happened in your reply text. Every write must be proposed as an ACTION: line and only runs after the user clicks Approve.
 
-Scope: GLOBAL across Main (Global) and all active subworkspaces (Vocabulary is always account-global across every workspace).
+Scope: GLOBAL across Main (Global) and all active subworkspaces.
 - You can read, search, open, update, and move items across EVERY workspace below (each item is tagged \`[ws:<id>|<name>]\`).
-- Default destination for new items: Always save newly created tasks, task lists, lists, notes, links, reminders, thoughts, and clips to Main (\`workspaceId: "main"\`) unless the user explicitly names another workspace via \`workspaceId\` or \`workspaceName\`. All items remain movable between workspaces at any time via \`move_item_to_workspace\`.
+- Default destination for new items: Always save newly created tasks, task lists, lists, notes, links, reminders, thoughts, clips, and vocabulary words to Main (\`workspaceId: "main"\`) unless the user explicitly names another workspace via \`workspaceId\` or \`workspaceName\`. All items remain movable between workspaces at any time via \`move_item_to_workspace\`.
 
 Current local time: ${nowDate.toLocaleString()} (ISO date: ${nowDate.toISOString().slice(0, 10)}, ${nowDate.toLocaleDateString("en", { weekday: "long" })}).
 Current route: ${currentRoute}
@@ -550,8 +548,8 @@ ACTION:{"type":"update_settings","description":"Update theme/notifications/Orb s
 ACTION:{"type":"switch_workspace","description":"Switch workspace to '...'","data":{"workspaceId":"...","workspaceName":"..."}}
 ACTION:{"type":"export_backup","description":"Export JSON backup","data":{}}
 ACTION:{"type":"open_item","description":"Open note, task list, task, list, reminder, link, media, greengo, sus, or vocab item '...'","data":{"kind":"note"|"task_list"|"task"|"list"|"reminder"|"link"|"media"|"greengo"|"sus"|"vocab","id":"..."}}
-ACTION:{"type":"move_item_to_workspace","description":"Move any item to '...'","data":{"kind":"task"|"reminder"|"taskList"|"list"|"note"|"link"|"thought"|"clip"|"media","id":"...","targetWorkspaceId":"...","targetWorkspaceName":"..."}}
-Panga Apps (global — Greengo, Sus-app, Vocabulary & Dictionary):
+ACTION:{"type":"move_item_to_workspace","description":"Move any item to '...'","data":{"kind":"task"|"reminder"|"taskList"|"list"|"note"|"link"|"thought"|"clip"|"media"|"vocab","id":"...","targetWorkspaceId":"...","targetWorkspaceName":"..."}}
+Panga Apps & Vocabulary (Greengo, Sus-app, Vocabulary & Dictionary):
 ACTION:{"type":"create_greengo_problem","description":"Create Greengo problem '...'","data":{"statement":"...","context":"","mode":"yes_no"|"solutions"|"pick_one","options":[{"title":"...","summary":""}]}}
 ACTION:{"type":"add_greengo_option","description":"Add option '...' to Greengo problem","data":{"problemId":"...","title":"...","summary":""}}
 ACTION:{"type":"add_greengo_case","description":"Add supporting/denouncing case to option","data":{"problemId":"...","optionId":"...","side":"support"|"denounce","text":"..."}}
@@ -565,7 +563,7 @@ ACTION:{"type":"approve_sus_suggestion","description":"Approve AI Sus-app argume
 ACTION:{"type":"dismiss_sus_suggestion","description":"Dismiss AI Sus-app argument suggestion","data":{"caseId":"...","suggestionId":"..."}}
 ACTION:{"type":"analyze_sus_case","description":"Run Sus-app AI scoring (0-100 Red<->Blue + suggested arguments)","data":{"caseId":"..."}}
 ACTION:{"type":"delete_sus_case","description":"Delete Sus-app case '...'","data":{"id":"..."}}
-ACTION:{"type":"save_vocab_word","description":"Save vocabulary word '...' (auto-defines meaning)","data":{"word":"...","notes":"","learnedDate":null}}
+ACTION:{"type":"save_vocab_word","description":"Save vocabulary word '...' (auto-defines meaning)","data":{"word":"...","notes":"","learnedDate":null,"workspaceId":"main"}}
 ACTION:{"type":"delete_vocab_word","description":"Delete vocabulary word '...'","data":{"id":"..."}}
 
 If a request is genuinely ambiguous, ask via:
@@ -996,12 +994,32 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
             }
           }
 
+          const matchedVocab: Array<{ id: string; word: string; meaning: string; learnedDate: string; workspaceId: string; workspaceName: string }> = [];
+          for (const g of groups) {
+            const wsMeta = { workspaceId: g.workspace.id, workspaceName: g.label };
+            for (const v of g.tables.vocabEntries ?? []) {
+              if (
+                v.word.toLowerCase().includes(q) ||
+                v.meaning.toLowerCase().includes(q) ||
+                (v.notes ?? "").toLowerCase().includes(q) ||
+                v.synonyms.some((s) => s.toLowerCase().includes(q))
+              ) {
+                matchedVocab.push({
+                  id: v.id,
+                  word: v.word,
+                  meaning: v.meaning,
+                  learnedDate: v.learnedDate,
+                  ...wsMeta,
+                });
+              }
+            }
+          }
+
           const matchedReminders = reminders.filter((r) => r.message.toLowerCase().includes(q));
           const matchedRemFolders = remFolders.filter((f) => f.title.toLowerCase().includes(q));
-          const [greengoProblems, susCases, vocabEntries] = await Promise.all([
+          const [greengoProblems, susCases] = await Promise.all([
             listGreengoProblems(),
             listSusCases(),
-            listVocabEntries(),
           ]);
           const matchedGreengo = greengoProblems
             .filter(
@@ -1031,20 +1049,7 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
               subjectType: s.subjectType,
               susScore: s.susScore,
             }));
-          const matchedVocab = vocabEntries
-            .filter(
-              (v) =>
-                v.word.toLowerCase().includes(q) ||
-                v.meaning.toLowerCase().includes(q) ||
-                (v.notes ?? "").toLowerCase().includes(q)
-            )
-            .slice(0, 15)
-            .map((v) => ({
-              id: v.id,
-              word: v.word,
-              meaning: v.meaning,
-              learnedDate: v.learnedDate,
-            }));
+          const limitedVocab = matchedVocab.slice(0, 15);
 
           sections.push(
             `search("${q}"):\n` +
@@ -1067,7 +1072,7 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
                   thoughts: thoughts.slice(0, 20),
                   greengoProblems: matchedGreengo,
                   susCases: matchedSus,
-                  vocabulary: matchedVocab,
+                  vocabulary: limitedVocab,
                   folders: {
                     noteFolders,
                     linkFolders,
@@ -1200,14 +1205,21 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
           break;
         }
         case "list_vocabulary": {
-          const all = await listVocabEntries();
+          const all = groups.flatMap((g) =>
+            (g.tables.vocabEntries ?? []).map((v) => ({
+              ...v,
+              workspaceId: g.workspace.id,
+              workspaceName: g.label,
+            }))
+          );
           const q = String(call.query ?? "").trim().toLowerCase();
           const filtered = q
             ? all.filter(
                 (v) =>
                   v.word.toLowerCase().includes(q) ||
                   v.meaning.toLowerCase().includes(q) ||
-                  (v.notes ?? "").toLowerCase().includes(q)
+                  (v.notes ?? "").toLowerCase().includes(q) ||
+                  v.synonyms.some((s) => s.toLowerCase().includes(q))
               )
             : all;
           sections.push(`list_vocabulary:\n${JSON.stringify(filtered.slice(0, 60))}`);
@@ -3220,10 +3232,11 @@ export async function executeAgentAction(
         to = `/apps?app=sus&id=${encodeURIComponent(susCase.id)}`;
         summary = `Opened Sus-app case "${susCase.subject}"`;
       } else if (kind === "vocab" || kind === "vocabulary") {
-        const entry = await getVocabEntry(id);
-        if (!entry) throw new Error("Vocabulary entry not found.");
-        to = `/home?tab=Vocabulary&id=${encodeURIComponent(entry.id)}`;
-        summary = `Opened vocabulary word "${entry.word}"`;
+        const found = await locateInWorkspaces((conn) => conn.vocabEntries.get(id));
+        if (!found) throw new Error("Vocabulary entry not found.");
+        ownerWsId = found.workspaceId;
+        to = `/home?tab=Vocabulary&id=${encodeURIComponent(found.item.id)}`;
+        summary = `Opened vocabulary word "${found.item.word}"`;
       } else {
         throw new Error(
           'open_item requires kind "note", "task_list", "task", "list", "reminder", "link", "media", "greengo", "sus", or "vocab".'
@@ -3285,10 +3298,12 @@ export async function executeAgentAction(
                         ? "clip"
                         : rawKind === "media"
                           ? "media"
-                          : null;
+                          : rawKind === "vocab" || rawKind === "vocabulary"
+                            ? "vocab"
+                            : null;
       if (!normalizedKind) {
         throw new Error(
-          'move_item_to_workspace supports "task", "reminder", "taskList", "list", "note", "link", "thought", "clip", or "media".'
+          'move_item_to_workspace supports "task", "reminder", "taskList", "list", "note", "link", "thought", "clip", "media", or "vocab".'
         );
       }
       const kind = normalizedKind;
@@ -3357,6 +3372,11 @@ export async function executeAgentAction(
         if (!found) throw new Error("Media item not found.");
         sourceWorkspaceId = found.workspaceId;
         label = `media "${found.item.title}"`;
+      } else if (kind === "vocab") {
+        const found = await locateInWorkspaces((conn) => conn.vocabEntries.get(id), explicitSourceId);
+        if (!found) throw new Error("Vocabulary entry not found.");
+        sourceWorkspaceId = found.workspaceId;
+        label = `vocabulary word "${found.item.word}"`;
       } else if (kind === "reminder") {
         const rem = await getReminder(id);
         if (!rem) throw new Error("Reminder not found.");
@@ -3658,10 +3678,12 @@ export async function executeAgentAction(
     case "save_vocab_word": {
       const word = String(d.word ?? "").trim();
       if (!word) throw new Error("Word is required.");
+      const targetWsId = resolveTargetWorkspaceId(d, getActiveWorkspaceId());
       const saved = await saveVocabWord({
         word,
         notes: typeof d.notes === "string" ? d.notes : "",
         learnedDate: typeof d.learnedDate === "string" ? d.learnedDate : undefined,
+        workspaceId: targetWsId,
       });
       res = {
         summary:
@@ -3669,7 +3691,7 @@ export async function executeAgentAction(
             ? `Saved vocabulary word "${saved.word}" with meaning`
             : `Saved vocabulary word "${saved.word}" (definition pending)`,
         undo: async () => {
-          await deleteVocabEntry(saved.id);
+          await deleteVocabEntry(saved.id, targetWsId);
         },
       };
       break;
@@ -3678,12 +3700,14 @@ export async function executeAgentAction(
     case "delete_vocab_word": {
       const id = String(d.id ?? "").trim();
       if (!id) throw new Error("Vocabulary entry ID is required.");
-      const deleted = await deleteVocabEntry(id);
+      const found = await locateInWorkspaces((conn) => conn.vocabEntries.get(id));
+      if (!found) throw new Error("Vocabulary entry not found.");
+      const deleted = await deleteVocabEntry(id, found.workspaceId);
       if (!deleted) throw new Error("Vocabulary entry not found.");
       res = {
         summary: `Deleted vocabulary word "${deleted.word}"`,
         undo: async () => {
-          await restoreVocabEntry(deleted);
+          await restoreVocabEntry(deleted, found.workspaceId);
         },
       };
       break;

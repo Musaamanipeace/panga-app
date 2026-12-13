@@ -374,12 +374,23 @@ export async function primeOfflineSpellVocabulary(): Promise<void> {
   if (userVocabLoaded) return;
   userVocabLoaded = true;
   try {
-    const { accountDb, ensureAccountDbReady } = await import("./accountDb");
+    const [{ accountDb, ensureAccountDbReady }, { readWorkspaceTablesForSearch }, { listActiveWorkspaces }] =
+      await Promise.all([
+        import("./accountDb"),
+        import("./db"),
+        import("./workspaceState"),
+      ]);
     await ensureAccountDbReady();
-    const [vocab, cache] = await Promise.all([
+    const workspaces = listActiveWorkspaces();
+    const [legacyVocab, cache, ...wsTables] = await Promise.all([
       accountDb.vocabEntries.toArray().catch(() => []),
       accountDb.dictionaryCache.toArray().catch(() => []),
+      ...workspaces.map((ws) => readWorkspaceTablesForSearch(ws.id).catch(() => null)),
     ]);
+    const vocab = [
+      ...legacyVocab,
+      ...wsTables.flatMap((t) => t?.vocabEntries ?? []),
+    ];
     for (const v of vocab) {
       registerWord(v.word);
       for (const s of v.synonyms ?? []) registerWord(s);

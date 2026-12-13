@@ -1,6 +1,11 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountDb } from "../accountDb";
+import { db, ensureSeedData, runInWorkspaceDb } from "../db";
+import { collectGlobalVocabGroups } from "../globalWorkspace";
+import { moveItemToWorkspace } from "../workspaceMove";
+import { globalSearch } from "../../search/search";
+import { loadReferenceIndex } from "../referenceRoutes";
 import {
   addGreengoCase,
   addSusArgument,
@@ -33,7 +38,9 @@ import { executeAgentAction, executeReadCalls, executeUiCalls } from "../../ai/a
 beforeEach(async () => {
   localStorage.clear();
   await resetGuestSession();
+  await ensureSeedData();
   await Promise.all([
+    db.vocabEntries.clear(),
     accountDb.greengoProblems.clear(),
     accountDb.susCases.clear(),
     accountDb.vocabEntries.clear(),
@@ -262,40 +269,96 @@ describe("Panga Apps (Greengo, Sus-app, Vocabulary & Dictionary)", () => {
     expect(updatedSense.meaning).toContain("perform effortlessly well");
   });
 
-  it("stays global across workspaces and round-trips through snapshot export, import, and merge", async () => {
+  it("organizes vocabulary per workspace, supports Global aggregation, move, search, snapshot round-trip, and legacy migration", async () => {
     const g = await createGreengoProblem({ statement: "Relocate workshop?", mode: "yes_no" });
     const s = await createSusCase({ subject: "Supplier B", subjectType: "product", claim: "Suspiciously cheap copper" });
-    await saveVocabWord({ word: "acumen" });
+    const mainVocab = await saveVocabWord({ word: "acumen" });
 
     const ws = await createWorkspace("Side Studio");
     try {
       await switchWorkspace(ws.id);
       expect((await listGreengoProblems()).map((x) => x.id)).toContain(g.id);
       expect((await listSusCases()).map((x) => x.id)).toContain(s.id);
-      expect((await listVocabEntries()).map((x) => x.word)).toContain("acumen");
+      // Isolated inside Side Studio: Main word is not in Side Studio's log
+      expect(await listVocabEntries()).toHaveLength(0);
 
+      const studioVocab = await saveVocabWord({ word: "candor" });
+      expect((await listVocabEntries()).map((x) => x.word)).toEqual(["candor"]);
+
+      // Back in Main (Global): listVocabEntries() sees Main only, while collectGlobalVocabGroups() sees all logs per workspace
+      await switchWorkspace(DEFAULT_WORKSPACE_ID);
+      expect((await listVocabEntries()).map((x) => x.word)).toEqual(["acumen"]);
+
+      const globalGroups = await collectGlobalVocabGroups();
+      expect(globalGroups).toHaveLength(2);
+      expect(globalGroups.find((grp) => grp.isMain)?.entries.map((v) => v.word)).toEqual(["acumen"]);
+      expect(globalGroups.find((grp) => grp.workspace.id === ws.id)?.entries.map((v) => v.word)).toEqual(["candor"]);
+
+      // Cross-workspace search and reference index attach owning workspaceId
+      const hits = await globalSearch("candor");
+      expect(hits.some((h) => h.title === "candor" && h.workspaceId === ws.id && !h.skipWorkspaceSwitch)).toBe(true);
+      const refIdx = await loadReferenceIndex();
+      expect(refIdx.byKey.get(`vocab:${studioVocab.id}`)?.workspaceId).toBe(ws.id);
+
+      // Move vocabulary entry from Main to Side Studio
+      const moved = await moveItemToWorkspace({
+        kind: "vocab",
+        id: mainVocab.id,
+        sourceWorkspaceId: DEFAULT_WORKSPACE_ID,
+        targetWorkspaceId: ws.id,
+      });
+      expect(moved).toBe(true);
+      expect(await listVocabEntries()).toHaveLength(0);
+      expect((await listVocabEntries(ws.id)).map((x) => x.word).sort()).toEqual(["acumen", "candor"]);
+
+      // Snapshot export/import preserves per-workspace vocabulary
       const snap = await exportSnapshot();
       expect(snap.accountData?.greengoProblems).toHaveLength(1);
       expect(snap.accountData?.susCases).toHaveLength(1);
-      expect(snap.accountData?.vocabEntries).toHaveLength(1);
+      expect(snap.accountData?.vocabEntries).toBeUndefined();
 
       await accountDb.greengoProblems.clear();
       await accountDb.susCases.clear();
-      await accountDb.vocabEntries.clear();
+      await runInWorkspaceDb(ws.id, (conn) => conn.vocabEntries.clear());
       await importSnapshot(snap);
       expect(await listGreengoProblems()).toHaveLength(1);
       expect(await listSusCases()).toHaveLength(1);
-      expect(await listVocabEntries()).toHaveLength(1);
+      expect((await listVocabEntries(ws.id)).map((x) => x.word).sort()).toEqual(["acumen", "candor"]);
 
+      // Legacy accountData.vocabEntries in an older remote backup automatically migrates into Main on merge + import
       const remoteSnap = structuredClone(snap);
-      remoteSnap.accountData!.vocabEntries!.push({
-        id: "remote-v1",
-        word: "corroborate",
-        normalizedWord: "corroborate",
-        partOfSpeech: "verb",
-        meaning: "Confirm or give support to.",
+      remoteSnap.accountData!.vocabEntries = [
+        {
+          id: "remote-legacy-v1",
+          word: "corroborate",
+          normalizedWord: "corroborate",
+          partOfSpeech: "verb",
+          meaning: "Confirm or give support to.",
+          examples: [],
+          synonyms: ["verify"],
+          notes: "",
+          source: "offline_lexicon",
+          definitionStatus: "ready",
+          learnedDate: "2026-12-06",
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+          syncStatus: "synced",
+        },
+      ];
+      const merged = mergeSnapshots(snap, remoteSnap);
+      expect(merged.accountData?.vocabEntries).toBeUndefined();
+      const mergedMainVocab = merged.workspaces?.items.find((w) => w.id === DEFAULT_WORKSPACE_ID)?.data.vocabEntries;
+      expect(mergedMainVocab?.some((v) => v.word === "corroborate")).toBe(true);
+
+      // Legacy rows in accountDb.vocabEntries auto-migrate to Main
+      await accountDb.vocabEntries.put({
+        id: "legacy-local-v1",
+        word: "lucid",
+        normalizedWord: "lucid",
+        partOfSpeech: "adjective",
+        meaning: "Expressed clearly.",
         examples: [],
-        synonyms: ["verify"],
+        synonyms: ["clear"],
         notes: "",
         source: "offline_lexicon",
         definitionStatus: "ready",
@@ -304,8 +367,9 @@ describe("Panga Apps (Greengo, Sus-app, Vocabulary & Dictionary)", () => {
         updatedAt: Date.now(),
         syncStatus: "synced",
       });
-      const merged = mergeSnapshots(snap, remoteSnap);
-      expect(merged.accountData?.vocabEntries).toHaveLength(2);
+      const mainAfterMigration = await listVocabEntries(DEFAULT_WORKSPACE_ID);
+      expect(mainAfterMigration.some((v) => v.word === "lucid")).toBe(true);
+      expect(await accountDb.vocabEntries.count()).toBe(0);
     } finally {
       await switchWorkspace(DEFAULT_WORKSPACE_ID);
       await deleteWorkspace(ws.id);

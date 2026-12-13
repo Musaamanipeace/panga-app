@@ -2,6 +2,7 @@ import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import AssistantPanel from "./AssistantPanel";
 import Orb from "./orb/Orb";
+import { setOrbHidden, useOrbPrefs } from "./orb/orbPrefs";
 import { isOrbUiTarget } from "./orb/orbUi";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
@@ -28,8 +29,6 @@ import { startReminderScheduler } from "../data/reminders";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 import { shareApp } from "../utils/shareApp";
-import { isTouchOnly } from "../wheel/device";
-import { openWheelWindow } from "../wheel/openWindow";
 import ScreenLinkExtractOverlay from "./ScreenLinkExtractOverlay";
 import {
   isScreenLinkExtractActive,
@@ -52,6 +51,7 @@ export default function AppShell() {
   const [pendingExitAfterModal, setPendingExitAfterModal] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [theme, setThemeState] = useState<ThemeId>(() => getTheme());
+  const orbPrefs = useOrbPrefs();
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -433,19 +433,15 @@ export default function AppShell() {
                       ×
                     </button>
                   </div>
-                  {!isTouchOnly() && (
-                    <button
-                      type="button"
-                      className="header-menu-item clickable"
-                      role="menuitem"
-                      onClick={() => {
-                        if (!openWheelWindow()) showToast("Allow pop-ups to open the window.", "error");
-                        setMenuOpen(false);
-                      }}
-                    >
-                      Wheel Typer window
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="header-menu-item clickable"
+                    role="menuitem"
+                    aria-pressed={!orbPrefs.hidden}
+                    onClick={() => setOrbHidden(!orbPrefs.hidden)}
+                  >
+                    Orb: {orbPrefs.hidden ? "Hidden" : "Shown"}
+                  </button>
                   <Link
                     to="/settings"
                     className="header-menu-item clickable"

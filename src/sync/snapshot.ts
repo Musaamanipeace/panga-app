@@ -10,6 +10,8 @@ import {
   importDbState,
   importWorkspaceDbState,
   hasLocalData,
+  migrateLegacyAccountVocabToMain,
+  removeUntouchedLegacyTemplates,
   switchWorkspaceDb,
   type Reminder,
   type ReminderFolder,
@@ -31,7 +33,6 @@ import {
   replaceWorkspaceEntries,
   setActiveWorkspaceId,
   DEFAULT_WORKSPACE_ID,
-  type WorkspaceTemplateId,
 } from "../data/workspaceState";
 import { getSetting, setSetting } from "../data/settings";
 import {
@@ -68,7 +69,6 @@ export interface SnapshotWorkspaces {
     id: string;
     name: string;
     parentWorkspaceId?: string | null;
-    templateId?: WorkspaceTemplateId;
     archived?: boolean;
     data: Record<string, any[]>;
   }>;
@@ -181,6 +181,7 @@ function collectLegacyAccountData(snapshot: Snapshot): SnapshotAccountData {
  * No encryption or password is applied.
  */
 export async function exportSnapshot(): Promise<Snapshot> {
+  await migrateLegacyAccountVocabToMain();
   const activeId = getActiveWorkspaceId();
   const workspaceList = listWorkspaces();
   const [rawData, accountData] = await Promise.all([
@@ -194,7 +195,6 @@ export async function exportSnapshot(): Promise<Snapshot> {
     for (const w of workspaceList) {
       const wsMeta = {
         ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
-        ...(w.templateId ? { templateId: w.templateId } : {}),
         ...(w.archived ? { archived: true } : {}),
       };
       if (w.id === activeId) {
@@ -247,13 +247,19 @@ export async function importSnapshot(snapshot: Snapshot): Promise<void> {
   }
 
   const restoredWorkspaces = snapshot.workspaces?.items?.filter((w) => w && typeof w.id === "string" && w.data);
+  const legacyTemplateIds = new Map<string, string>();
   if (restoredWorkspaces && restoredWorkspaces.length > 0) {
+    for (const w of restoredWorkspaces) {
+      const legacyTplId = (w as { templateId?: unknown }).templateId;
+      if (typeof legacyTplId === "string" && legacyTplId) {
+        legacyTemplateIds.set(w.id, legacyTplId);
+      }
+    }
     replaceWorkspaceEntries(
       restoredWorkspaces.map((w) => ({
         id: w.id,
         name: w.name || "Workspace",
         ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
-        ...(w.templateId ? { templateId: w.templateId } : {}),
         ...(w.archived === true ? { archived: true } : {}),
       }))
     );
@@ -277,6 +283,8 @@ export async function importSnapshot(snapshot: Snapshot): Promise<void> {
   // Restore account-level reminders and reminder folders (supporting pre-account snapshots cleanly).
   const accountData = snapshot.accountData ? snapshot.accountData : collectLegacyAccountData(snapshot);
   await importAccountDbState(accountData);
+  await migrateLegacyAccountVocabToMain();
+  await removeUntouchedLegacyTemplates(legacyTemplateIds);
   setAccountSetting(REMINDERS_MIGRATED_KEY, true);
 
   // Restore JSON account username from identity or settings row

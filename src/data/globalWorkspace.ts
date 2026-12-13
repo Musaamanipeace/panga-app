@@ -15,6 +15,7 @@ import { CLIPBOARD_CATEGORY, clipTitle, removeClip } from "./clips";
 import {
   isTaskArchived,
   isTaskListArchived,
+  migrateLegacyAccountVocabToMain,
   readWorkspaceTablesForSearch,
   runInWorkspaceDb,
   toggleTaskCompletionInWorkspace,
@@ -31,8 +32,16 @@ import {
   type Task,
   type TaskPriority,
   type ThoughtEntry,
+  type VocabEntry,
   type WorkspaceSearchTables,
 } from "./db";
+import {
+  deleteVocabEntry,
+  retryVocabDefinition,
+  saveVocabWord,
+  syncPendingVocabMeanings,
+  updateVocabEntry,
+} from "./pangaApps";
 import { createLink, deleteLink, updateLink } from "./links";
 import { createLinkFolder, updateLinkFolder } from "./linkFolders";
 import {
@@ -1302,6 +1311,70 @@ export async function collectGlobalActivityLog(
     .flat()
     .sort((a, b) => b.entry.timestamp - a.entry.timestamp)
     .slice(0, limit);
+}
+
+export interface GlobalVocabGroup {
+  workspace: WorkspaceInfo;
+  label: string;
+  isMain: boolean;
+  entries: VocabEntry[];
+}
+
+export async function collectGlobalVocabGroups(): Promise<GlobalVocabGroup[]> {
+  await migrateLegacyAccountVocabToMain();
+  const allWorkspaces = listActiveWorkspaces();
+  const groups = await Promise.all(
+    allWorkspaces.map(async (ws) => {
+      const tables = await readWorkspaceTablesForSearch(ws.id);
+      const entries = [...tables.vocabEntries].sort((a, b) => b.createdAt - a.createdAt);
+      return {
+        workspace: ws,
+        label: formatWorkspaceLabel(ws, allWorkspaces),
+        isMain: ws.id === DEFAULT_WORKSPACE_ID,
+        entries,
+      };
+    })
+  );
+  return groups;
+}
+
+export async function saveVocabWordInWorkspace(
+  workspaceId: string,
+  input: Omit<Parameters<typeof saveVocabWord>[0], "workspaceId">
+): Promise<VocabEntry> {
+  return saveVocabWord({ ...input, workspaceId });
+}
+
+export async function updateVocabEntryInWorkspace(
+  workspaceId: string,
+  id: string,
+  patch: Parameters<typeof updateVocabEntry>[1]
+): Promise<VocabEntry | undefined> {
+  return updateVocabEntry(id, patch, workspaceId);
+}
+
+export async function deleteVocabEntryInWorkspace(
+  workspaceId: string,
+  id: string
+): Promise<VocabEntry | undefined> {
+  return deleteVocabEntry(id, workspaceId);
+}
+
+export async function retryVocabDefinitionInWorkspace(
+  workspaceId: string,
+  id: string,
+  options?: { forceAi?: boolean; context?: string }
+): Promise<VocabEntry> {
+  return retryVocabDefinition(id, { ...options, workspaceId });
+}
+
+export async function syncPendingVocabMeaningsAcrossWorkspaces(): Promise<number> {
+  await migrateLegacyAccountVocabToMain();
+  let total = 0;
+  for (const ws of listActiveWorkspaces()) {
+    total += await syncPendingVocabMeanings(ws.id);
+  }
+  return total;
 }
 
 export { CLIPBOARD_CATEGORY, getMediaItem };

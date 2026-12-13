@@ -34,6 +34,7 @@ import {
   useOrbPrefs,
   xFromFraction,
   yFromFraction,
+  type OrbPrefs,
   type OrbSide,
   type OrbStaticToolId,
 } from "./orbPrefs";
@@ -260,6 +261,11 @@ function OrbRouterNavListener({ onRegister }: { onRegister: (fn: (path: string) 
 
 export default function Orb() {
   const prefs = useOrbPrefs();
+  if (prefs.hidden) return null;
+  return <OrbContent prefs={prefs} />;
+}
+
+function OrbContent({ prefs }: { prefs: OrbPrefs }) {
   const sync = useSyncIndicator();
   const inRouter = useInRouterContext();
   const diameter = orbDiameterPx(prefs.size);
@@ -356,6 +362,9 @@ export default function Orb() {
       if (highlightScanTimerRef.current !== null && typeof window !== "undefined") {
         window.clearTimeout(highlightScanTimerRef.current);
         highlightScanTimerRef.current = null;
+      }
+      if (isTypingAssistantOpen()) {
+        closeTypingAssistant(false);
       }
       releaseVoice();
       releaseSelection();

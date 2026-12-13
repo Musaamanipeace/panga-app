@@ -4,7 +4,6 @@
 
 import { APP_TAB_ROUTES, SETTINGS_GROUPS } from "../data/appRoutes";
 import { isTaskArchived, isTaskListArchived, readWorkspaceTablesForSearch } from "../data/db";
-import { listVocabEntries } from "../data/pangaApps";
 import { formatReminderSummaryWhen, listReminders } from "../data/reminders";
 import {
   formatWorkspaceLabel,
@@ -52,7 +51,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     ...allWorkspaces.filter((w) => w.id !== activeWsId),
   ];
 
-  const [workspaceDatasets, reminders, vocabEntries] = await Promise.all([
+  const [workspaceDatasets, reminders] = await Promise.all([
     Promise.all(
       orderedWorkspaces.map(async (w) => ({
         workspace: w,
@@ -61,7 +60,6 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
       }))
     ),
     listReminders(),
-    listVocabEntries(),
   ]);
 
   const results: SearchResult[] = [];
@@ -265,6 +263,21 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         });
       }
     }
+
+    for (const v of data.vocabEntries ?? []) {
+      if (matches(q, v.word, v.meaning, v.notes, v.synonyms)) {
+        results.push({
+          type: "file",
+          key: `ws-${wsId}-vocab-${v.id}`,
+          title: v.word,
+          subtitle: `Vocabulary · ${v.meaning.slice(0, 80)}`,
+          workspaceId: wsId,
+          workspaceName: label,
+          refToken: `[[ref:vocab:${v.id}|${sanitizeSearchRefLabel(v.word)}]]`,
+          route: `/home?tab=Vocabulary&id=${encodeURIComponent(v.id)}`,
+        });
+      }
+    }
   }
 
   for (const r of reminders) {
@@ -281,22 +294,6 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         route: r.folderId
           ? `/home?tab=TaskFlow&view=reminders&folder=${r.folderId}&reminder=${encodeURIComponent(r.id)}`
           : `/home?tab=TaskFlow&view=reminders&reminder=${encodeURIComponent(r.id)}`,
-      });
-    }
-  }
-
-  for (const v of vocabEntries) {
-    if (matches(q, v.word, v.meaning, v.notes, v.synonyms)) {
-      results.push({
-        type: "file",
-        key: `vocab-${v.id}`,
-        title: v.word,
-        subtitle: `Vocabulary · ${v.meaning.slice(0, 80)}`,
-        workspaceId: activeWsId,
-        workspaceName: "Account · Vocabulary",
-        skipWorkspaceSwitch: true,
-        refToken: `[[ref:vocab:${v.id}|${v.word}]]`,
-        route: `/home?tab=Vocabulary&id=${encodeURIComponent(v.id)}`,
       });
     }
   }

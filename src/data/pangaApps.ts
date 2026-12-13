@@ -7,7 +7,11 @@
 import { chatCompletion } from "../ai/chat";
 import { accountDb, ensureAccountDbReady } from "./accountDb";
 import {
+  db,
+  migrateLegacyAccountVocabToMain,
   notifyLocalDataMutated,
+  readWorkspaceTablesForSearch,
+  runInWorkspaceDb,
   type DictionaryCacheEntry,
   type GreengoAiSuggestion,
   type GreengoCaseItem,
@@ -36,6 +40,12 @@ import {
 import { findConfiguredAIProvider, getAIApiKey, getAIProvider } from "./settings";
 import { PANGA_APPS_UPDATED_EVENT } from "./events";
 import { newId, now } from "./utils";
+import { emitGlobalItemPrompt } from "./workspaceMove";
+import {
+  formatWorkspaceLabel,
+  getActiveWorkspaceId,
+  listActiveWorkspaces,
+} from "./workspaceState";
 
 export { PANGA_APPS_UPDATED_EVENT };
 
@@ -905,7 +915,63 @@ async function cacheDictionaryDefinition(
   await accountDb.dictionaryCache.put(entry);
 }
 
-async function resolveDefinitionLocally(word: string): Promise<DefinedWordResult | null> {
+async function readVocabFromWorkspace(workspaceId: string): Promise<VocabEntry[]> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    return db.vocabEntries.toArray();
+  }
+  return (await runInWorkspaceDb(workspaceId, (conn) => conn.vocabEntries.toArray())) ?? [];
+}
+
+async function getVocabFromWorkspace(workspaceId: string, id: string): Promise<VocabEntry | undefined> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    return db.vocabEntries.get(id);
+  }
+  return (await runInWorkspaceDb(workspaceId, (conn) => conn.vocabEntries.get(id))) ?? undefined;
+}
+
+async function putVocabInWorkspace(workspaceId: string, entry: VocabEntry): Promise<void> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    await db.vocabEntries.put(entry);
+    return;
+  }
+  await runInWorkspaceDb(
+    workspaceId,
+    async (conn) => {
+      await conn.vocabEntries.put(entry);
+    },
+    { mutate: true, ensureExists: true }
+  );
+}
+
+async function deleteVocabFromWorkspace(workspaceId: string, id: string): Promise<VocabEntry | undefined> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    const existing = await db.vocabEntries.get(id);
+    if (!existing) return undefined;
+    await db.vocabEntries.delete(id);
+    return existing;
+  }
+  return (
+    (await runInWorkspaceDb(
+      workspaceId,
+      async (conn) => {
+        const existing = await conn.vocabEntries.get(id);
+        if (!existing) return undefined;
+        await conn.vocabEntries.delete(id);
+        return existing;
+      },
+      { mutate: true }
+    )) ?? undefined
+  );
+}
+
+async function resolveDefinitionLocally(
+  word: string,
+  workspaceId = getActiveWorkspaceId()
+): Promise<DefinedWordResult | null> {
   const key = normalizeDictWord(word);
   if (!key) return null;
 
@@ -921,7 +987,15 @@ async function resolveDefinitionLocally(word: string): Promise<DefinedWordResult
     };
   }
 
-  const savedMatches = await accountDb.vocabEntries.where("normalizedWord").equals(key).toArray();
+  const savedMatches =
+    workspaceId === getActiveWorkspaceId()
+      ? await (async () => {
+          if (!db.isOpen()) await db.open();
+          return db.vocabEntries.where("normalizedWord").equals(key).toArray();
+        })()
+      : (await runInWorkspaceDb(workspaceId, (conn) =>
+          conn.vocabEntries.where("normalizedWord").equals(key).toArray()
+        )) ?? [];
   const readySaved = savedMatches
     .filter((v) => v.definitionStatus === "ready" && v.meaning.trim())
     .sort((a, b) => b.updatedAt - a.updatedAt)[0];
@@ -958,15 +1032,20 @@ async function resolveDefinitionLocally(word: string): Promise<DefinedWordResult
   return null;
 }
 
-export async function listVocabEntries(): Promise<VocabEntry[]> {
-  await ensureAccountDbReady();
-  const rows = await accountDb.vocabEntries.toArray();
+export async function listVocabEntries(workspaceId?: string): Promise<VocabEntry[]> {
+  await migrateLegacyAccountVocabToMain();
+  const targetWsId = workspaceId?.trim() || getActiveWorkspaceId();
+  const rows = await readVocabFromWorkspace(targetWsId);
   return rows.sort((a, b) => b.createdAt - a.createdAt);
 }
 
-export async function getVocabEntry(id: string): Promise<VocabEntry | undefined> {
-  await ensureAccountDbReady();
-  return accountDb.vocabEntries.get(id);
+export async function getVocabEntry(
+  id: string,
+  workspaceId?: string
+): Promise<VocabEntry | undefined> {
+  await migrateLegacyAccountVocabToMain();
+  const targetWsId = workspaceId?.trim() || getActiveWorkspaceId();
+  return getVocabFromWorkspace(targetWsId, id);
 }
 
 export async function saveVocabWord(input: {
@@ -978,8 +1057,10 @@ export async function saveVocabWord(input: {
   examples?: string[];
   synonyms?: string[];
   forceAi?: boolean;
+  workspaceId?: string;
 }): Promise<VocabEntry> {
-  await ensureAccountDbReady();
+  await migrateLegacyAccountVocabToMain();
+  const targetWsId = input.workspaceId?.trim() || getActiveWorkspaceId();
   const cleanWord = input.word.trim();
   if (!cleanWord) throw new Error("Word cannot be empty.");
   const normalizedWord = normalizeDictWord(cleanWord) || cleanWord.toLowerCase();
@@ -1012,7 +1093,7 @@ export async function saveVocabWord(input: {
       updatedAt: ts,
       syncStatus: "pending",
     };
-    await accountDb.vocabEntries.put(customEntry);
+    await putVocabInWorkspace(targetWsId, customEntry);
     await cacheDictionaryDefinition(normalizedWord, {
       word: cleanWord,
       partOfSpeech: cleanPos,
@@ -1021,12 +1102,15 @@ export async function saveVocabWord(input: {
       synonyms,
       source: "user",
     });
+    if (targetWsId === getActiveWorkspaceId()) {
+      emitGlobalItemPrompt({ kind: "vocab", id: customEntry.id, title: customEntry.word });
+    }
     emitAppsUpdated();
     return customEntry;
   }
 
   if (!input.forceAi) {
-    const localDef = await resolveDefinitionLocally(cleanWord);
+    const localDef = await resolveDefinitionLocally(cleanWord, targetWsId);
     if (localDef) {
       const entry: VocabEntry = {
         id: newId(),
@@ -1044,7 +1128,10 @@ export async function saveVocabWord(input: {
         updatedAt: ts,
         syncStatus: "pending",
       };
-      await accountDb.vocabEntries.put(entry);
+      await putVocabInWorkspace(targetWsId, entry);
+      if (targetWsId === getActiveWorkspaceId()) {
+        emitGlobalItemPrompt({ kind: "vocab", id: entry.id, title: entry.word });
+      }
       emitAppsUpdated();
       return entry;
     }
@@ -1067,7 +1154,10 @@ export async function saveVocabWord(input: {
     updatedAt: ts,
     syncStatus: "pending",
   };
-  await accountDb.vocabEntries.put(pendingEntry);
+  await putVocabInWorkspace(targetWsId, pendingEntry);
+  if (targetWsId === getActiveWorkspaceId()) {
+    emitGlobalItemPrompt({ kind: "vocab", id: pendingEntry.id, title: pendingEntry.word });
+  }
   emitAppsUpdated();
 
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
@@ -1095,7 +1185,7 @@ export async function saveVocabWord(input: {
       updatedAt: now(),
       syncStatus: "pending",
     };
-    await accountDb.vocabEntries.put(completed);
+    await putVocabInWorkspace(targetWsId, completed);
     emitAppsUpdated();
     return completed;
   } catch {
@@ -1106,14 +1196,15 @@ export async function saveVocabWord(input: {
 
 export async function retryVocabDefinition(
   id: string,
-  options?: { forceAi?: boolean; context?: string }
+  options?: { forceAi?: boolean; context?: string; workspaceId?: string }
 ): Promise<VocabEntry> {
-  await ensureAccountDbReady();
-  const entry = await accountDb.vocabEntries.get(id);
+  await migrateLegacyAccountVocabToMain();
+  const targetWsId = options?.workspaceId?.trim() || getActiveWorkspaceId();
+  const entry = await getVocabFromWorkspace(targetWsId, id);
   if (!entry) throw new Error("Vocabulary entry not found.");
 
   if (!options?.forceAi) {
-    const localDef = await resolveDefinitionLocally(entry.word);
+    const localDef = await resolveDefinitionLocally(entry.word, targetWsId);
     if (localDef) {
       const updated: VocabEntry = {
         ...entry,
@@ -1126,7 +1217,7 @@ export async function retryVocabDefinition(
         updatedAt: now(),
         syncStatus: "pending",
       };
-      await accountDb.vocabEntries.put(updated);
+      await putVocabInWorkspace(targetWsId, updated);
       emitAppsUpdated();
       return updated;
     }
@@ -1153,19 +1244,21 @@ export async function retryVocabDefinition(
     updatedAt: now(),
     syncStatus: "pending",
   };
-  await accountDb.vocabEntries.put(updated);
+  await putVocabInWorkspace(targetWsId, updated);
   emitAppsUpdated();
   return updated;
 }
 
-export async function syncPendingVocabMeanings(): Promise<number> {
-  await ensureAccountDbReady();
+export async function syncPendingVocabMeanings(workspaceId?: string): Promise<number> {
+  await migrateLegacyAccountVocabToMain();
   if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
-  const rows = await accountDb.vocabEntries.where("definitionStatus").equals("pending").toArray();
+  const targetWsId = workspaceId?.trim() || getActiveWorkspaceId();
+  const allRows = await readVocabFromWorkspace(targetWsId);
+  const rows = allRows.filter((v) => v.definitionStatus === "pending");
   let updatedCount = 0;
   for (const row of rows) {
     try {
-      const updated = await retryVocabDefinition(row.id);
+      const updated = await retryVocabDefinition(row.id, { workspaceId: targetWsId });
       if (updated.definitionStatus === "ready") updatedCount++;
     } catch {
       // Stop early on rate/key issues rather than hammering endpoints
@@ -1182,10 +1275,12 @@ export async function updateVocabEntry(
       VocabEntry,
       "word" | "notes" | "meaning" | "partOfSpeech" | "examples" | "synonyms" | "learnedDate"
     >
-  >
+  >,
+  workspaceId?: string
 ): Promise<VocabEntry | undefined> {
-  await ensureAccountDbReady();
-  const existing = await accountDb.vocabEntries.get(id);
+  await migrateLegacyAccountVocabToMain();
+  const targetWsId = workspaceId?.trim() || getActiveWorkspaceId();
+  const existing = await getVocabFromWorkspace(targetWsId, id);
   if (!existing) return undefined;
 
   const nextWord = patch.word !== undefined ? patch.word.trim() || existing.word : existing.word;
@@ -1226,7 +1321,7 @@ export async function updateVocabEntry(
     updatedAt: now(),
     syncStatus: "pending",
   };
-  await accountDb.vocabEntries.put(updated);
+  await putVocabInWorkspace(targetWsId, updated);
 
   if (updated.definitionStatus === "ready" && updated.meaning.trim() && (editedReady || patch.word !== undefined)) {
     const cacheSource: DictionaryCacheEntry["source"] =
@@ -1249,23 +1344,30 @@ export async function updateVocabEntry(
   return updated;
 }
 
-export async function deleteVocabEntry(id: string): Promise<VocabEntry | undefined> {
-  await ensureAccountDbReady();
-  const existing = await accountDb.vocabEntries.get(id);
-  if (!existing) return undefined;
-  await accountDb.vocabEntries.delete(id);
+export async function deleteVocabEntry(
+  id: string,
+  workspaceId?: string
+): Promise<VocabEntry | undefined> {
+  await migrateLegacyAccountVocabToMain();
+  const targetWsId = workspaceId?.trim() || getActiveWorkspaceId();
+  const deleted = await deleteVocabFromWorkspace(targetWsId, id);
+  if (!deleted) return undefined;
   emitAppsUpdated();
-  return existing;
+  return deleted;
 }
 
-export async function restoreVocabEntry(snapshot: VocabEntry): Promise<VocabEntry> {
-  await ensureAccountDbReady();
+export async function restoreVocabEntry(
+  snapshot: VocabEntry,
+  workspaceId?: string
+): Promise<VocabEntry> {
+  await migrateLegacyAccountVocabToMain();
+  const targetWsId = workspaceId?.trim() || getActiveWorkspaceId();
   const restored: VocabEntry = {
     ...snapshot,
     updatedAt: now(),
     syncStatus: "pending",
   };
-  await accountDb.vocabEntries.put(restored);
+  await putVocabInWorkspace(targetWsId, restored);
   emitAppsUpdated();
   return restored;
 }
@@ -1345,12 +1447,14 @@ export async function lookupDictionary(
 }
 
 export async function searchDictionary(query: string, limit = 24): Promise<DictionaryLookupResult[]> {
-  await ensureAccountDbReady();
+  await migrateLegacyAccountVocabToMain();
   const q = normalizeDictWord(query);
-  const [vocabRows, cachedRows] = await Promise.all([
-    accountDb.vocabEntries.toArray(),
+  const activeWorkspaces = listActiveWorkspaces();
+  const [workspaceTables, cachedRows] = await Promise.all([
+    Promise.all(activeWorkspaces.map((w) => readWorkspaceTablesForSearch(w.id))),
     accountDb.dictionaryCache.toArray(),
   ]);
+  const vocabRows = workspaceTables.flatMap((t) => t.vocabEntries);
   const byKey = new Map<string, DictionaryLookupResult>();
 
   const matchesQuery = (word: string, meaning: string, synonyms: string[], notes = "") =>
@@ -1551,13 +1655,26 @@ export async function restoreOffendedEntry(snapshot: OffendedEntry): Promise<Off
 }
 
 export async function getPangaAppsDigest() {
-  const [greengo, sus, vocab, cacheCount, offended] = await Promise.all([
+  await migrateLegacyAccountVocabToMain();
+  const workspaces = listActiveWorkspaces();
+  const [greengo, sus, wsVocabGroups, cacheCount, offended] = await Promise.all([
     listGreengoProblems(),
     listSusCases(),
-    listVocabEntries(),
+    Promise.all(
+      workspaces.map(async (w) => {
+        const tables = await readWorkspaceTablesForSearch(w.id);
+        const wsName = formatWorkspaceLabel(w, workspaces);
+        return tables.vocabEntries.map((v) => ({
+          ...v,
+          workspaceId: w.id,
+          workspaceName: wsName,
+        }));
+      })
+    ),
     accountDb.dictionaryCache.count().catch(() => 0),
     listOffendedEntries(),
   ]);
+  const vocab = wsVocabGroups.flat().sort((a, b) => b.createdAt - a.createdAt);
   return {
     greengo: greengo.slice(0, 10).map((g) => ({
       id: g.id,
@@ -1575,6 +1692,8 @@ export async function getPangaAppsDigest() {
     })),
     vocab: vocab.slice(0, 15).map((v) => ({
       id: v.id,
+      workspaceId: v.workspaceId,
+      workspaceName: v.workspaceName,
       word: v.word,
       meaning: v.meaning,
       learnedDate: v.learnedDate,

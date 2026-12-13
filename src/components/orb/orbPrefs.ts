@@ -48,6 +48,7 @@ export interface OrbPrefs {
   typingAssistantItems: TypingAssistantItemId[];
   largeControls: boolean;
   remoteOnlyMode: boolean;
+  hidden: boolean;
   firstRunHintDismissed: boolean;
 }
 
@@ -195,6 +196,7 @@ export function defaultOrbPrefs(): OrbPrefs {
     typingAssistantItems: [...DEFAULT_TYPING_ASSISTANT_ITEMS],
     largeControls: false,
     remoteOnlyMode: false,
+    hidden: false,
     firstRunHintDismissed: false,
   };
 }
@@ -243,6 +245,7 @@ export function getOrbPrefs(): OrbPrefs {
       typingAssistantItems: normalizeTypingList(parsed.typingAssistantItems),
       largeControls: Boolean(parsed.largeControls),
       remoteOnlyMode: Boolean(parsed.remoteOnlyMode),
+      hidden: Boolean(parsed.hidden),
       firstRunHintDismissed: Boolean(parsed.firstRunHintDismissed),
     };
   } catch {
@@ -250,7 +253,9 @@ export function getOrbPrefs(): OrbPrefs {
   }
 }
 
-export function syncOrbDocumentFlags(prefs: Pick<OrbPrefs, "largeControls" | "remoteOnlyMode">): void {
+export function syncOrbDocumentFlags(
+  prefs: Pick<OrbPrefs, "largeControls" | "remoteOnlyMode" | "hidden">,
+): void {
   if (typeof document === "undefined") return;
   const root = document.documentElement;
   if (prefs.largeControls) {
@@ -262,6 +267,11 @@ export function syncOrbDocumentFlags(prefs: Pick<OrbPrefs, "largeControls" | "re
     root.dataset.remoteOnly = "true";
   } else {
     delete root.dataset.remoteOnly;
+  }
+  if (prefs.hidden) {
+    root.dataset.orbHidden = "true";
+  } else {
+    delete root.dataset.orbHidden;
   }
 }
 
@@ -292,6 +302,10 @@ export function updateOrbPrefs(patch: Partial<OrbPrefs>): OrbPrefs {
 
 export function setOrbSize(size: OrbSize): OrbPrefs {
   return updateOrbPrefs({ size });
+}
+
+export function setOrbHidden(hidden: boolean): OrbPrefs {
+  return updateOrbPrefs({ hidden });
 }
 
 export function setOrbLeftHanded(leftHanded: boolean): OrbPrefs {

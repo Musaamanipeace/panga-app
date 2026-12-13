@@ -43,6 +43,14 @@ export function setAccountSetting(key: string, value: unknown): void {
   localStorage.setItem(storeKey(), JSON.stringify(all));
 }
 
+export function deleteAccountSetting(key: string): void {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  const all = readAll();
+  if (!(key in all)) return;
+  delete all[key];
+  localStorage.setItem(storeKey(), JSON.stringify(all));
+}
+
 export function clearAccountSettings(): void {
   if (typeof window === "undefined" || !window.localStorage) return;
   localStorage.removeItem(storeKey());

@@ -4,6 +4,7 @@
 
 import { accountDb, ensureAccountDbReady } from "./accountDb";
 import { PangaDB, db, getWorkspaceDbName, notifyLocalDataMutated, type Task } from "./db";
+import { PANGA_APPS_UPDATED_EVENT } from "./events";
 import { newId, now } from "./utils";
 import {
   DEFAULT_WORKSPACE_ID,
@@ -21,7 +22,8 @@ export type MovableItemKind =
   | "link"
   | "thought"
   | "clip"
-  | "media";
+  | "media"
+  | "vocab";
 
 export interface GlobalPromptPayload {
   kind: MovableItemKind;
@@ -150,6 +152,9 @@ export async function moveItemToWorkspace(params: {
           childRows = await conn.listItems.where("listId").equals(params.id).toArray();
         }
         break;
+      case "vocab":
+        record = await conn.vocabEntries.get(params.id);
+        break;
     }
   });
 
@@ -264,6 +269,10 @@ export async function moveItemToWorkspace(params: {
         }
         if (!(await conn.lists.get(params.id))) throw new Error("Target list verification failed.");
         break;
+      case "vocab":
+        await conn.vocabEntries.put({ ...record, updatedAt: t, syncStatus: "pending" });
+        if (!(await conn.vocabEntries.get(params.id))) throw new Error("Target vocabulary verification failed.");
+        break;
     }
   });
 
@@ -303,6 +312,9 @@ export async function moveItemToWorkspace(params: {
         await conn.listItems.where("listId").equals(params.id).delete();
         await conn.lists.delete(params.id);
         break;
+      case "vocab":
+        await conn.vocabEntries.delete(params.id);
+        break;
     }
   });
 
@@ -310,6 +322,7 @@ export async function moveItemToWorkspace(params: {
     notifyLocalDataMutated();
     window.dispatchEvent(new Event("panga-data-updated"));
     window.dispatchEvent(new Event("panga-clips-updated"));
+    window.dispatchEvent(new Event(PANGA_APPS_UPDATED_EVENT));
   }
   return true;
 }

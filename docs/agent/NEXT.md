@@ -1,5 +1,15 @@
 # NEXT.md — next phase
 
+## Template Removal & Menu Orb Toggle (2026-12-13)
+- [x] Removed starter workspace/folder templates (`workspaceTemplates.ts`, `WorkspaceTemplateId`, `templateId`), swapped Landing preview labels to `Work` / `Personal` / `Study`, and added safe cleanup (`removeUntouchedLegacyTemplates`) preserving user-modified workspaces/items.
+- [x] Replaced the Menu `Wheel Typer window` item in `AppShell.tsx` with a persistent `Orb: Shown` / `Orb: Hidden` toggle (`OrbPrefs.hidden`), cleanly unmounting `OrbContent` when hidden.
+- [ ] Manual browser check: verify existing starter template workspaces clean up only when untouched on reload, and verify Menu `Orb: Shown` / `Orb: Hidden` toggles the floating Orb live and across reloads.
+
+## Per-Workspace Vocabulary Logs (2026-12-13)
+- [x] Moved `vocabEntries` to per-workspace `PangaDB` (`version(19)`) with idempotent legacy migration to `Main`, snapshot/Drive sync support, and cross-workspace Move (`kind: "vocab"`), keeping `accountDb.dictionaryCache` account-shared.
+- [x] Enabled `WorkspaceSwitcher` and `Main (Global)` grouped view + target workspace selector in `HomeVocabularyTab` / `VocabDictionaryPanel`, plus per-workspace Global Search, Reference Routes, Offline Spellchecker, and AI Agent support.
+- [ ] Manual browser check: verify saving vocabulary to a specific workspace from `Main (Global)` mode, clicking `"Open workspace"` to isolate logs, and batch-moving vocabulary entries between workspaces.
+
 ## Top-Left `Tabs` Selector (No Underline) & PNG Installed App Icons (2026-12-13)
 - [x] Updated `TabSelector` (`src/components/skeleton/TabSelector.tsx`, `src/styles/panga-ui.css`) to show `"Tabs"` cleanly with no underline.
 - [x] Generated PNG installed app icons (`public/icons/icon-192.png`, `public/icons/icon-512.png`, `public/icons/icon-512-maskable.png`, `public/apple-touch-icon.png`) from the hooded warrior logo and wired them into `index.html`, `vite.config.ts`, and `scripts/build-wheel-extension.mjs`.

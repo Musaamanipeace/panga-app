@@ -159,3 +159,8 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-13 — Top-left Tabs selector label (no underline) & PNG logo for installed app icon
 - "the tab selector on the top leftish. please remove the underline and the lable should just be tabs, since every tab has a title as well."
 - "use the png logo for the installed app icon as well."
+
+## 2026-12-13 — Remove template workspaces & folders; replace Menu Wheel Typer button with Orb toggle
+- "remove the template folders and workspaces. they are vague and under-developed. ill add new templates much later."
+- "on the menu, theres a redundant button, wheeltype. instead add an option that hides the orb. an orb toggle"
+

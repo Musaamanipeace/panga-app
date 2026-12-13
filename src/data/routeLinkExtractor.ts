@@ -11,7 +11,7 @@ import { addClip, clipTitle } from "./clips";
 import { isTaskListArchived, readWorkspaceTablesForSearch } from "./db";
 import { listReminderFolders } from "./reminderFolders";
 import { listReminders } from "./reminders";
-import { getActiveWorkspaceId } from "./workspaceState";
+import { getActiveWorkspaceId, listActiveWorkspaces } from "./workspaceState";
 import { showToast } from "../components/ui";
 
 export interface RouteReferenceDescriptor {
@@ -495,6 +495,18 @@ export function descriptorForVocabEntry(id: string, word: string): RouteReferenc
   };
 }
 
+async function findVocabEntryAcrossWorkspaces(id: string) {
+  const activeWsId = getActiveWorkspaceId();
+  const workspaces = listActiveWorkspaces();
+  const orderedIds = Array.from(new Set([activeWsId, ...workspaces.map((w) => w.id)]));
+  for (const wsId of orderedIds) {
+    const tables = await readWorkspaceTablesForSearch(wsId).catch(() => null);
+    const match = tables?.vocabEntries.find((v) => v.id === id);
+    if (match) return match;
+  }
+  return accountDb.vocabEntries.get(id).catch(() => undefined);
+}
+
 export async function resolveRouteReferenceFromLocation(
   pathname: string,
   search = "",
@@ -523,7 +535,7 @@ export async function resolveRouteReferenceFromLocation(
     const itemId = params.get("id");
     if (rawApp === "vocabulary" || rawApp === "vocab") {
       if (itemId) {
-        const v = await accountDb.vocabEntries.get(itemId).catch(() => undefined);
+        const v = await findVocabEntryAcrossWorkspaces(itemId);
         if (v) return descriptorForVocabEntry(v.id, v.word);
       }
       return descriptorForHomeTabRoute("Vocabulary");
@@ -550,7 +562,7 @@ export async function resolveRouteReferenceFromLocation(
     normalizeHomeTabId(rawTab) === "Vocabulary" ? params.get("vocab") ?? params.get("id") : null;
 
   if (vocabId) {
-    const v = await accountDb.vocabEntries.get(vocabId).catch(() => undefined);
+    const v = await findVocabEntryAcrossWorkspaces(vocabId);
     if (v) return descriptorForVocabEntry(v.id, v.word);
   }
 

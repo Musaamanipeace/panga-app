@@ -203,9 +203,9 @@ export default function Landing() {
               <div className="lp-window-body">
                 <ul className="lp-side">
                   <li className="is-on">Main</li>
-                  <li>Developer</li>
-                  <li>Daily routine</li>
-                  <li>Social events</li>
+                  <li>Work</li>
+                  <li>Personal</li>
+                  <li>Study</li>
                 </ul>
                 <div className="lp-tiles">
                   <span>Tasks</span>

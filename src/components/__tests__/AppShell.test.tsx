@@ -10,7 +10,7 @@ import { db } from "../../data/db";
 import * as googleAuth from "../../sync/googleAuth";
 import * as driveSync from "../../sync/googleDriveSync";
 import { resetDriveSyncRuntime } from "../../sync/syncStatus";
-import { updateOrbPrefs } from "../orb/orbPrefs";
+import { getOrbPrefs, updateOrbPrefs } from "../orb/orbPrefs";
 import {
   canUseApp,
   getSessionUserId,
@@ -87,6 +87,7 @@ beforeEach(() => {
 afterEach(async () => {
   vi.restoreAllMocks();
   resetDriveSyncRuntime();
+  delete document.documentElement.dataset.orbHidden;
   localStorage.clear();
   await act(async () => root?.unmount());
   host?.remove();
@@ -511,5 +512,49 @@ describe("AppShell header, menus and shortcuts", () => {
     await vi.waitFor(() => {
       expect(document.body.querySelector(".thought-panel")).not.toBeNull();
     });
+  });
+
+  it("replaces Wheel Typer window in Menu with an Orb toggle that hides, persists, and restores the Orb", async () => {
+    await mount("/home");
+    expect(document.body.querySelector('[data-testid="panga-orb"]')).not.toBeNull();
+
+    await click(buttonByText("Menu"));
+    const menu = host.querySelector('[role="menu"][aria-label="App menu"]')!;
+    expect(menu).not.toBeNull();
+    expect(menu.textContent).not.toContain("Wheel Typer window");
+
+    const orbToggle = [...menu.querySelectorAll("button")].find((b) =>
+      b.textContent?.trim().startsWith("Orb:")
+    );
+    expect(orbToggle).toBeDefined();
+    expect(orbToggle!.textContent?.trim()).toBe("Orb: Shown");
+    expect(orbToggle!.getAttribute("aria-pressed")).toBe("true");
+
+    await click(orbToggle);
+    expect(document.body.querySelector('[data-testid="panga-orb"]')).toBeNull();
+    expect(document.body.querySelector('[data-testid="panga-orb-layer"]')).toBeNull();
+    expect(getOrbPrefs().hidden).toBe(true);
+    expect(document.documentElement.dataset.orbHidden).toBe("true");
+    expect(orbToggle!.textContent?.trim()).toBe("Orb: Hidden");
+    expect(orbToggle!.getAttribute("aria-pressed")).toBe("false");
+
+    // Remount preserves hidden Orb state
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
+    await mount("/home");
+    expect(document.body.querySelector('[data-testid="panga-orb"]')).toBeNull();
+
+    await click(buttonByText("Menu"));
+    const orbToggleAfterReload = [...host.querySelectorAll('[role="menu"] button')].find((b) =>
+      b.textContent?.trim().startsWith("Orb:")
+    );
+    expect(orbToggleAfterReload!.textContent?.trim()).toBe("Orb: Hidden");
+
+    await click(orbToggleAfterReload);
+    expect(document.body.querySelector('[data-testid="panga-orb"]')).not.toBeNull();
+    expect(getOrbPrefs().hidden).toBe(false);
+    expect(document.documentElement.dataset.orbHidden).toBeUndefined();
+    expect(orbToggleAfterReload!.textContent?.trim()).toBe("Orb: Shown");
   });
 });

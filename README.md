@@ -52,7 +52,7 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 - **Track record (`Alt+K`)**: Cross-workspace completion metrics (interactive section jump cards), daily streak, stalled-list and overdue checks, filterable completed task log with cross-workspace `Open`/`Reopen`/`Tick off` and **Select** mode (`Done`, `Reopen`, `Copy`, `Move`, mass delete), Daily Insights follow-through verification, and optional AI audit (`/api/insights/track-record`) with clickable item mentions.
 
 ### Navigation & Shortcuts
-- **Header & Sharing**: `Panga` home link beside the actionable **Sync** status button, **💭 Thoughts**, **📋 Paste**, top-left **Tabs** selector (`TabSelector`, switching across Home tabs on `/home`), and **Menu** (Settings, Shortcuts, Theme Light/Dark, **Share this app** via Web Share / clipboard copy — also on the Landing page, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, actionable `Sync:` button, Install app, Exit).
+- **Header & Sharing**: `Panga` home link beside the actionable **Sync** status button, **💭 Thoughts**, **📋 Paste**, top-left **Tabs** selector (`TabSelector`, switching across Home tabs on `/home`), and **Menu** (Orb Shown/Hidden toggle, Settings, Extract link to clipboard, Shortcuts, Theme Light/Dark, **Share this app** via Web Share / clipboard copy — also on the Landing page, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, actionable `Sync:` button, Install app, Exit).
 - **Keyboard shortcuts**:
   - `Alt+T` — Task lists tab
   - `Alt+U` — Lists tab

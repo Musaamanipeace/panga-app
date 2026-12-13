@@ -22,12 +22,11 @@ import {
   setWorkspacesArchivedEntries,
   workspaceDbSuffix,
   type WorkspaceInfo,
-  type WorkspaceTemplateId,
 } from "./workspaceState";
 import { getSessionUserId } from "../auth/sessionUserId";
 import Dexie from "dexie";
 
-export type { WorkspaceInfo, WorkspaceTemplateId };
+export type { WorkspaceInfo };
 export {
   assertUniqueSiblingWorkspaceName,
   findDuplicateSiblingWorkspace,
@@ -76,7 +75,7 @@ export async function switchWorkspace(id: string): Promise<void> {
 
 export async function createWorkspace(
   name: string,
-  options?: { parentWorkspaceId?: string | null; templateId?: WorkspaceTemplateId | null }
+  options?: { parentWorkspaceId?: string | null }
 ): Promise<WorkspaceInfo> {
   const info = addWorkspaceEntry(name, {
     parentWorkspaceId: options?.parentWorkspaceId ?? null,

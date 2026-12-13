@@ -5,9 +5,17 @@
 
 import { clearWheelStorage } from "../wheel/storage";
 import Dexie, { type Table } from "dexie";
-import { getActiveWorkspaceId, workspaceDbSuffix } from "./workspaceState";
-import { clearAccountSettings } from "./accountSettings";
-import { clearAccountDbData, ensureAccountDbReady, hasAccountData, mergeAccountDbState, switchAccountDb } from "./accountDb";
+import {
+  DEFAULT_WORKSPACE_ID,
+  getActiveWorkspaceId,
+  listWorkspaces,
+  removeWorkspaceEntry,
+  replaceWorkspaceEntries,
+  setActiveWorkspaceId,
+  workspaceDbSuffix,
+} from "./workspaceState";
+import { clearAccountSettings, deleteAccountSetting } from "./accountSettings";
+import { accountDb, clearAccountDbData, ensureAccountDbReady, hasAccountData, mergeAccountDbState, switchAccountDb } from "./accountDb";
 import { getSessionUserId } from "../auth/sessionUserId";
 import { newId } from "./utils";
 
@@ -729,6 +737,7 @@ export class PangaDB extends Dexie {
   pdfDocs!: Table<PdfDoc, string>;
   mediaItems!: Table<MediaItem, string>;
   mediaBlobs!: Table<MediaBlobCache, string>;
+  vocabEntries!: Table<VocabEntry, string>;
 
   constructor(dbName: string = getUserDbName()) {
     super(dbName);
@@ -1221,6 +1230,11 @@ export class PangaDB extends Dexie {
       taskLists: "id, folderId, order, archivedAt, updatedAt, syncStatus",
       tasks: "id, listId, parentId, projectId, scheduledAt, status, dueDate, completed, priority, archivedAt, order, updatedAt, syncStatus, *tags",
     });
+
+    // v19: Per-workspace vocabulary logs.
+    this.version(19).stores({
+      vocabEntries: "id, normalizedWord, learnedDate, definitionStatus, createdAt, updatedAt, syncStatus",
+    });
   }
 }
 
@@ -1292,6 +1306,7 @@ export interface WorkspaceSearchTables {
   clips: Resource[];
   thoughts: ThoughtEntry[];
   mediaItems: MediaItem[];
+  vocabEntries: VocabEntry[];
 }
 
 /** Read-only workspace inspection used by global cross-workspace search without flipping global `db`. */
@@ -1309,6 +1324,7 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
     clips: [],
     thoughts: [],
     mediaItems: [],
+    vocabEntries: [],
   };
 
   const readFrom = async (conn: PangaDB): Promise<WorkspaceSearchTables> => {
@@ -1325,6 +1341,7 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
       clips,
       thoughts,
       mediaItems,
+      vocabEntries,
     ] = await Promise.all([
       conn.table("noteFolders").toArray().catch(() => []),
       conn.table("linkFolders").toArray().catch(() => []),
@@ -1338,6 +1355,7 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
       conn.table("resources").where("category").equals("clipboard").toArray().catch(() => []),
       conn.table("trainOfThought").toArray().catch(() => []),
       conn.table("mediaItems").toArray().catch(() => []),
+      conn.table("vocabEntries").toArray().catch(() => []),
     ]);
     return {
       noteFolders,
@@ -1352,6 +1370,7 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
       clips,
       thoughts,
       mediaItems,
+      vocabEntries,
     };
   };
 
@@ -1518,9 +1537,353 @@ export async function ensureSeedData() {
       );
     }
     await ensureAccountDbReady();
+    await migrateLegacyAccountVocabToMain();
+    await removeUntouchedLegacyTemplates();
   } catch (e) {
     console.error("ensureSeedData error:", e);
   }
+}
+
+let legacyVocabMigrationInFlight: Promise<void> | null = null;
+
+/**
+ * One-time idempotent migration moving legacy account-level vocabEntries
+ * into the Main (Global) workspace database without losing newer edits.
+ */
+export async function migrateLegacyAccountVocabToMain(): Promise<void> {
+  if (legacyVocabMigrationInFlight) {
+    return legacyVocabMigrationInFlight;
+  }
+  const run = async () => {
+    try {
+      await ensureAccountDbReady();
+      const count = await accountDb.vocabEntries.count().catch(() => 0);
+      if (count === 0) return;
+      const legacyRows = await accountDb.vocabEntries.toArray();
+      if (legacyRows.length === 0) return;
+
+      await runInWorkspaceDb(
+        DEFAULT_WORKSPACE_ID,
+        async (conn) => {
+          const existing = await conn.vocabEntries.toArray();
+          const byId = new Map<string, VocabEntry>(existing.map((v) => [v.id, v]));
+          const toPut: VocabEntry[] = [];
+          for (const row of legacyRows) {
+            if (!row || typeof row.id !== "string") continue;
+            const prev = byId.get(row.id);
+            if (!prev || (row.updatedAt ?? 0) > (prev.updatedAt ?? 0)) {
+              toPut.push(row);
+            }
+          }
+          if (toPut.length > 0) {
+            await conn.vocabEntries.bulkPut(toPut);
+          }
+        },
+        { ensureExists: true }
+      );
+      await accountDb.vocabEntries.clear();
+    } catch (e) {
+      console.warn("migrateLegacyAccountVocabToMain error:", e);
+    }
+  };
+  legacyVocabMigrationInFlight = run().finally(() => {
+    legacyVocabMigrationInFlight = null;
+  });
+  return legacyVocabMigrationInFlight;
+}
+
+const LEGACY_TEMPLATE_IDS = new Set(["developer", "daily-routine", "social-events"]);
+const LEGACY_DEV_NOTE_BODIES: Record<string, string> = {
+  "Git commands": `# Git commands
+
+Add your team or repo-specific commands below.
+
+## Daily flow
+\`\`\`bash
+git status -sb
+git fetch origin
+git pull --rebase origin main
+git switch -c feat/my-change
+\`\`\`
+
+## Stage, review & commit
+\`\`\`bash
+git add -p
+git diff --staged
+git commit -m "feat(scope): short summary"
+git push -u origin HEAD
+\`\`\`
+
+## Quick recovery
+\`\`\`bash
+git stash push -u -m "wip"
+git stash pop
+git log --oneline -n 15
+\`\`\`
+`,
+  "Workspace scripts": `# Workspace scripts
+
+Common scripts across projects (customize per repo):
+
+- **Dev server**: \`npm run dev\`
+- **Typecheck & build**: \`npm run build\`
+- **Lint**: \`npm run lint\`
+- **Tests**: \`npm test\`
+`,
+};
+const LEGACY_DEV_LIST_TASKS: Record<string, Set<string>> = {
+  "Git commands": new Set([
+    "git status -sb",
+    "git pull --rebase origin main",
+    "git switch -c feat/topic",
+    "git diff --staged",
+    'git stash push -u -m "wip"',
+  ]),
+  "Workspace scripts": new Set(["npm run dev", "npm run build", "npm run lint", "npm test"]),
+};
+
+let legacyTemplatesCleanupInFlight: Promise<void> | null = null;
+
+function readRawLegacyTemplateIds(): Map<string, string> {
+  const out = new Map<string, string>();
+  if (typeof window === "undefined" || !window.localStorage) return out;
+  try {
+    const raw = JSON.parse(
+      window.localStorage.getItem(`panga_workspaces_${getSessionUserId() ?? "guest"}`) ?? "null"
+    );
+    if (!Array.isArray(raw)) return out;
+    for (const item of raw) {
+      if (
+        item &&
+        typeof item === "object" &&
+        typeof item.id === "string" &&
+        typeof item.templateId === "string" &&
+        LEGACY_TEMPLATE_IDS.has(item.templateId)
+      ) {
+        out.set(item.id, item.templateId);
+      }
+    }
+  } catch {
+    // ignore invalid JSON
+  }
+  return out;
+}
+
+async function isWorkspaceDbEmpty(conn: PangaDB): Promise<boolean> {
+  const counts = await Promise.all([
+    conn.notes.count(),
+    conn.noteFolders.count(),
+    conn.taskLists.count(),
+    conn.taskListFolders.count(),
+    conn.tasks.count(),
+    conn.links.count(),
+    conn.linkFolders.count(),
+    conn.lists.count(),
+    conn.listItems.count(),
+    conn.trainOfThought.count(),
+    conn.mediaItems.count(),
+    conn.vocabEntries.count(),
+    conn.conversations.count(),
+    conn.messages.count(),
+    conn.contacts.count(),
+    conn.pdfDocs.count(),
+    conn.resources.count(),
+    conn.projects.count(),
+    conn.docEntries.count(),
+    conn.milestones.count(),
+    conn.issues.count(),
+    conn.calendarEvents.count(),
+    conn.scheduleItems.count(),
+    conn.insights.count(),
+  ]);
+  return counts.every((c) => c === 0);
+}
+
+/**
+ * Safely removes untouched legacy starter template workspaces and starter folders
+ * (from pre-removal builds or imported backups) without ever touching user-created
+ * or edited items. Strips any stale `templateId` metadata from localStorage.
+ */
+export async function removeUntouchedLegacyTemplates(
+  explicitTemplateIds?: Map<string, string>
+): Promise<void> {
+  if (legacyTemplatesCleanupInFlight) {
+    return legacyTemplatesCleanupInFlight;
+  }
+
+  const run = async () => {
+    try {
+      deleteAccountSetting("defaultWorkspaceTemplatesSeeded");
+
+      const templateById = new Map<string, string>(readRawLegacyTemplateIds());
+      if (explicitTemplateIds) {
+        for (const [wsId, tplId] of explicitTemplateIds.entries()) {
+          if (LEGACY_TEMPLATE_IDS.has(tplId)) {
+            templateById.set(wsId, tplId);
+          }
+        }
+      }
+      if (templateById.size === 0) return;
+
+      let mutatedAny = false;
+      let removedActiveWorkspace = false;
+
+      for (const [wsId, tplId] of templateById.entries()) {
+        if (wsId === DEFAULT_WORKSPACE_ID) continue;
+        const allWorkspaces = listWorkspaces();
+        if (!allWorkspaces.some((w) => w.id === wsId)) continue;
+
+        const dbName = getWorkspaceDbName(wsId);
+        const exists = await Dexie.exists(dbName);
+        let isEmptyAfterCleanup = !exists;
+
+        if (exists) {
+          await runInWorkspaceDb(wsId, async (conn) => {
+            if (tplId === "developer") {
+              const folders = await conn.noteFolders.toArray();
+              const devFolder = folders.find(
+                (f) => f.title === "Dev reference" && f.parentFolderId === null
+              );
+              const notes = await conn.notes.toArray();
+              for (const n of notes) {
+                const expectedBody = LEGACY_DEV_NOTE_BODIES[n.title];
+                if (
+                  expectedBody !== undefined &&
+                  (!devFolder || n.folderId === devFolder.id || n.folderId === null) &&
+                  n.body === expectedBody
+                ) {
+                  await conn.notes.delete(n.id);
+                  mutatedAny = true;
+                }
+              }
+              if (devFolder) {
+                const remainingNotesInDev = await conn.notes
+                  .where("folderId")
+                  .equals(devFolder.id)
+                  .count();
+                const childFolders = await conn.noteFolders
+                  .where("parentFolderId")
+                  .equals(devFolder.id)
+                  .count();
+                if (remainingNotesInDev === 0 && childFolders === 0) {
+                  await conn.noteFolders.delete(devFolder.id);
+                  mutatedAny = true;
+                }
+              }
+
+              const lists = await conn.taskLists.toArray();
+              for (const l of lists) {
+                const allowedTaskTitles = LEGACY_DEV_LIST_TASKS[l.title];
+                if (!allowedTaskTitles) continue;
+                const tasksInList = await conn.tasks.where("listId").equals(l.id).toArray();
+                const allUntouched =
+                  tasksInList.length <= allowedTaskTitles.size &&
+                  tasksInList.every(
+                    (t) =>
+                      !t.completed &&
+                      t.status === "active" &&
+                      !t.notes &&
+                      !t.dueDate &&
+                      !t.priority &&
+                      !t.parentId &&
+                      allowedTaskTitles.has(t.title)
+                  );
+                if (allUntouched) {
+                  if (tasksInList.length > 0) {
+                    await conn.tasks.bulkDelete(tasksInList.map((t) => t.id));
+                  }
+                  await conn.taskLists.delete(l.id);
+                  mutatedAny = true;
+                }
+              }
+            } else if (tplId === "social-events") {
+              const lists = await conn.taskLists.toArray();
+              for (const l of lists) {
+                if (
+                  l.title === "Upcoming events" &&
+                  l.description === "Guest lists, timings, and follow-ups."
+                ) {
+                  const taskCount = await conn.tasks.where("listId").equals(l.id).count();
+                  if (taskCount === 0) {
+                    await conn.taskLists.delete(l.id);
+                    mutatedAny = true;
+                  }
+                }
+              }
+              const noteFolders = await conn.noteFolders.toArray();
+              for (const nf of noteFolders) {
+                if (nf.title === "Event plans" && nf.parentFolderId === null) {
+                  const nCount = await conn.notes.where("folderId").equals(nf.id).count();
+                  const subCount = await conn.noteFolders
+                    .where("parentFolderId")
+                    .equals(nf.id)
+                    .count();
+                  if (nCount === 0 && subCount === 0) {
+                    await conn.noteFolders.delete(nf.id);
+                    mutatedAny = true;
+                  }
+                }
+              }
+              const linkFolders = await conn.linkFolders.toArray();
+              for (const lf of linkFolders) {
+                if (lf.title === "Venues & invites" && lf.parentFolderId === null) {
+                  const lCount = await conn.links.where("folderId").equals(lf.id).count();
+                  const subCount = await conn.linkFolders
+                    .where("parentFolderId")
+                    .equals(lf.id)
+                    .count();
+                  if (lCount === 0 && subCount === 0) {
+                    await conn.linkFolders.delete(lf.id);
+                    mutatedAny = true;
+                  }
+                }
+              }
+            }
+
+            isEmptyAfterCleanup = await isWorkspaceDbEmpty(conn);
+          });
+        }
+
+        const hasChildren = listWorkspaces().some((w) => w.parentWorkspaceId === wsId);
+        if (isEmptyAfterCleanup && !hasChildren) {
+          if (getActiveWorkspaceId() === wsId) {
+            setActiveWorkspaceId(DEFAULT_WORKSPACE_ID);
+            await switchWorkspaceDb();
+            removedActiveWorkspace = true;
+          }
+          removeWorkspaceEntry(wsId);
+          try {
+            await Dexie.delete(dbName);
+          } catch {
+            // ignore delete failure
+          }
+          mutatedAny = true;
+        }
+      }
+
+      // Normalize stored workspace entries so stale templateId keys are stripped.
+      replaceWorkspaceEntries(listWorkspaces());
+
+      if (mutatedAny && typeof window !== "undefined") {
+        notifyLocalDataMutated();
+        window.dispatchEvent(new CustomEvent("panga-data-updated"));
+        if (removedActiveWorkspace) {
+          window.dispatchEvent(
+            new CustomEvent("panga-workspace-switched", {
+              detail: { workspaceId: DEFAULT_WORKSPACE_ID },
+            })
+          );
+        }
+      }
+    } catch (e) {
+      console.warn("removeUntouchedLegacyTemplates error:", e);
+    }
+  };
+
+  legacyTemplatesCleanupInFlight = run().finally(() => {
+    legacyTemplatesCleanupInFlight = null;
+  });
+  return legacyTemplatesCleanupInFlight;
 }
 
 export const SENSITIVE_SETTING_KEYS = new Set(["geminiApiKey"]);
@@ -1564,6 +1927,7 @@ const WORKSPACE_EXPORT_TABLES = [
   "activityLog",
   "trainOfThought",
   "mediaItems",
+  "vocabEntries",
 ];
 
 async function exportConnState(
@@ -1712,7 +2076,7 @@ export async function mergeDbState(data: Record<string, any[]>): Promise<void> {
     "noteFolders", "links", "notes", "resources", "docEntries", "milestones",
     "issues", "contacts", "calendarEvents",
     "scheduleItems", "conversations", "messages", "insights", "drafts",
-    "activityLog", "trainOfThought", "mediaItems",
+    "activityLog", "trainOfThought", "mediaItems", "vocabEntries",
   ];
   suppressChangeHooks = true;
   try {
@@ -1763,6 +2127,7 @@ export async function hasLocalData(): Promise<boolean> {
     "activityLog",
     "trainOfThought",
     "mediaItems",
+    "vocabEntries",
   ];
   const counts = await Promise.all(
     tables.map((t) => (db as any)[t]?.count().catch(() => 0))
@@ -1806,6 +2171,7 @@ export async function clearAllLocalData(): Promise<void> {
     "trainOfThought",
     "mediaItems",
     "mediaBlobs",
+    "vocabEntries",
   ];
 
   clearAccountSettings();

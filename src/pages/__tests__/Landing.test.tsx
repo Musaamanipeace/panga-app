@@ -72,6 +72,8 @@ describe("Landing page", () => {
     const text = host.textContent ?? "";
     expect(text).not.toMatch(/pricing|price|\$\d|per month|subscription|upgrade/i);
     expect(text).not.toMatch(/panga apps|greengo|sus-app/i);
+    expect(text).not.toMatch(/Daily routine|Social events/i);
+    expect(host.querySelector(".lp-side")?.textContent).not.toContain("Developer");
   });
 
   it("is styled by its own stylesheet and never claims unverified features", async () => {

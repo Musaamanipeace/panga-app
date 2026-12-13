@@ -21,6 +21,7 @@ const KIND_LABELS: Record<GlobalPromptPayload["kind"], string> = {
   thought: "thought",
   clip: "clip",
   media: "media file",
+  vocab: "vocabulary word",
 };
 
 export default function GlobalWorkspacePrompt() {

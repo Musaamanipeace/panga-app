@@ -8,13 +8,10 @@ import { getSessionUserId } from "../auth/sessionUserId";
 export const DEFAULT_WORKSPACE_ID = "main";
 export const DEFAULT_WORKSPACE_NAME = "Main";
 
-export type WorkspaceTemplateId = "developer" | "daily-routine" | "social-events";
-
 export interface WorkspaceInfo {
   id: string;
   name: string;
   parentWorkspaceId?: string | null;
-  templateId?: WorkspaceTemplateId;
   archived?: boolean;
 }
 
@@ -38,13 +35,6 @@ function normalizeEntry(raw: unknown): WorkspaceInfo | null {
     out.parentWorkspaceId = candidate.parentWorkspaceId;
   } else if (candidate.parentWorkspaceId === null) {
     out.parentWorkspaceId = null;
-  }
-  if (
-    candidate.templateId === "developer" ||
-    candidate.templateId === "daily-routine" ||
-    candidate.templateId === "social-events"
-  ) {
-    out.templateId = candidate.templateId;
   }
   if (candidate.archived === true && candidate.id !== DEFAULT_WORKSPACE_ID) {
     out.archived = true;
@@ -157,7 +147,7 @@ export function assertUniqueSiblingWorkspaceName(
 
 export function addWorkspaceEntry(
   name: string,
-  options?: { parentWorkspaceId?: string | null; templateId?: WorkspaceTemplateId; id?: string }
+  options?: { parentWorkspaceId?: string | null; id?: string }
 ): WorkspaceInfo {
   const targetParent = normalizeWorkspaceParentId(options?.parentWorkspaceId);
   const cleanName = assertUniqueSiblingWorkspaceName(name, targetParent, options?.id);
@@ -167,9 +157,6 @@ export function addWorkspaceEntry(
   };
   if (targetParent) {
     info.parentWorkspaceId = targetParent;
-  }
-  if (options?.templateId) {
-    info.templateId = options.templateId;
   }
   writeList([...readList(), info]);
   return info;
@@ -203,7 +190,6 @@ export function setWorkspaceParentEntry(id: string, parentWorkspaceId: string | 
       const next: WorkspaceInfo = {
         id: w.id,
         name: w.name,
-        ...(w.templateId ? { templateId: w.templateId } : {}),
         ...(w.archived ? { archived: true } : {}),
       };
       if (targetParent) {
@@ -277,7 +263,6 @@ export function setWorkspacesParentEntries(ids: string[], parentWorkspaceId: str
       const next: WorkspaceInfo = {
         id: w.id,
         name: w.name,
-        ...(w.templateId ? { templateId: w.templateId } : {}),
         ...(w.archived ? { archived: true } : {}),
       };
       if (targetParent) {
@@ -302,7 +287,6 @@ export function setWorkspacesArchivedEntries(ids: string[], archived: boolean): 
       id: w.id,
       name: w.name,
       ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
-      ...(w.templateId ? { templateId: w.templateId } : {}),
     };
     if (archived) updated.archived = true;
     return updated;
@@ -328,7 +312,6 @@ export function removeWorkspaceEntry(id: string): void {
         const updated: WorkspaceInfo = {
           id: w.id,
           name: w.name,
-          ...(w.templateId ? { templateId: w.templateId } : {}),
           ...(w.archived ? { archived: true } : {}),
         };
         if (nextParent) updated.parentWorkspaceId = nextParent;

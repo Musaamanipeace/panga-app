@@ -15,7 +15,6 @@ import {
   readWorkspaceTablesForSearch,
   type DailyInsightReferenceFields,
 } from "./db";
-import { listVocabEntries } from "./pangaApps";
 import { listReminderFolders } from "./reminderFolders";
 import { isReminderOpen, listReminders, viewOf, type ReminderView } from "./reminders";
 import {
@@ -319,7 +318,6 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
     workspaceDatasets,
     allReminders,
     reminderFolders,
-    vocabEntries,
   ] = await Promise.all([
     Promise.all(
       workspacesList.map(async (w) => ({
@@ -330,7 +328,6 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
     ),
     listReminders(),
     listReminderFolders().catch(() => []),
-    listVocabEntries().catch(() => []),
   ]);
 
   const entities: IndexedEntity[] = [];
@@ -529,6 +526,20 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
         timestamp: th.updatedAt || th.createdAt,
       });
     }
+
+    for (const v of tables.vocabEntries ?? []) {
+      push({
+        id: v.id,
+        type: "vocab",
+        label: v.word,
+        workspaceId: workspace.id,
+        workspaceName: label,
+        targetTab: "Vocabulary",
+        route: `/home?tab=Vocabulary&id=${encodeURIComponent(v.id)}`,
+        secondaryText: v.meaning || undefined,
+        timestamp: v.updatedAt || v.createdAt,
+      });
+    }
   }
 
   for (const r of allReminders.filter(isReminderOpen)) {
@@ -556,20 +567,6 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
       targetTab: "TaskFlow",
       folderId: rf.id,
       route: `/home?tab=TaskFlow&view=reminders&folder=${encodeURIComponent(rf.id)}`,
-    });
-  }
-
-  for (const v of vocabEntries) {
-    push({
-      id: v.id,
-      type: "vocab",
-      label: v.word,
-      workspaceId: null,
-      workspaceName: "Vocabulary",
-      targetTab: "Vocabulary",
-      route: `/home?tab=Vocabulary&id=${encodeURIComponent(v.id)}`,
-      secondaryText: v.meaning || undefined,
-      timestamp: v.updatedAt || v.createdAt,
     });
   }
 

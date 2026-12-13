@@ -8,6 +8,10 @@ import HomeVocabularyTab from "../../components/home/HomeVocabularyTab";
 import HomeWheelTyperTab from "../../components/home/HomeWheelTyperTab";
 import OrbContextSheet from "../../components/orb/OrbContextSheet";
 import { accountDb } from "../../data/accountDb";
+import { db, ensureSeedData } from "../../data/db";
+import { listVocabEntries, saveVocabWord } from "../../data/pangaApps";
+import { createWorkspace, deleteWorkspace, switchWorkspace } from "../../data/workspaces";
+import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import { resetGuestSession } from "../../auth/session";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -39,7 +43,9 @@ async function click(el: Element | null | undefined) {
 beforeEach(async () => {
   localStorage.clear();
   await resetGuestSession();
+  await ensureSeedData();
   await Promise.all([
+    db.vocabEntries.clear(),
     accountDb.vocabEntries.clear(),
     accountDb.dictionaryCache.clear(),
   ]);
@@ -237,5 +243,85 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     );
     await click(vocabLink);
     expect(currentRoute).toBe("/home?tab=Vocabulary");
+  });
+
+  it("shows all workspace vocabulary logs in Global mode, allows saving to a specific workspace, and isolates logs per workspace", async () => {
+    const workWs = await createWorkspace("Work");
+    try {
+      await saveVocabWord({ word: "candor", workspaceId: DEFAULT_WORKSPACE_ID });
+      await saveVocabWord({ word: "acumen", workspaceId: workWs.id });
+      await switchWorkspace(DEFAULT_WORKSPACE_ID);
+
+      host = document.createElement("div");
+      document.body.appendChild(host);
+      root = createRoot(host);
+      await act(async () => {
+        root!.render(
+          <MemoryRouter initialEntries={["/home?tab=Vocabulary"]}>
+            <Routes>
+              <Route path="/home" element={<HomeVocabularyTab />} />
+            </Routes>
+          </MemoryRouter>
+        );
+      });
+      await settle(80);
+
+      // Workspace switcher is visible on Vocabulary
+      expect(host.querySelector("button.workspace-trigger")?.getAttribute("aria-label")).toContain("Main");
+
+      // In Main (Global), both workspaces' vocabulary entries appear under their workspace headers
+      expect(host.textContent).toContain("candor");
+      expect(host.textContent).toContain("acumen");
+      const headers = [...host.querySelectorAll(".sk-group-header")].map((el) => el.textContent);
+      expect(headers.some((h) => h?.includes("Main"))).toBe(true);
+      expect(headers.some((h) => h?.includes("Work"))).toBe(true);
+
+      // Select "Work" in "Save vocabulary to workspace" and save a new word from Global view
+      const targetSelect = host.querySelector<HTMLSelectElement>('select[aria-label="Save vocabulary to workspace"]')!;
+      expect(targetSelect).not.toBeNull();
+      await act(async () => {
+        const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!;
+        setter.call(targetSelect, workWs.id);
+        targetSelect.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      const wordInput = host.querySelector<HTMLInputElement>('input[aria-label="New vocabulary word"]')!;
+      const customToggle = [...host.querySelectorAll("button")].find((b) =>
+        b.textContent?.includes("+ Custom meaning")
+      );
+      await click(customToggle);
+
+      const meaningInput = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Custom meaning"]')!;
+      await act(async () => {
+        const inSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+        const taSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
+        inSetter.call(wordInput, "SLA");
+        wordInput.dispatchEvent(new Event("input", { bubbles: true }));
+        taSetter.call(meaningInput, "Service Level Agreement");
+        meaningInput.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+
+      const saveBtn = [...host.querySelectorAll("button")].find((b) => b.textContent === "Save word");
+      await click(saveBtn);
+
+      expect((await listVocabEntries(workWs.id)).map((v) => v.word)).toContain("SLA");
+      expect((await listVocabEntries(DEFAULT_WORKSPACE_ID)).map((v) => v.word)).not.toContain("SLA");
+
+      // Clicking "Open workspace" on Work switches to Work and hides Main's entries & the Global destination picker
+      const openWorkBtn = [...host.querySelectorAll(".sk-group-header button")].find((b) =>
+        b.textContent?.includes("Open workspace")
+      );
+      await click(openWorkBtn);
+      await settle(80);
+
+      expect(getActiveWorkspaceId()).toBe(workWs.id);
+      expect(host.textContent).toContain("acumen");
+      expect(host.textContent).toContain("SLA");
+      expect(host.textContent).not.toContain("candor");
+      expect(host.querySelector('select[aria-label="Save vocabulary to workspace"]')).toBeNull();
+    } finally {
+      await switchWorkspace(DEFAULT_WORKSPACE_ID);
+      await deleteWorkspace(workWs.id);
+    }
   });
 });
