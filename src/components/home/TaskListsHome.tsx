@@ -47,7 +47,6 @@ import {
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
-  AddFab,
   BottomNavBar,
   BottomPanel,
   BulkActionBar,
@@ -1254,7 +1253,20 @@ export default function TaskListsHome({
         onPageBack={onPageBack}
         pageActions={pageActions}
         pencilAriaLabel={tasksTab === "reminders" ? "Reminders actions" : "TaskFlow actions"}
-        hasAddFab={!viewArchived}
+        addAction={
+          !viewArchived && !anySelectActive
+            ? {
+                ariaLabel: tasksTab === "reminders" ? "Add a reminder" : "Add a task",
+                onClick: () => {
+                  if (tasksTab === "reminders") {
+                    setRemAddNonce((n) => n + 1);
+                  } else {
+                    openAddPanel();
+                  }
+                },
+              }
+            : null
+        }
         hasBottomBar
         viewBar={
           <BottomNavBar
@@ -1562,20 +1574,6 @@ export default function TaskListsHome({
           />
         )}
       </SectionShell>
-
-      {!viewArchived && !anySelectActive && (
-        <AddFab
-          ariaLabel={tasksTab === "reminders" ? "Add a reminder" : "Add a task"}
-          hasBottomBar
-          onClick={() => {
-            if (tasksTab === "reminders") {
-              setRemAddNonce((n) => n + 1);
-            } else {
-              openAddPanel();
-            }
-          }}
-        />
-      )}
 
       {tasksTab !== "reminders" && (
         <BulkActionBar

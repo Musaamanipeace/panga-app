@@ -364,14 +364,14 @@ describe("Panga Apps (Greengo, Sus-app, Vocabulary & Dictionary)", () => {
     const nav = vi.fn();
     const uiRes = executeUiCalls(
       [
-        { tool: "navigate", tab: "Panga apps", app: "sus", id: susCase.id },
+        { tool: "navigate", tab: "Wheel Typer" },
         { tool: "navigate", tab: "Vocabulary" },
       ],
       nav
     );
-    expect(uiRes).toEqual(["Opened Sus-app", "Opened Vocabulary & Dictionary"]);
-    expect(nav).toHaveBeenNthCalledWith(1, `/apps?app=sus&id=${encodeURIComponent(susCase.id)}`);
-    expect(nav).toHaveBeenNthCalledWith(2, "/apps?app=vocabulary");
+    expect(uiRes).toEqual(["Opened Wheel Typer", "Opened Vocabulary"]);
+    expect(nav).toHaveBeenNthCalledWith(1, "/home?tab=Wheel%20Typer");
+    expect(nav).toHaveBeenNthCalledWith(2, "/home?tab=Vocabulary");
 
     await saveV.undo!();
     await createS.undo!();

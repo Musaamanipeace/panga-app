@@ -34,7 +34,6 @@ import {
 } from "../MoveToWorkspaceButton";
 import { CopyButton, confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
 import {
-  AddFab,
   BottomNavBar,
   BottomPanel,
   BulkActionBar,
@@ -892,7 +891,14 @@ export default function HomeMediaTab({
         pageTitle={pageTitle}
         pageActions={pageActions}
         pencilAriaLabel="Media actions"
-        hasAddFab={!selectMode}
+        addAction={
+          !selectMode
+            ? {
+                ariaLabel: "Upload media",
+                onClick: () => setUploadPanelOpen(true),
+              }
+            : null
+        }
         hasBottomBar
         viewBar={
           <BottomNavBar
@@ -979,14 +985,6 @@ export default function HomeMediaTab({
           </div>
         )}
       </SectionShell>
-
-      {!selectMode && (
-        <AddFab
-          ariaLabel="Upload media"
-          hasBottomBar
-          onClick={() => setUploadPanelOpen(true)}
-        />
-      )}
 
       <BulkActionBar
         open={selectMode}

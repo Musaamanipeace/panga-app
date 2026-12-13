@@ -3293,10 +3293,6 @@ body { background: var(--color-page); color: var(--color-text); }
   display: none;
 }
 
-:root[data-remote-only="true"] .sk-add-fab-above-bar {
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-}
-
 :root[data-remote-only="true"] .page,
 :root[data-remote-only="true"] .pg-home {
   padding-bottom: 32px;
@@ -4953,6 +4949,13 @@ body { background: var(--color-page); color: var(--color-text); }
 .sk-page-title-text {
   min-width: 0;
 }
+.sk-page-title-heading-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  max-width: 100%;
+}
 .sk-page-title {
   margin: 0;
   font-size: 20px;
@@ -5180,32 +5183,31 @@ button.sk-card-body:focus-visible {
   color: #f87171;
 }
 
+.sk-title-add-btn,
 .sk-add-fab {
-  position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
-  z-index: 24;
-  width: 56px;
-  height: 56px;
-  min-width: 56px;
-  min-height: 56px;
+  position: static;
+  transform: none;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
+  flex-shrink: 0;
   border-radius: 50%;
   border: 1px solid var(--color-accent-primary);
   background: var(--color-accent-primary);
   color: var(--color-on-accent);
-  box-shadow: var(--shadow-pop);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
+  padding: 0;
 }
-.sk-add-fab-above-bar {
-  bottom: calc(76px + env(safe-area-inset-bottom, 0px));
-}
+.sk-title-add-btn:hover,
 .sk-add-fab:hover {
   background: var(--color-accent-primary-hover);
 }
+.sk-title-add-btn:focus-visible,
 .sk-add-fab:focus-visible {
   outline: 3px solid var(--color-text);
   outline-offset: 2px;
@@ -5630,12 +5632,6 @@ button.sk-card-body:focus-visible {
 }
 :root[data-remote-only="true"] .sk-section-has-bar > .sk-section-row {
   margin-bottom: 0;
-}
-.sk-section-has-bar.sk-section-has-fab {
-  padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px));
-}
-.sk-add-fab-above-bar {
-  bottom: calc(16px + env(safe-area-inset-bottom, 0px));
 }
 .sk-bulk-bar-above-bar {
   bottom: calc(12px + env(safe-area-inset-bottom, 0px));

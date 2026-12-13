@@ -427,14 +427,6 @@ export default function AppShell() {
                       ×
                     </button>
                   </div>
-                  <Link
-                    to="/apps"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Panga apps
-                  </Link>
                   {!isTouchOnly() && (
                     <button
                       type="button"

@@ -54,7 +54,6 @@ import { MoveNewFolderForm, collectDescendantFolderIds } from "./MoveNewFolderFo
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
-  AddFab,
   BottomNavBar,
   BottomPanel,
   BulkActionBar,
@@ -1412,7 +1411,14 @@ export default function HomeRemindersTab({
             }
             pageActions={pageActions}
             pencilAriaLabel="Reminders actions"
-            hasAddFab
+            addAction={
+              !selectMode
+                ? {
+                    ariaLabel: "Add a reminder",
+                    onClick: openAddPanel,
+                  }
+                : null
+            }
             hasBottomBar
             viewBar={
               <BottomNavBar
@@ -1444,14 +1450,6 @@ export default function HomeRemindersTab({
           >
             {reminderListBody}
           </SectionShell>
-
-          {!selectMode && (
-            <AddFab
-              ariaLabel="Add a reminder"
-              hasBottomBar
-              onClick={openAddPanel}
-            />
-          )}
         </>
       )}
 

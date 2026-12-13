@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
 import { HOME_TABS, homeTabRoute, normalizeHomeTabId } from "../../shortcuts";
-import { PANGA_APP_ROUTES, type PangaAppRouteMeta } from "../../data/appRoutes";
 import type { OrbSide } from "./orbPrefs";
 
 interface Props {
@@ -12,60 +11,11 @@ interface Props {
 
 function TabsList({
   activeHomeTab,
-  activePangaApp,
   onSelectRoute,
 }: {
   activeHomeTab: string | null;
-  activePangaApp: PangaAppRouteMeta["id"] | null;
   onSelectRoute: (route: string) => void;
 }) {
-  const [view, setView] = useState<"home" | "apps">(() =>
-    activePangaApp !== null ? "apps" : "home",
-  );
-
-  useEffect(() => {
-    setView(activePangaApp !== null ? "apps" : "home");
-  }, [activePangaApp]);
-
-  if (view === "apps") {
-    return (
-      <div className="pg-orb-sheet-body" role="menu" aria-label="Panga app tabs">
-        <button
-          type="button"
-          className="pg-orb-sheet-row clickable"
-          role="menuitem"
-          onClick={() => setView("home")}
-        >
-          <span>← Home tabs</span>
-        </button>
-        <button
-          type="button"
-          className="pg-orb-sheet-row clickable"
-          role="menuitem"
-          onClick={() => onSelectRoute("/home?tab=Home")}
-        >
-          <span>Home</span>
-        </button>
-        {PANGA_APP_ROUTES.map((app) => {
-          const active = activePangaApp === app.id;
-          return (
-            <button
-              key={app.id}
-              type="button"
-              className={`pg-orb-sheet-row clickable${active ? " pg-orb-sheet-row-active" : ""}`}
-              role="menuitem"
-              aria-current={active ? "page" : undefined}
-              onClick={() => onSelectRoute(app.route)}
-            >
-              <span>{app.label}</span>
-              {active && <span className="pg-orb-sheet-meta">Active</span>}
-            </button>
-          );
-        })}
-      </div>
-    );
-  }
-
   return (
     <div className="pg-orb-sheet-body" role="menu" aria-label="Home tabs">
       <button
@@ -94,15 +44,6 @@ function TabsList({
           </button>
         );
       })}
-      <button
-        type="button"
-        className="pg-orb-sheet-row clickable"
-        role="menuitem"
-        onClick={() => setView("apps")}
-      >
-        <span>Panga apps</span>
-        <span className="pg-orb-sheet-meta">›</span>
-      </button>
     </div>
   );
 }
@@ -111,13 +52,6 @@ function TabsRouterBridge({ onClose }: { onClose: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const params = new URLSearchParams(location.search);
-  const isPangaApps = location.pathname === "/apps" || location.pathname === "/apps/";
-  const rawApp = params.get("app");
-  const activePangaApp: PangaAppRouteMeta["id"] | null = isPangaApps
-    ? rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
-      ? rawApp
-      : "greengo"
-    : null;
   const tabParam = params.get("tab");
   const activeHomeTab =
     location.pathname === "/home"
@@ -129,7 +63,6 @@ function TabsRouterBridge({ onClose }: { onClose: () => void }) {
   return (
     <TabsList
       activeHomeTab={activeHomeTab}
-      activePangaApp={activePangaApp}
       onSelectRoute={(route) => {
         window.dispatchEvent(new CustomEvent("panga-close-overlays"));
         navigate(route);
@@ -196,7 +129,6 @@ export default function OrbTabsSheet({ open, side, onClose }: Props) {
         ) : (
           <TabsList
             activeHomeTab={null}
-            activePangaApp={null}
             onSelectRoute={(route) => {
               window.dispatchEvent(new CustomEvent("panga-close-overlays"));
               window.location.assign(route);

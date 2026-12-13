@@ -3,7 +3,6 @@ import { homeTabRoute, normalizeHomeTabId } from "../shortcuts";
 import { accountDb } from "./accountDb";
 import {
   APP_TAB_ROUTES,
-  PANGA_APP_ROUTES,
   SETTINGS_GROUPS,
   sanitizeExternalHttpUrl,
   type ReferenceEntityType,
@@ -488,31 +487,11 @@ export function descriptorForSettingsSection(sectionId?: string | null): RouteRe
   };
 }
 
-export function descriptorForPangaApp(
-  appId?: string | null,
-  item?: { id: string; label: string } | null
-): RouteReferenceDescriptor {
-  const appMeta =
-    PANGA_APP_ROUTES.find((a) => a.id === appId) ?? PANGA_APP_ROUTES[0];
-  if (item?.id) {
-    const refType: ReferenceEntityType =
-      appMeta.id === "sus"
-        ? "sus"
-        : appMeta.id === "vocabulary"
-          ? "vocab"
-          : appMeta.id === "offended"
-            ? "offended"
-            : "greengo";
-    return {
-      token: buildRefToken(refType, item.id, item.label),
-      label: sanitizeRefLabel(item.label) || appMeta.label,
-      route: `/apps?app=${encodeURIComponent(appMeta.id)}&id=${encodeURIComponent(item.id)}`,
-    };
-  }
+export function descriptorForVocabEntry(id: string, word: string): RouteReferenceDescriptor {
   return {
-    token: buildRefToken("app", appMeta.id, appMeta.label),
-    label: appMeta.label,
-    route: appMeta.route,
+    token: buildRefToken("vocab", id, word),
+    label: sanitizeRefLabel(word) || "Vocabulary",
+    route: `/home?tab=Vocabulary&id=${encodeURIComponent(id)}`,
   };
 }
 
@@ -540,38 +519,19 @@ export async function resolveRouteReferenceFromLocation(
   }
 
   if (pathname === "/apps") {
-    const rawApp = params.get("app");
+    const rawApp = params.get("app")?.trim().toLowerCase();
     const itemId = params.get("id");
-    const activeApp =
-      rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
-        ? rawApp
-        : "greengo";
-
-    if (itemId) {
-      if (activeApp === "greengo") {
-        const p = await accountDb.greengoProblems.get(itemId).catch(() => undefined);
-        if (p) return descriptorForPangaApp("greengo", { id: p.id, label: p.statement });
-      } else if (activeApp === "sus") {
-        const s = await accountDb.susCases.get(itemId).catch(() => undefined);
-        if (s) return descriptorForPangaApp("sus", { id: s.id, label: s.subject });
-      } else if (activeApp === "vocabulary") {
+    if (rawApp === "vocabulary" || rawApp === "vocab") {
+      if (itemId) {
         const v = await accountDb.vocabEntries.get(itemId).catch(() => undefined);
-        if (v) return descriptorForPangaApp("vocabulary", { id: v.id, label: v.word });
-      } else if (activeApp === "offended") {
-        const o = await accountDb.offendedEntries.get(itemId).catch(() => undefined);
-        if (o) return descriptorForPangaApp("offended", { id: o.id, label: o.person });
+        if (v) return descriptorForVocabEntry(v.id, v.word);
       }
+      return descriptorForHomeTabRoute("Vocabulary");
     }
-
-    if (!rawApp && !itemId) {
-      return {
-        token: buildRefToken("app", "suite", "Panga apps"),
-        label: "Panga apps",
-        route: "/apps",
-      };
+    if (rawApp === "wheel") {
+      return descriptorForHomeTabRoute("Wheel Typer");
     }
-
-    return descriptorForPangaApp(activeApp);
+    return descriptorForHomeTabRoute("Home");
   }
 
   // /home or root fallback
@@ -586,6 +546,13 @@ export async function resolveRouteReferenceFromLocation(
   const mediaId = params.get("media");
   const clipId = params.get("clip");
   const folderId = params.get("folder");
+  const vocabId =
+    normalizeHomeTabId(rawTab) === "Vocabulary" ? params.get("vocab") ?? params.get("id") : null;
+
+  if (vocabId) {
+    const v = await accountDb.vocabEntries.get(vocabId).catch(() => undefined);
+    if (v) return descriptorForVocabEntry(v.id, v.word);
+  }
 
   const activeWsId = getActiveWorkspaceId();
   const hasItemQuery = Boolean(

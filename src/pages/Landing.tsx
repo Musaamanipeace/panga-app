@@ -145,7 +145,7 @@ export default function Landing() {
             <a href="#lp-notes-tasks">Notes &amp; Tasks</a>
             <a href="#lp-quick-copy">Quick Copy</a>
             <a href="#lp-mobile-sync">Mobile Sync</a>
-            <a href="#lp-apps">Panga Apps</a>
+            <a href="#lp-tools">Tools</a>
           </nav>
           <div className="lp-nav-actions">
             <InstallButton />
@@ -165,7 +165,7 @@ export default function Landing() {
             </h1>
             <p className="lp-sub">
               Panga is your ultra-fast offline-first workspace. Task lists with subtasks, instant copy-paste,
-              mobile navigation assist, and small built-in apps — built to stay local or back up to Google Drive.
+              mobile navigation assist, Vocabulary, and Wheel Typer — built to stay local or back up to Google Drive.
             </p>
 
             <div className="lp-cta">
@@ -225,10 +225,10 @@ export default function Landing() {
               <div className="lp-phone-orb"><span /></div>
             </div>
             <div className="lp-apps-float">
-              <b>Panga Apps</b>
-              <span>Greengo</span>
-              <span>Sus-app</span>
+              <b>Built-in Tabs</b>
+              <span>Vocabulary</span>
               <span>Wheel Typer</span>
+              <span>Clipboard</span>
             </div>
           </div>
 
@@ -258,10 +258,10 @@ export default function Landing() {
               <h2>Mobile Sync</h2>
               <p>Back up to Google Drive or move a JSON snapshot between your devices.</p>
             </article>
-            <article className="lp-card" id="lp-apps">
+            <article className="lp-card" id="lp-tools">
               <IconPuzzle />
-              <h2>Panga Apps</h2>
-              <p>Small tools inside the app, like Greengo, Sus-app and Wheel Typer.</p>
+              <h2>Vocabulary &amp; Wheel Typer</h2>
+              <p>Built-in tabs for your personal dictionary log and mouse-wheel typing, also available in the Type Assistant.</p>
             </article>
           </section>
 

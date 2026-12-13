@@ -29,7 +29,7 @@ interface Props {
 function shortcutKindLabel(kind: QuickShortcut["kind"]): string {
   switch (kind) {
     case "app":
-      return "Panga Apps";
+      return "Tool";
     case "workspace":
       return "Workspace";
     case "url":

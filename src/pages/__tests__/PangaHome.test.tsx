@@ -246,7 +246,7 @@ describe("Panga home (smoke)", () => {
     expect([...host.querySelectorAll(".sk-card")].some((el) => el.textContent?.includes("Sync:"))).toBe(false);
   });
 
-  it("opens What each tab does popup from Home pencil menu and explains all Home tabs and Panga apps", async () => {
+  it("opens What each tab does popup from Home pencil menu and explains all Home tabs including Vocabulary and Wheel Typer", async () => {
     await mount("/home?tab=Home");
     const pageActionsBtn = host.querySelector('button[aria-label="Page actions"]');
     expect(pageActionsBtn).not.toBeNull();
@@ -265,7 +265,9 @@ describe("Panga home (smoke)", () => {
     expect(dialog?.textContent).toContain("Notes");
     expect(dialog?.textContent).toContain("Links");
     expect(dialog?.textContent).toContain("Track record");
-    expect(dialog?.textContent).toContain("Panga apps");
+    expect(dialog?.textContent).toContain("Vocabulary");
+    expect(dialog?.textContent).toContain("Wheel Typer");
+    expect(dialog?.textContent).not.toContain("Panga apps");
     expect(dialog?.textContent).not.toContain("Alt+");
 
     const closeBtn = dialog?.querySelector('button[aria-label="Close What each tab does"]');

@@ -87,26 +87,25 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(autoNameFromUrl("https://docs.google.com/document/d/1A2B3C4D5E6F7G8H9I0J/edit")).toBe("docs.google.com");
   });
 
-  it("pins non-removable Panga apps, Global workspace, Clipboard and Wheel Typer window quicklinks by default and routes to /apps", async () => {
+  it("pins non-removable Global workspace, Clipboard and Wheel Typer window quicklinks by default (without Panga apps)", async () => {
     await mount();
     const tiles = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile")];
-    expect(tiles).toHaveLength(4);
+    expect(tiles).toHaveLength(3);
     expect(tiles.map((t) => t.querySelector(".shortcuts-tile-name")?.textContent)).toEqual([
-      "Panga apps",
       "Global workspace",
       "Clipboard",
       "Wheel Typer window",
     ]);
-    expect(tiles[3].querySelector(".shortcuts-tile-remove")).toBeNull();
     expect(tiles[0].querySelector(".shortcuts-tile-remove")).toBeNull();
     expect(tiles[1].querySelector(".shortcuts-tile-remove")).toBeNull();
     expect(tiles[2].querySelector(".shortcuts-tile-remove")).toBeNull();
 
-    await removeShortcut("default:panga-apps");
-    expect((await listShortcuts()).map((s) => s.name)).toContain("Panga apps");
+    await removeShortcut("default:global-workspace");
+    expect((await listShortcuts()).map((s) => s.name)).toContain("Global workspace");
+    expect((await listShortcuts()).map((s) => s.name)).not.toContain("Panga apps");
 
-    await click(tiles[0].querySelector(".shortcuts-tile-link"));
-    expect(currentRoute).toBe("/apps");
+    await click(tiles[1].querySelector(".shortcuts-tile-link"));
+    expect(currentRoute).toBe("/home?tab=Clipboard");
   });
 
   it("pastes a link directly via Paste link button using clipboard API and auto-names the shortcut", async () => {
@@ -127,7 +126,7 @@ describe("ShortcutsBar & shortcuts data", () => {
     expect(extLink.querySelector(".shortcuts-tile-name")?.textContent).toBe("youtube.com");
 
     const saved = await listShortcuts();
-    expect(saved.map((s) => s.name)).toEqual(["Panga apps", "Global workspace", "Clipboard", "Wheel Typer window", "youtube.com"]);
+    expect(saved.map((s) => s.name)).toEqual(["Global workspace", "Clipboard", "Wheel Typer window", "youtube.com"]);
   });
 
   it("falls back to inline paste input when clipboard read is blocked and adds on paste event", async () => {
@@ -185,24 +184,22 @@ describe("ShortcutsBar & shortcuts data", () => {
     await click(folderBtn);
 
     const tiles = [...host.querySelectorAll(".shortcuts-grid .shortcuts-tile")];
-    expect(tiles).toHaveLength(6);
-    expect(tiles[0].querySelector(".shortcuts-tile-name")?.textContent).toBe("Panga apps");
-    expect(tiles[1].querySelector(".shortcuts-tile-name")?.textContent).toBe("Global workspace");
-    expect(tiles[2].querySelector(".shortcuts-tile-name")?.textContent).toBe("Clipboard");
-    expect(tiles[3].querySelector(".shortcuts-tile-name")?.textContent).toBe("Wheel Typer window");
-    expect(tiles[4].querySelector(".shortcuts-tile-name")?.textContent).toBe("Packing Checklist");
-    expect(tiles[5].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
+    expect(tiles).toHaveLength(5);
+    expect(tiles[0].querySelector(".shortcuts-tile-name")?.textContent).toBe("Global workspace");
+    expect(tiles[1].querySelector(".shortcuts-tile-name")?.textContent).toBe("Clipboard");
+    expect(tiles[2].querySelector(".shortcuts-tile-name")?.textContent).toBe("Wheel Typer window");
+    expect(tiles[3].querySelector(".shortcuts-tile-name")?.textContent).toBe("Packing Checklist");
+    expect(tiles[4].querySelector(".shortcuts-tile-name")?.textContent).toBe("Field Notes");
 
-    await click(tiles[4].querySelector(".shortcuts-tile-link"));
+    await click(tiles[3].querySelector(".shortcuts-tile-link"));
     expect(currentRoute).toBe(`/home?tab=Lists&list=${encodeURIComponent(list.id)}`);
 
-    await click(tiles[5].querySelector(".shortcuts-tile-link"));
+    await click(tiles[4].querySelector(".shortcuts-tile-link"));
     expect(currentRoute).toBe(`/home?tab=Notes&folder=${encodeURIComponent(folder.id)}`);
 
-    await click(tiles[4].querySelector(".shortcuts-tile-remove"));
-    expect(host.querySelectorAll(".shortcuts-grid .shortcuts-tile")).toHaveLength(5);
+    await click(tiles[3].querySelector(".shortcuts-tile-remove"));
+    expect(host.querySelectorAll(".shortcuts-grid .shortcuts-tile")).toHaveLength(4);
     expect((await listShortcuts()).map((s) => s.name)).toEqual([
-      "Panga apps",
       "Global workspace",
       "Clipboard",
       "Wheel Typer window",

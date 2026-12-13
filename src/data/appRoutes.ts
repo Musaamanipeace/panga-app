@@ -107,51 +107,6 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
   },
 ];
 
-export interface PangaAppRouteMeta {
-  id: "greengo" | "sus" | "vocabulary" | "offended" | "wheel";
-  label: string;
-  sub: string;
-  route: string;
-  keywords: string;
-}
-
-export const PANGA_APP_ROUTES: ReadonlyArray<PangaAppRouteMeta> = [
-  {
-    id: "greengo",
-    label: "Greengo",
-    sub: "Green (Go) or Red (Cut it) decision studio",
-    route: "/apps?app=greengo",
-    keywords: "panga apps decision dilemma pros cons verdict",
-  },
-  {
-    id: "sus",
-    label: "Sus-app",
-    sub: "Red-flag score & skepticism arguments",
-    route: "/apps?app=sus",
-    keywords: "panga apps suspicion red flag trust verdict score",
-  },
-  {
-    id: "vocabulary",
-    label: "Vocabulary & Dictionary",
-    sub: "Daily terms & offline dictionary",
-    route: "/apps?app=vocabulary",
-    keywords: "panga apps dictionary words vocab definition lexicon",
-  },
-  {
-    id: "offended",
-    label: "Offended",
-    sub: "Log who offended you & what happened",
-    route: "/apps?app=offended",
-    keywords: "panga apps grievance boundary resolution log",
-  },
-  {
-    id: "wheel",
-    label: "Wheel Typer",
-    sub: "Type with the mouse wheel",
-    route: "/apps?app=wheel",
-    keywords: "panga apps wheel typer scroll mouse keyboard swahili",
-  },
-];
 
 export interface AppTabRouteMeta {
   id: string;
@@ -290,6 +245,22 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     route: "/home?tab=Media",
     targetTab: "Media",
     keywords: "media images audio files drive",
+  },
+  {
+    id: "Vocabulary",
+    label: "Vocabulary",
+    description: "Daily vocabulary & offline dictionary",
+    route: "/home?tab=Vocabulary",
+    targetTab: "Vocabulary",
+    keywords: "vocabulary dictionary words vocab definition lexicon slang acronym",
+  },
+  {
+    id: "Wheel Typer",
+    label: "Wheel Typer",
+    description: "Type with the mouse wheel",
+    route: "/home?tab=Wheel%20Typer",
+    targetTab: "Wheel Typer",
+    keywords: "wheel typer scroll mouse keyboard swahili",
   },
   {
     id: "Daily insights",

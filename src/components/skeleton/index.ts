@@ -1,4 +1,4 @@
-export { default as SectionShell } from "./SectionShell";
+export { default as SectionShell, type SectionAddAction } from "./SectionShell";
 export { default as TabSelector } from "./TabSelector";
 export { default as SkeletonCard } from "./SkeletonCard";
 export { default as CardActionMenu, type SkeletonMenuItem } from "./CardActionMenu";

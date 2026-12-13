@@ -393,17 +393,26 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
       backWs.click();
     });
 
-    // Forward/back drill-down into Panga apps (including Offended)
-    const browseApps = goDialog.querySelector<HTMLButtonElement>('button[aria-label="Browse Panga apps"]')!;
+    // Separate Panga apps drill-down is gone; Vocabulary and Wheel Typer live directly inside Tabs
+    expect(goDialog.querySelector('button[aria-label="Browse Panga apps"]')).toBeNull();
+    const tabsToggle = [...goDialog.querySelectorAll<HTMLButtonElement>(".pg-orb-section-toggle")].find((b) =>
+      b.textContent?.includes("Tabs")
+    );
+    if (tabsToggle && tabsToggle.getAttribute("aria-expanded") !== "true") {
+      await act(async () => {
+        tabsToggle.click();
+      });
+    }
+    expect(goDialog.textContent).toContain("Vocabulary");
+    expect(goDialog.textContent).toContain("Wheel Typer");
+    expect(goDialog.textContent).not.toContain("Offended");
+    const wheelRow = [...goDialog.querySelectorAll("button")].find((b) =>
+      b.textContent?.includes("Wheel Typer")
+    )!;
     await act(async () => {
-      browseApps.click();
+      wheelRow.click();
     });
-    expect(goDialog.textContent).toContain("Offended");
-    const offendedRow = [...goDialog.querySelectorAll("button")].find((b) => b.textContent?.includes("Offended"))!;
-    await act(async () => {
-      offendedRow.click();
-    });
-    expect(currentRoute).toBe("/apps?app=offended");
+    expect(currentRoute).toBe("/home?tab=Wheel%20Typer");
   });
 
   it("filters Go to destinations live with nested workspace breadcrumbs and clears on Escape without closing prematurely", async () => {
@@ -465,10 +474,10 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
 
     // Clear button clears typed search
     await act(async () => {
-      setter.call(searchInput, "Offend");
+      setter.call(searchInput, "Vocab");
       searchInput.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    expect(goDialog.textContent).toContain("Offended");
+    expect(goDialog.textContent).toContain("Vocabulary");
     await act(async () => {
       goDialog.querySelector<HTMLButtonElement>('button[aria-label="Clear Go to search"]')!.click();
     });
@@ -808,7 +817,7 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(document.body.querySelector('button[aria-label^="Use Wheel Typer"]')).toBeNull();
   });
 
-  it("shows a static Tabs icon beside Search on the Orb by default and switches Home tabs and Panga apps", async () => {
+  it("shows a static Tabs icon beside Search on the Orb by default and switches Home tabs including Vocabulary and Wheel Typer", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -832,7 +841,7 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(tabsBtn).not.toBeNull();
     expect(tabsBtn.getAttribute("aria-label")).toBe("Open tabs");
 
-    // Click Tabs -> opens bottom Tabs sheet listing Home tabs and Panga apps
+    // Click Tabs -> opens bottom Tabs sheet listing all Home tabs directly (no Panga apps drill-down)
     await act(async () => {
       tabsBtn.click();
     });
@@ -841,6 +850,7 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
       expect(el).not.toBeNull();
       return el!;
     });
+    expect(tabsDialog.textContent).not.toContain("Panga apps");
     const notesItem = Array.from(tabsDialog.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
       (b) => b.textContent?.trim() === "Notes",
     )!;
@@ -852,23 +862,18 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     expect(currentRoute).toBe("/home?tab=Notes");
     expect(document.body.querySelector('[role="dialog"][aria-label="Tabs"]')).toBeNull();
 
-    // Open Tabs -> drill into Panga apps -> pick Wheel Typer
+    // Open Tabs -> pick Wheel Typer directly from Home tabs
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-tabs-pill")!.click();
     });
     const dialog2 = document.body.querySelector('[role="dialog"][aria-label="Tabs"]')!;
-    const appsBtn = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
-      (b) => b.textContent?.includes("Panga apps"),
-    )!;
-    await act(async () => {
-      appsBtn.click();
-    });
     const wheelItem = Array.from(dialog2.querySelectorAll<HTMLButtonElement>('button[role="menuitem"]')).find(
       (b) => b.textContent?.trim() === "Wheel Typer",
     )!;
+    expect(wheelItem).not.toBeUndefined();
     await act(async () => {
       wheelItem.click();
     });
-    expect(currentRoute).toBe("/apps?app=wheel");
+    expect(currentRoute).toBe("/home?tab=Wheel%20Typer");
   });
 });

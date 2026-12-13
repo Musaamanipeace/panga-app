@@ -28,6 +28,8 @@ describe("shortcuts registry", () => {
       KeyN: "˜",
       KeyR: "®",
       KeyC: "ç",
+      KeyV: "√",
+      KeyW: "∑",
     };
 
     expect(HOME_TABS.map((t) => t.id)).toEqual([
@@ -37,6 +39,8 @@ describe("shortcuts registry", () => {
       "Links",
       "Clipboard",
       "Media",
+      "Vocabulary",
+      "Wheel Typer",
       "Daily insights",
       "Track record",
     ]);
@@ -86,17 +90,32 @@ describe("shortcuts registry", () => {
     expect(keys).toContain("?");
   });
 
-  it("exposes individual Panga apps, tabs, Settings sections, and Customize Orb in globalSearch and shortcut targets", async () => {
+  it("exposes Vocabulary, Wheel Typer, tabs, Settings sections, and Customize Orb in globalSearch and shortcut targets without separate Panga apps", async () => {
     localStorage.clear();
     await resetGuestSession();
     await clearClips();
     await addClip("Deployment token", { title: "Prod token clip" });
 
-    const susHits = await globalSearch("sus");
-    expect(susHits.some((r) => r.type === "app" && r.title === "Sus-app" && r.route === "/apps?app=sus" && r.refToken === "[[ref:app:sus|Sus-app]]")).toBe(true);
+    const vocabHits = await globalSearch("vocabulary");
+    expect(
+      vocabHits.some(
+        (r) =>
+          r.type === "tab" &&
+          r.title === "Vocabulary" &&
+          r.route === "/home?tab=Vocabulary" &&
+          r.refToken === "[[ref:tab:Vocabulary|Vocabulary]]"
+      )
+    ).toBe(true);
 
-    const greengoHits = await globalSearch("greengo");
-    expect(greengoHits.some((r) => r.type === "app" && r.title === "Greengo" && r.route === "/apps?app=greengo")).toBe(true);
+    const wheelHits = await globalSearch("wheel typer");
+    expect(
+      wheelHits.some(
+        (r) => r.type === "tab" && r.title === "Wheel Typer" && r.route === "/home?tab=Wheel%20Typer"
+      )
+    ).toBe(true);
+
+    expect((await globalSearch("greengo")).some((r) => r.title === "Greengo")).toBe(false);
+    expect((await globalSearch("sus-app")).some((r) => r.title === "Sus-app")).toBe(false);
 
     const orbSettingsHits = await globalSearch("orb");
     expect(orbSettingsHits.some((r) => r.type === "settings" && r.route === "/settings?section=orb")).toBe(true);
@@ -109,9 +128,12 @@ describe("shortcuts registry", () => {
     expect(clipHits.some((r) => r.type === "file" && r.title === "Prod token clip" && r.route.startsWith("/home?tab=Clipboard&clip=") && r.refToken?.startsWith("[[ref:clip:"))).toBe(true);
 
     const targets = await listAvailableShortcutTargets();
-    const appTargets = targets.filter((t) => matchesShortcutFilter(t.kind, "apps"));
-    expect(appTargets.map((t) => t.name)).toEqual(
-      expect.arrayContaining(["Greengo", "Sus-app", "Vocabulary & Dictionary", "Offended"])
+    const tabTargets = targets.filter((t) => matchesShortcutFilter(t.kind, "tabs"));
+    expect(tabTargets.map((t) => t.name)).toEqual(
+      expect.arrayContaining(["Vocabulary", "Wheel Typer", "Notes", "Lists"])
+    );
+    expect(targets.map((t) => t.name)).not.toEqual(
+      expect.arrayContaining(["Greengo", "Sus-app", "Offended", "Panga apps"])
     );
   });
 });

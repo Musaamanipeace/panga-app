@@ -13,7 +13,6 @@ import { listAllLinks } from "./links";
 import { listReminderFolders } from "./reminderFolders";
 import { formatReminderSummaryWhen, listReminders } from "./reminders";
 import { DEFAULT_WORKSPACE_ID } from "./workspaceState";
-import { PANGA_APP_ROUTES } from "./appRoutes";
 import { isTouchOnly } from "../wheel/device";
 
 export const QUICK_SHORTCUTS_KEY = "quickShortcuts";
@@ -44,15 +43,6 @@ export interface QuickShortcut {
   createdAt: number;
 }
 
-export const DEFAULT_PANGA_APPS_SHORTCUT: QuickShortcut = {
-  id: "default:panga-apps",
-  kind: "app",
-  name: "Panga apps",
-  route: "/apps",
-  readonly: true,
-  createdAt: 0,
-};
-
 export const DEFAULT_GLOBAL_WORKSPACE_SHORTCUT: QuickShortcut = {
   id: "default:global-workspace",
   kind: "workspace",
@@ -76,22 +66,24 @@ export const DEFAULT_CLIPBOARD_SHORTCUT: QuickShortcut = {
 /** Opens the separate window; `route` is the in-app tab, used by links to it. */
 export const DEFAULT_WHEEL_SHORTCUT: QuickShortcut = {
   id: "default:wheel-window",
-  kind: "app",
+  kind: "tab",
   name: "Wheel Typer window",
-  targetId: "wheel",
-  route: "/apps?app=wheel",
+  targetId: "Wheel Typer",
+  route: "/home?tab=Wheel%20Typer",
   readonly: true,
   createdAt: 0,
 };
 
 export const DEFAULT_QUICK_SHORTCUTS: readonly QuickShortcut[] = [
-  DEFAULT_PANGA_APPS_SHORTCUT,
   DEFAULT_GLOBAL_WORKSPACE_SHORTCUT,
   DEFAULT_CLIPBOARD_SHORTCUT,
   DEFAULT_WHEEL_SHORTCUT,
 ];
 
-const DEFAULT_SHORTCUT_IDS = new Set(DEFAULT_QUICK_SHORTCUTS.map((s) => s.id));
+const DEFAULT_SHORTCUT_IDS = new Set([
+  ...DEFAULT_QUICK_SHORTCUTS.map((s) => s.id),
+  "default:panga-apps",
+]);
 
 export interface ShortcutTargetOption {
   kind: ShortcutTargetKind;
@@ -179,7 +171,7 @@ function autoShortcutName(input: { kind: ShortcutTargetKind; name?: string; url?
     case "url":
       return "Link";
     case "app":
-      return "Panga apps";
+      return "Section";
     case "workspace":
       return "Global workspace";
     case "tab":
@@ -196,7 +188,9 @@ export async function listShortcuts(): Promise<QuickShortcut[]> {
           typeof item.id === "string" &&
           typeof item.name === "string" &&
           !DEFAULT_SHORTCUT_IDS.has(item.id) &&
-          !item.readonly
+          !item.readonly &&
+          item.kind !== "app" &&
+          !(typeof item.route === "string" && item.route.startsWith("/apps"))
       )
     : [];
   // A phone opens the window as an ordinary tab, so the link is left out there.
@@ -387,31 +381,13 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     { id: "tab:Links", label: "Links", route: "/home?tab=Links" },
     { id: "tab:Clipboard", label: "Clipboard", route: "/home?tab=Clipboard" },
     { id: "tab:Media", label: "Media", route: "/home?tab=Media" },
+    { id: "tab:Vocabulary", label: "Vocabulary", route: "/home?tab=Vocabulary", sub: "Daily terms & offline dictionary" },
+    { id: "tab:WheelTyper", label: "Wheel Typer", route: "/home?tab=Wheel%20Typer", sub: "Type with the mouse wheel" },
     { id: "tab:DailyInsights", label: "Daily insights", route: "/home?tab=Daily%20insights" },
     { id: "tab:TrackRecord", label: "Track record", route: "/home?tab=Track%20record" },
     { id: "tab:Settings", label: "Settings", route: "/settings", sub: "App preferences" },
     { id: "tab:CustomizeOrb", label: "Customize Orb", route: "/customize", sub: "Orb remote layout" },
   ];
-
-  options.push({
-    kind: "app",
-    targetId: DEFAULT_PANGA_APPS_SHORTCUT.id,
-    name: "Panga apps",
-    categoryLabel: "App suite",
-    subtitle: "Greengo, Sus-app, Vocabulary, Offended & Wheel Typer",
-    route: "/apps",
-  });
-
-  for (const app of PANGA_APP_ROUTES) {
-    options.push({
-      kind: "app",
-      targetId: `app:${app.id}`,
-      name: app.label,
-      categoryLabel: "Panga app",
-      subtitle: app.sub,
-      route: app.route,
-    });
-  }
 
   for (const t of tabs) {
     options.push({
@@ -429,7 +405,6 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
 
 export const SHORTCUT_KIND_FILTERS: Array<{ id: string; label: string }> = [
   { id: "all", label: "All" },
-  { id: "apps", label: "Apps" },
   { id: "lists", label: "Lists" },
   { id: "notes", label: "Notes" },
   { id: "links", label: "Links" },
@@ -440,8 +415,6 @@ export const SHORTCUT_KIND_FILTERS: Array<{ id: string; label: string }> = [
 
 export function matchesShortcutFilter(kind: ShortcutTargetKind, filter: string): boolean {
   switch (filter) {
-    case "apps":
-      return kind === "app";
     case "lists":
       return kind === "list";
     case "notes":

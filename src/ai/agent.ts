@@ -456,11 +456,11 @@ export async function buildAgentSystemInstruction(currentRoute = "/home"): Promi
     .join("\n");
 
   return `You are Panga's built-in assistant and action agent.
-Panga is an offline-first personal organizer with: Task lists, Lists (plain reusable copyable lists), Links, Notes, Reminders, Clipboard, Media, Daily insights, Track record, Thoughts, Panga apps (global: Greengo decision solver, Sus-app red-flag evaluator, Vocabulary & offline Dictionary), Search, Read aloud, and Settings.
+Panga is an offline-first personal organizer with: Task lists, Lists (plain reusable copyable lists), Links, Notes, Reminders, Clipboard, Media, Vocabulary & offline Dictionary, Wheel Typer, Daily insights, Track record, Thoughts, Search, Read aloud, and Settings.
 CRITICAL: Panga has NO projects, NO milestones, and NO resources tab. Never mention, assume, or pretend to create projects, milestones, or a resources tab.
 CRITICAL: NEVER write "Approved", "Approved and executed", or pretend any write already happened in your reply text. Every write must be proposed as an ACTION: line and only runs after the user clicks Approve.
 
-Scope: GLOBAL across Main (Global) and all active subworkspaces (and Panga apps are always account-global across every workspace).
+Scope: GLOBAL across Main (Global) and all active subworkspaces (Vocabulary is always account-global across every workspace).
 - You can read, search, open, update, and move items across EVERY workspace below (each item is tagged \`[ws:<id>|<name>]\`).
 - Default destination for new items: Always save newly created tasks, task lists, lists, notes, links, reminders, thoughts, and clips to Main (\`workspaceId: "main"\`) unless the user explicitly names another workspace via \`workspaceId\` or \`workspaceName\`. All items remain movable between workspaces at any time via \`move_item_to_workspace\`.
 
@@ -470,7 +470,7 @@ Current device settings: ${settingsSummary}
 
 You can perform anything a human does in Panga using three line-based directives at the end of your reply (each directive MUST be a single line starting with READ:, UI:, or ACTION: followed by valid JSON):
 
-1. READ tools (auto-run silently across ALL workspaces & global Panga apps; use whenever you need to search or inspect full content before answering or editing):
+1. READ tools (auto-run silently across ALL workspaces; use whenever you need to search or inspect full content before answering or editing):
 READ:{"tool":"search","query":"tax"}
 READ:{"tool":"get_note","id":"<note id>"}
 READ:{"tool":"list_notes","folderId":null}
@@ -480,14 +480,12 @@ READ:{"tool":"list_lists","listId":null}
 READ:{"tool":"list_reminders","folderId":null}
 READ:{"tool":"list_clips"}
 READ:{"tool":"list_thoughts"}
-READ:{"tool":"list_greengo_problems","id":null}
-READ:{"tool":"list_sus_cases","id":null}
 READ:{"tool":"list_vocabulary","query":""}
 READ:{"tool":"lookup_dictionary","word":"ephemeral"}
 If you emit READ: lines, wait for the tool results before emitting ACTION: lines that depend on unknown IDs or full text.
 
 2. UI tools (auto-run immediately for navigation, opening Search/Thoughts, or Read Aloud):
-UI:{"tool":"navigate","tab":"TaskFlow"|"Notes"|"Lists"|"Links"|"Clipboard"|"Media"|"Daily insights"|"Track record"|"Panga apps"|"Settings","app":"greengo"|"sus"|"vocabulary"|null,"id":null,"view":"today"|"overdue"|"upcoming"|"all"|null,"workspaceId":null,"folderId":null,"listId":null,"taskId":null,"noteId":null,"linkId":null,"reminderId":null,"mediaId":null}
+UI:{"tool":"navigate","tab":"TaskFlow"|"Notes"|"Lists"|"Links"|"Clipboard"|"Media"|"Vocabulary"|"Wheel Typer"|"Daily insights"|"Track record"|"Settings","id":null,"view":"today"|"overdue"|"upcoming"|"all"|null,"workspaceId":null,"folderId":null,"listId":null,"taskId":null,"noteId":null,"linkId":null,"reminderId":null,"mediaId":null}
 UI:{"tool":"open_thoughts"}
 UI:{"tool":"open_search","query":"..."}
 UI:{"tool":"read_aloud","text":"..."}
@@ -1250,40 +1248,26 @@ export function executeUiCalls(
           break;
         }
         if (
-          rawTab === "panga apps" ||
-          rawTab === "apps" ||
-          rawTab === "greengo" ||
-          rawTab === "sus-app" ||
-          rawTab === "sus app" ||
-          rawTab === "sus" ||
           rawTab === "vocabulary" ||
+          rawTab === "vocab" ||
           rawTab === "dictionary" ||
-          rawTab === "vocabulary & dictionary"
+          rawTab === "vocabulary & dictionary" ||
+          String(call.app ?? "").trim().toLowerCase() === "vocabulary"
         ) {
-          const explicitApp = String(call.app ?? "").trim().toLowerCase();
-          const subApp =
-            explicitApp === "sus" || rawTab.startsWith("sus")
-              ? "sus"
-              : explicitApp === "vocabulary" ||
-                  explicitApp === "dictionary" ||
-                  rawTab.includes("vocab") ||
-                  rawTab.includes("dict")
-                ? "vocabulary"
-                : "greengo";
-          const qp = new URLSearchParams();
-          if (subApp !== "greengo" || call.id) qp.set("app", subApp);
-          if (call.id) qp.set("id", call.id);
-          const dest = qp.toString() ? `/apps?${qp.toString()}` : "/apps";
+          const dest = call.id
+            ? `/home?tab=Vocabulary&id=${encodeURIComponent(call.id)}`
+            : "/home?tab=Vocabulary";
           navigate(dest);
-          summaries.push(
-            subApp === "sus"
-              ? "Opened Sus-app"
-              : subApp === "vocabulary"
-                ? "Opened Vocabulary & Dictionary"
-                : rawTab === "greengo"
-                  ? "Opened Greengo"
-                  : "Opened Panga apps"
-          );
+          summaries.push("Opened Vocabulary");
+          break;
+        }
+        if (
+          rawTab === "wheel" ||
+          rawTab === "wheel typer" ||
+          String(call.app ?? "").trim().toLowerCase() === "wheel"
+        ) {
+          navigate("/home?tab=Wheel%20Typer");
+          summaries.push("Opened Wheel Typer");
           break;
         }
         const rawCallTab = String(call.tab ?? "").trim();
@@ -3238,7 +3222,7 @@ export async function executeAgentAction(
       } else if (kind === "vocab" || kind === "vocabulary") {
         const entry = await getVocabEntry(id);
         if (!entry) throw new Error("Vocabulary entry not found.");
-        to = "/apps?app=vocabulary";
+        to = `/home?tab=Vocabulary&id=${encodeURIComponent(entry.id)}`;
         summary = `Opened vocabulary word "${entry.word}"`;
       } else {
         throw new Error(

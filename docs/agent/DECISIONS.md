@@ -2,6 +2,10 @@
 
 Decisions made + why (short): what, why, alternatives rejected.
 
+## 2026-12-13 — Remove separate Panga apps suite & move `+` add button beside page titles
+- **Vocabulary and Wheel Typer promoted to Home tabs; separate `/apps` suite removed (`App.tsx`, `PangaHome.tsx`, `shortcuts.ts`, `appRoutes.ts`, `HomeVocabularyTab.tsx`, `HomeWheelTyperTab.tsx`)**: Removed `PangaApps.tsx`, `GreengoPanel.tsx`, `SusAppPanel.tsx`, and `OffendedPanel.tsx` plus all navigation/menu/search/Orb/shortcut/Landing references to "Panga apps", while keeping Wheel Typer available inside the Orb Type Assistant (`OrbWheelTyper`) and `/wheel` window, redirecting legacy `/apps?app=vocabulary|wheel` URLs to `/home?tab=Vocabulary|Wheel%20Typer`, and preserving the underlying IndexedDB tables in `accountDb.ts` / `pangaApps.ts` so existing snapshots and backups stay backward-compatible.
+- **Inline `+` add button in `SectionShell`'s `.sk-page-title-row` (`SectionShell.tsx`, `panga-ui.css`, all tab components)**: Replaced the floating bottom-fixed portaled `<AddFab />` with a `SectionShell` `addAction` button placed inside `.sk-page-title-heading-row` directly next to `<h1 className="sk-page-title">` — on the same row as `.sk-pencil-btn` and to its left, outside `.sk-section-row` / `TabSelector`. This eliminates bottom-of-viewport overlap and fixed-position scroll quirks while keeping each tab's primary create action immediately visible beside its title (`ui-no-redundancy`).
+
 ## 2026-12-13 — Landing page follows the supplied mock; test fixes
 - **Landing look replaces the earlier green `Panga` / orange tagline / indigo canvas**: the user asked for a page "like this image", so the white headline, purple-to-green accent and dark purple canvas win. Old values are kept only for the boot splash. Easy to revert if the old colours were wanted.
 - **Nothing is claimed that the app does not do**: no `Log In` button, no "Local Data Encryption", no Pricing link (user: "dont add any pricing details").

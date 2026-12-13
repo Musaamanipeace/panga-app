@@ -59,7 +59,7 @@ describe("Landing page", () => {
     await mountLanding();
 
     const navLabels = [...host.querySelectorAll(".lp-nav-links a")].map((a) => a.textContent?.trim());
-    expect(navLabels).toEqual(["Workspaces", "Notes & Tasks", "Quick Copy", "Mobile Sync", "Panga Apps"]);
+    expect(navLabels).toEqual(["Workspaces", "Notes & Tasks", "Quick Copy", "Mobile Sync", "Tools"]);
 
     // Every nav link points at a card that exists on the page.
     for (const a of host.querySelectorAll<HTMLAnchorElement>(".lp-nav-links a")) {
@@ -69,6 +69,7 @@ describe("Landing page", () => {
 
     const text = host.textContent ?? "";
     expect(text).not.toMatch(/pricing|price|\$\d|per month|subscription|upgrade/i);
+    expect(text).not.toMatch(/panga apps|greengo|sus-app/i);
   });
 
   it("is styled by its own stylesheet and never claims unverified features", async () => {

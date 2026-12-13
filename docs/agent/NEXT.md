@@ -7,8 +7,10 @@
 - [x] Stage 4 & Stage 5: Pure RFC 5545 `.ics` parser & `.ics`/`.zip` multi-file import (`src/data/icsImport.ts` via `fflate`, `HomeRemindersTab.tsx`)
 - [x] Stage 6: Workspace templates, parent/subworkspaces, `Main (Global)` move prompt, Notes default open editor + draft persistence, 5-item Thought history + copy, global cross-workspace search, Media tab (Drive routes + local LRU cache), quiet Drive auto-sync, tests & agent docs
 
-## Landing redesign follow-ups (2026-12-13)
-- [ ] Open the deployed `/` on a phone and a desktop and compare with the mock image (layout, nav at 820px, illustration, spacing).
+## Landing redesign & Home tab consolidation (2026-12-13)
+- [x] Removed separate Panga apps suite (`/apps`, Greengo, Sus-app, Offended UI/menus/search/Orb/shortcuts/Landing copy) and promoted Vocabulary (`/home?tab=Vocabulary`) and Wheel Typer (`/home?tab=Wheel%20Typer`) into native Home tabs while preserving Wheel Typer inside the Orb Type Assistant and `/wheel` window.
+- [x] Moved every tab's `+` add button inline into `SectionShell`'s `.sk-page-title-row` directly beside the page title (same row as Pencil, to its left, outside `TabSelector`).
+- [ ] Open the deployed `/` and `/home` tabs on a phone and a desktop to visually check the landing page and inline title-row `+` button alignment.
 - [ ] Decide: the boot splash in `App.tsx` still uses the old indigo look (green `Panga`, orange tagline); restyle it to match the new landing?
 - [ ] Decide: the mock shows `Log In` and `Local Data Encryption`. Neither exists on the landing (no login route; no encryption of local data found in `src`), so both were left out.
 - [ ] Decide: should the Google Drive button stay on the landing given the earlier rule to remove Drive and that Google Cloud setup is not possible for the owner?

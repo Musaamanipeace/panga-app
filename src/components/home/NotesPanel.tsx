@@ -61,7 +61,6 @@ import {
 } from "../../sync/googleAuth";
 import { uploadExportedNoteToDrive, type UploadedDriveExport } from "../../sync/googleDriveExport";
 import {
-  AddFab,
   BottomNavBar,
   AddChoicePanel,
   BottomPanel,
@@ -1140,7 +1139,6 @@ export default function NotesPanel({
           pageBackLabel="Back to notes"
           pageActions={editorActions}
           pencilAriaLabel="Note actions"
-          hasAddFab={false}
           hasBottomBar={false}
         >
           <form
@@ -1990,7 +1988,14 @@ export default function NotesPanel({
         pageBackLabel="Back"
         pageActions={browsePageActions}
         pencilAriaLabel="Notes actions"
-        hasAddFab={!activeFabHidden}
+        addAction={
+          !activeFabHidden
+            ? {
+                ariaLabel: "Add note",
+                onClick: () => setAddChoiceOpen(true),
+              }
+            : null
+        }
         hasBottomBar
         viewBar={
           <BottomNavBar
@@ -2156,13 +2161,6 @@ export default function NotesPanel({
         )}
       </SectionShell>
 
-      {!activeFabHidden && (
-        <AddFab
-          ariaLabel="Add note"
-          hasBottomBar
-          onClick={() => setAddChoiceOpen(true)}
-        />
-      )}
       <AddChoicePanel
         open={addChoiceOpen}
         title="Add to Notes"

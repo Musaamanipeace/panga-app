@@ -30,7 +30,6 @@ import { confirmAction, confirmDelete, copyToClipboard, showToast, useAsync } fr
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
-  AddFab,
   BottomPanel,
   BulkActionBar,
   SectionShell,
@@ -969,19 +968,18 @@ export default function ListsHome({
           pageBackLabel="Back to lists"
           pageActions={pageActions}
           pencilAriaLabel={list ? `${list.title} actions` : "Lists actions"}
-          hasAddFab={!selectMode}
+          addAction={
+            !selectMode
+              ? {
+                  ariaLabel: list ? "Add a list item" : "New list",
+                  onClick: () => setAddPanelOpen(true),
+                }
+              : null
+          }
           hasBottomBar={selectMode}
         >
           {contentBody}
         </SectionShell>
-      )}
-
-      {!embedded && !selectMode && (
-        <AddFab
-          ariaLabel={list ? "Add a list item" : "New list"}
-          hasBottomBar={false}
-          onClick={() => setAddPanelOpen(true)}
-        />
       )}
 
       {(() => {

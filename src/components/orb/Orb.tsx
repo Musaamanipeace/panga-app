@@ -160,7 +160,7 @@ function measureOrbVerticalBounds(
 function measureBlockingPanelRects(): PanelRect[] {
   if (typeof document === "undefined") return [];
   const candidates = document.querySelectorAll<HTMLElement>(
-    '.workspace-menu, .header-popover, .notes-folders-panel[data-open="true"], .shortcuts-picker, .sk-bottom-bar, .sk-add-fab, [data-orb-avoid="true"]',
+    '.workspace-menu, .header-popover, .notes-folders-panel[data-open="true"], .shortcuts-picker, .sk-bottom-bar, [data-orb-avoid="true"]',
   );
   const out: PanelRect[] = [];
   for (const el of candidates) {

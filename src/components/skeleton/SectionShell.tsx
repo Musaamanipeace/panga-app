@@ -1,11 +1,18 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
-import { IconBack, IconClose, IconPencil, IconSearch } from "./SkeletonIcons";
+import { IconBack, IconClose, IconPencil, IconPlus, IconSearch } from "./SkeletonIcons";
 import WorkspaceSwitcher from "../WorkspaceSwitcher";
 import TabSelector from "./TabSelector";
 import ScreenLinkExtractOverlay from "../ScreenLinkExtractOverlay";
 import { startScreenLinkExtraction } from "../../data/routeLinkExtractor";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+
+export interface SectionAddAction {
+  ariaLabel: string;
+  title?: string;
+  onClick: () => void;
+  testId?: string;
+}
 
 interface SectionShellProps {
   sectionName: string;
@@ -18,6 +25,7 @@ interface SectionShellProps {
   pageSubtitle?: string;
   onPageBack?: () => void;
   pageBackLabel?: string;
+  addAction?: SectionAddAction | null;
   pageActions?: SkeletonMenuItem[];
   onPencilClick?: () => void;
   pencilAriaLabel?: string;
@@ -39,6 +47,7 @@ export default function SectionShell({
   pageSubtitle,
   onPageBack,
   pageBackLabel = "Back",
+  addAction = null,
   pageActions,
   onPencilClick,
   pencilAriaLabel = "Page actions",
@@ -190,7 +199,21 @@ export default function SectionShell({
               </button>
             )}
             <div className="sk-page-title-text">
-              <h1 className="sk-page-title">{pageTitle}</h1>
+              <div className="sk-page-title-heading-row">
+                <h1 className="sk-page-title">{pageTitle}</h1>
+                {addAction && (
+                  <button
+                    type="button"
+                    data-testid={addAction.testId ?? "skeleton-add-fab"}
+                    className="sk-title-add-btn sk-add-fab clickable"
+                    aria-label={addAction.ariaLabel}
+                    title={addAction.title ?? addAction.ariaLabel}
+                    onClick={addAction.onClick}
+                  >
+                    <IconPlus width={18} height={18} />
+                  </button>
+                )}
+              </div>
               {pageSubtitle && <p className="sk-page-subtitle">{pageSubtitle}</p>}
             </div>
           </div>

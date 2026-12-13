@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from "react-router-dom";
 import VoiceProvider from "./voice/VoiceProvider";
 import { warmupVoiceModel } from "./voice/warmup";
 import { ensureSeedData } from "./data/db";
@@ -13,7 +13,6 @@ import "./index.css";
 const Landing = lazy(() => import("./pages/Landing"));
 const AppShell = lazy(() => import("./components/AppShell"));
 const PangaHome = lazy(() => import("./pages/PangaHome"));
-const PangaApps = lazy(() => import("./pages/PangaApps"));
 const WheelWindow = lazy(() => import("./pages/WheelWindow"));
 const Settings = lazy(() => import("./pages/Settings"));
 const OrbCustomize = lazy(() => import("./pages/OrbCustomize"));
@@ -21,6 +20,24 @@ const OrbCustomize = lazy(() => import("./pages/OrbCustomize"));
 function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!canUseApp()) return <Navigate to="/" replace />;
   return <>{children}</>;
+}
+
+function LegacyAppsRedirect() {
+  const [params] = useSearchParams();
+  const app = params.get("app")?.trim().toLowerCase();
+  const id = params.get("id");
+  if (app === "vocabulary" || app === "vocab") {
+    return (
+      <Navigate
+        to={id ? `/home?tab=Vocabulary&id=${encodeURIComponent(id)}` : "/home?tab=Vocabulary"}
+        replace
+      />
+    );
+  }
+  if (app === "wheel") {
+    return <Navigate to="/home?tab=Wheel%20Typer" replace />;
+  }
+  return <Navigate to="/home?tab=Home" replace />;
 }
 
 function App() {
@@ -76,7 +93,7 @@ function App() {
             }
           >
             <Route path="/home" element={<PangaHome />} />
-            <Route path="/apps" element={<PangaApps />} />
+            <Route path="/apps" element={<LegacyAppsRedirect />} />
             <Route path="/customize" element={<OrbCustomize />} />
             <Route path="/settings" element={<Settings />} />
           </Route>

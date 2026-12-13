@@ -14,7 +14,6 @@ import { useSyncIndicator } from "../sync/syncStatus";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
 import { Loading } from "../components/ui";
 import {
-  buildRefToken,
   descriptorForHomeTabRoute,
   descriptorForSettingsSection,
   useRouteReference,
@@ -25,6 +24,8 @@ const NotesPanel = lazy(() => import("../components/home/NotesPanel"));
 const ListsHome = lazy(() => import("../components/home/ListsHome"));
 const ClipboardPanel = lazy(() => import("../components/home/ClipboardPanel"));
 const HomeMediaTab = lazy(() => import("../components/home/HomeMediaTab"));
+const HomeVocabularyTab = lazy(() => import("../components/home/HomeVocabularyTab"));
+const HomeWheelTyperTab = lazy(() => import("../components/home/HomeWheelTyperTab"));
 const HomeDailyInsightsTab = lazy(() => import("../components/home/HomeDailyInsightsTab"));
 const HomeTrackRecordTab = lazy(() => import("../components/home/HomeTrackRecordTab"));
 
@@ -35,6 +36,8 @@ const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   Links: "Saved bookmarks and web references by folder.",
   Clipboard: "Captured clipboard snippets to copy or convert.",
   Media: "Images, audio, and text files with Drive backup.",
+  Vocabulary: "Daily words, custom meanings, and offline dictionary.",
+  "Wheel Typer": "Type with a mouse wheel and save as Thought, Note, or Clip.",
   "Daily insights": "Daily activity briefings across workspaces.",
   "Track record": "Completion trends and finished task history.",
 };
@@ -53,12 +56,6 @@ const HOME_DESTINATIONS: HomeDestination[] = [
     description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
     route: homeTabRoute(t.id),
   })),
-  {
-    id: "apps",
-    label: "Panga apps",
-    description: "Greengo, Sus-app, Vocabulary, Offended, and Wheel Typer tools.",
-    route: "/apps",
-  },
   {
     id: "settings",
     label: "Settings",
@@ -85,6 +82,7 @@ export default function PangaHome() {
   const rviewParam = params.get("rview") ?? null;
   const mediaId = params.get("media") ?? null;
   const clipId = params.get("clip") ?? null;
+  const vocabId = params.get("vocab") ?? params.get("id") ?? null;
   const isRemindersTarget =
     isLegacyReminders ||
     Boolean(reminderId) ||
@@ -249,11 +247,9 @@ export default function PangaHome() {
           <div className="sk-home-grid" role="navigation" aria-label="All sections">
             {filteredDestinations.map((dest) => {
               const desc =
-                dest.id === "apps"
-                  ? { token: buildRefToken("app", "suite", dest.label), label: dest.label, route: dest.route }
-                  : dest.id === "settings"
-                    ? descriptorForSettingsSection(null)
-                    : descriptorForHomeTabRoute(dest.id);
+                dest.id === "settings"
+                  ? descriptorForSettingsSection(null)
+                  : descriptorForHomeTabRoute(dest.id);
               return (
                 <SkeletonCard
                   key={dest.id}
@@ -309,6 +305,8 @@ export default function PangaHome() {
             {tab === "Lists" && <ListsHome initialListId={listId} />}
             {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
             {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
+            {tab === "Vocabulary" && <HomeVocabularyTab initialVocabId={vocabId} />}
+            {tab === "Wheel Typer" && <HomeWheelTyperTab />}
             {tab === "Daily insights" && <HomeDailyInsightsTab />}
             {tab === "Track record" && <HomeTrackRecordTab initialView={viewParam} />}
           </Suspense>
@@ -319,23 +317,13 @@ export default function PangaHome() {
         open={tabGuideOpen}
         title="What each tab does"
         subtitle="A quick overview of every section in Panga and how to jump straight to it."
-        items={[
-          ...HOME_TABS.map<TabGuideItem>((t) => ({
-            id: t.id,
-            title: t.id,
-            description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
-            active: !isHomeOverview && tab === t.id,
-            onOpen: () => navigate(homeTabRoute(t.id)),
-          })),
-          {
-            id: "panga-apps",
-            title: "Panga apps",
-            meta: "Global suite",
-            description:
-              "AI-assisted tools across workspaces: Greengo (Green/Red decisions), Sus-app (Red-flag Sus-Score), Vocabulary & offline Dictionary, and Wheel Typer.",
-            onOpen: () => navigate("/apps"),
-          },
-        ]}
+        items={HOME_TABS.map<TabGuideItem>((t) => ({
+          id: t.id,
+          title: t.id,
+          description: HOME_TAB_DESCRIPTIONS[t.id] ?? t.description,
+          active: !isHomeOverview && tab === t.id,
+          onOpen: () => navigate(homeTabRoute(t.id)),
+        }))}
         onClose={() => setTabGuideOpen(false)}
       />
     </div>

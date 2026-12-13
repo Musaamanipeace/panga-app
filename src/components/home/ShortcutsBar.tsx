@@ -20,18 +20,13 @@ import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import {
   buildRefToken,
   descriptorForHomeTabRoute,
-  descriptorForPangaApp,
   extractAttr,
   sanitizeRefLabel,
 } from "../../data/routeLinkExtractor";
 
 function shortcutExtractAttrs(s: QuickShortcut): Record<string, string> {
-  if (s.kind === "tab") {
-    const d = descriptorForHomeTabRoute(s.targetId ?? s.name);
-    return extractAttr(d.token, s.name || d.label, s.route || d.route);
-  }
-  if (s.kind === "app") {
-    const d = descriptorForPangaApp(s.targetId);
+  if (s.kind === "tab" || s.kind === "app") {
+    const d = descriptorForHomeTabRoute(s.targetId?.replace(/^tab:/, "") ?? s.name);
     return extractAttr(d.token, s.name || d.label, s.route || d.route);
   }
   const refType =

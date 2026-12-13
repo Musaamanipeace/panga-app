@@ -2,9 +2,9 @@
 // Cross-workspace search across all workspaces & subworkspaces plus account-wide reminders.
 // Clicking a result switches into the item's workspace (when needed) and navigates directly to it.
 
-import { APP_TAB_ROUTES, PANGA_APP_ROUTES, SETTINGS_GROUPS } from "../data/appRoutes";
+import { APP_TAB_ROUTES, SETTINGS_GROUPS } from "../data/appRoutes";
 import { isTaskArchived, isTaskListArchived, readWorkspaceTablesForSearch } from "../data/db";
-import { listGreengoProblems, listOffendedEntries, listSusCases, listVocabEntries } from "../data/pangaApps";
+import { listVocabEntries } from "../data/pangaApps";
 import { formatReminderSummaryWhen, listReminders } from "../data/reminders";
 import {
   formatWorkspaceLabel,
@@ -52,7 +52,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     ...allWorkspaces.filter((w) => w.id !== activeWsId),
   ];
 
-  const [workspaceDatasets, reminders, greengoProblems, susCases, vocabEntries, offendedEntries] = await Promise.all([
+  const [workspaceDatasets, reminders, vocabEntries] = await Promise.all([
     Promise.all(
       orderedWorkspaces.map(async (w) => ({
         workspace: w,
@@ -61,10 +61,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
       }))
     ),
     listReminders(),
-    listGreengoProblems(),
-    listSusCases(),
     listVocabEntries(),
-    listOffendedEntries(),
   ]);
 
   const results: SearchResult[] = [];
@@ -288,54 +285,6 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     }
   }
 
-  for (const g of greengoProblems) {
-    if (
-      matches(
-        q,
-        g.statement,
-        g.context,
-        g.verdictExplanation,
-        g.options.map((o) => `${o.title} ${o.summary}`)
-      )
-    ) {
-      results.push({
-        type: "file",
-        key: `greengo-${g.id}`,
-        title: g.statement,
-        subtitle: `Greengo · ${g.verdictColor === "green" ? "Green (Go)" : g.verdictColor === "red" ? "Red (Cut it)" : "Pending"}`,
-        workspaceId: activeWsId,
-        workspaceName: "Account · Panga apps",
-        skipWorkspaceSwitch: true,
-        refToken: `[[ref:greengo:${g.id}|${g.statement}]]`,
-        route: `/apps?app=greengo&id=${encodeURIComponent(g.id)}`,
-      });
-    }
-  }
-
-  for (const s of susCases) {
-    if (
-      matches(
-        q,
-        s.subject,
-        s.claim,
-        s.reasoning,
-        s.arguments.map((a) => a.text)
-      )
-    ) {
-      results.push({
-        type: "file",
-        key: `sus-${s.id}`,
-        title: s.subject,
-        subtitle: `Sus-app · ${s.susScore !== null ? `Score ${s.susScore}/100` : "Unscored"}`,
-        workspaceId: activeWsId,
-        workspaceName: "Account · Panga apps",
-        skipWorkspaceSwitch: true,
-        refToken: `[[ref:sus:${s.id}|${s.subject}]]`,
-        route: `/apps?app=sus&id=${encodeURIComponent(s.id)}`,
-      });
-    }
-  }
-
   for (const v of vocabEntries) {
     if (matches(q, v.word, v.meaning, v.notes, v.synonyms)) {
       results.push({
@@ -344,59 +293,15 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
         title: v.word,
         subtitle: `Vocabulary · ${v.meaning.slice(0, 80)}`,
         workspaceId: activeWsId,
-        workspaceName: "Account · Panga apps",
+        workspaceName: "Account · Vocabulary",
         skipWorkspaceSwitch: true,
         refToken: `[[ref:vocab:${v.id}|${v.word}]]`,
-        route: `/apps?app=vocabulary&id=${encodeURIComponent(v.id)}`,
-      });
-    }
-  }
-
-  for (const o of offendedEntries) {
-    if (matches(q, o.person, o.relationship, o.whatHappened, o.impact, o.resolutionNotes)) {
-      results.push({
-        type: "file",
-        key: `offended-${o.id}`,
-        title: o.person,
-        subtitle: `Offended · ${o.whatHappened.slice(0, 80)}`,
-        workspaceId: activeWsId,
-        workspaceName: "Account · Panga apps",
-        skipWorkspaceSwitch: true,
-        refToken: `[[ref:offended:${o.id}|${o.person}]]`,
-        route: `/apps?app=offended&id=${encodeURIComponent(o.id)}`,
+        route: `/home?tab=Vocabulary&id=${encodeURIComponent(v.id)}`,
       });
     }
   }
 
   const routeResults: SearchResult[] = [];
-  if (matches(q, "Panga apps", "apps", "suite", "greengo sus vocabulary offended wheel typer")) {
-    routeResults.push({
-      type: "app",
-      key: "app-suite",
-      title: "Panga apps",
-      subtitle: "Greengo, Sus-app, Vocabulary, Offended & Wheel Typer suite",
-      workspaceId: activeWsId,
-      workspaceName: "Panga apps",
-      skipWorkspaceSwitch: true,
-      refToken: "[[ref:app:suite|Panga apps]]",
-      route: "/apps",
-    });
-  }
-  for (const app of PANGA_APP_ROUTES) {
-    if (matches(q, app.label, app.sub, app.keywords)) {
-      routeResults.push({
-        type: "app",
-        key: `app-${app.id}`,
-        title: app.label,
-        subtitle: app.sub,
-        workspaceId: activeWsId,
-        workspaceName: "Panga apps",
-        skipWorkspaceSwitch: true,
-        refToken: `[[ref:app:${app.id}|${app.label}]]`,
-        route: app.route,
-      });
-    }
-  }
   for (const tab of APP_TAB_ROUTES) {
     if (matches(q, tab.label, tab.description, tab.keywords)) {
       routeResults.push({
@@ -454,7 +359,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
     });
   }
 
-  // Reserve room so matching Panga apps, tabs, and settings are never crowded out when 40+ items match.
+  // Reserve room so matching tabs and settings are never crowded out when 40+ items match.
   const combined: SearchResult[] = [
     ...results.slice(0, 30),
     ...routeResults,

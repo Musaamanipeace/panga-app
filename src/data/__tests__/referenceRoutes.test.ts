@@ -5,7 +5,7 @@ import { createLink } from "../links";
 import { createNote } from "../notes";
 import { createReminder } from "../reminders";
 import { addClip } from "../clips";
-import { createGreengoProblem, saveVocabWord } from "../pangaApps";
+import { saveVocabWord } from "../pangaApps";
 import {
   buildHomeReferenceRoute,
   extractExplicitHypertextSegments,
@@ -236,38 +236,34 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     window.removeEventListener("panga-open-thoughts", openThoughtsSpy);
   });
 
-  it("indexes and resolves Panga apps, app entries, tabs, Settings sections, Customize Orb, and Clipboard items", async () => {
-    const green = await createGreengoProblem({
-      statement: "Kazi vs break",
-      mode: "yes_no",
-    });
+  it("indexes and resolves Vocabulary, Wheel Typer, tabs, Settings sections, Customize Orb, and Clipboard items", async () => {
     const vocab = await saveVocabWord({ word: "Ubiquitous", meaning: "Present everywhere" });
     await addClip("Reusable snippet", { title: "Snippet title" });
     const index = await loadReferenceIndex();
 
-    expect(index.entities.some((e) => e.type === "app" && e.id === "greengo" && e.route === "/apps?app=greengo")).toBe(true);
-    expect(index.entities.some((e) => e.type === "app" && e.id === "sus" && e.route === "/apps?app=sus")).toBe(true);
+    expect(index.entities.some((e) => e.type === "tab" && e.id === "Vocabulary" && e.route === "/home?tab=Vocabulary")).toBe(true);
+    expect(index.entities.some((e) => e.type === "tab" && e.id === "Wheel Typer" && e.route === "/home?tab=Wheel%20Typer")).toBe(true);
+    expect(index.entities.some((e) => e.type === "app")).toBe(false);
     expect(index.entities.some((e) => e.type === "settings" && e.id === "orb" && e.route === "/settings?section=orb")).toBe(true);
     expect(index.entities.some((e) => e.type === "customize" && e.id === "orb" && e.route === "/customize")).toBe(true);
     expect(index.entities.some((e) => e.type === "tab" && e.id === "Calendar" && e.route === "/home?tab=TaskFlow&view=calendar")).toBe(true);
     expect(index.entities.some((e) => e.type === "tab" && e.id === "TrackRecordCompleted" && e.route === "/home?tab=Track%20record&view=completed")).toBe(true);
-    expect(index.entities.some((e) => e.type === "greengo" && e.id === green.id)).toBe(true);
-    expect(index.entities.some((e) => e.type === "vocab" && e.id === vocab.id && e.route === `/apps?app=vocabulary&id=${encodeURIComponent(vocab.id)}`)).toBe(true);
+    expect(index.entities.some((e) => e.type === "vocab" && e.id === vocab.id && e.route === `/home?tab=Vocabulary&id=${encodeURIComponent(vocab.id)}`)).toBe(true);
     expect(index.entities.some((e) => e.type === "clip" && e.label === "Snippet title")).toBe(true);
 
     // Works synchronously even when ReferenceIndex is null
     const segs = extractExplicitHypertextSegments(
-      `Open [[ref:app:sus|Sus-app]], [[ref:settings:orb|Orb settings]], [[ref:customize:orb|Customize Orb]], [[ref:tab:Clipboard|Clipboard]], [[ref:tab:TrackRecordCompleted|Completed]], and [[ref:vocab:${vocab.id}|Ubiquitous]]`,
+      `Open [[ref:tab:Wheel Typer|Wheel Typer]], [[ref:settings:orb|Orb settings]], [[ref:customize:orb|Customize Orb]], [[ref:tab:Clipboard|Clipboard]], [[ref:tab:TrackRecordCompleted|Completed]], and [[ref:vocab:${vocab.id}|Ubiquitous]]`,
       null
     );
     const refs = segs.filter((s): s is Extract<typeof s, { kind: "ref" }> => s.kind === "ref");
     expect(refs.map((r) => buildHomeReferenceRoute(r.target))).toEqual([
-      "/apps?app=sus",
+      "/home?tab=Wheel%20Typer",
       "/settings?section=orb",
       "/customize",
       "/home?tab=Clipboard",
       "/home?tab=Track%20record&view=completed",
-      `/apps?app=vocabulary&id=${encodeURIComponent(vocab.id)}`,
+      `/home?tab=Vocabulary&id=${encodeURIComponent(vocab.id)}`,
     ]);
   });
 
@@ -276,6 +272,8 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
     expect(APP_TAB_ROUTES.some((r) => r.id === "NotesFolders")).toBe(true);
     expect(APP_TAB_ROUTES.some((r) => r.id === "LinksAll")).toBe(true);
     expect(APP_TAB_ROUTES.some((r) => r.id === "TrackRecordCompleted")).toBe(true);
+    expect(APP_TAB_ROUTES.some((r) => r.id === "Vocabulary")).toBe(true);
+    expect(APP_TAB_ROUTES.some((r) => r.id === "Wheel Typer")).toBe(true);
 
     const vocab = await saveVocabWord({ word: "Serendipity", meaning: "Happy accident" });
     const list = await createTaskList({ title: "Ops Board" });
@@ -293,9 +291,13 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
       token: "[[ref:settings:read-aloud|Read aloud Settings]]",
       route: "/settings?section=read-aloud",
     });
-    expect(await resolveRouteReferenceFromLocation("/apps", "")).toMatchObject({
-      token: "[[ref:app:suite|Panga apps]]",
-      route: "/apps",
+    expect(await resolveRouteReferenceFromLocation("/home", "?tab=Vocabulary")).toMatchObject({
+      token: "[[ref:tab:Vocabulary|Vocabulary]]",
+      route: "/home?tab=Vocabulary",
+    });
+    expect(await resolveRouteReferenceFromLocation("/home", `?tab=Vocabulary&id=${vocab.id}`)).toMatchObject({
+      token: `[[ref:vocab:${vocab.id}|Serendipity]]`,
+      route: `/home?tab=Vocabulary&id=${encodeURIComponent(vocab.id)}`,
     });
     expect(await resolveRouteReferenceFromLocation("/apps", `?app=vocabulary&id=${vocab.id}`)).toMatchObject({
       token: `[[ref:vocab:${vocab.id}|Serendipity]]`,
@@ -381,8 +383,8 @@ describe("referenceRoutes canonical deep-link resolver & mention matcher", () =>
 
       const extractedIntRoute = await extractTargetFromDomElement(intAnchor);
       expect(extractedIntRoute).toMatchObject({
-        token: "[[ref:app:vocabulary|Vocabulary & Dictionary]]",
-        label: "Vocabulary & Dictionary",
+        token: "[[ref:tab:Vocabulary|Vocabulary]]",
+        label: "Vocabulary",
       });
     } finally {
       wrap.remove();

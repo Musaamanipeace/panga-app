@@ -13,7 +13,7 @@ import { addSavedListItem, createSavedList, listItemsForList, listSavedLists } f
 import { createMediaFromFile, listMediaItems } from "../../data/media";
 import { createNote, listAllNotes } from "../../data/notes";
 import { createNoteFolder } from "../../data/noteFolders";
-import { createOffendedEntry, listOffendedEntries, saveVocabWord, listVocabEntries } from "../../data/pangaApps";
+import { saveVocabWord, listVocabEntries } from "../../data/pangaApps";
 import { createReminder, listReminders, stopReminderScheduler } from "../../data/reminders";
 import { createTaskList } from "../../data/taskLists";
 import { addSubtask, createTask, listAllTasks, toggleTaskCompleted } from "../../data/tasks";
@@ -29,7 +29,6 @@ import HomeTrackRecordTab from "../home/HomeTrackRecordTab";
 import ListsHome from "../home/ListsHome";
 import NotesPanel from "../home/NotesPanel";
 import TaskListsHome from "../home/TaskListsHome";
-import OffendedPanel from "../apps/OffendedPanel";
 import VocabDictionaryPanel from "../apps/VocabDictionaryPanel";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 
@@ -407,7 +406,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     expect((await listAllTasks()).find((t) => t.id === done1.id)?.completed).toBe(false);
   });
 
-  it("VocabDictionaryPanel & OffendedPanel support batch selection", async () => {
+  it("VocabDictionaryPanel supports batch selection", async () => {
     await saveVocabWord({ word: "ephemeral", meaning: "lasting for a very short time" });
     await saveVocabWord({ word: "lucid", meaning: "expressed clearly; easy to understand" });
     const vocabEntries = await listVocabEntries();
@@ -419,21 +418,5 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await click(findButtonByText(vBar, "Delete"));
     await confirmDialog("Delete all");
     expect(await listVocabEntries()).toHaveLength(0);
-
-    await act(async () => root?.unmount());
-    host?.remove();
-
-    await createOffendedEntry({ person: "Alex", whatHappened: "Interrupted meeting" });
-    await createOffendedEntry({ person: "Jordan", whatHappened: "Late again" });
-    const offended = await listOffendedEntries();
-
-    await mount(
-      <OffendedPanel entries={offended} selectedId={offended[0].id} onSelectEntry={() => {}} />
-    );
-    await click(findButtonByText(host!, "Select"));
-    const oBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
-    await click(findButtonByText(oBar, "Select all"));
-    await click(findButtonByText(oBar, "Addressed"));
-    expect((await listOffendedEntries()).every((e) => e.status === "addressed")).toBe(true);
   });
 });

@@ -6,7 +6,6 @@
 import { homeTabRoute, normalizeHomeTabId, type HomeTabId } from "../shortcuts";
 import {
   APP_TAB_ROUTES,
-  PANGA_APP_ROUTES,
   SETTINGS_GROUPS,
   sanitizeExternalHttpUrl,
   type ReferenceEntityType,
@@ -16,12 +15,7 @@ import {
   readWorkspaceTablesForSearch,
   type DailyInsightReferenceFields,
 } from "./db";
-import {
-  listGreengoProblems,
-  listOffendedEntries,
-  listSusCases,
-  listVocabEntries,
-} from "./pangaApps";
+import { listVocabEntries } from "./pangaApps";
 import { listReminderFolders } from "./reminderFolders";
 import { isReminderOpen, listReminders, viewOf, type ReminderView } from "./reminders";
 import {
@@ -150,6 +144,8 @@ function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
       return "Clipboard";
     case "media":
       return "Media";
+    case "vocab":
+      return "Vocabulary";
     default:
       return "TaskFlow";
   }
@@ -161,40 +157,28 @@ export function resolveStaticReferenceTarget(
   explicitLabel?: string
 ): ReferenceRouteTarget | null {
   if (rawType === "app") {
-    if (rawId === "suite") {
-      return { itemType: "app", itemId: "suite", route: "/apps" };
+    if (rawId === "vocabulary") {
+      return { itemType: "tab", itemId: "Vocabulary", targetTab: "Vocabulary", route: "/home?tab=Vocabulary" };
     }
-    const foundApp = PANGA_APP_ROUTES.find((a) => a.id === rawId);
-    if (foundApp) {
-      return { itemType: "app", itemId: foundApp.id, route: foundApp.route };
+    if (rawId === "wheel") {
+      return { itemType: "tab", itemId: "Wheel Typer", targetTab: "Wheel Typer", route: "/home?tab=Wheel%20Typer" };
     }
-  }
-  if (rawType === "greengo") {
-    return {
-      itemType: "greengo",
-      itemId: rawId,
-      route: `/apps?app=greengo&id=${encodeURIComponent(rawId)}`,
-    };
-  }
-  if (rawType === "sus") {
-    return {
-      itemType: "sus",
-      itemId: rawId,
-      route: `/apps?app=sus&id=${encodeURIComponent(rawId)}`,
-    };
+    return { itemType: "tab", itemId: "Home", targetTab: "Home", route: "/home?tab=Home" };
   }
   if (rawType === "vocab") {
     return {
       itemType: "vocab",
       itemId: rawId,
-      route: `/apps?app=vocabulary&id=${encodeURIComponent(rawId)}`,
+      targetTab: "Vocabulary",
+      route: `/home?tab=Vocabulary&id=${encodeURIComponent(rawId)}`,
     };
   }
-  if (rawType === "offended") {
+  if (rawType === "greengo" || rawType === "sus" || rawType === "offended") {
     return {
-      itemType: "offended",
+      itemType: rawType,
       itemId: rawId,
-      route: `/apps?app=offended&id=${encodeURIComponent(rawId)}`,
+      targetTab: "Home",
+      route: "/home?tab=Home",
     };
   }
   if (rawType === "settings") {
@@ -335,10 +319,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
     workspaceDatasets,
     allReminders,
     reminderFolders,
-    greengoProblems,
-    susCases,
     vocabEntries,
-    offendedEntries,
   ] = await Promise.all([
     Promise.all(
       workspacesList.map(async (w) => ({
@@ -349,10 +330,7 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
     ),
     listReminders(),
     listReminderFolders().catch(() => []),
-    listGreengoProblems().catch(() => []),
-    listSusCases().catch(() => []),
     listVocabEntries().catch(() => []),
-    listOffendedEntries().catch(() => []),
   ]);
 
   const entities: IndexedEntity[] = [];
@@ -581,79 +559,17 @@ export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceI
     });
   }
 
-  push({
-    id: "suite",
-    type: "app",
-    label: "Panga apps",
-    workspaceId: null,
-    workspaceName: "Panga apps",
-    targetTab: "Home",
-    route: "/apps",
-    secondaryText: "Greengo, Sus-app, Vocabulary & Offended",
-  });
-  for (const app of PANGA_APP_ROUTES) {
-    push({
-      id: app.id,
-      type: "app",
-      label: app.label,
-      workspaceId: null,
-      workspaceName: "Panga apps",
-      targetTab: "Home",
-      route: app.route,
-      secondaryText: app.sub,
-    });
-  }
-
-  for (const g of greengoProblems) {
-    push({
-      id: g.id,
-      type: "greengo",
-      label: g.statement,
-      workspaceId: null,
-      workspaceName: "Greengo · Panga app",
-      targetTab: "Home",
-      route: `/apps?app=greengo&id=${encodeURIComponent(g.id)}`,
-      secondaryText: g.context || undefined,
-      timestamp: g.updatedAt || g.createdAt,
-    });
-  }
-  for (const s of susCases) {
-    push({
-      id: s.id,
-      type: "sus",
-      label: s.subject,
-      workspaceId: null,
-      workspaceName: "Sus-app · Panga app",
-      targetTab: "Home",
-      route: `/apps?app=sus&id=${encodeURIComponent(s.id)}`,
-      secondaryText: s.claim || undefined,
-      timestamp: s.updatedAt || s.createdAt,
-    });
-  }
   for (const v of vocabEntries) {
     push({
       id: v.id,
       type: "vocab",
       label: v.word,
       workspaceId: null,
-      workspaceName: "Vocabulary · Panga app",
-      targetTab: "Home",
-      route: `/apps?app=vocabulary&id=${encodeURIComponent(v.id)}`,
+      workspaceName: "Vocabulary",
+      targetTab: "Vocabulary",
+      route: `/home?tab=Vocabulary&id=${encodeURIComponent(v.id)}`,
       secondaryText: v.meaning || undefined,
       timestamp: v.updatedAt || v.createdAt,
-    });
-  }
-  for (const o of offendedEntries) {
-    push({
-      id: o.id,
-      type: "offended",
-      label: o.person,
-      workspaceId: null,
-      workspaceName: "Offended · Panga app",
-      targetTab: "Home",
-      route: `/apps?app=offended&id=${encodeURIComponent(o.id)}`,
-      secondaryText: o.whatHappened || undefined,
-      timestamp: o.updatedAt || o.createdAt,
     });
   }
 

@@ -29,7 +29,6 @@ import { ProofreadTrigger } from "../ProofreadTrigger";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
-  AddFab,
   BottomNavBar,
   AddChoicePanel,
   BottomPanel,
@@ -834,7 +833,14 @@ export default function HomeLinksTab({
         pageBackLabel="Back"
         pageActions={pageActions}
         pencilAriaLabel="Links actions"
-        hasAddFab={!selectMode}
+        addAction={
+          !selectMode
+            ? {
+                ariaLabel: "Add a link",
+                onClick: () => setAddChoiceOpen(true),
+              }
+            : null
+        }
         hasBottomBar
         viewBar={
           <BottomNavBar
@@ -1027,13 +1033,6 @@ export default function HomeLinksTab({
         )}
       </SectionShell>
 
-      {!selectMode && (
-        <AddFab
-          ariaLabel="Add a link"
-          hasBottomBar
-          onClick={() => setAddChoiceOpen(true)}
-        />
-      )}
       <AddChoicePanel
         open={addChoiceOpen}
         title="Add to Links"

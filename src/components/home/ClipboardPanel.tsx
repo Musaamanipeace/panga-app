@@ -28,7 +28,6 @@ import { pasteWithFeedback } from "../quickPaste";
 import { publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
-  AddFab,
   BottomPanel,
   BulkActionBar,
   SectionShell,
@@ -571,7 +570,14 @@ export default function ClipboardPanel({
         pageTitle="Clipboard"
         pageActions={pageActions}
         pencilAriaLabel="Clipboard actions"
-        hasAddFab={!selectMode}
+        addAction={
+          !selectMode
+            ? {
+                ariaLabel: "Paste from clipboard",
+                onClick: () => setPastePanelOpen(true),
+              }
+            : null
+        }
         hasBottomBar={false}
       >
         {totalClips === 0 ? (
@@ -606,14 +612,6 @@ export default function ClipboardPanel({
           </div>
         )}
       </SectionShell>
-
-      {!selectMode && (
-        <AddFab
-          ariaLabel="Paste from clipboard"
-          hasBottomBar={false}
-          onClick={() => setPastePanelOpen(true)}
-        />
-      )}
 
       <BulkActionBar
         open={selectMode}

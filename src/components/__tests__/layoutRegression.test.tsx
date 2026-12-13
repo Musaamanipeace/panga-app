@@ -65,7 +65,7 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(header!.querySelector('button[aria-label="Close assistant"]')).not.toBeNull();
   });
 
-  it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar inside .sk-section-top above the page title and AddFab", async () => {
+  it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar inside .sk-section-top above the page title and inline title-row + button", async () => {
     await mountNode(<HomeLinksTab />);
     const linksTop = host.querySelector(".sk-section-top");
     expect(linksTop).not.toBeNull();
@@ -74,7 +74,8 @@ describe("Viewport, layout & z-index regressions", () => {
     const linksTitleRow = host.querySelector(".sk-page-title-row");
     expect(linksTitleRow).not.toBeNull();
     expect(linksTop!.compareDocumentPosition(linksTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.body.querySelector(".sk-add-fab")).not.toBeNull();
+    expect(linksTitleRow!.querySelector(".sk-add-fab")).not.toBeNull();
+    expect(linksTop!.querySelector(".sk-add-fab")).toBeNull();
 
     await act(async () => root?.unmount());
     host.remove();
@@ -86,7 +87,8 @@ describe("Viewport, layout & z-index regressions", () => {
     const remTitleRow = host.querySelector(".sk-page-title-row");
     expect(remTitleRow).not.toBeNull();
     expect(remTop!.compareDocumentPosition(remTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(document.body.querySelector(".sk-add-fab")).not.toBeNull();
+    expect(remTitleRow!.querySelector(".sk-add-fab")).not.toBeNull();
+    expect(remTop!.querySelector(".sk-add-fab")).toBeNull();
   });
 
   it("switches NotesPanel between Notes and Folders via bottom bar and closes BottomPanel on Escape", async () => {

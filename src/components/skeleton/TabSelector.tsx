@@ -3,10 +3,8 @@ import { Link, useInRouterContext, useLocation } from "react-router-dom";
 import { HOME_TABS, homeTabRoute, normalizeHomeTabId } from "../../shortcuts";
 import { IconTabs } from "./SkeletonIcons";
 import { isOrbUiTarget } from "../orb/orbUi";
-import { PANGA_APP_ROUTES, type PangaAppRouteMeta } from "../../data/appRoutes";
 import {
   descriptorForHomeTabRoute,
-  descriptorForPangaApp,
   extractAttr,
   isScreenLinkExtractActive,
   type RouteReferenceDescriptor,
@@ -20,13 +18,6 @@ interface TabSelectorProps {
 function RouterTabSelector({ sectionName }: TabSelectorProps) {
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
-  const isPangaApps = location.pathname === "/apps" || location.pathname === "/apps/";
-  const rawApp = searchParams.get("app");
-  const activePangaApp: PangaAppRouteMeta["id"] | null = isPangaApps
-    ? rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
-      ? rawApp
-      : "greengo"
-    : null;
   const tabParam = searchParams.get("tab");
   const activeHomeTab =
     location.pathname === "/home"
@@ -39,7 +30,6 @@ function RouterTabSelector({ sectionName }: TabSelectorProps) {
     <TabSelectorView
       sectionName={sectionName}
       activeHomeTab={activeHomeTab}
-      activePangaApp={activePangaApp}
       routeKey={`${location.pathname}${location.search}`}
       useRouterLinks
     />
@@ -49,13 +39,11 @@ function RouterTabSelector({ sectionName }: TabSelectorProps) {
 function TabSelectorView({
   sectionName,
   activeHomeTab,
-  activePangaApp,
   routeKey,
   useRouterLinks,
 }: {
   sectionName: string;
   activeHomeTab: string | null;
-  activePangaApp: PangaAppRouteMeta["id"] | null;
   routeKey: string;
   useRouterLinks: boolean;
 }) {
@@ -169,19 +157,8 @@ function TabSelectorView({
               ×
             </button>
           </div>
-          {activePangaApp !== null ? (
-            <>
-              {renderItem("Home", "/home?tab=Home", false)}
-              {PANGA_APP_ROUTES.map((app) =>
-                renderItem(app.label, app.route, activePangaApp === app.id, descriptorForPangaApp(app.id)),
-              )}
-            </>
-          ) : (
-            <>
-              {renderItem("Home", "/home?tab=Home", activeHomeTab === "Home")}
-              {HOME_TABS.map((t) => renderItem(t.id, homeTabRoute(t.id), activeHomeTab === t.id))}
-            </>
-          )}
+          {renderItem("Home", "/home?tab=Home", activeHomeTab === "Home")}
+          {HOME_TABS.map((t) => renderItem(t.id, homeTabRoute(t.id), activeHomeTab === t.id))}
         </div>
       )}
     </div>
@@ -201,7 +178,6 @@ export default function TabSelector({ sectionName }: TabSelectorProps) {
     <TabSelectorView
       sectionName={sectionName}
       activeHomeTab={null}
-      activePangaApp={null}
       routeKey=""
       useRouterLinks={false}
     />

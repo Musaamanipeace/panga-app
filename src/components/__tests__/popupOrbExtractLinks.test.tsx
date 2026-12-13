@@ -178,24 +178,24 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     // Underlying BottomPanel stays mounted & open!
     expect(document.body.querySelector('[role="dialog"][aria-label="Edit reminder"]')).not.toBeNull();
 
-    // Filter to Apps -> verify Greengo & Sus-app appear and can be extracted directly to Clipboard
-    const appsFilter = [...linkPicker.querySelectorAll<HTMLButtonElement>("button")].find(
-      (b) => b.textContent?.trim() === "Apps"
+    // Filter to Tabs -> verify Vocabulary & Wheel Typer appear and can be extracted directly to Clipboard
+    const tabsFilter = [...linkPicker.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Tabs"
     )!;
-    await click(appsFilter);
-    expect(linkPicker.textContent).toContain("Greengo");
-    expect(linkPicker.textContent).toContain("Sus-app");
+    await click(tabsFilter);
+    expect(linkPicker.textContent).toContain("Vocabulary");
+    expect(linkPicker.textContent).toContain("Wheel Typer");
 
-    const extractSusBtn = linkPicker.querySelector<HTMLButtonElement>(
-      'button[aria-label="Extract link for Sus-app to clipboard"]'
+    const extractVocabBtn = linkPicker.querySelector<HTMLButtonElement>(
+      'button[aria-label="Extract link for Vocabulary to clipboard"]'
     )!;
-    expect(extractSusBtn).not.toBeNull();
-    await click(extractSusBtn);
+    expect(extractVocabBtn).not.toBeNull();
+    await click(extractVocabBtn);
 
     let clips = await listClips();
     expect(clips).toHaveLength(1);
-    expect(clips[0].title).toBe("Sus-app");
-    expect(clips[0].body).toBe("[[ref:app:sus|Sus-app]]");
+    expect(clips[0].title).toBe("Vocabulary");
+    expect(clips[0].body).toBe("[[ref:tab:Vocabulary|Vocabulary]]");
 
     // Also test Web URL mode "Extract link to clipboard"
     const webUrlModeBtn = [...linkPicker.querySelectorAll<HTMLButtonElement>("button")].find(
@@ -213,7 +213,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     expect(clips[0].title).toBe("Panga Guide");
     expect(clips[0].body).toBe("[Panga Guide](https://panga.app/guide)");
 
-    // Switch back to Panga route or item, filter Settings, verify Orb settings & Customize Orb exist, and insert Greengo
+    // Switch back to Panga route or item, filter Settings, verify Orb settings & Customize Orb exist, and insert Wheel Typer
     const routeModeBtn = [...linkPicker.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.textContent?.trim() === "Panga route or item"
     )!;
@@ -230,12 +230,12 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     )!;
     await click(allFilter);
     const searchInput = linkPicker.querySelector<HTMLInputElement>("#ref-picker-search")!;
-    await type(searchInput, "Greengo");
+    await type(searchInput, "Wheel Typer");
     await type(linkPicker.querySelector<HTMLInputElement>("#ref-picker-label")!, "");
-    const greengoBtn = [...linkPicker.querySelectorAll<HTMLButtonElement>("button.ref-picker-item")].find(
-      (b) => b.textContent?.includes("Greengo")
+    const wheelBtn = [...linkPicker.querySelectorAll<HTMLButtonElement>("button.ref-picker-item")].find(
+      (b) => b.textContent?.includes("Wheel Typer")
     )!;
-    await click(greengoBtn);
+    await click(wheelBtn);
     const insertBtn = [...linkPicker.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.textContent?.trim() === "Insert link"
     )!;
@@ -244,7 +244,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     // Picker closes, BottomPanel stays open, and token was inserted into Reminder editor input
     expect(document.body.querySelector('[role="dialog"][aria-label="Insert hypertext link"]')).toBeNull();
     expect(document.body.querySelector('[role="dialog"][aria-label="Edit reminder"]')).not.toBeNull();
-    expect(reminderInput.value).toBe("Review [[ref:app:greengo|Greengo]]");
+    expect(reminderInput.value).toBe("Review [[ref:tab:Wheel Typer|Wheel Typer]]");
   });
 
   it("layers Orb above pop-up panels and ResourceLinkPickerModal above Orb in panga-ui.css", () => {
@@ -290,25 +290,25 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     await click(document.body.querySelector('button[aria-label="Paste from clipboard"]'));
     await type(
       document.body.querySelector<HTMLInputElement>('input[aria-label="Clipboard title (optional)"]')!,
-      "Open Sus-app"
+      "Open Vocabulary"
     );
     await type(
       document.body.querySelector<HTMLTextAreaElement>('textarea[aria-label="Clipboard text"]')!,
-      "[[ref:app:sus|Sus-app]]"
+      "[[ref:tab:Vocabulary|Vocabulary]]"
     );
     const saveClipBtn = [...document.body.querySelectorAll<HTMLButtonElement>(".sk-bottom-panel button")].find(
       (b) => b.textContent?.trim() === "Save as clip"
     )!;
     await click(saveClipBtn);
 
-    expect(host.textContent).toContain("Open Sus-app");
-    expect(host.textContent).toContain("Panga link: Sus-app");
+    expect(host.textContent).toContain("Open Vocabulary");
+    expect(host.textContent).toContain("Panga link: Vocabulary");
     // Raw [[ref:...]] token shouldn't clutter the visible card
     expect(host.textContent).not.toContain("[[ref:");
 
     // Search filters by custom title
     await click(host.querySelector('button[aria-label="Search Clipboard"]'));
-    await type(host.querySelector<HTMLInputElement>('input[aria-label="Search Clipboard"]')!, "Open Sus");
+    await type(host.querySelector<HTMLInputElement>('input[aria-label="Search Clipboard"]')!, "Open Vocab");
     expect(host.querySelectorAll(".sk-card")).toHaveLength(1);
     await type(host.querySelector<HTMLInputElement>('input[aria-label="Search Clipboard"]')!, "");
 
@@ -317,22 +317,22 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
 
     await type(
       document.body.querySelector<HTMLInputElement>('input[aria-label="Edit clipboard title"]')!,
-      "Quick Sus Check"
+      "Quick Vocab Check"
     );
     const saveEditBtn = [...document.body.querySelectorAll<HTMLButtonElement>(".sk-bottom-panel button")].find(
       (b) => b.textContent?.trim() === "Save changes"
     )!;
     await click(saveEditBtn);
-    expect(host.textContent).toContain("Quick Sus Check");
+    expect(host.textContent).toContain("Quick Vocab Check");
 
-    // Open link via card menu navigates directly to /apps?app=sus
+    // Open link via card menu navigates directly to /home?tab=Vocabulary
     await click(host.querySelector('.sk-card button.sk-card-body'));
     const cardMenu2 = document.body.querySelector('[role="menu"]')!;
     const openLinkBtn = [...cardMenu2.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.textContent?.trim() === "Open link"
     )!;
     await click(openLinkBtn);
-    expect(latestRoute).toBe("/apps?app=sus");
+    expect(latestRoute).toBe("/home?tab=Vocabulary");
   });
 
   it("enters interactive screen picker for AppShell Menu, Settings Pencil, and OrbCustomize, plus OrbGoToSheet & GlobalSearch extract", async () => {

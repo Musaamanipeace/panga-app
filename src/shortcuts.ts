@@ -15,6 +15,8 @@ export const HOME_TABS: readonly HomeTabDef[] = [
   { id: "Links", code: "KeyL", shortcut: "Alt+L", description: "Links" },
   { id: "Clipboard", code: "KeyC", shortcut: "Alt+C", description: "Clipboard" },
   { id: "Media", code: "KeyM", shortcut: "Alt+M", description: "Media" },
+  { id: "Vocabulary", code: "KeyV", shortcut: "Alt+V", description: "Vocabulary" },
+  { id: "Wheel Typer", code: "KeyW", shortcut: "Alt+W", description: "Wheel Typer" },
   { id: "Daily insights", code: "KeyI", shortcut: "Alt+I", description: "Daily insights" },
   { id: "Track record", code: "KeyK", shortcut: "Alt+K", description: "Track record" },
 ];
@@ -29,6 +31,12 @@ export function normalizeHomeTabId(raw?: string | null): HomeTabId | null {
   const lower = trimmed.toLowerCase();
   if (lower === "task lists" || lower === "taskflow" || lower === "reminders") {
     return "TaskFlow";
+  }
+  if (lower === "vocab" || lower === "vocabulary" || lower === "vocabulary & dictionary" || lower === "dictionary") {
+    return "Vocabulary";
+  }
+  if (lower === "wheel" || lower === "wheel typer" || lower === "wheeltyper") {
+    return "Wheel Typer";
   }
   const byCase = HOME_TABS.find((t) => t.id.toLowerCase() === lower);
   return byCase ? byCase.id : null;

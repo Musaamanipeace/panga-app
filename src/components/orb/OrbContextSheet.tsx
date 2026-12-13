@@ -300,192 +300,6 @@ export default function OrbContextSheet({
         run: () => dispatchDomainAction("search", "close"),
       },
     ];
-  } else if (routeLoc.pathname === "/apps") {
-    const rawApp = new URLSearchParams(routeLoc.search).get("app");
-    const appTab =
-      rawApp === "sus" || rawApp === "vocabulary" || rawApp === "offended" || rawApp === "wheel"
-        ? rawApp
-        : "greengo";
-    const openWheel = {
-      id: "switch_wheel",
-      label: "Open Wheel Typer",
-      sublabel: "Type with the mouse wheel",
-      run: () => dispatchDomainAction("panga_apps", "switch_wheel"),
-    };
-    if (appTab === "wheel") {
-      screenLabel = "Wheel Typer actions";
-      const items: Array<[string, string, string]> = [
-        ["wheel_copy", "Copy text", "Copy to the system clipboard"],
-        ["wheel_save_thought", "Save as Thought", "Saved in Main (Global)"],
-        ["wheel_save_note", "Save as Note", "Saved in Main (Global)"],
-        ["wheel_save_clip", "Save as Clip", "Saved in Main (Global)"],
-        ["switch_greengo", "Open Greengo", "Switch to Greengo decisions"],
-        ["switch_sus", "Open Sus-app", "Switch to Sus-app red-flag checks"],
-        ["switch_vocabulary", "Open Vocabulary & Dictionary", "Switch to daily vocabulary & offline dictionary"],
-        ["switch_offended", "Open Offended", "Log people who offended you & what happened"],
-      ];
-      actions = items.map(([id, label, sublabel]) => ({
-        id,
-        label,
-        sublabel,
-        run: () => dispatchDomainAction("panga_apps", id),
-      }));
-    } else if (appTab === "sus") {
-      screenLabel = "Sus-app actions";
-      actions = [
-        {
-          id: "new_sus",
-          label: "New Sus-app case",
-          sublabel: "Open a new suspiciousness check",
-          run: () => dispatchDomainAction("panga_apps", "new_sus"),
-        },
-        {
-          id: "analyze_sus",
-          label: "Score & suggest with AI",
-          sublabel: "Evaluate arguments for the open case",
-          run: () => dispatchDomainAction("panga_apps", "analyze_sus"),
-        },
-        {
-          id: "switch_greengo",
-          label: "Open Greengo",
-          sublabel: "Switch to Greengo decisions",
-          run: () => dispatchDomainAction("panga_apps", "switch_greengo"),
-        },
-        {
-          id: "switch_vocabulary",
-          label: "Open Vocabulary & Dictionary",
-          sublabel: "Switch to daily vocabulary & offline dictionary",
-          run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
-        },
-        {
-          id: "switch_offended",
-          label: "Open Offended",
-          sublabel: "Log people who offended you & what happened",
-          run: () => dispatchDomainAction("panga_apps", "switch_offended"),
-        },
-      ];
-    } else if (appTab === "vocabulary") {
-      screenLabel = "Vocabulary & Dictionary actions";
-      actions = [
-        {
-          id: "new_vocab",
-          label: "Add vocabulary word",
-          sublabel: "Focus the new word input",
-          run: () => dispatchDomainAction("panga_apps", "new_vocab"),
-        },
-        {
-          id: "focus_dict_search",
-          label: "Search dictionary",
-          sublabel: "Look up a word, slang, or acronym",
-          run: () => dispatchDomainAction("panga_apps", "focus_dict_search"),
-        },
-        {
-          id: "switch_greengo",
-          label: "Open Greengo",
-          sublabel: "Switch to Greengo decisions",
-          run: () => dispatchDomainAction("panga_apps", "switch_greengo"),
-        },
-        {
-          id: "switch_sus",
-          label: "Open Sus-app",
-          sublabel: "Switch to Sus-app red-flag checks",
-          run: () => dispatchDomainAction("panga_apps", "switch_sus"),
-        },
-        {
-          id: "switch_offended",
-          label: "Open Offended",
-          sublabel: "Log people who offended you & what happened",
-          run: () => dispatchDomainAction("panga_apps", "switch_offended"),
-        },
-      ];
-    } else if (appTab === "offended") {
-      screenLabel = "Offended actions";
-      actions = [
-        {
-          id: "new_offended",
-          label: "Log someone who offended you",
-          sublabel: "Record who did it and what happened",
-          run: () => dispatchDomainAction("panga_apps", "new_offended"),
-        },
-        {
-          id: "filter_unresolved",
-          label: "Show unresolved",
-          sublabel: "Filter to offenses not yet addressed or let go",
-          run: () => dispatchDomainAction("panga_apps", "filter_unresolved"),
-        },
-        {
-          id: "filter_all",
-          label: "Show all entries",
-          sublabel: "View every recorded offense",
-          run: () => dispatchDomainAction("panga_apps", "filter_all"),
-        },
-        {
-          id: "switch_greengo",
-          label: "Open Greengo",
-          sublabel: "Switch to Greengo decisions",
-          run: () => dispatchDomainAction("panga_apps", "switch_greengo"),
-        },
-        {
-          id: "switch_sus",
-          label: "Open Sus-app",
-          sublabel: "Switch to Sus-app red-flag checks",
-          run: () => dispatchDomainAction("panga_apps", "switch_sus"),
-        },
-        {
-          id: "switch_vocabulary",
-          label: "Open Vocabulary & Dictionary",
-          sublabel: "Switch to daily vocabulary & offline dictionary",
-          run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
-        },
-      ];
-    } else {
-      screenLabel = "Greengo actions";
-      actions = [
-        {
-          id: "new_greengo",
-          label: "New Greengo problem",
-          sublabel: "Start a fresh problem statement & option cards",
-          run: () => dispatchDomainAction("panga_apps", "new_greengo"),
-        },
-        {
-          id: "add_option",
-          label: "Add option card",
-          sublabel: "Focus the option title input for this problem",
-          run: () => dispatchDomainAction("panga_apps", "add_option"),
-        },
-        {
-          id: "analyze_greengo",
-          label: "Ask AI: Green or Red",
-          sublabel: "Evaluate options and update verdict",
-          run: () => dispatchDomainAction("panga_apps", "analyze_greengo"),
-        },
-        {
-          id: "share_greengo",
-          label: "Share & vote",
-          sublabel: "Copy summary or inspect sharing status",
-          run: () => dispatchDomainAction("panga_apps", "share_greengo"),
-        },
-        {
-          id: "switch_sus",
-          label: "Open Sus-app",
-          sublabel: "Switch to Sus-app red-flag checks",
-          run: () => dispatchDomainAction("panga_apps", "switch_sus"),
-        },
-        {
-          id: "switch_vocabulary",
-          label: "Open Vocabulary & Dictionary",
-          sublabel: "Switch to daily vocabulary & offline dictionary",
-          run: () => dispatchDomainAction("panga_apps", "switch_vocabulary"),
-        },
-        {
-          id: "switch_offended",
-          label: "Open Offended",
-          sublabel: "Log people who offended you & what happened",
-          run: () => dispatchDomainAction("panga_apps", "switch_offended"),
-        },
-      ];
-    }
-    if (appTab !== "wheel") actions = [...actions, openWheel];
   } else if (routeLoc.pathname === "/customize") {
     screenLabel = "Customize Orb";
     actions = [
@@ -744,6 +558,50 @@ export default function OrbContextSheet({
         label: "Cycle media filter",
         sublabel: "Switch between All, Images, Audio & Text",
         run: () => dispatchDomainAction("media", "cycle_filter"),
+      },
+    ];
+  } else if (currentTab === "Vocabulary") {
+    screenLabel = "Vocabulary actions";
+    actions = [
+      {
+        id: "new_vocab",
+        label: "Add vocabulary word",
+        sublabel: "Focus the new word input",
+        run: () => dispatchDomainAction("vocabulary", "new_vocab"),
+      },
+      {
+        id: "focus_dict_search",
+        label: "Search dictionary",
+        sublabel: "Look up a word, slang, or acronym",
+        run: () => dispatchDomainAction("vocabulary", "focus_dict_search"),
+      },
+    ];
+  } else if (currentTab === "Wheel Typer") {
+    screenLabel = "Wheel Typer actions";
+    actions = [
+      {
+        id: "wheel_copy",
+        label: "Copy text",
+        sublabel: "Copy to the system clipboard",
+        run: () => dispatchDomainAction("wheel_typer", "wheel_copy"),
+      },
+      {
+        id: "wheel_save_thought",
+        label: "Save as Thought",
+        sublabel: "Saved in Main (Global)",
+        run: () => dispatchDomainAction("wheel_typer", "wheel_save_thought"),
+      },
+      {
+        id: "wheel_save_note",
+        label: "Save as Note",
+        sublabel: "Saved in Main (Global)",
+        run: () => dispatchDomainAction("wheel_typer", "wheel_save_note"),
+      },
+      {
+        id: "wheel_save_clip",
+        label: "Save as Clip",
+        sublabel: "Saved in Main (Global)",
+        run: () => dispatchDomainAction("wheel_typer", "wheel_save_clip"),
       },
     ];
   } else if (currentTab === "Daily insights") {

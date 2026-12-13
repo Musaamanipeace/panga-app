@@ -23,7 +23,6 @@ interface Props {
 
 type FilterId =
   | "all"
-  | "apps"
   | "tabs"
   | "settings"
   | "workspace"
@@ -36,11 +35,11 @@ type FilterId =
   | "reminder"
   | "clip"
   | "media"
+  | "vocab"
   | "thought";
 
 const TYPE_FILTERS: Array<{ id: FilterId; label: string }> = [
   { id: "all", label: "All" },
-  { id: "apps", label: "Apps" },
   { id: "tabs", label: "Tabs" },
   { id: "settings", label: "Settings" },
   { id: "workspace", label: "Workspaces" },
@@ -53,6 +52,7 @@ const TYPE_FILTERS: Array<{ id: FilterId; label: string }> = [
   { id: "reminder", label: "Reminders" },
   { id: "clip", label: "Clipboard" },
   { id: "media", label: "Media" },
+  { id: "vocab", label: "Vocabulary" },
   { id: "thought", label: "Thoughts" },
 ];
 
@@ -68,11 +68,11 @@ const TYPE_LABELS: Record<ReferenceEntityType, string> = {
   workspace: "Workspace",
   folder: "Folder",
   clip: "Clip",
-  app: "Panga app",
-  greengo: "Greengo",
-  sus: "Sus-app",
+  app: "Tab",
+  greengo: "Item",
+  sus: "Item",
   vocab: "Vocabulary",
-  offended: "Offended",
+  offended: "Item",
   tab: "Tab",
   settings: "Settings",
   customize: "Orb",
@@ -80,15 +80,6 @@ const TYPE_LABELS: Record<ReferenceEntityType, string> = {
 
 function matchesFilter(type: ReferenceEntityType, filter: FilterId): boolean {
   if (filter === "all") return true;
-  if (filter === "apps") {
-    return (
-      type === "app" ||
-      type === "greengo" ||
-      type === "sus" ||
-      type === "vocab" ||
-      type === "offended"
-    );
-  }
   if (filter === "tabs") return type === "tab";
   if (filter === "settings") return type === "settings" || type === "customize";
   return type === filter;
@@ -344,14 +335,14 @@ export default function ResourceLinkPickerModal({
           {mode === "resource" ? (
             <>
               <div className="ref-picker-field">
-                <label htmlFor="ref-picker-search">Find apps, tabs, settings, or items</label>
+                <label htmlFor="ref-picker-search">Find tabs, settings, or items</label>
                 <input
                   id="ref-picker-search"
                   autoFocus
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Search apps, tabs, settings, tasks, notes, folders…"
+                  placeholder="Search tabs, settings, tasks, notes, vocabulary, folders…"
                   {...spellInput}
                 />
               </div>
@@ -371,7 +362,7 @@ export default function ResourceLinkPickerModal({
               </div>
 
               <div className="ref-picker-results" role="listbox" aria-label="Panga resources">
-                {loading && <p className="tl-empty">Loading apps, routes, and resources…</p>}
+                {loading && <p className="tl-empty">Loading routes and resources…</p>}
                 {!loading && filteredEntities.length === 0 && (
                   <p className="tl-empty">No matching resources found.</p>
                 )}

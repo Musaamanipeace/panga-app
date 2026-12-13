@@ -131,7 +131,7 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
     const onContextAction = (ev: Event) => {
       const detail = (ev as CustomEvent<{ domain?: string; action?: string; actionId?: string }>)
         .detail;
-      if (detail?.domain !== "panga_apps") return;
+      if (detail?.domain !== "wheel_typer" && detail?.domain !== "panga_apps") return;
       const action = detail.action ?? detail.actionId;
       if (action === "wheel_copy") void copy();
       else if (action === "wheel_save_thought") void save("thought");

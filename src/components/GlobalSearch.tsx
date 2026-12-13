@@ -225,7 +225,7 @@ export default function GlobalSearch({
               <input
                 ref={inputRef}
                 type="text"
-                placeholder="Search apps, tabs, settings & all workspaces…"
+                placeholder="Search tabs, settings & all workspaces…"
                 aria-label="Search across all workspaces"
                 value={query}
                 onFocus={(e) => publishComposeTarget(e.currentTarget, "Search")}
@@ -243,7 +243,7 @@ export default function GlobalSearch({
             </div>
             <div className="search-results">
               {query.trim() === "" ? (
-                <p className="empty-state">Start typing to search apps, tabs, settings, notes, lists, tasks, links, media, and folders.</p>
+                <p className="empty-state">Start typing to search tabs, settings, notes, lists, tasks, links, media, vocabulary, and folders.</p>
               ) : results.length === 0 ? (
                 <p className="empty-state">No matches found.</p>
               ) : (

@@ -112,6 +112,8 @@ describe("Screen title tab selector", () => {
       "Links",
       "Clipboard",
       "Media",
+      "Vocabulary",
+      "Wheel Typer",
       "Daily insights",
       "Track record",
     ]);

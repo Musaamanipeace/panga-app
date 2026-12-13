@@ -3,11 +3,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import PangaApps from "../PangaApps";
 import AppShell from "../../components/AppShell";
+import HomeVocabularyTab from "../../components/home/HomeVocabularyTab";
+import HomeWheelTyperTab from "../../components/home/HomeWheelTyperTab";
 import OrbContextSheet from "../../components/orb/OrbContextSheet";
 import { accountDb } from "../../data/accountDb";
-import { createGreengoProblem, createSusCase } from "../../data/pangaApps";
 import { resetGuestSession } from "../../auth/session";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -40,11 +40,8 @@ beforeEach(async () => {
   localStorage.clear();
   await resetGuestSession();
   await Promise.all([
-    accountDb.greengoProblems.clear(),
-    accountDb.susCases.clear(),
     accountDb.vocabEntries.clear(),
     accountDb.dictionaryCache.clear(),
-    accountDb.offendedEntries.clear(),
   ]);
   currentRoute = "";
 });
@@ -56,109 +53,36 @@ afterEach(async () => {
   root = null;
 });
 
-describe("PangaApps UI, Menu, and Orb context sheet", () => {
-  it("renders Greengo, Sus-app, and Vocabulary & Dictionary tabs and shows pending-accounts share notice", async () => {
-    await createGreengoProblem({ statement: "Switch to solar?", mode: "yes_no" });
-    await createSusCase({ subject: "Miracle charger", subjectType: "product", claim: "Claims 10x charge speed" });
-
+describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () => {
+  it("supports AI dictionary search caching, custom acronyms, inline editing, and inline title + button in HomeVocabularyTab", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
       root!.render(
-        <MemoryRouter initialEntries={["/apps"]}>
+        <MemoryRouter initialEntries={["/home?tab=Vocabulary"]}>
           <Routes>
-            <Route
-              path="/apps"
-              element={
-                <>
-                  <RouteSpy />
-                  <PangaApps />
-                </>
-              }
-            />
+            <Route path="/home" element={<HomeVocabularyTab />} />
           </Routes>
         </MemoryRouter>
       );
     });
     await settle();
 
-    expect(host.textContent).toContain("Panga apps");
-    expect(host.textContent).toContain("Switch to solar?");
-    expect(host.textContent).toContain("Yes");
-    expect(host.textContent).toContain("No");
-
-    const openPencilMenu = async () => {
-      const pencilBtn = host.querySelector('button[aria-label="Panga apps actions"]');
-      await click(pencilBtn);
-      const menu = document.body.querySelector('[role="menu"][aria-label="Panga apps actions"]');
-      expect(menu).not.toBeNull();
-      return menu!;
-    };
-
-    const menu1 = await openPencilMenu();
-    const shareBtn = [...menu1.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("Share & vote")
-    );
-    await click(shareBtn);
-    const modal = document.body.querySelector('[aria-label="Share and vote status"]');
-    expect(modal?.textContent?.toLowerCase()).toContain("pending user profile accounts");
-    const closeShareBtn = modal?.querySelector("button[aria-label='Close Share and vote'], button");
-    if (closeShareBtn) await click(closeShareBtn);
-
-    const susTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
-      b.textContent?.includes("Sus-app")
-    );
-    await click(susTab);
-    expect(currentRoute).toBe("/apps?app=sus");
-    expect(host.textContent).toContain("Miracle charger");
-
-    const vocabTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
-      (b.getAttribute("aria-label") ?? b.textContent ?? "").includes("Vocabulary & Dictionary")
-    );
-    await click(vocabTab);
-    expect(currentRoute).toBe("/apps?app=vocabulary");
-    expect(host.textContent).toContain("Dictionary search");
-    expect(host.textContent).not.toContain("347 built-in core words");
-
-    const menu2 = await openPencilMenu();
-    const guideBtn = [...menu2.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("What each tab does")
-    );
-    expect(guideBtn).toBeDefined();
-    await click(guideBtn);
-    const guideModal = document.body.querySelector('[aria-label="What each Panga app does"]');
-    expect(guideModal).not.toBeNull();
-    expect(guideModal?.textContent).toContain("Greengo");
-    expect(guideModal?.textContent).toContain("Sus-app");
-    expect(guideModal?.textContent).toContain("Vocabulary & Dictionary");
-    const openSusFromGuide = [...guideModal!.querySelectorAll("li")].find((li) =>
-      li.textContent?.includes("Sus-app")
-    )?.querySelector("button");
-    await click(openSusFromGuide);
-    expect(currentRoute).toBe("/apps?app=sus");
-    expect(document.body.querySelector('[aria-label="What each Panga app does"]')).toBeNull();
-  });
-
-  it("supports AI search caching, custom acronyms/coined terms, and inline meaning editing", async () => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    await act(async () => {
-      root!.render(
-        <MemoryRouter initialEntries={["/apps?app=vocabulary"]}>
-          <Routes>
-            <Route path="/apps" element={<PangaApps />} />
-          </Routes>
-        </MemoryRouter>
-      );
-    });
-    await settle();
+    // Title row has "Vocabulary" heading, inline + button right next to it, and pencil button to its right
+    const titleRow = host.querySelector(".sk-page-title-row")!;
+    const titleHeading = titleRow.querySelector(".sk-page-title")!;
+    const addBtn = titleRow.querySelector<HTMLButtonElement>('button.sk-add-fab[aria-label="Add vocabulary word"]')!;
+    const pencilBtn = titleRow.querySelector<HTMLButtonElement>('button.sk-pencil-btn[aria-label="Vocabulary actions"]')!;
+    expect(titleHeading.textContent).toBe("Vocabulary");
+    expect(addBtn).not.toBeNull();
+    expect(pencilBtn).not.toBeNull();
+    expect(titleHeading.compareDocumentPosition(addBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(addBtn.compareDocumentPosition(pencilBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Search tool stays compact until user searches
     expect(host.querySelectorAll(".pa-dict-results .pa-word-card")).toHaveLength(0);
 
-    // Search and Define with AI for an acronym/trend term
     const searchInput = host.querySelector('input[aria-label="Dictionary search"]') as HTMLInputElement;
     const setReactInput = (el: HTMLInputElement | HTMLTextAreaElement, val: string) => {
       const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -214,23 +138,21 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
     expect(host.textContent).toContain("Let's Get This Merged");
   });
 
-  it("includes Panga apps inside AppShell Menu and OrbContextSheet handles /apps actions", async () => {
-    await createGreengoProblem({ statement: "Existing decision", mode: "yes_no" });
-
+  it("excludes separate Panga apps from AppShell Menu and handles Vocabulary actions in OrbContextSheet", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
       root!.render(
-        <MemoryRouter initialEntries={["/apps"]}>
+        <MemoryRouter initialEntries={["/home?tab=Vocabulary"]}>
           <Routes>
             <Route element={<AppShell />}>
               <Route
-                path="/apps"
+                path="/home"
                 element={
                   <>
                     <RouteSpy />
-                    <PangaApps />
+                    <HomeVocabularyTab />
                     <OrbContextSheet
                       open={true}
                       side="right"
@@ -255,93 +177,33 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
     const menuItems = [...host.querySelectorAll('.header-popover [role="menuitem"]')].map((el) =>
       el.textContent?.trim()
     );
-    expect(menuItems).toContain("Panga apps");
+    expect(menuItems).not.toContain("Panga apps");
 
-    const newGreengoBtn = [...document.body.querySelectorAll(".pg-orb-sheet-row")].find((el) =>
-      el.textContent?.includes("New Greengo problem")
+    const addWordRow = [...document.body.querySelectorAll(".pg-orb-sheet-row")].find((el) =>
+      el.textContent?.includes("Add vocabulary word")
     );
-    expect(newGreengoBtn).toBeDefined();
-    await click(newGreengoBtn);
+    expect(addWordRow).toBeDefined();
+    await click(addWordRow);
 
-    expect(host.querySelector('input[aria-label="Problem statement"]')).not.toBeNull();
+    const wordInput = host.querySelector<HTMLInputElement>('input[aria-label="New vocabulary word"]');
+    expect(wordInput).not.toBeNull();
+    expect(document.activeElement).toBe(wordInput);
   });
 
-  it("supports the Offended app for logging people, what they did, filtering, status updates, and Orb switch", async () => {
+  it("lists Vocabulary and Wheel Typer directly in TabSelector without Greengo, Sus-app, Offended, or Panga apps", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
     await act(async () => {
       root!.render(
-        <MemoryRouter initialEntries={["/apps?app=offended"]}>
+        <MemoryRouter initialEntries={["/home?tab=Wheel%20Typer"]}>
           <Routes>
-            <Route
-              path="/apps"
-              element={
-                <>
-                  <RouteSpy />
-                  <PangaApps />
-                </>
-              }
-            />
-          </Routes>
-        </MemoryRouter>
-      );
-    });
-    await settle();
-
-    expect(host.textContent).toContain("Offended");
-    const setReactInput = (el: HTMLInputElement | HTMLTextAreaElement, val: string) => {
-      const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
-      const setter = Object.getOwnPropertyDescriptor(proto, "value")!.set!;
-      setter.call(el, val);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    };
-
-    const personInput = host.querySelector<HTMLInputElement>('input[aria-label="Person who offended you"]')!;
-    const relInput = host.querySelector<HTMLInputElement>('input[aria-label="Relationship"]')!;
-    const whatInput = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="What they did"]')!;
-    await act(async () => {
-      setReactInput(personInput, "Sam");
-      setReactInput(relInput, "Coworker");
-      setReactInput(whatInput, "Took credit for my sprint report in front of leadership.");
-    });
-
-    const saveBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Save entry");
-    await click(saveBtn);
-
-    expect(host.textContent).toContain("Sam");
-    expect(host.textContent).toContain("Took credit for my sprint report");
-
-    const markAddressedBtn = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Mark addressed"
-    );
-    await click(markAddressedBtn);
-    expect(host.textContent).toContain("Addressed (1)");
-  });
-
-  it("lists Home and all Panga apps in TabSelector on /apps so users can switch apps or return Home", async () => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-    await act(async () => {
-      root!.render(
-        <MemoryRouter initialEntries={["/apps"]}>
-          <Routes>
-            <Route
-              path="/apps"
-              element={
-                <>
-                  <RouteSpy />
-                  <PangaApps />
-                </>
-              }
-            />
             <Route
               path="/home"
               element={
                 <>
                   <RouteSpy />
-                  <p>Home route reached</p>
+                  <HomeWheelTyperTab />
                 </>
               }
             />
@@ -351,36 +213,29 @@ describe("PangaApps UI, Menu, and Orb context sheet", () => {
     });
     await settle();
 
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Wheel Typer");
     const trigger = host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!;
     expect(trigger).not.toBeNull();
-    expect(trigger.textContent).toContain("Panga apps");
+    expect(trigger.textContent).toContain("Wheel Typer");
 
     await click(trigger);
     const menu = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
-    const items = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
-    expect(items.map((a) => a.textContent)).toEqual([
-      "Home",
-      "Greengo",
-      "Sus-app",
-      "Vocabulary & Dictionary",
-      "Offended",
-      "Wheel Typer",
-    ]);
-    expect(menu.querySelector('a[aria-current="page"]')?.textContent).toBe("Greengo");
-
-    await click(items.find((a) => a.textContent === "Vocabulary & Dictionary"));
-    expect(currentRoute).toBe("/apps?app=vocabulary");
-    expect(host.textContent).toContain("Dictionary search");
-
-    await click(host.querySelector<HTMLButtonElement>("button.sk-tab-trigger"));
-    const menu2 = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
-    expect(menu2.querySelector('a[aria-current="page"]')?.textContent).toBe("Vocabulary & Dictionary");
-
-    const homeLink = [...menu2.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')].find(
-      (a) => a.textContent === "Home",
+    const labels = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')].map((a) =>
+      a.textContent?.trim()
     );
-    await click(homeLink);
-    expect(currentRoute).toBe("/home?tab=Home");
-    expect(host.textContent).toContain("Home route reached");
+    expect(labels).toContain("Home");
+    expect(labels).toContain("Vocabulary");
+    expect(labels).toContain("Wheel Typer");
+    expect(labels).not.toContain("Panga apps");
+    expect(labels).not.toContain("Greengo");
+    expect(labels).not.toContain("Sus-app");
+    expect(labels).not.toContain("Offended");
+    expect(menu.querySelector('a[aria-current="page"]')?.textContent).toBe("Wheel Typer");
+
+    const vocabLink = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')].find(
+      (a) => a.textContent === "Vocabulary"
+    );
+    await click(vocabLink);
+    expect(currentRoute).toBe("/home?tab=Vocabulary");
   });
 });

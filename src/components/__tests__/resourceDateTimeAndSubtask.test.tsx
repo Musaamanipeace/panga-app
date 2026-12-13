@@ -24,7 +24,7 @@ import ListsHome from "../home/ListsHome";
 import NotesPanel from "../home/NotesPanel";
 import TaskListsHome from "../home/TaskListsHome";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
-import PangaApps from "../../pages/PangaApps";
+import HomeVocabularyTab from "../home/HomeVocabularyTab";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -105,7 +105,7 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     vi.restoreAllMocks();
   });
 
-  it("portals AddFab & BulkActionBar to document.body, avoids persistent transform fill on .page/.tab-panel, and nests PangaApps BottomNavBar in SectionShell", async () => {
+  it("renders inline + add button next to the page title (left of pencil, outside TabSelector), portals BulkActionBar, and keeps non-transform animation fill", async () => {
     const indexCss = fs.readFileSync(path.resolve("src/index.css"), "utf8");
     expect(indexCss).toContain("animation: slideUp 0.35s ease backwards;");
     expect(indexCss).not.toContain("animation: slideUp 0.35s ease both;");
@@ -113,13 +113,22 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     expect(indexCss).not.toContain("animation: slideUp 0.3s ease both;");
 
     await mountNode(<ListsHome />, "/home?tab=Lists");
-    const fab = document.body.querySelector<HTMLButtonElement>('button.sk-add-fab[aria-label="New list"]');
-    expect(fab).not.toBeNull();
-    // Portaled to document.body (outside host) so CSS transforms on ancestors cannot displace it
-    expect(fab!.parentElement).toBe(document.body);
-    expect(host!.querySelector("button.sk-add-fab")).toBeNull();
+    const titleRow = host!.querySelector(".sk-page-title-row")!;
+    const heading = titleRow.querySelector(".sk-page-title")!;
+    const addBtn = titleRow.querySelector<HTMLButtonElement>('button.sk-add-fab[aria-label="New list"]');
+    const pencilBtn = titleRow.querySelector<HTMLButtonElement>("button.sk-pencil-btn");
+    expect(addBtn).not.toBeNull();
+    expect(pencilBtn).not.toBeNull();
+    // Directly beside the page title (not inside .sk-section-row / TabSelector), and to the left of the pencil button
+    expect(host!.querySelector(".sk-section-row button.sk-add-fab")).toBeNull();
+    expect(heading.compareDocumentPosition(addBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(addBtn!.compareDocumentPosition(pencilBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Clicking the inline + button opens the New list panel
+    await click(addBtn);
+    expect(document.body.querySelector('[role="dialog"][aria-label="New list"]')).not.toBeNull();
+    await click(document.body.querySelector('button[aria-label="Close New list"]'));
 
-    // Enter select mode -> BulkActionBar is also portaled to document.body
+    // Enter select mode -> BulkActionBar is still portaled to document.body and inline + button hides
     await createSavedList({ title: "Errands" });
     await unmountNode();
     await mountNode(<ListsHome />, "/home?tab=Lists");
@@ -132,13 +141,15 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     expect(bulkBar).not.toBeNull();
     expect(bulkBar!.parentElement).toBe(document.body);
     expect(host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')).toBeNull();
+    expect(host!.querySelector("button.sk-add-fab")).toBeNull();
 
-    // PangaApps puts BottomNavBar inside .sk-section-top and portals its AddFab
+    // HomeVocabularyTab puts its + button inline next to "Vocabulary" in .sk-page-title-row
     await unmountNode();
-    await mountNode(<PangaApps />, "/apps");
-    const sectionTop = host!.querySelector(".sk-section-top");
-    expect(sectionTop).not.toBeNull();
-    expect(sectionTop!.querySelector(".sk-bottom-bar")).not.toBeNull();
+    await mountNode(<HomeVocabularyTab />, "/home?tab=Vocabulary");
+    const vocabTitleRow = host!.querySelector(".sk-page-title-row");
+    expect(vocabTitleRow).not.toBeNull();
+    expect(vocabTitleRow!.querySelector(".sk-page-title")?.textContent).toBe("Vocabulary");
+    expect(vocabTitleRow!.querySelector('button.sk-add-fab[aria-label="Add vocabulary word"]')).not.toBeNull();
 
     // HomeRemindersTab openAddNonce opens panel once on increment (0 -> 1) and stays closed on rerender
     await unmountNode();
