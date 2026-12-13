@@ -1,7 +1,8 @@
-import { useState, useCallback, useEffect, useRef } from "react";
+import { lazy, Suspense, useState, useCallback, useEffect, useRef } from "react";
 import InstallButton from "../components/InstallButton";
 import GoogleSignInButton from "../components/GoogleSignInButton";
-import DriveSyncReviewModal from "../components/DriveSyncReviewModal";
+
+const DriveSyncReviewModal = lazy(() => import("../components/DriveSyncReviewModal"));
 import { useNavigate } from "react-router-dom";
 import { canUseApp, resetGuestSession, resumeLocalSession } from "../auth/session";
 import { clearAllLocalData } from "../data/db";
@@ -283,30 +284,34 @@ export default function Landing() {
         {successNotice && <p className="otp-success" style={{ margin: 0 }}>{successNotice}</p>}
       </div>
 
-      <DriveSyncReviewModal
-        open={drive.modalOpen}
-        report={drive.report}
-        busy={drive.busy}
-        accountEmail={drive.auth.user?.email}
-        leaveActionLabel={drive.leaveActionLabel}
-        onLeaveAnyway={drive.onLeaveAnyway}
-        onMerge={() => {
-          void drive.handleMerge().then((ok) => {
-            if (ok) void enterAppAfterDrive();
-          });
-        }}
-        onPushLocal={() => {
-          void drive.handlePushLocal().then((ok) => {
-            if (ok) void enterAppAfterDrive();
-          });
-        }}
-        onPullRemote={() => {
-          void drive.handlePullRemote().then((ok) => {
-            if (ok) void enterAppAfterDrive();
-          });
-        }}
-        onClose={() => drive.setModalOpen(false)}
-      />
+      {drive.modalOpen && (
+        <Suspense fallback={null}>
+          <DriveSyncReviewModal
+            open={drive.modalOpen}
+            report={drive.report}
+            busy={drive.busy}
+            accountEmail={drive.auth.user?.email}
+            leaveActionLabel={drive.leaveActionLabel}
+            onLeaveAnyway={drive.onLeaveAnyway}
+            onMerge={() => {
+              void drive.handleMerge().then((ok) => {
+                if (ok) void enterAppAfterDrive();
+              });
+            }}
+            onPushLocal={() => {
+              void drive.handlePushLocal().then((ok) => {
+                if (ok) void enterAppAfterDrive();
+              });
+            }}
+            onPullRemote={() => {
+              void drive.handlePullRemote().then((ok) => {
+                if (ok) void enterAppAfterDrive();
+              });
+            }}
+            onClose={() => drive.setModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

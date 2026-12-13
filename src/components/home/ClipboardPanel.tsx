@@ -23,7 +23,7 @@ import {
   MoveWorkspaceModal,
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
-import { ProofreadTrigger } from "../Proofread";
+import { ProofreadTrigger } from "../ProofreadTrigger";
 import { pasteWithFeedback } from "../quickPaste";
 import { publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";

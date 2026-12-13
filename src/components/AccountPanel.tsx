@@ -1,5 +1,5 @@
 // Settings section: JSON account username + Download JSON / Upload JSON + Google Drive sync.
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   downloadSnapshot,
   getJsonAccountUsername,
@@ -11,7 +11,8 @@ import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDri
 import { useSyncIndicator } from "../sync/syncStatus";
 import { getDriveAutoSyncEnabled, setDriveAutoSyncEnabled } from "../data/accountSettings";
 import GoogleSignInButton from "./GoogleSignInButton";
-import DriveSyncReviewModal from "./DriveSyncReviewModal";
+
+const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
 
 const DRIVE_STATUS_TEXT: Record<string, string> = {
   no_remote: "No Drive backup file yet",
@@ -249,26 +250,30 @@ export default function AccountPanel() {
         </a>
       </div>
 
-      <DriveSyncReviewModal
-        open={drive.modalOpen}
-        report={drive.report}
-        busy={drive.busy}
-        accountEmail={drive.auth.user?.email}
-        leaveActionLabel={drive.leaveActionLabel}
-        onLeaveAnyway={drive.onLeaveAnyway}
-        onMerge={() => {
-          void drive.handleMerge().then((ok) => {
-            if (ok) void getJsonAccountUsername().then(setUsername);
-          });
-        }}
-        onPushLocal={() => void drive.handlePushLocal()}
-        onPullRemote={() => {
-          void drive.handlePullRemote().then((ok) => {
-            if (ok) void getJsonAccountUsername().then(setUsername);
-          });
-        }}
-        onClose={() => drive.setModalOpen(false)}
-      />
+      {drive.modalOpen && (
+        <Suspense fallback={null}>
+          <DriveSyncReviewModal
+            open={drive.modalOpen}
+            report={drive.report}
+            busy={drive.busy}
+            accountEmail={drive.auth.user?.email}
+            leaveActionLabel={drive.leaveActionLabel}
+            onLeaveAnyway={drive.onLeaveAnyway}
+            onMerge={() => {
+              void drive.handleMerge().then((ok) => {
+                if (ok) void getJsonAccountUsername().then(setUsername);
+              });
+            }}
+            onPushLocal={() => void drive.handlePushLocal()}
+            onPullRemote={() => {
+              void drive.handlePullRemote().then((ok) => {
+                if (ok) void getJsonAccountUsername().then(setUsername);
+              });
+            }}
+            onClose={() => drive.setModalOpen(false)}
+          />
+        </Suspense>
+      )}
     </section>
   );
 }

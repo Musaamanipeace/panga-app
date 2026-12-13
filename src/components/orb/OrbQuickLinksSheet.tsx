@@ -14,7 +14,7 @@ import {
 } from "../../data/shortcuts";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
-import { notifyWorkspaceUpdated } from "../../ai/agent";
+import { notifyWorkspaceUpdated } from "../../data/events";
 import { showToast } from "../ui";
 import { openWheelWindow } from "../../wheel/openWindow";
 import type { OrbSide } from "./orbPrefs";

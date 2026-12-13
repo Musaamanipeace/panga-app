@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { useSyncIndicator } from "../../sync/syncStatus";
@@ -8,7 +8,6 @@ import { copyToClipboard, showToast } from "../ui";
 import { isDictatable } from "../../voice/eligibility";
 import { isScreenLinkExtractActive } from "../../data/routeLinkExtractor";
 import { IconTabs } from "../skeleton/SkeletonIcons";
-import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
 import {
   COMPOSE_TARGET_EVENT,
   GLOBAL_LINK_PICKER_EVENT,
@@ -46,11 +45,13 @@ import OrbRemoteRing, {
   getVisibleRingItems,
   type RingOptionId,
 } from "./OrbRemoteRing";
-import OrbQuickLinksSheet from "./OrbQuickLinksSheet";
-import OrbGoToSheet from "./OrbGoToSheet";
-import OrbTabsSheet from "./OrbTabsSheet";
 import OrbScreenHighlighter from "./OrbScreenHighlighter";
-import OrbWheelTyper from "./OrbWheelTyper";
+
+const ResourceLinkPickerModal = lazy(() => import("../ResourceLinkPickerModal"));
+const OrbQuickLinksSheet = lazy(() => import("./OrbQuickLinksSheet"));
+const OrbGoToSheet = lazy(() => import("./OrbGoToSheet"));
+const OrbTabsSheet = lazy(() => import("./OrbTabsSheet"));
+const OrbWheelTyper = lazy(() => import("./OrbWheelTyper"));
 import {
   findInitialViewportHighlightIndex,
   isTargetInViewportSegment,
@@ -1877,31 +1878,43 @@ export default function Orb() {
         }}
       />
 
-      <OrbQuickLinksSheet
-        open={activeSheet === "quick_links"}
-        side={effectiveSide}
-        onClose={() => setActiveSheet(null)}
-        onBack={() => {
-          setActiveSheet(null);
-          setRingOpen(true);
-        }}
-      />
+      {activeSheet === "quick_links" && (
+        <Suspense fallback={null}>
+          <OrbQuickLinksSheet
+            open
+            side={effectiveSide}
+            onClose={() => setActiveSheet(null)}
+            onBack={() => {
+              setActiveSheet(null);
+              setRingOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <OrbGoToSheet
-        open={activeSheet === "go_to"}
-        side={effectiveSide}
-        onClose={() => setActiveSheet(null)}
-        onBack={() => {
-          setActiveSheet(null);
-          setRingOpen(true);
-        }}
-      />
+      {activeSheet === "go_to" && (
+        <Suspense fallback={null}>
+          <OrbGoToSheet
+            open
+            side={effectiveSide}
+            onClose={() => setActiveSheet(null)}
+            onBack={() => {
+              setActiveSheet(null);
+              setRingOpen(true);
+            }}
+          />
+        </Suspense>
+      )}
 
-      <OrbTabsSheet
-        open={activeSheet === "tabs"}
-        side={effectiveSide}
-        onClose={() => setActiveSheet(null)}
-      />
+      {activeSheet === "tabs" && (
+        <Suspense fallback={null}>
+          <OrbTabsSheet
+            open
+            side={effectiveSide}
+            onClose={() => setActiveSheet(null)}
+          />
+        </Suspense>
+      )}
 
       <OrbScreenHighlighter
         open={highlightActive}
@@ -1911,54 +1924,60 @@ export default function Orb() {
         viewportH={viewport.h}
       />
 
-      <ResourceLinkPickerModal
-        open={Boolean(globalLinkReq)}
-        initialLabel={globalLinkReq?.selectedText ?? ""}
-        onClose={() => {
-          const req = globalLinkReq;
-          setGlobalLinkReq(null);
-          if (req?.el && req.el.isConnected) {
-            requestAnimationFrame(() => {
-              if (!req.el.isConnected) return;
-              focusComposerSync(req.el, {
-                caretOffset: req.end,
-                openTypingAssistant: req.restoreTyping,
-              });
-            });
-          }
-        }}
-        onInsert={(tokenText) => {
-          if (!globalLinkReq) return;
-          const { el, start, end, restoreTyping } = globalLinkReq;
-          const curVal = el.value;
-          const before = curVal.slice(0, start);
-          const after = curVal.slice(end);
-          const padBefore = before && !/[\s(\n]$/.test(before) ? " " : "";
-          const padAfter = after && !/^[\s.,;:!?\n)]/.test(after) ? " " : "";
-          const insertion = `${padBefore}${tokenText}${padAfter}`;
-          const nextValue = `${before}${insertion}${after}`;
-          const nextCaret = before.length + insertion.length;
-          setGlobalLinkReq(null);
-          if (el.isConnected) {
-            setElementValueAndCaret(el, nextValue, nextCaret, nextCaret);
-            requestAnimationFrame(() => {
-              if (!el.isConnected) return;
-              focusComposerSync(el, {
-                caretOffset: nextCaret,
-                openTypingAssistant: restoreTyping,
-              });
-            });
-          }
-        }}
-      />
+      {Boolean(globalLinkReq) && (
+        <Suspense fallback={null}>
+          <ResourceLinkPickerModal
+            open={Boolean(globalLinkReq)}
+            initialLabel={globalLinkReq?.selectedText ?? ""}
+            onClose={() => {
+              const req = globalLinkReq;
+              setGlobalLinkReq(null);
+              if (req?.el && req.el.isConnected) {
+                requestAnimationFrame(() => {
+                  if (!req.el.isConnected) return;
+                  focusComposerSync(req.el, {
+                    caretOffset: req.end,
+                    openTypingAssistant: req.restoreTyping,
+                  });
+                });
+              }
+            }}
+            onInsert={(tokenText) => {
+              if (!globalLinkReq) return;
+              const { el, start, end, restoreTyping } = globalLinkReq;
+              const curVal = el.value;
+              const before = curVal.slice(0, start);
+              const after = curVal.slice(end);
+              const padBefore = before && !/[\s(\n]$/.test(before) ? " " : "";
+              const padAfter = after && !/^[\s.,;:!?\n)]/.test(after) ? " " : "";
+              const insertion = `${padBefore}${tokenText}${padAfter}`;
+              const nextValue = `${before}${insertion}${after}`;
+              const nextCaret = before.length + insertion.length;
+              setGlobalLinkReq(null);
+              if (el.isConnected) {
+                setElementValueAndCaret(el, nextValue, nextCaret, nextCaret);
+                requestAnimationFrame(() => {
+                  if (!el.isConnected) return;
+                  focusComposerSync(el, {
+                    caretOffset: nextCaret,
+                    openTypingAssistant: restoreTyping,
+                  });
+                });
+              }
+            }}
+          />
+        </Suspense>
+      )}
       {showWheelTyper && activeCompose && (
-        <OrbWheelTyper
-          target={activeCompose.el}
-          label={activeCompose.label}
-          minTop={bounds.minTop}
-          viewportH={viewport.h}
-          onClose={() => setWheelTargetEl(null)}
-        />
+        <Suspense fallback={null}>
+          <OrbWheelTyper
+            target={activeCompose.el}
+            label={activeCompose.label}
+            minTop={bounds.minTop}
+            viewportH={viewport.h}
+            onClose={() => setWheelTargetEl(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

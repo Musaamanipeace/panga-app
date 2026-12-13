@@ -5,7 +5,7 @@ import { createNote } from "../../data/notes";
 import { listNoteFolders, type NoteFolder } from "../../data/noteFolders";
 import { CopyButton, confirmDelete, showToast } from "../ui";
 import ReadAloudButton from "../ReadAloudButton";
-import { ProofreadTrigger } from "../Proofread";
+import { ProofreadTrigger } from "../ProofreadTrigger";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 export const CAPTURE_INPUT_ID = "panga-capture-input";

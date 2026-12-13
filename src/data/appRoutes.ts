@@ -1,3 +1,37 @@
+export type ReferenceEntityType =
+  | "task_list"
+  | "list"
+  | "task"
+  | "note"
+  | "link"
+  | "reminder"
+  | "media"
+  | "thought"
+  | "workspace"
+  | "folder"
+  | "clip"
+  | "app"
+  | "greengo"
+  | "sus"
+  | "vocab"
+  | "offended"
+  | "tab"
+  | "settings"
+  | "customize";
+
+export function sanitizeExternalHttpUrl(raw?: string | null): string | null {
+  const trimmed = raw?.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (!parsed.hostname) return null;
+    return parsed.href;
+  } catch {
+    return null;
+  }
+}
+
 export type SettingsGroupId =
   | "ai"
   | "orb"

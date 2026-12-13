@@ -14,7 +14,7 @@ import WorkspaceSwitcher from "../WorkspaceSwitcher";
 import { MoveWorkspaceModal } from "../MoveToWorkspaceButton";
 import ShortcutsBar from "../home/ShortcutsBar";
 import InstallButton from "../InstallButton";
-import { ProofreadTrigger } from "../Proofread";
+import { ProofreadTrigger } from "../ProofreadTrigger";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 import { resetGuestSession } from "../../auth/session";
 import { switchWorkspaceDb } from "../../data/db";

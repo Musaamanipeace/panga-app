@@ -36,7 +36,7 @@ import {
 } from "../MoveToWorkspaceButton";
 import ReadAloudButton from "../ReadAloudButton";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
-import { ProofreadTrigger } from "../Proofread";
+import { ProofreadTrigger } from "../ProofreadTrigger";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import {
   stripMarkdown,

@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { CopyButton, confirmAction, showToast, confirmDelete } from "./ui";
 import ReadAloudButton from "./ReadAloudButton";
-import { ProofreadTrigger } from "./Proofread";
+import { ProofreadTrigger } from "./ProofreadTrigger";
 import { listThoughts, addThought, type ThoughtEntry } from "../data/thoughts";
 import {
   collectGlobalThoughts,

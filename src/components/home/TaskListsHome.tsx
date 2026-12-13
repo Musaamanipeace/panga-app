@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { isTaskArchived, type TaskPriority } from "../../data/db";
 import {
   addSubtaskInWorkspace,
@@ -30,8 +30,9 @@ import {
 } from "../../data/reminders";
 import { describeRecurrence, occurrencesBetween } from "../../data/recurrence";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
-import { ProofreadTrigger } from "../Proofread";
+import { ProofreadTrigger } from "../ProofreadTrigger";
 import {
+  Loading,
   confirmAction,
   confirmDelete,
   copyToClipboard,
@@ -60,7 +61,9 @@ import {
   type BulkActionItem,
   type SkeletonMenuItem,
 } from "../skeleton";
-import HomeRemindersTab, { type EmbeddedRemindersMeta } from "./HomeRemindersTab";
+import type { EmbeddedRemindersMeta } from "./HomeRemindersTab";
+
+const HomeRemindersTab = lazy(() => import("./HomeRemindersTab"));
 import {
   buildRefToken,
   descriptorForHomeTabRoute,
@@ -1380,25 +1383,27 @@ export default function TaskListsHome({
             }}
           />
         ) : tasksTab === "reminders" ? (
-          <HomeRemindersTab
-            embedded
-            initialFolderId={initialReminderFolderId}
-            initialReminderId={activeReminderId}
-            initialView={
-              initialReminderView ??
-              (initialView === "today" || initialView === "overdue" || initialView === "upcoming"
-                ? initialView
-                : null)
-            }
-            externalSearchQuery={searchQuery}
-            openAddNonce={remAddNonce}
-            openFoldersNonce={remFoldersNonce}
-            importIcsNonce={remImportIcsNonce}
-            clearFolderNonce={remClearFolderNonce}
-            toggleSelectNonce={remSelectNonce}
-            onEmbeddedMetaChange={setRemMeta}
-            onRemindersChanged={() => void reload()}
-          />
+          <Suspense fallback={<Loading label="Loading reminders…" />}>
+            <HomeRemindersTab
+              embedded
+              initialFolderId={initialReminderFolderId}
+              initialReminderId={activeReminderId}
+              initialView={
+                initialReminderView ??
+                (initialView === "today" || initialView === "overdue" || initialView === "upcoming"
+                  ? initialView
+                  : null)
+              }
+              externalSearchQuery={searchQuery}
+              openAddNonce={remAddNonce}
+              openFoldersNonce={remFoldersNonce}
+              importIcsNonce={remImportIcsNonce}
+              clearFolderNonce={remClearFolderNonce}
+              toggleSelectNonce={remSelectNonce}
+              onEmbeddedMetaChange={setRemMeta}
+              onRemindersChanged={() => void reload()}
+            />
+          </Suspense>
         ) : tasksTab === "priority" ? (
           <TasksPriorityView
             groups={groups}

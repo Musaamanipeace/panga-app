@@ -25,7 +25,7 @@ import {
   MoveWorkspaceModal,
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
-import { ProofreadTrigger } from "../Proofread";
+import { ProofreadTrigger } from "../ProofreadTrigger";
 import { confirmAction, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";

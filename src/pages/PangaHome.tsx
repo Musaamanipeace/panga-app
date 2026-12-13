@@ -1,14 +1,7 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ShortcutsBar from "../components/home/ShortcutsBar";
 import TaskListsHome from "../components/home/TaskListsHome";
-import HomeLinksTab from "../components/home/HomeLinksTab";
-import NotesPanel from "../components/home/NotesPanel";
-import ListsHome from "../components/home/ListsHome";
-import ClipboardPanel from "../components/home/ClipboardPanel";
-import HomeMediaTab from "../components/home/HomeMediaTab";
-import HomeDailyInsightsTab from "../components/home/HomeDailyInsightsTab";
-import HomeTrackRecordTab from "../components/home/HomeTrackRecordTab";
 import { HOME_TABS, homeTabRoute, normalizeHomeTabId, type HomeTabId } from "../shortcuts";
 import TabGuideModal, { type TabGuideItem } from "../components/TabGuideModal";
 import {
@@ -19,12 +12,21 @@ import {
 } from "../speech/tts";
 import { useSyncIndicator } from "../sync/syncStatus";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
+import { Loading } from "../components/ui";
 import {
   buildRefToken,
   descriptorForHomeTabRoute,
   descriptorForSettingsSection,
   useRouteReference,
 } from "../data/routeLinkExtractor";
+
+const HomeLinksTab = lazy(() => import("../components/home/HomeLinksTab"));
+const NotesPanel = lazy(() => import("../components/home/NotesPanel"));
+const ListsHome = lazy(() => import("../components/home/ListsHome"));
+const ClipboardPanel = lazy(() => import("../components/home/ClipboardPanel"));
+const HomeMediaTab = lazy(() => import("../components/home/HomeMediaTab"));
+const HomeDailyInsightsTab = lazy(() => import("../components/home/HomeDailyInsightsTab"));
+const HomeTrackRecordTab = lazy(() => import("../components/home/HomeTrackRecordTab"));
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
@@ -270,44 +272,46 @@ export default function PangaHome() {
         </SectionShell>
       ) : (
         <div className="sweep-on-mount" key={tab}>
-          {tab === "TaskFlow" && (
-            <TaskListsHome
-              initialFolderId={isRemindersTarget ? null : folderId}
-              initialListId={listId}
-              initialTaskId={taskId}
-              initialView={isRemindersTarget ? (isLegacyReminders ? "reminders" : viewParam ?? "reminders") : viewParam}
-              initialReminderId={reminderId}
-              initialReminderFolderId={isRemindersTarget ? folderId : null}
-              initialReminderView={
-                rviewParam ??
-                (viewParam === "today" || viewParam === "overdue" || viewParam === "upcoming"
-                  ? viewParam
-                  : isLegacyReminders && viewParam === "all"
-                    ? "all"
-                    : null)
-              }
-            />
-          )}
-          {tab === "Links" && (
-            <HomeLinksTab
-              initialFolderId={folderId}
-              initialLinkId={linkId}
-              initialView={viewParam}
-            />
-          )}
-          {tab === "Notes" && (
-            <NotesPanel
-              initialFolderId={folderId}
-              initialNoteId={noteId}
-              initialView={viewParam}
-              initialBrowse={browseParam}
-            />
-          )}
-          {tab === "Lists" && <ListsHome initialListId={listId} />}
-          {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
-          {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
-          {tab === "Daily insights" && <HomeDailyInsightsTab />}
-          {tab === "Track record" && <HomeTrackRecordTab initialView={viewParam} />}
+          <Suspense fallback={<Loading label="Loading…" />}>
+            {tab === "TaskFlow" && (
+              <TaskListsHome
+                initialFolderId={isRemindersTarget ? null : folderId}
+                initialListId={listId}
+                initialTaskId={taskId}
+                initialView={isRemindersTarget ? (isLegacyReminders ? "reminders" : viewParam ?? "reminders") : viewParam}
+                initialReminderId={reminderId}
+                initialReminderFolderId={isRemindersTarget ? folderId : null}
+                initialReminderView={
+                  rviewParam ??
+                  (viewParam === "today" || viewParam === "overdue" || viewParam === "upcoming"
+                    ? viewParam
+                    : isLegacyReminders && viewParam === "all"
+                      ? "all"
+                      : null)
+                }
+              />
+            )}
+            {tab === "Links" && (
+              <HomeLinksTab
+                initialFolderId={folderId}
+                initialLinkId={linkId}
+                initialView={viewParam}
+              />
+            )}
+            {tab === "Notes" && (
+              <NotesPanel
+                initialFolderId={folderId}
+                initialNoteId={noteId}
+                initialView={viewParam}
+                initialBrowse={browseParam}
+              />
+            )}
+            {tab === "Lists" && <ListsHome initialListId={listId} />}
+            {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
+            {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
+            {tab === "Daily insights" && <HomeDailyInsightsTab />}
+            {tab === "Track record" && <HomeTrackRecordTab initialView={viewParam} />}
+          </Suspense>
         </div>
       )}
 

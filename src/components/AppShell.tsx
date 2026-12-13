@@ -1,10 +1,8 @@
 import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
-import { useCallback, useEffect, useRef, useState } from "react";
-import GlobalSearch from "./GlobalSearch";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import AssistantPanel from "./AssistantPanel";
 import Orb from "./orb/Orb";
 import { isOrbUiTarget } from "./orb/orbUi";
-import ThoughtTrain from "./ThoughtTrain";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
 import { IconMenu, IconPaste, IconThoughts } from "./skeleton/SkeletonIcons";
@@ -15,15 +13,17 @@ import { migrateStash } from "../data/clips";
 import { clearAllLocalData } from "../data/db";
 import { exitToLanding, resetGuestSession } from "../auth/session";
 import { downloadSnapshot, importSnapshot, readSnapshotFile } from "../sync/snapshot";
-import { notifyWorkspaceUpdated } from "../ai/agent";
+import { notifyWorkspaceUpdated } from "../data/events";
 import { confirmAction, confirmChoice, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
 import { SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
-import DriveSyncReviewModal from "./DriveSyncReviewModal";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+
+const GlobalSearch = lazy(() => import("./GlobalSearch"));
+const ThoughtTrain = lazy(() => import("./ThoughtTrain"));
+const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
 import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
 import { startReminderScheduler } from "../data/reminders";
-import { startDailyInsightsScheduler, stopDailyInsightsScheduler } from "../data/dailyInsights";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 import { shareApp } from "../utils/shareApp";
@@ -37,7 +37,15 @@ import {
 
 export default function AppShell() {
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
+  const [thoughtsOpened, setThoughtsOpened] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchOpened, setSearchOpened] = useState(false);
+  const [searchInitialDetail, setSearchInitialDetail] = useState<{
+    query?: string;
+    focus?: boolean;
+    nonce: number;
+  } | null>(null);
+  const searchDetailNonceRef = useRef(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingExitAfterModal, setPendingExitAfterModal] = useState(false);
@@ -63,7 +71,14 @@ export default function AppShell() {
     void migrateStash().catch(() => {});
     void captureAccountSettings().catch(() => {});
     void Promise.resolve(startReminderScheduler()).catch(() => {});
-    startDailyInsightsScheduler();
+    let stopInsights: (() => void) | null = null;
+    void import("../data/dailyInsights")
+      .then((m) => {
+        if (cancelled) return;
+        m.startDailyInsightsScheduler();
+        stopInsights = m.stopDailyInsightsScheduler;
+      })
+      .catch(() => {});
     const onSwitched = () => {
       if (!cancelled) setWorkspaceEpoch((n) => n + 1);
     };
@@ -75,7 +90,7 @@ export default function AppShell() {
     window.addEventListener("panga-settings-updated", onThemeUpdated);
     return () => {
       cancelled = true;
-      stopDailyInsightsScheduler();
+      stopInsights?.();
       window.removeEventListener("panga-workspace-switched", onSwitched);
       window.removeEventListener("panga-theme-updated", onThemeUpdated);
       window.removeEventListener("panga-settings-updated", onThemeUpdated);
@@ -109,6 +124,7 @@ export default function AppShell() {
       } else if (match.type === "search") {
         setShortcutsOpen(false);
         setMenuOpen(false);
+        setSearchOpened(true);
         setSearchOpen((o) => !o);
       } else if (match.type === "shortcuts") {
         setMenuOpen(false);
@@ -117,8 +133,23 @@ export default function AppShell() {
       }
     }
     window.addEventListener("keydown", onKeyDown);
-    const onOpenThoughts = () => setThoughtsOpen(true);
-    const onOpenSearch = () => setSearchOpen(true);
+    const onOpenThoughts = () => {
+      setThoughtsOpened(true);
+      setThoughtsOpen(true);
+    };
+    const onOpenSearch = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ query?: string; focus?: boolean }>).detail;
+      if (detail && (typeof detail.query === "string" || detail.focus === false)) {
+        searchDetailNonceRef.current += 1;
+        setSearchInitialDetail({
+          query: detail.query,
+          focus: detail.focus,
+          nonce: searchDetailNonceRef.current,
+        });
+      }
+      setSearchOpened(true);
+      setSearchOpen(true);
+    };
     const onNavigate = (ev: Event) => {
       const to = (ev as CustomEvent<{ to?: string }>).detail?.to;
       if (to) navigate(to);
@@ -626,7 +657,16 @@ export default function AppShell() {
           </div>
         </div>
       </header>
-      <GlobalSearch open={searchOpen} onOpenChange={setSearchOpen} hideTrigger />
+      {searchOpened && (
+        <Suspense fallback={null}>
+          <GlobalSearch
+            open={searchOpen}
+            onOpenChange={setSearchOpen}
+            hideTrigger
+            initialDetail={searchInitialDetail}
+          />
+        </Suspense>
+      )}
       <input
         ref={jsonInputRef}
         type="file"
@@ -644,53 +684,61 @@ export default function AppShell() {
       </main>
       <AssistantPanel suppressFab />
       <Orb />
-      <ThoughtTrain open={thoughtsOpen} onClose={() => setThoughtsOpen(false)} />
+      {thoughtsOpened && (
+        <Suspense fallback={null}>
+          <ThoughtTrain open={thoughtsOpen} onClose={() => setThoughtsOpen(false)} />
+        </Suspense>
+      )}
       <GlobalWorkspacePrompt />
       <ReminderAlertBanner />
       <SelectionCopy />
       <ScreenLinkExtractOverlay />
-      <DriveSyncReviewModal
-        open={drive.modalOpen}
-        report={drive.report}
-        busy={drive.busy}
-        accountEmail={drive.auth.user?.email}
-        leaveActionLabel={pendingExitAfterModal ? "Exit anyway" : drive.leaveActionLabel}
-        onLeaveAnyway={
-          pendingExitAfterModal
-            ? () => {
-                drive.setModalOpen(false);
-                finishExit();
-              }
-            : drive.onLeaveAnyway
-        }
-        onMerge={() => {
-          void drive.handleMerge().then((ok) => {
-            if (ok) {
-              notifyWorkspaceUpdated();
-              setWorkspaceEpoch((n) => n + 1);
-              if (pendingExitAfterModal) finishExit();
+      {drive.modalOpen && (
+        <Suspense fallback={null}>
+          <DriveSyncReviewModal
+            open={drive.modalOpen}
+            report={drive.report}
+            busy={drive.busy}
+            accountEmail={drive.auth.user?.email}
+            leaveActionLabel={pendingExitAfterModal ? "Exit anyway" : drive.leaveActionLabel}
+            onLeaveAnyway={
+              pendingExitAfterModal
+                ? () => {
+                    drive.setModalOpen(false);
+                    finishExit();
+                  }
+                : drive.onLeaveAnyway
             }
-          });
-        }}
-        onPushLocal={() => {
-          void drive.handlePushLocal().then((ok) => {
-            if (ok && pendingExitAfterModal) finishExit();
-          });
-        }}
-        onPullRemote={() => {
-          void drive.handlePullRemote().then((ok) => {
-            if (ok) {
-              notifyWorkspaceUpdated();
-              setWorkspaceEpoch((n) => n + 1);
-              if (pendingExitAfterModal) finishExit();
-            }
-          });
-        }}
-        onClose={() => {
-          setPendingExitAfterModal(false);
-          drive.setModalOpen(false);
-        }}
-      />
+            onMerge={() => {
+              void drive.handleMerge().then((ok) => {
+                if (ok) {
+                  notifyWorkspaceUpdated();
+                  setWorkspaceEpoch((n) => n + 1);
+                  if (pendingExitAfterModal) finishExit();
+                }
+              });
+            }}
+            onPushLocal={() => {
+              void drive.handlePushLocal().then((ok) => {
+                if (ok && pendingExitAfterModal) finishExit();
+              });
+            }}
+            onPullRemote={() => {
+              void drive.handlePullRemote().then((ok) => {
+                if (ok) {
+                  notifyWorkspaceUpdated();
+                  setWorkspaceEpoch((n) => n + 1);
+                  if (pendingExitAfterModal) finishExit();
+                }
+              });
+            }}
+            onClose={() => {
+              setPendingExitAfterModal(false);
+              drive.setModalOpen(false);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

@@ -1,21 +1,22 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
-import Landing from "./pages/Landing";
-import PangaHome from "./pages/PangaHome";
-import PangaApps from "./pages/PangaApps";
-import WheelWindow from "./pages/WheelWindow";
-import { WHEEL_WINDOW_PATH } from "./wheel/openWindow";
-import Settings from "./pages/Settings";
-import OrbCustomize from "./pages/OrbCustomize";
-import AppShell from "./components/AppShell";
 import VoiceProvider from "./voice/VoiceProvider";
 import { warmupVoiceModel } from "./voice/warmup";
 import { ensureSeedData } from "./data/db";
 import { startReminderScheduler } from "./data/reminders";
 import { canUseApp, restoreSession } from "./auth/session";
-import { ToastContainer, ConfirmDialogHost } from "./components/ui";
+import { WHEEL_WINDOW_PATH } from "./wheel/openWindow";
+import { ToastContainer, ConfirmDialogHost, Loading } from "./components/ui";
 import { IconMachete } from "./components/skeleton/SkeletonIcons";
 import "./index.css";
+
+const Landing = lazy(() => import("./pages/Landing"));
+const AppShell = lazy(() => import("./components/AppShell"));
+const PangaHome = lazy(() => import("./pages/PangaHome"));
+const PangaApps = lazy(() => import("./pages/PangaApps"));
+const WheelWindow = lazy(() => import("./pages/WheelWindow"));
+const Settings = lazy(() => import("./pages/Settings"));
+const OrbCustomize = lazy(() => import("./pages/OrbCustomize"));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!canUseApp()) return <Navigate to="/" replace />;
@@ -56,30 +57,32 @@ function App() {
 
   const routes = (
     <BrowserRouter>
-      <Routes>
-        <Route path="/" element={<Landing />} />
-        <Route
-          path={WHEEL_WINDOW_PATH}
-          element={
-            <RequireAuth>
-              <WheelWindow />
-            </RequireAuth>
-          }
-        />
-        <Route
-          element={
-            <RequireAuth>
-              <AppShell />
-            </RequireAuth>
-          }
-        >
-          <Route path="/home" element={<PangaHome />} />
-          <Route path="/apps" element={<PangaApps />} />
-          <Route path="/customize" element={<OrbCustomize />} />
-          <Route path="/settings" element={<Settings />} />
-        </Route>
-        <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />
-      </Routes>
+      <Suspense fallback={<div className="page"><Loading label="Loading…" /></div>}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route
+            path={WHEEL_WINDOW_PATH}
+            element={
+              <RequireAuth>
+                <WheelWindow />
+              </RequireAuth>
+            }
+          />
+          <Route
+            element={
+              <RequireAuth>
+                <AppShell />
+              </RequireAuth>
+            }
+          >
+            <Route path="/home" element={<PangaHome />} />
+            <Route path="/apps" element={<PangaApps />} />
+            <Route path="/customize" element={<OrbCustomize />} />
+            <Route path="/settings" element={<Settings />} />
+          </Route>
+          <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />
+        </Routes>
+      </Suspense>
       <ToastContainer />
       <ConfirmDialogHost />
     </BrowserRouter>
