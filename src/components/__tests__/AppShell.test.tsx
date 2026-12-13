@@ -111,6 +111,9 @@ describe("AppShell header, menus and shortcuts", () => {
     expect([...brand.children].map((c) => c.tagName.toLowerCase())).toEqual(["a", "button"]);
     const sectionLink = brand.querySelector<HTMLAnchorElement>("a.sk-header-section-link");
     expect(sectionLink?.getAttribute("href")).toBe("/home?tab=Home");
+    expect(sectionLink?.querySelector<HTMLImageElement>(".sk-header-logo img.pg-logo-img")?.getAttribute("src")).toBe(
+      "/assets/panga-logo.svg",
+    );
     const syncBtn = brand.querySelector<HTMLButtonElement>("button.pg-connection-status.sk-header-sync");
     expect(syncBtn).not.toBeNull();
     expect(syncBtn!.dataset.sync).toBe("local");

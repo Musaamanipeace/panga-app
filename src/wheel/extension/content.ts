@@ -232,8 +232,22 @@ const DOCK_STYLES = `
   cursor: pointer;
   touch-action: manipulation;
 }
-.pwt-scroll-btn:hover {
+.pwt-scroll-btn:hover:not(:disabled) {
   background: #e2e8f0;
+}
+.pwt-scroll-btn:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+.pwt-cursor-row {
+  gap: 10px;
+}
+.pwt-cursor-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+  min-width: 48px;
+  text-align: center;
 }
 .pwt-current {
   border-color: #0f766e;
@@ -278,6 +292,7 @@ const DOCK_STYLES = `
   }
   .pwt-speed-label,
   .pwt-speed-value,
+  .pwt-cursor-label,
   .pwt-hint {
     color: #94a3b8;
   }
@@ -298,6 +313,32 @@ function createChevronSvg(direction: "left" | "right"): SVGSVGElement {
   const poly = document.createElementNS(SVG_NS, "polyline");
   poly.setAttribute("points", direction === "left" ? "15 18 9 12 15 6" : "9 18 15 12 9 6");
   svg.appendChild(poly);
+  return svg;
+}
+
+function createCursorArrowSvg(direction: "left" | "right"): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, "svg");
+  svg.setAttribute("width", "18");
+  svg.setAttribute("height", "18");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const line = document.createElementNS(SVG_NS, "line");
+  line.setAttribute("x1", direction === "left" ? "6" : "18");
+  line.setAttribute("y1", "5");
+  line.setAttribute("x2", direction === "left" ? "6" : "18");
+  line.setAttribute("y2", "19");
+  const poly = document.createElementNS(SVG_NS, "polyline");
+  poly.setAttribute("points", direction === "left" ? "17 17 11 12 17 7" : "7 17 13 12 7 7");
+  if (direction === "left") {
+    svg.append(line, poly);
+  } else {
+    svg.append(poly, line);
+  }
   return svg;
 }
 
@@ -485,6 +526,33 @@ function initWheelTyperExtension() {
   charsRow.append(leftArrowBtn, ...tileButtons, rightArrowBtn);
   dock.appendChild(charsRow);
 
+  // Cursor position scrollers row
+  const cursorRow = document.createElement("div");
+  cursorRow.className = "pwt-row pwt-cursor-row";
+  cursorRow.setAttribute("role", "group");
+  cursorRow.setAttribute("aria-label", "Cursor position");
+
+  const cursorLeftBtn = document.createElement("button");
+  cursorLeftBtn.type = "button";
+  cursorLeftBtn.className = "pwt-scroll-btn";
+  cursorLeftBtn.setAttribute("aria-label", "Scroll cursor left");
+  cursorLeftBtn.title = "Move cursor left (hold to keep moving)";
+  cursorLeftBtn.appendChild(createCursorArrowSvg("left"));
+
+  const cursorLabelEl = document.createElement("span");
+  cursorLabelEl.className = "pwt-cursor-label";
+  cursorLabelEl.textContent = "Cursor";
+
+  const cursorRightBtn = document.createElement("button");
+  cursorRightBtn.type = "button";
+  cursorRightBtn.className = "pwt-scroll-btn";
+  cursorRightBtn.setAttribute("aria-label", "Scroll cursor right");
+  cursorRightBtn.title = "Move cursor right (hold to keep moving)";
+  cursorRightBtn.appendChild(createCursorArrowSvg("right"));
+
+  cursorRow.append(cursorLeftBtn, cursorLabelEl, cursorRightBtn);
+  dock.appendChild(cursorRow);
+
   // Action buttons row
   const actionsRow = document.createElement("div");
   actionsRow.className = "pwt-row";
@@ -637,6 +705,9 @@ function initWheelTyperExtension() {
       btn.textContent = current(reduce(state, { type: "move", steps: offset }));
     });
 
+    cursorLeftBtn.disabled = state.cursor <= 0;
+    cursorRightBtn.disabled = state.cursor >= state.text.length;
+
     const snap = el ? readTargetSnapshot(el) : { isMultiline: true };
     newlineBtn.hidden = !snap.isMultiline;
   }
@@ -694,9 +765,11 @@ function initWheelTyperExtension() {
   // Hold-to-scroll for physical left/right chevron buttons
   let holdDelayTimer: number | null = null;
   let holdIntervalTimer: number | null = null;
+  let holdActive = false;
   let pointerStepped = false;
 
   const stopHoldScroll = () => {
+    holdActive = false;
     if (holdDelayTimer !== null) {
       window.clearTimeout(holdDelayTimer);
       holdDelayTimer = null;
@@ -705,21 +778,39 @@ function initWheelTyperExtension() {
       window.clearInterval(holdIntervalTimer);
       holdIntervalTimer = null;
     }
+    window.removeEventListener("pointerup", stopHoldScroll);
+    window.removeEventListener("pointercancel", stopHoldScroll);
   };
 
-  const wireArrowBtn = (btn: HTMLButtonElement, steps: -1 | 1) => {
+  const stepHoldAction = (action: { type: "move" | "cursor"; steps: -1 | 1 }) => {
+    dispatch(action);
+    if (
+      action.type === "cursor" &&
+      ((action.steps < 0 && state.cursor <= 0) || (action.steps > 0 && state.cursor >= state.text.length))
+    ) {
+      stopHoldScroll();
+    }
+  };
+
+  const wireHoldActionBtn = (btn: HTMLButtonElement, action: { type: "move" | "cursor"; steps: -1 | 1 }) => {
     btn.addEventListener("mousedown", (e) => e.preventDefault());
     btn.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       stopHoldScroll();
+      holdActive = true;
       pointerStepped = true;
-      dispatch({ type: "move", steps });
+      window.addEventListener("pointerup", stopHoldScroll);
+      window.addEventListener("pointercancel", stopHoldScroll);
+      stepHoldAction(action);
+      if (!holdActive) return;
       holdDelayTimer = window.setTimeout(() => {
         holdDelayTimer = null;
-        dispatch({ type: "move", steps });
-        holdIntervalTimer = window.setInterval(() => {
-          dispatch({ type: "move", steps });
-        }, holdRepeatMs(settings.speed));
+        stepHoldAction(action);
+        if (holdActive) {
+          holdIntervalTimer = window.setInterval(() => {
+            stepHoldAction(action);
+          }, holdRepeatMs(settings.speed));
+        }
       }, HOLD_DELAY_MS);
     });
     for (const evt of ["pointerup", "pointerleave", "pointercancel", "blur"] as const) {
@@ -730,12 +821,14 @@ function initWheelTyperExtension() {
         pointerStepped = false;
         return;
       }
-      dispatch({ type: "move", steps });
+      dispatch(action);
     });
   };
 
-  wireArrowBtn(leftArrowBtn, -1);
-  wireArrowBtn(rightArrowBtn, 1);
+  wireHoldActionBtn(leftArrowBtn, { type: "move", steps: -1 });
+  wireHoldActionBtn(rightArrowBtn, { type: "move", steps: 1 });
+  wireHoldActionBtn(cursorLeftBtn, { type: "cursor", steps: -1 });
+  wireHoldActionBtn(cursorRightBtn, { type: "cursor", steps: 1 });
 
   // Header & action button listeners
   for (const btn of [fab, layerBtn, copyBtn, closeBtn, speedDownBtn, speedUpBtn, spaceBtn, newlineBtn, deleteBtn]) {

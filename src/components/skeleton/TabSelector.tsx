@@ -11,11 +11,11 @@ import {
 } from "../../data/routeLinkExtractor";
 
 interface TabSelectorProps {
-  /** Title of the screen the person is on; it is the button that opens the tab list. */
-  sectionName: string;
+  /** Optional legacy prop kept for caller compatibility; the trigger always displays "Tabs". */
+  sectionName?: string;
 }
 
-function RouterTabSelector({ sectionName }: TabSelectorProps) {
+function RouterTabSelector() {
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
   const tabParam = searchParams.get("tab");
@@ -28,7 +28,6 @@ function RouterTabSelector({ sectionName }: TabSelectorProps) {
 
   return (
     <TabSelectorView
-      sectionName={sectionName}
       activeHomeTab={activeHomeTab}
       routeKey={`${location.pathname}${location.search}`}
       useRouterLinks
@@ -37,12 +36,10 @@ function RouterTabSelector({ sectionName }: TabSelectorProps) {
 }
 
 function TabSelectorView({
-  sectionName,
   activeHomeTab,
   routeKey,
   useRouterLinks,
 }: {
-  sectionName: string;
   activeHomeTab: string | null;
   routeKey: string;
   useRouterLinks: boolean;
@@ -130,7 +127,7 @@ function TabSelectorView({
       <button
         type="button"
         className="sk-section-name sk-tab-trigger clickable"
-        aria-label={`${sectionName} — switch tab`}
+        aria-label="Tabs — switch tab"
         aria-haspopup="menu"
         aria-expanded={open}
         title="Switch tab"
@@ -141,7 +138,7 @@ function TabSelectorView({
           setOpen((o) => !o);
         }}
       >
-        <span className="sk-tab-trigger-text">{sectionName}</span>
+        <span className="sk-tab-trigger-text">Tabs</span>
         <IconTabs width={16} height={16} />
       </button>
       {open && (
@@ -166,17 +163,16 @@ function TabSelectorView({
 }
 
 /**
- * The screen title doubles as the tab selector: tap the title (or the tabs icon to its
- * right) and the list of tabs drops down over the screen content.
+ * Top-left "Tabs" selector: tap "Tabs" (or the tabs icon to its right) and the
+ * list of tab routes drops down over the screen content.
  */
-export default function TabSelector({ sectionName }: TabSelectorProps) {
+export default function TabSelector(_props: TabSelectorProps) {
   const inRouter = useInRouterContext();
   if (inRouter) {
-    return <RouterTabSelector sectionName={sectionName} />;
+    return <RouterTabSelector />;
   }
   return (
     <TabSelectorView
-      sectionName={sectionName}
       activeHomeTab={null}
       routeKey=""
       useRouterLinks={false}

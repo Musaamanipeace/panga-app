@@ -5,6 +5,7 @@ import Orb from "./orb/Orb";
 import { isOrbUiTarget } from "./orb/orbUi";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
+import PangaLogo from "./PangaLogo";
 import { IconMenu, IconPaste, IconThoughts } from "./skeleton/SkeletonIcons";
 import { captureAccountSettings } from "../data/workspaces";
 import { getTheme, toggleTheme, type ThemeId } from "../theme/theme";
@@ -348,7 +349,8 @@ export default function AppShell() {
               data-tip-pos="bottom"
               data-tip-align="left"
             >
-              Panga
+              <PangaLogo size={24} className="sk-header-logo" />
+              <span>Panga</span>
             </Link>
 
             <button

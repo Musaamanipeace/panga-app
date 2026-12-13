@@ -42,4 +42,24 @@ describe("wheel core", () => {
     s = reduce({ ...s, layer: "symbols", index: 0, words: [] }, { type: "select" });
     expect(s.text).toBe("Habari. ");
   });
+
+  it("moves the cursor left and right across graphemes, clamps bounds, and clears suggestion pick", () => {
+    let s = reduce(initialState("a👍b", 4), { type: "suggest", words: ["hello"] });
+    s = reduce(s, { type: "move", steps: -1 });
+    expect(s.pick).toBe(1);
+
+    // Step left across 'b' -> cursor at index 3, pick cleared
+    s = reduce(s, { type: "cursor", steps: -1 });
+    expect(s.cursor).toBe(3);
+    expect(s.pick).toBe(0);
+
+    // Step left across multi-code-unit emoji '👍' -> cursor at index 1
+    s = reduce(s, { type: "cursor", steps: -1 });
+    expect(s.cursor).toBe(1);
+
+    // Clamps cleanly at 0 and at text.length
+    expect(reduce(s, { type: "cursor", steps: -5 }).cursor).toBe(0);
+    expect(reduce(s, { type: "cursor", steps: 10 }).cursor).toBe(4);
+    expect(reduce(s, { type: "cursor", steps: 0 })).toBe(s);
+  });
 });

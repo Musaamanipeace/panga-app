@@ -80,10 +80,12 @@ export function useWheelTyper(options: WheelTyperOptions) {
       const next = reduce(before, action);
       stateRef.current = next;
       if (next.text !== before.text || next.cursor !== before.cursor) {
-        el.value = next.text;
+        if (next.text !== before.text) {
+          el.value = next.text;
+          latest.current.onText(next.text);
+        }
         el.setSelectionRange(next.cursor, next.cursor);
         if (next.cursor === next.text.length) el.scrollTop = el.scrollHeight;
-        latest.current.onText(next.text);
         const done = next.text.slice(0, next.cursor).match(/([\p{L}']+)[ .,?!]+$/u)?.[1];
         if (done && next.cursor > before.cursor) latest.current.onWord?.(done.toLowerCase());
         refresh();

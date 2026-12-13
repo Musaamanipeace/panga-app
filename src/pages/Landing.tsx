@@ -10,7 +10,7 @@ import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness } from "../sync/syncStatus";
 import { confirmAction, showToast } from "../components/ui";
-import { IconMachete } from "../components/skeleton/SkeletonIcons";
+import PangaLogo from "../components/PangaLogo";
 import { shareApp } from "../utils/shareApp";
 import "../styles/landing.css";
 
@@ -137,7 +137,7 @@ export default function Landing() {
       <div className="lp-shell">
         <header className="lp-nav">
           <a className="lp-brand" href="/" aria-label="Panga">
-            <IconMachete className="lp-brand-icon" width={24} height={24} />
+            <PangaLogo size={32} className="lp-brand-icon" />
             <span className="lp-brand-name">Panga</span>
           </a>
           <nav className="lp-nav-links" aria-label="Sections">

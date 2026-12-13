@@ -252,7 +252,9 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     await act(async () => {
       applyComposeAction("spell_fix");
     });
-    expect(input.value).not.toBe("helpo wrld");
+    await vi.waitFor(() => {
+      expect(input.value).not.toBe("helpo wrld");
+    });
 
     await act(async () => {
       applyComposeAction("save");
@@ -809,6 +811,25 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     });
     expect(input.value).toBe(`${secondChar}${thirdChar}`);
     expect(latestReactValue).toBe(`${secondChar}${thirdChar}`);
+
+    // Cursor position scrollers move caret inside the controlled box without altering existing text
+    const cursorLeftBtn = dock.querySelector<HTMLButtonElement>('button[aria-label="Scroll cursor left"]')!;
+    const cursorRightBtn = dock.querySelector<HTMLButtonElement>('button[aria-label="Scroll cursor right"]')!;
+    expect(cursorLeftBtn.disabled).toBe(false);
+    expect(cursorRightBtn.disabled).toBe(true);
+
+    await act(async () => {
+      cursorLeftBtn.click();
+    });
+    expect(input.selectionStart).toBe(1);
+    expect(input.value).toBe(`${secondChar}${thirdChar}`);
+    expect(cursorRightBtn.disabled).toBe(false);
+
+    await act(async () => {
+      cursorRightBtn.click();
+    });
+    expect(input.selectionStart).toBe(2);
+    expect(cursorRightBtn.disabled).toBe(true);
 
     // Pressing Escape closes the Wheel Typer dock
     await act(async () => {

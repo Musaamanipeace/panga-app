@@ -43,6 +43,8 @@ describe("Landing page", () => {
     await mountLanding();
 
     expect(host.querySelector(".lp-brand-name")?.textContent).toBe("Panga");
+    const logoImg = host.querySelector<HTMLImageElement>(".lp-brand-icon img.pg-logo-img");
+    expect(logoImg?.getAttribute("src")).toBe("/assets/panga-logo.svg");
     expect(host.querySelectorAll("h1")).toHaveLength(1);
     expect(host.querySelector("h1")?.textContent).toContain("Capture thoughts. Tick off tasks.");
     expect(host.querySelector("h1")?.textContent).toContain("Organize everything.");

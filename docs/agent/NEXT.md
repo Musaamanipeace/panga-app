@@ -1,5 +1,18 @@
 # NEXT.md — next phase
 
+## Top-Left `Tabs` Selector (No Underline) & PNG Installed App Icons (2026-12-13)
+- [x] Updated `TabSelector` (`src/components/skeleton/TabSelector.tsx`, `src/styles/panga-ui.css`) to show `"Tabs"` cleanly with no underline.
+- [x] Generated PNG installed app icons (`public/icons/icon-192.png`, `public/icons/icon-512.png`, `public/icons/icon-512-maskable.png`, `public/apple-touch-icon.png`) from the hooded warrior logo and wired them into `index.html`, `vite.config.ts`, and `scripts/build-wheel-extension.mjs`.
+- [ ] Manual device check: verify the installed PWA home-screen / taskbar / iOS Home Screen icon and the `"Tabs"` dropdown spacing on a phone and desktop browser.
+- No further code changes identified as of 2026-12-13.
+
+## SVG Panga Logo, Orange-Purple Landing Palette, Light-Theme Purple+Orange Splash & Wheel Typer Cursor Scrollers (2026-12-13)
+- [x] Wired `/public/assets/panga-logo.svg` via `<PangaLogo />` into Landing, boot screen, and `AppShell` header.
+- [x] Styled `"Panga"` text on Landing in light green (`#86efac`), blended sunset-orange and purple typography across Landing, added sunset-orange background hints throughout light/dark modes, and updated Light theme purple buttons/components (`theme.ts` + `panga-ui.css`) to deep purple with a splash of sunset orange.
+- [x] Added left/right **Cursor** position scrollers (`Scroll cursor left` / `Scroll cursor right`) to `WheelTyperPanel`, `OrbWheelTyper`, `src/wheel/core.ts`, `useWheelTyper.ts`, and the browser extension (`content.ts` + `targetBridge.ts`), backed by Vitest coverage.
+- [ ] Live browser visual check on desktop and mobile phone: verify `/assets/panga-logo.svg` crest contrast, Landing orange-purple gradient legibility, Light-theme deep-purple + sunset-orange buttons/components, and hold-to-repeat Cursor scrollers across Wheel Typer tab, Orb Wheel dock, and packaged Chrome/Firefox extensions.
+- No further code changes identified as of 2026-12-13.
+
 ## Header Thoughts & ThoughtTrain Lazy Mounting (2026-12-13)
 - [x] Shared `openThoughts` callback in `src/components/AppShell.tsx` sets both `thoughtsOpened` and `thoughtsOpen` so clicking header **Thoughts** lazy-mounts and opens `ThoughtTrain` just like `panga-open-thoughts`, backed by header + Orb regression tests in `AppShell.test.tsx`.
 

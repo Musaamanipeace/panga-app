@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import fs from "node:fs";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
@@ -53,16 +53,19 @@ describe("Viewport, layout & z-index regressions", () => {
     await act(async () => {
       fab!.click();
     });
-    const header = host.querySelector(".assistant-panel .drawer-header");
+    const header = await vi.waitFor(() => {
+      const el = host.querySelector(".assistant-panel .drawer-header");
+      expect(el).not.toBeNull();
+      return el!;
+    });
     const footer = host.querySelector(".assistant-panel .assistant-footer");
     const tabsRow = host.querySelector(".assistant-panel .assistant-tabs");
-    expect(header).not.toBeNull();
     expect(footer).toBeNull();
     expect(tabsRow).toBeNull();
-    expect(header!.textContent).toContain("Assistant");
-    expect(header!.textContent).toContain("History");
-    expect(header!.textContent).toContain("New");
-    expect(header!.querySelector('button[aria-label="Close assistant"]')).not.toBeNull();
+    expect(header.textContent).toContain("Assistant");
+    expect(header.textContent).toContain("History");
+    expect(header.textContent).toContain("New");
+    expect(header.querySelector('button[aria-label="Close assistant"]')).not.toBeNull();
   });
 
   it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar inside .sk-section-top above the page title and inline title-row + button", async () => {

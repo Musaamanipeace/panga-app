@@ -172,7 +172,8 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=Lists");
     await settle(80);
 
-    expect(host.querySelector(".sk-tab-trigger")?.textContent).toContain("Lists");
+    expect(host.querySelector(".sk-tab-trigger")?.textContent).toBe("Tabs");
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Lists");
     expect(host.textContent).toContain("Addresses");
 
     // Creating a list inside /home?tab=Lists works via its own + button

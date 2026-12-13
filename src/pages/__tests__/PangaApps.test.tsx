@@ -216,7 +216,7 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     expect(host.querySelector(".sk-page-title")?.textContent).toBe("Wheel Typer");
     const trigger = host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!;
     expect(trigger).not.toBeNull();
-    expect(trigger.textContent).toContain("Wheel Typer");
+    expect(trigger.textContent).toBe("Tabs");
 
     await click(trigger);
     const menu = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;

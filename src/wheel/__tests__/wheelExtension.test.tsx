@@ -114,14 +114,24 @@ describe("Wheel Typer Chrome & Firefox MV3 browser extension", () => {
       expect(describeTarget(textarea)).toBe("Message box");
 
       let inputEvents = 0;
+      let selectEvents = 0;
       input.addEventListener("input", () => {
         inputEvents += 1;
+      });
+      input.addEventListener("select", () => {
+        selectEvents += 1;
       });
       expect(readTargetSnapshot(input)).toEqual({ text: "hello", cursor: 5, isMultiline: false });
       expect(applyTargetText(input, "hello world", 11)).toBe(true);
       expect(input.value).toBe("hello world");
       expect(input.selectionStart).toBe(11);
       expect(inputEvents).toBe(1);
+
+      // Moving the cursor without changing text updates selectionStart and skips redundant input events
+      expect(applyTargetText(input, "hello world", 5)).toBe(true);
+      expect(input.selectionStart).toBe(5);
+      expect(inputEvents).toBe(1);
+      expect(selectEvents).toBe(1);
 
       expect(applyTargetText(textarea, "line 1\nline 2", 13)).toBe(true);
       expect(textarea.value).toBe("line 1\nline 2");

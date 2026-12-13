@@ -172,7 +172,10 @@ export function applyTargetText(
   const clamped = Math.max(0, Math.min(nextCursor, nextText.length));
 
   if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-    setNativeControlValue(el, nextText);
+    const textChanged = el.value !== nextText;
+    if (textChanged) {
+      setNativeControlValue(el, nextText);
+    }
     try {
       el.setSelectionRange(clamped, clamped);
     } catch {
@@ -181,22 +184,31 @@ export function applyTargetText(
     if (el instanceof HTMLTextAreaElement && clamped === nextText.length) {
       el.scrollTop = el.scrollHeight;
     }
-    try {
-      el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
-    } catch {
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (textChanged) {
+      try {
+        el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
+      } catch {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+    } else {
+      el.dispatchEvent(new Event("select", { bubbles: true }));
     }
-    el.dispatchEvent(new Event("change", { bubbles: true }));
     return true;
   }
 
   if (isContentEditableTarget(el)) {
-    el.textContent = nextText;
+    const textChanged = (el.textContent ?? "") !== nextText;
+    if (textChanged) {
+      el.textContent = nextText;
+    }
     setContentEditableCaretOffset(el, clamped);
-    try {
-      el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
-    } catch {
-      el.dispatchEvent(new Event("input", { bubbles: true }));
+    if (textChanged) {
+      try {
+        el.dispatchEvent(new InputEvent("input", { bubbles: true, composed: true }));
+      } catch {
+        el.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     }
     return true;
   }

@@ -150,6 +150,7 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
   speedRef.current = speed;
   const holdDelayRef = useRef<number | null>(null);
   const holdIntervalRef = useRef<number | null>(null);
+  const holdActionRef = useRef<{ type: "move" | "cursor"; steps: -1 | 1 } | null>(null);
   const pointerSteppedRef = useRef(false);
 
   const stopHoldScroll = useCallback(() => {
@@ -161,34 +162,48 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
       window.clearInterval(holdIntervalRef.current);
       holdIntervalRef.current = null;
     }
+    holdActionRef.current = null;
+    window.removeEventListener("pointerup", stopHoldScroll);
+    window.removeEventListener("pointercancel", stopHoldScroll);
   }, []);
 
   useEffect(() => stopHoldScroll, [stopHoldScroll]);
 
-  const startHoldScroll = useCallback(
-    (steps: -1 | 1, e: React.PointerEvent<HTMLButtonElement>) => {
+  useEffect(() => {
+    const act = holdActionRef.current;
+    if (!act || act.type !== "cursor" || !active) return;
+    if ((act.steps < 0 && state.cursor <= 0) || (act.steps > 0 && state.cursor >= state.text.length)) {
+      stopHoldScroll();
+    }
+  }, [active, state.cursor, state.text.length, stopHoldScroll]);
+
+  const startHoldAction = useCallback(
+    (action: { type: "move" | "cursor"; steps: -1 | 1 }, e: React.PointerEvent<HTMLButtonElement>) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       stopHoldScroll();
+      holdActionRef.current = action;
       pointerSteppedRef.current = true;
-      dispatch({ type: "move", steps });
+      window.addEventListener("pointerup", stopHoldScroll);
+      window.addEventListener("pointercancel", stopHoldScroll);
+      dispatch(action);
       holdDelayRef.current = window.setTimeout(() => {
         holdDelayRef.current = null;
-        dispatch({ type: "move", steps });
+        dispatch(action);
         holdIntervalRef.current = window.setInterval(() => {
-          dispatch({ type: "move", steps });
+          dispatch(action);
         }, holdRepeatMs(speedRef.current));
       }, HOLD_DELAY_MS);
     },
     [dispatch, stopHoldScroll],
   );
 
-  const onClickScrollBtn = useCallback(
-    (steps: -1 | 1) => {
+  const onClickHoldAction = useCallback(
+    (action: { type: "move" | "cursor"; steps: -1 | 1 }) => {
       if (pointerSteppedRef.current) {
         pointerSteppedRef.current = false;
         return;
       }
-      dispatch({ type: "move", steps });
+      dispatch(action);
     },
     [dispatch],
   );
@@ -303,12 +318,12 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
             aria-label="Scroll wheel left"
             title="Scroll left (hold to keep scrolling)"
             onMouseDown={keepFocus}
-            onPointerDown={(e) => startHoldScroll(-1, e)}
+            onPointerDown={(e) => startHoldAction({ type: "move", steps: -1 }, e)}
             onPointerUp={stopHoldScroll}
             onPointerLeave={stopHoldScroll}
             onPointerCancel={stopHoldScroll}
             onBlur={stopHoldScroll}
-            onClick={() => onClickScrollBtn(-1)}
+            onClick={() => onClickHoldAction({ type: "move", steps: -1 })}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polyline points="15 18 9 12 15 6" />
@@ -335,15 +350,57 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
             aria-label="Scroll wheel right"
             title="Scroll right (hold to keep scrolling)"
             onMouseDown={keepFocus}
-            onPointerDown={(e) => startHoldScroll(1, e)}
+            onPointerDown={(e) => startHoldAction({ type: "move", steps: 1 }, e)}
             onPointerUp={stopHoldScroll}
             onPointerLeave={stopHoldScroll}
             onPointerCancel={stopHoldScroll}
             onBlur={stopHoldScroll}
-            onClick={() => onClickScrollBtn(1)}
+            onClick={() => onClickHoldAction({ type: "move", steps: 1 })}
           >
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polyline points="9 18 15 12 9 6" />
+            </svg>
+          </button>
+        </div>
+
+        <div className="wt-row wt-cursor-row" role="group" aria-label="Cursor position">
+          <button
+            type="button"
+            className="wt-scroll-btn clickable"
+            aria-label="Scroll cursor left"
+            title="Move cursor left (hold to keep moving)"
+            disabled={text.length === 0 || (active && state.cursor <= 0)}
+            onMouseDown={keepFocus}
+            onPointerDown={(e) => startHoldAction({ type: "cursor", steps: -1 }, e)}
+            onPointerUp={stopHoldScroll}
+            onPointerLeave={stopHoldScroll}
+            onPointerCancel={stopHoldScroll}
+            onBlur={stopHoldScroll}
+            onClick={() => onClickHoldAction({ type: "cursor", steps: -1 })}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <line x1="6" y1="5" x2="6" y2="19" />
+              <polyline points="17 17 11 12 17 7" />
+            </svg>
+          </button>
+          <span className="wt-cursor-label">Cursor</span>
+          <button
+            type="button"
+            className="wt-scroll-btn clickable"
+            aria-label="Scroll cursor right"
+            title="Move cursor right (hold to keep moving)"
+            disabled={text.length === 0 || (active && state.cursor >= state.text.length)}
+            onMouseDown={keepFocus}
+            onPointerDown={(e) => startHoldAction({ type: "cursor", steps: 1 }, e)}
+            onPointerUp={stopHoldScroll}
+            onPointerLeave={stopHoldScroll}
+            onPointerCancel={stopHoldScroll}
+            onBlur={stopHoldScroll}
+            onClick={() => onClickHoldAction({ type: "cursor", steps: 1 })}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="7 17 13 12 7 7" />
+              <line x1="18" y1="5" x2="18" y2="19" />
             </svg>
           </button>
         </div>

@@ -30,7 +30,7 @@ export default defineConfig({
     dropBundledOrtWasm(),
     VitePWA({
       registerType: "autoUpdate",
-      includeAssets: ["favicon.svg"],
+      includeAssets: ["apple-touch-icon.png", "favicon.svg"],
       devOptions: { enabled: pwaInDev, type: "module" },
       manifest: {
         id: "/",
@@ -50,8 +50,8 @@ export default defineConfig({
           { name: "Tasks", url: "/home", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
         ],
         icons: [
-          { src: "icons/icon-192.png", sizes: "192x192", type: "image/png" },
-          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png" },
+          { src: "icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },
+          { src: "icons/icon-512.png", sizes: "512x512", type: "image/png", purpose: "any" },
           { src: "icons/icon-512-maskable.png", sizes: "512x512", type: "image/png", purpose: "maskable" },
         ],
       },

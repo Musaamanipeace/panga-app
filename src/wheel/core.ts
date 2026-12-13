@@ -21,7 +21,7 @@ export interface State {
 export type Action =
   | { type: "suggest"; words: string[]; start?: string }
   | { type: "accept"; pick: number }
-  | { type: "move" | "layer"; steps: number }
+  | { type: "move" | "layer" | "cursor"; steps: number }
   | { type: "select" | "space" | "newline" | "delete" };
 
 export const initialState = (text = "", cursor = text.length): State => ({
@@ -117,6 +117,21 @@ export function reduce(s: State, a: Action): State {
       return insert(s, " ");
     case "newline":
       return insert(s, "\n");
+    case "cursor": {
+      const stepCount = Math.trunc(a.steps);
+      if (!stepCount) return s;
+      const parts = [...new Intl.Segmenter().segment(s.text)];
+      if (stepCount < 0) {
+        const before = parts.filter((seg) => seg.index < s.cursor);
+        if (before.length === 0) return s;
+        const target = before[Math.max(0, before.length + stepCount)]!;
+        return { ...s, cursor: target.index, pick: 0, autoSpaced: undefined };
+      }
+      const after = parts.filter((seg) => seg.index + seg.segment.length > s.cursor);
+      if (after.length === 0) return s;
+      const target = after[Math.min(after.length - 1, stepCount - 1)]!;
+      return { ...s, cursor: target.index + target.segment.length, pick: 0, autoSpaced: undefined };
+    }
     case "delete": {
       const parts = [
         ...new Intl.Segmenter().segment(s.text.slice(0, s.cursor)),

@@ -64,8 +64,8 @@ afterEach(async () => {
   resetOverlayStateForTests();
 });
 
-describe("Screen title tab selector", () => {
-  it("drops the tab list down from the screen title, navigates, and closes on selection and Escape", async () => {
+describe("Top-left Tabs selector", () => {
+  it("drops the tab list down from the Tabs button, navigates, and closes on selection and Escape", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -91,8 +91,9 @@ describe("Screen title tab selector", () => {
     expect(sectionRow.querySelector(".sk-section-sync")).toBeNull();
     const trigger = sectionRow.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!;
     expect(trigger).not.toBeNull();
-    expect(trigger.textContent).toContain("Notes");
-    // The tabs icon sits to the right of the title text.
+    expect(trigger.textContent).toBe("Tabs");
+    expect(trigger.getAttribute("aria-label")).toBe("Tabs — switch tab");
+    // The tabs icon sits to the right of the Tabs text.
     const kids = [...trigger.children].map((c) => c.tagName.toLowerCase());
     expect(kids).toEqual(["span", "svg"]);
     expect(host.querySelector(".sk-tab-menu")).toBeNull();
@@ -174,6 +175,15 @@ describe("Dropdown layering", () => {
     expect(Number(zVar![1])).toBeLessThan(60);
     // The add button is portaled to <body>, so the whole screen is lifted while a dropdown is open.
     expect(css).toMatch(/\.app-main:has\(\.workspace-menu,\s*\.sk-tab-menu\)\s*\{\s*z-index:/);
+    // The top-left Tabs trigger has no underline (neither border-bottom nor text-decoration underline).
+    const sectionNameBlocks = [...css.matchAll(/\.sk-section-name\s*\{[^}]*\}/g)].map((m) => m[0]);
+    expect(sectionNameBlocks.length).toBeGreaterThan(0);
+    for (const block of sectionNameBlocks) {
+      expect(block).not.toContain("border-bottom");
+    }
+    expect(sectionNameBlocks.some((b) => b.includes("text-decoration: none;"))).toBe(true);
+    const triggerBlocks = [...css.matchAll(/\.sk-tab-trigger\s*\{[^}]*\}/g)].map((m) => m[0]);
+    expect(triggerBlocks.some((b) => b.includes("text-decoration: none;"))).toBe(true);
   });
 });
 

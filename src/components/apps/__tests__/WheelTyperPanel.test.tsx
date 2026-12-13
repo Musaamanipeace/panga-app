@@ -242,4 +242,51 @@ describe("WheelTyperPanel", () => {
     });
     expect(currentChar()).toBe(afterRight);
   });
+
+  it("moves cursor position left and right with the cursor scroller buttons without altering text", async () => {
+    const cursorLeftBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Scroll cursor left"]')!;
+    const cursorRightBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Scroll cursor right"]')!;
+    expect(cursorLeftBtn).not.toBeNull();
+    expect(cursorRightBtn).not.toBeNull();
+    // Empty text starts with both cursor buttons disabled
+    expect(cursorLeftBtn.disabled).toBe(true);
+    expect(cursorRightBtn.disabled).toBe(true);
+
+    // Type two characters using left clicks
+    await focusBox();
+    await mouse("mousedown", 0);
+    await mouse("mouseup", 0);
+    await mouse("mousedown", 0);
+    await mouse("mouseup", 0);
+    const firstTwo = box().value;
+    expect(firstTwo.length).toBe(2);
+    expect(box().selectionStart).toBe(2);
+    expect(cursorLeftBtn.disabled).toBe(false);
+    expect(cursorRightBtn.disabled).toBe(true);
+
+    // Scroll cursor left once -> caret sits between first and second character
+    await act(async () => {
+      cursorLeftBtn.click();
+    });
+    expect(box().value).toBe(firstTwo);
+    expect(box().selectionStart).toBe(1);
+    expect(cursorLeftBtn.disabled).toBe(false);
+    expect(cursorRightBtn.disabled).toBe(false);
+    expect(host.textContent).toContain("Typing on");
+
+    // Typing at caret index 1 inserts between first and second character
+    const middleChar = host.querySelector('[data-testid="wheel-current"]')!.textContent!;
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="wheel-current"]')!.click();
+    });
+    expect(box().value).toBe(`${firstTwo[0]}${middleChar}${firstTwo[1]}`);
+    expect(box().selectionStart).toBe(2);
+
+    // Scroll cursor right to the end -> right scroller disables at boundary
+    await act(async () => {
+      cursorRightBtn.click();
+    });
+    expect(box().selectionStart).toBe(3);
+    expect(cursorRightBtn.disabled).toBe(true);
+  });
 });

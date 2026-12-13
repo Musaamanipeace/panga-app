@@ -152,3 +152,10 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 ## 2026-12-13 — Select up to three changeable Orb static bar tools in Settings
 - "the orb has default static buttons. search and tabs. in the settings, place settings to select upto three tools . i can change the tools as well. if you understand, proceed."
+
+## 2026-12-13 — SVG Panga logo, Landing green & orange-purple blend, sunset-orange light theme splash & Type Wheel cursor scrollers
+- "use this svg as the panga logo, panga text on landing page should be light green, the text everything on the landing page should be a blend of orange and purple. and a hint of deep sunset orange to the purple background all though out. in the light theme, do so for the purple coloured buttons or components. its deep purple with a splash of sunset orange. add two more scrollers to type weel to scroll the cursor position .if understood proceed."
+
+## 2026-12-13 — Top-left Tabs selector label (no underline) & PNG logo for installed app icon
+- "the tab selector on the top leftish. please remove the underline and the lable should just be tabs, since every tab has a title as well."
+- "use the png logo for the installed app icon as well."

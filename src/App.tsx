@@ -7,7 +7,7 @@ import { startReminderScheduler } from "./data/reminders";
 import { canUseApp, restoreSession } from "./auth/session";
 import { WHEEL_WINDOW_PATH } from "./wheel/openWindow";
 import { ToastContainer, ConfirmDialogHost, Loading } from "./components/ui";
-import { IconMachete } from "./components/skeleton/SkeletonIcons";
+import PangaLogo from "./components/PangaLogo";
 import "./index.css";
 
 const Landing = lazy(() => import("./pages/Landing"));
@@ -63,7 +63,7 @@ function App() {
     return (
       <div className="page landing">
         <div className="landing-mark" data-tip="Panga">
-          <IconMachete className="landing-mark-icon" width={30} height={30} />
+          <PangaLogo size={34} className="landing-mark-icon" />
           <h1>Panga</h1>
         </div>
         <p className="landing-tagline">Catch your thoughts. Tick off tasks.</p>
