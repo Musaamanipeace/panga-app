@@ -12,6 +12,7 @@ export type OrbRemoteItemId =
   | "go_to"
   | "this_screen"
   | "paste"
+  | "hide_orb"
   | "customize"
   | "settings";
 
@@ -69,6 +70,7 @@ export const DEFAULT_REMOTE_ITEMS: OrbRemoteItemId[] = [
   "go_to",
   "this_screen",
   "paste",
+  "hide_orb",
   "customize",
   "settings",
 ];
@@ -88,6 +90,7 @@ export const ALL_STATIC_TOOL_IDS: OrbStaticToolId[] = [
   "go_to",
   "this_screen",
   "paste",
+  "hide_orb",
   "customize",
   "settings",
 ];

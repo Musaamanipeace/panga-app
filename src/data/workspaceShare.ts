@@ -63,7 +63,7 @@ export interface WorkspaceShareBundle {
   reminderFolders?: Record<string, unknown>[];
 }
 
-function slugifyWorkspaceName(name: string): string {
+export function slugifyWorkspaceName(name: string): string {
   const slug = name
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -277,7 +277,7 @@ export function parseWorkspaceBundle(rawText: string): WorkspaceShareBundle {
   };
 }
 
-function pickUniqueTopLevelWorkspaceName(desiredName: string): string {
+export function pickUniqueTopLevelWorkspaceName(desiredName: string): string {
   const existingTopLevel = new Set(
     listWorkspaces()
       .filter((w) => !w.parentWorkspaceId)
@@ -293,6 +293,58 @@ function pickUniqueTopLevelWorkspaceName(desiredName: string): string {
   return `${base.slice(0, 48)} (${Date.now().toString(36)})`;
 }
 
+export async function remapAndSaveWorkspaceReminders(params: {
+  workspaceId: string;
+  reminderFolders?: Record<string, unknown>[];
+  reminders?: Record<string, unknown>[];
+}): Promise<void> {
+  const hasReminders = Boolean(params.reminders && params.reminders.length > 0);
+  const hasFolders = Boolean(params.reminderFolders && params.reminderFolders.length > 0);
+  if (!hasReminders && !hasFolders) return;
+
+  await ensureAccountDbReady();
+  const uidSuffix =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID().slice(0, 8)
+      : Math.random().toString(36).slice(2, 10);
+  const folderIdMap = new Map<string, string>();
+  if (params.reminderFolders?.length) {
+    const remappedFolders = params.reminderFolders.map((f) => {
+      const oldId = typeof f.id === "string" ? f.id : `rf_${uidSuffix}`;
+      const nextId = `${oldId}_${uidSuffix}`;
+      folderIdMap.set(oldId, nextId);
+      return {
+        ...f,
+        id: nextId,
+      };
+    });
+    for (const f of remappedFolders as Record<string, unknown>[]) {
+      if (typeof f.parentFolderId === "string" && folderIdMap.has(f.parentFolderId)) {
+        f.parentFolderId = folderIdMap.get(f.parentFolderId);
+      } else {
+        f.parentFolderId = null;
+      }
+    }
+    await accountDb.reminderFolders.bulkPut(remappedFolders as any[]);
+  }
+  if (params.reminders?.length) {
+    const tagged = params.reminders.map((r, idx) => {
+      const oldId = typeof r.id === "string" ? r.id : `rem_${idx}`;
+      const nextFolderId =
+        typeof r.folderId === "string" && folderIdMap.has(r.folderId)
+          ? folderIdMap.get(r.folderId)!
+          : null;
+      return {
+        ...r,
+        id: `${oldId}_${uidSuffix}_${idx}`,
+        folderId: nextFolderId,
+        workspaceId: params.workspaceId,
+      };
+    });
+    await accountDb.reminders.bulkPut(tagged as any[]);
+  }
+}
+
 export async function importWorkspaceBundle(rawText: string): Promise<WorkspaceInfo> {
   const bundle = parseWorkspaceBundle(rawText);
   const created = await createWorkspace(pickUniqueTopLevelWorkspaceName(bundle.workspace.name), {
@@ -302,47 +354,11 @@ export async function importWorkspaceBundle(rawText: string): Promise<WorkspaceI
   await importDbState(bundle.data as Record<string, any[]>, { includeSecrets: false });
   await db.settings.put({ key: "appInitialized", value: true });
 
-  if ((bundle.reminders && bundle.reminders.length > 0) || (bundle.reminderFolders && bundle.reminderFolders.length > 0)) {
-    await ensureAccountDbReady();
-    const uidSuffix =
-      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
-        ? crypto.randomUUID().slice(0, 8)
-        : Math.random().toString(36).slice(2, 10);
-    const folderIdMap = new Map<string, string>();
-    if (bundle.reminderFolders?.length) {
-      const remappedFolders = bundle.reminderFolders.map((f) => {
-        const oldId = typeof f.id === "string" ? f.id : `rf_${uidSuffix}`;
-        const nextId = `${oldId}_${uidSuffix}`;
-        folderIdMap.set(oldId, nextId);
-        return {
-          ...f,
-          id: nextId,
-        };
-      });
-      for (const f of remappedFolders as Record<string, unknown>[]) {
-        if (typeof f.parentFolderId === "string" && folderIdMap.has(f.parentFolderId)) {
-          f.parentFolderId = folderIdMap.get(f.parentFolderId);
-        }
-      }
-      await accountDb.reminderFolders.bulkPut(remappedFolders as any[]);
-    }
-    if (bundle.reminders?.length) {
-      const tagged = bundle.reminders.map((r, idx) => {
-        const oldId = typeof r.id === "string" ? r.id : `rem_${idx}`;
-        const nextFolderId =
-          typeof r.folderId === "string" && folderIdMap.has(r.folderId)
-            ? folderIdMap.get(r.folderId)!
-            : r.folderId ?? null;
-        return {
-          ...r,
-          id: `${oldId}_${uidSuffix}_${idx}`,
-          folderId: nextFolderId,
-          workspaceId: created.id,
-        };
-      });
-      await accountDb.reminders.bulkPut(tagged as any[]);
-    }
-  }
+  await remapAndSaveWorkspaceReminders({
+    workspaceId: created.id,
+    reminderFolders: bundle.reminderFolders,
+    reminders: bundle.reminders,
+  });
 
   notifyLocalDataMutated();
   if (typeof window !== "undefined") {

@@ -16,6 +16,17 @@ import {
 } from "../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../data/workspaceState";
 import { importWorkspaceBundle, shareOrDownloadWorkspaceBundle } from "../data/workspaceShare";
+import { formatBytes } from "../data/media";
+import {
+  MAX_TEMPLATE_TOTAL_BYTES,
+  buildTemplateZipFromPreview,
+  importTemplateZip,
+  inspectTemplateZip,
+  inspectWorkspaceForTemplate,
+  shareOrDownloadTemplateZip,
+  type InspectedTemplateZip,
+  type TemplateWorkspacePreview,
+} from "../data/templateBundle";
 import { confirmAction, confirmDelete, showToast } from "./ui";
 
 interface TreeRow {
@@ -119,6 +130,23 @@ export default function WorkspaceSwitcher({
   const [shareTarget, setShareTarget] = useState<{ id: string; name: string } | null>(null);
   const [shareIncludeReminders, setShareIncludeReminders] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
+  const [templateTarget, setTemplateTarget] = useState<{ id: string; name: string } | null>(null);
+  const [templatePreview, setTemplatePreview] = useState<TemplateWorkspacePreview | null>(null);
+  const [templateLoading, setTemplateLoading] = useState(false);
+  const [templateError, setTemplateError] = useState<string | null>(null);
+  const [templateIncludeTasks, setTemplateIncludeTasks] = useState(true);
+  const [templateIncludeLists, setTemplateIncludeLists] = useState(true);
+  const [templateIncludeLinks, setTemplateIncludeLinks] = useState(true);
+  const [templateIncludeNotes, setTemplateIncludeNotes] = useState(true);
+  const [templateIncludeReminders, setTemplateIncludeReminders] = useState(true);
+  const [templateSelectedMedia, setTemplateSelectedMedia] = useState<Set<string>>(() => new Set());
+  const [templateBusy, setTemplateBusy] = useState(false);
+  const [pendingTemplateImport, setPendingTemplateImport] = useState<{
+    file: File;
+    inspected: InspectedTemplateZip;
+  } | null>(null);
+  const [templateImportStartDate, setTemplateImportStartDate] = useState("");
+  const [templateImportBusy, setTemplateImportBusy] = useState(false);
   const [importingWorkspace, setImportingWorkspace] = useState(false);
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
@@ -448,10 +476,102 @@ export default function WorkspaceSwitcher({
     }
   }
 
+  function todayDateInputValue(): string {
+    const d = new Date();
+    const y = d.getFullYear();
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+
+  async function openShareAsTemplate(ws: { id: string; name: string }) {
+    setRowMenuId(null);
+    setTemplateTarget(ws);
+    setTemplatePreview(null);
+    setTemplateError(null);
+    setTemplateIncludeTasks(true);
+    setTemplateIncludeLists(true);
+    setTemplateIncludeLinks(true);
+    setTemplateIncludeNotes(true);
+    setTemplateIncludeReminders(true);
+    setTemplateSelectedMedia(new Set());
+    setTemplateLoading(true);
+    try {
+      const preview = await inspectWorkspaceForTemplate(ws.id);
+      setTemplatePreview(preview);
+    } catch (err) {
+      setTemplateError(err instanceof Error ? err.message : "Could not inspect workspace for template.");
+    } finally {
+      setTemplateLoading(false);
+    }
+  }
+
+  async function handleExportTemplate() {
+    if (!templateTarget || !templatePreview || templateBusy) return;
+    setTemplateBusy(true);
+    setTemplateError(null);
+    try {
+      const built = buildTemplateZipFromPreview(templatePreview, {
+        includeTasks: templateIncludeTasks,
+        includeLists: templateIncludeLists,
+        includeLinks: templateIncludeLinks,
+        includeNotes: templateIncludeNotes,
+        includeReminders: templateIncludeReminders,
+        selectedMediaIds: Array.from(templateSelectedMedia),
+      });
+      const res = await shareOrDownloadTemplateZip(built);
+      if (res.method === "shared") {
+        showToast(`Shared template "${templateTarget.name}".`, "success");
+        setTemplateTarget(null);
+      } else if (res.method === "downloaded") {
+        showToast(`Downloaded ${res.fileName}`, "success");
+        setTemplateTarget(null);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Could not export template.";
+      setTemplateError(msg);
+      showToast(msg, "error");
+    } finally {
+      setTemplateBusy(false);
+    }
+  }
+
+  async function handleConfirmTemplateImport() {
+    if (!pendingTemplateImport || templateImportBusy) return;
+    setTemplateImportBusy(true);
+    try {
+      const created = await importTemplateZip(pendingTemplateImport.file, {
+        startDate: templateImportStartDate || undefined,
+      });
+      setPendingTemplateImport(null);
+      bump((n) => n + 1);
+      onChanged();
+      setAddOpen(false);
+      setSwitcherOpen(false);
+      showToast(`Imported template "${created.name}".`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not import template.", "error");
+    } finally {
+      setTemplateImportBusy(false);
+    }
+  }
+
   async function handleImportWorkspaceFile(file: File) {
     if (importingWorkspace) return;
     setImportingWorkspace(true);
     try {
+      const isZipName = file.name.toLowerCase().endsWith(".zip");
+      let isZipMagic = false;
+      if (!isZipName && typeof file.slice === "function") {
+        const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+        isZipMagic = head.length >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+      }
+      if (isZipName || isZipMagic) {
+        const inspected = await inspectTemplateZip(file);
+        setTemplateImportStartDate(todayDateInputValue());
+        setPendingTemplateImport({ file, inspected });
+        return;
+      }
       const text = await file.text();
       const created = await importWorkspaceBundle(text);
       bump((n) => n + 1);
@@ -906,6 +1026,14 @@ export default function WorkspaceSwitcher({
                       </button>
                       <button
                         type="button"
+                        className="btn-secondary btn-small clickable"
+                        aria-label={`Share ${w.name} as template`}
+                        onClick={() => void openShareAsTemplate({ id: w.id, name: w.name })}
+                      >
+                        Share as template
+                      </button>
+                      <button
+                        type="button"
                         className="modal-close-x clickable"
                         aria-label={`Close options for ${w.name}`}
                         onClick={() => setRowMenuId(null)}
@@ -990,7 +1118,7 @@ export default function WorkspaceSwitcher({
               <input
                 ref={importWsInputRef}
                 type="file"
-                accept=".json,.panga-workspace.json,application/json"
+                accept=".json,.panga-workspace.json,.zip,.panga-template.zip,application/json,application/zip"
                 style={{ display: "none" }}
                 onChange={(e) => {
                   const f = e.target.files?.[0];
@@ -1065,6 +1193,269 @@ export default function WorkspaceSwitcher({
                   onClick={() => void handleShareWorkspace()}
                 >
                   {shareBusy ? "Preparing…" : "Share / Download bundle"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {templateTarget && (() => {
+        const selectedMediaBytes = templatePreview
+          ? templatePreview.eligibleMedia
+              .filter((m) => templateSelectedMedia.has(m.id))
+              .reduce((sum, m) => sum + m.size, 0)
+          : 0;
+        const overMediaLimit = selectedMediaBytes > MAX_TEMPLATE_TOTAL_BYTES;
+        return (
+          <div
+            className="modal-backdrop"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Share ${templateTarget.name} as template`}
+            onClick={(e) => {
+              if (isOrbUiTarget(e.target)) return;
+              if (!templateBusy) setTemplateTarget(null);
+            }}
+          >
+            <div className="modal" onClick={(e) => e.stopPropagation()}>
+              <header className="modal-header">
+                <span>Share &ldquo;{templateTarget.name}&rdquo; as template</span>
+                <button
+                  type="button"
+                  className="modal-close-x clickable"
+                  aria-label="Close share as template"
+                  disabled={templateBusy}
+                  onClick={() => setTemplateTarget(null)}
+                >
+                  ×
+                </button>
+              </header>
+              <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+                <p
+                  role="note"
+                  style={{
+                    margin: 0,
+                    fontSize: 13,
+                    padding: "8px 10px",
+                    borderRadius: 8,
+                    background: "var(--color-surface-elevated)",
+                    border: "1px solid var(--color-border)",
+                  }}
+                >
+                  Check for personal details before sharing. Thoughts, drafts, contacts, settings, calendar events, and Google Drive links are never included.
+                </p>
+
+                {templateLoading && (
+                  <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
+                    Scanning workspace items…
+                  </p>
+                )}
+
+                {templateError && (
+                  <p className="form-error" role="alert" style={{ margin: 0 }}>
+                    {templateError}
+                  </p>
+                )}
+
+                {templatePreview && (
+                  <>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={templateIncludeTasks}
+                          onChange={(e) => setTemplateIncludeTasks(e.target.checked)}
+                        />
+                        <span>
+                          Task lists &amp; tasks ({templatePreview.counts.taskLists} lists, {templatePreview.counts.tasks} tasks)
+                        </span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={templateIncludeLists}
+                          onChange={(e) => setTemplateIncludeLists(e.target.checked)}
+                        />
+                        <span>
+                          Lists ({templatePreview.counts.lists} lists, {templatePreview.counts.listItems} items)
+                        </span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={templateIncludeLinks}
+                          onChange={(e) => setTemplateIncludeLinks(e.target.checked)}
+                        />
+                        <span>Links ({templatePreview.counts.links})</span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={templateIncludeNotes}
+                          onChange={(e) => setTemplateIncludeNotes(e.target.checked)}
+                        />
+                        <span>Notes ({templatePreview.counts.notes})</span>
+                      </label>
+                      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14, cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={templateIncludeReminders}
+                          onChange={(e) => setTemplateIncludeReminders(e.target.checked)}
+                        />
+                        <span>
+                          Reminders ({templatePreview.counts.reminders} — dates shift relative to start date)
+                        </span>
+                      </label>
+                    </div>
+
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: 13 }}>
+                        <strong>Media (tick files to include)</strong>
+                        <span style={{ color: overMediaLimit ? "var(--color-danger, #dc2626)" : "var(--color-text-muted)" }}>
+                          Media size total: {formatBytes(selectedMediaBytes)} / 10 MB
+                        </span>
+                      </div>
+
+                      {templatePreview.eligibleMedia.length === 0 ? (
+                        <p style={{ margin: 0, fontSize: 12, color: "var(--color-text-muted)" }}>
+                          No eligible image, audio, or plain text media found in this workspace.
+                        </p>
+                      ) : (
+                        <div style={{ display: "flex", flexDirection: "column", gap: 4, maxHeight: 160, overflowY: "auto" }}>
+                          {templatePreview.eligibleMedia.map((m) => {
+                            const checked = templateSelectedMedia.has(m.id);
+                            return (
+                              <label
+                                key={m.id}
+                                style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 13, cursor: "pointer" }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Include media ${m.fileName}`}
+                                  checked={checked}
+                                  onChange={(e) => {
+                                    const next = new Set(templateSelectedMedia);
+                                    if (e.target.checked) next.add(m.id);
+                                    else next.delete(m.id);
+                                    setTemplateSelectedMedia(next);
+                                  }}
+                                />
+                                <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                                  {m.fileName} ({m.kind})
+                                </span>
+                                <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                                  {formatBytes(m.size)}
+                                </span>
+                              </label>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {templatePreview.skippedMedia.length > 0 && (
+                        <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                          Skipped ({templatePreview.skippedMedia.length}):{" "}
+                          {templatePreview.skippedMedia.map((s) => `${s.fileName} (${s.reason})`).join(", ")}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                )}
+
+                <div className="panel-foot-row">
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    disabled={templateBusy}
+                    onClick={() => setTemplateTarget(null)}
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary btn-small clickable"
+                    disabled={templateLoading || !templatePreview || templateBusy || overMediaLimit}
+                    onClick={() => void handleExportTemplate()}
+                  >
+                    {templateBusy ? "Packaging…" : "Share / Download template"}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {pendingTemplateImport && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Import template ${pendingTemplateImport.inspected.manifest.workspace.name}`}
+          onClick={(e) => {
+            if (isOrbUiTarget(e.target)) return;
+            if (!templateImportBusy) setPendingTemplateImport(null);
+          }}
+        >
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <header className="modal-header">
+              <span>Import template &ldquo;{pendingTemplateImport.inspected.manifest.workspace.name}&rdquo;</span>
+              <button
+                type="button"
+                className="modal-close-x clickable"
+                aria-label="Close import template"
+                disabled={templateImportBusy}
+                onClick={() => setPendingTemplateImport(null)}
+              >
+                ×
+              </button>
+            </header>
+            <div className="modal-body" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+              <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
+                Creates a new workspace with{" "}
+                {pendingTemplateImport.inspected.counts.taskLists} task lists,{" "}
+                {pendingTemplateImport.inspected.counts.tasks} tasks,{" "}
+                {pendingTemplateImport.inspected.counts.lists} lists,{" "}
+                {pendingTemplateImport.inspected.counts.links} links,{" "}
+                {pendingTemplateImport.inspected.counts.notes} notes,{" "}
+                {pendingTemplateImport.inspected.counts.reminders} reminders, and{" "}
+                {pendingTemplateImport.inspected.counts.media} media files.
+              </p>
+
+              {pendingTemplateImport.inspected.linkDomains.length > 0 && (
+                <p style={{ margin: 0, fontSize: 12, color: "var(--color-text-muted)" }}>
+                  Link domains: {pendingTemplateImport.inspected.linkDomains.join(", ")}
+                </p>
+              )}
+
+              {pendingTemplateImport.inspected.counts.reminders > 0 && (
+                <label className="workspace-field">
+                  <span>Reminder start date</span>
+                  <input
+                    type="date"
+                    aria-label="Reminder start date"
+                    value={templateImportStartDate}
+                    onChange={(e) => setTemplateImportStartDate(e.target.value)}
+                  />
+                </label>
+              )}
+
+              <div className="panel-foot-row">
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  disabled={templateImportBusy}
+                  onClick={() => setPendingTemplateImport(null)}
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary btn-small clickable"
+                  disabled={templateImportBusy}
+                  onClick={() => void handleConfirmTemplateImport()}
+                >
+                  {templateImportBusy ? "Importing…" : "Import template"}
                 </button>
               </div>
             </div>

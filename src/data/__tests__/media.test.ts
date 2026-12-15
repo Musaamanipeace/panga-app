@@ -1,7 +1,8 @@
 import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetGuestSession } from "../../auth/session";
-import { db, exportDbState, switchWorkspaceDb } from "../db";
+import { db, exportDbState, runInWorkspaceDb, switchWorkspaceDb } from "../db";
+import { createWorkspace } from "../workspaces";
 import { exportSnapshot } from "../../sync/snapshot";
 import {
   cacheMediaBlob,
@@ -12,6 +13,7 @@ import {
   loadMediaPreviewBlob,
   MAX_CACHED_MEDIA_BLOBS,
   pruneMediaBlobCache,
+  pruneMediaBlobCacheInDb,
   readTextBlobPreview,
   uploadMediaItemToDrive,
 } from "../media";
@@ -139,6 +141,149 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     await pruneMediaBlobCache();
     const count = await db.mediaBlobs.count();
     expect(count).toBe(MAX_CACHED_MEDIA_BLOBS);
+  });
+
+  it("never evicts pending or error media blobs while still evicting old uploaded items across workspaces", async () => {
+    const uploadedIds: string[] = [];
+    const pendingIds: string[] = [];
+    const baseTime = Date.now() - 100_000;
+
+    for (let i = 0; i < 4; i++) {
+      const id = `uploaded-${i}`;
+      uploadedIds.push(id);
+      await db.mediaItems.put({
+        id,
+        title: id,
+        fileName: `${id}.png`,
+        mimeType: "image/png",
+        kind: "image",
+        size: 10,
+        durationSeconds: null,
+        driveFileId: `drive-${i}`,
+        driveUrl: `https://drive.google.com/file/d/drive-${i}/view`,
+        driveRoute: `panga/media/${id}.png`,
+        uploadStatus: "uploaded",
+        uploadError: null,
+        tags: [],
+        createdAt: baseTime + i,
+        updatedAt: baseTime + i,
+        syncStatus: "synced",
+      });
+      await db.mediaBlobs.put({
+        id,
+        mimeType: "image/png",
+        size: 10,
+        blob: new Blob(["u"], { type: "image/png" }),
+        updatedAt: baseTime + i,
+      });
+    }
+
+    for (let i = 0; i < MAX_CACHED_MEDIA_BLOBS + 1; i++) {
+      const id = `pending-${i}`;
+      pendingIds.push(id);
+      await db.mediaItems.put({
+        id,
+        title: id,
+        fileName: `${id}.png`,
+        mimeType: "image/png",
+        kind: "image",
+        size: 10,
+        durationSeconds: null,
+        driveFileId: null,
+        driveUrl: null,
+        driveRoute: `panga/media/${id}.png`,
+        uploadStatus: i === 0 ? "error" : "pending",
+        uploadError: i === 0 ? "Network down" : null,
+        tags: [],
+        createdAt: baseTime + 100 + i,
+        updatedAt: baseTime + 100 + i,
+        syncStatus: "pending",
+      });
+      await db.mediaBlobs.put({
+        id,
+        mimeType: "image/png",
+        size: 10,
+        blob: new Blob(["p"], { type: "image/png" }),
+        updatedAt: baseTime + 100 + i,
+      });
+    }
+
+    await pruneMediaBlobCache();
+
+    // All 41 pending/error blobs survive, while all 4 old uploaded blobs are evicted.
+    for (const id of pendingIds) {
+      expect(await db.mediaBlobs.get(id)).toBeDefined();
+    }
+    for (const id of uploadedIds) {
+      expect(await db.mediaBlobs.get(id)).toBeUndefined();
+    }
+
+    // Apply the exact same protection in other workspace DBs.
+    const ws = await createWorkspace("Media Archive");
+    await runInWorkspaceDb(
+      ws.id,
+      async (conn) => {
+        await conn.mediaItems.put({
+          id: "ws-uploaded-old",
+          title: "Old uploaded",
+          fileName: "old.png",
+          mimeType: "image/png",
+          kind: "image",
+          size: 10,
+          durationSeconds: null,
+          driveFileId: "drive-old",
+          driveUrl: null,
+          driveRoute: "panga/media/old.png",
+          uploadStatus: "uploaded",
+          uploadError: null,
+          tags: [],
+          createdAt: baseTime,
+          updatedAt: baseTime,
+          syncStatus: "synced",
+        });
+        await conn.mediaBlobs.put({
+          id: "ws-uploaded-old",
+          mimeType: "image/png",
+          size: 10,
+          blob: new Blob(["old"], { type: "image/png" }),
+          updatedAt: baseTime,
+        });
+        for (let i = 0; i < MAX_CACHED_MEDIA_BLOBS + 1; i++) {
+          const id = `ws-pending-${i}`;
+          await conn.mediaItems.put({
+            id,
+            title: id,
+            fileName: `${id}.png`,
+            mimeType: "image/png",
+            kind: "image",
+            size: 10,
+            durationSeconds: null,
+            driveFileId: null,
+            driveUrl: null,
+            driveRoute: `panga/media/${id}.png`,
+            uploadStatus: "pending",
+            uploadError: null,
+            tags: [],
+            createdAt: baseTime + 10 + i,
+            updatedAt: baseTime + 10 + i,
+            syncStatus: "pending",
+          });
+          await conn.mediaBlobs.put({
+            id,
+            mimeType: "image/png",
+            size: 10,
+            blob: new Blob(["p"], { type: "image/png" }),
+            updatedAt: baseTime + 10 + i,
+          });
+        }
+        await pruneMediaBlobCacheInDb(conn);
+        expect(await conn.mediaBlobs.get("ws-uploaded-old")).toBeUndefined();
+        for (let i = 0; i < MAX_CACHED_MEDIA_BLOBS + 1; i++) {
+          expect(await conn.mediaBlobs.get(`ws-pending-${i}`)).toBeDefined();
+        }
+      },
+      { ensureExists: true }
+    );
   });
 
   it("supports mobile HEIC/3GPP media types and recovers from IndexedDB DataCloneError using Uint8Array bytes", async () => {

@@ -29,6 +29,7 @@ import {
   clampOrbY,
   getOrbOrientation,
   orbDiameterPx,
+  setOrbHidden,
   setOrbPosition,
   updateOrbPrefs,
   useOrbPrefs,
@@ -951,6 +952,12 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
       case "paste":
         setActiveSheet(null);
         void pasteWithFeedback();
+        break;
+      case "hide_orb":
+        setActiveSheet(null);
+        setHighlightActive(false);
+        setOrbHidden(true);
+        showToast("Orb hidden. Show it again from Menu.", "info");
         break;
       case "customize":
         setActiveSheet(null);

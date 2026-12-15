@@ -164,3 +164,9 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "remove the template folders and workspaces. they are vague and under-developed. ill add new templates much later."
 - "on the menu, theres a redundant button, wheeltype. instead add an option that hides the orb. an orb toggle"
 
+## 2026-12-14 — User accounts and workspace template sharing (`PLAN_ACCOUNTS_SHARING.md`)
+- Adds a small server (`cloud/` Cloudflare Worker + D1 + R2) for user accounts and workspace template sharing only. This changes the earlier "no server" rule (from 2026-11-26) for those two features while keeping the app local-first.
+
+## 2026-12-14 — Hide Orb option in scrollable Orb menu
+- "Then add a hide-orb option to the scrollable the orb menu"
+

@@ -1,5 +1,23 @@
 # NEXT.md — next phase
 
+## User Accounts & Template Sharing (`docs/agent/PLAN_ACCOUNTS_SHARING.md`) + Hide Orb (2026-12-14)
+- [x] Stage 1: Protected `pending` and `error` media blobs from cache eviction across all workspace DBs (`src/data/media.ts`, `src/data/globalWorkspace.ts`, `src/data/__tests__/media.test.ts`).
+- [x] Stage 2: Strict allow-list `.panga-template.zip` export/import (`src/data/templateBundle.ts`, `src/data/workspaceShare.ts`, `src/components/WorkspaceSwitcher.tsx`, `src/data/__tests__/templateBundle.test.tsx`).
+- [x] Scrollable Orb menu `Hide Orb` option (`src/components/orb/orbPrefs.ts`, `remoteItems.ts`, `OrbRemoteRing.tsx`, `Orb.tsx`, `orbRemote.test.tsx`).
+- [ ] **Stage 3 Owner Setup (BLOCKED — waiting on owner commands/output)**:
+  1. Run in your terminal with Node/npm:
+     ```bash
+     npx wrangler login
+     npx wrangler d1 create panga-cloud
+     npx wrangler r2 bucket create panga-templates
+     ```
+  2. Share the `database_id` from `d1 create` (and your Cloudflare Worker subdomain / `workers.dev` host), and confirm whether Cloudflare R2 asked for a payment card and if you were able to add one (per plan: if you cannot add a card for R2, stop Stages 3–4 here).
+- [ ] Stage 3 (after owner setup): Implement `cloud/` Worker (`users`, `sessions`, `templates`, `reports`), Google ID token verification, `__Host-panga_session` cookie + Origin guard, `/api/cloud/*` proxies in `vercel.json` & `server.ts`, CSP `style-src` update, Settings Account section, and Stage 3 tests.
+- [ ] Stage 4: Template publish/read/file/update/delete/report Worker endpoints, `/t/:id` preview + "Add to my workspaces" route, "My templates" list, rate limiting, and Stage 4 tests.
+- [ ] Stage 5: Update `public/privacy.html`, `README.md`, `SETUP.md`, and `.env.example`, and run end-to-end two-account cross-device check.
+- [ ] Manual browser check: test `"Share as template"` preview & `.panga-template.zip` import with reminder start-date picker, and scroll the Orb remote ring to tap `"Hide Orb"` then restore via **Menu → Orb: Hidden**.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and open PR per stage.
+
 ## Full-Width Resource Cards (`docs/agent/PLAN_CARD_LAYOUT.md`, Option A — 2026-12-14)
 - [x] Steps 1–6 implemented (`panga-ui.css`, `SkeletonCard.tsx`, `HomeMediaTab.tsx`, `VocabDictionaryPanel.tsx`, `ThoughtStream.tsx`) plus Section 3C `360px` `.ref-picker-item-meta` wrap fix and Vitest checks (`pangaUiSkeleton.test.tsx`, `HomeMediaTab.test.tsx`).
 - [ ] Manual browser check (`360px` mobile & desktop width, light & dark themes, Large controls off & on — jsdom cannot verify visual layout):

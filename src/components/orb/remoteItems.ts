@@ -14,6 +14,7 @@ export const REMOTE_ITEM_DEFS: Record<OrbRemoteItemId, OrbRemoteItemDef> = {
   go_to: { id: "go_to", label: "Go to", ariaLabel: "Go to section or workspace" },
   this_screen: { id: "this_screen", label: "This screen", ariaLabel: "Actions for this screen" },
   paste: { id: "paste", label: "Paste", ariaLabel: "Paste from clipboard" },
+  hide_orb: { id: "hide_orb", label: "Hide Orb", ariaLabel: "Hide floating Orb" },
   customize: { id: "customize", label: "Customize", ariaLabel: "Customize Orb screen" },
   settings: { id: "settings", label: "Settings", ariaLabel: "Open Settings" },
 };

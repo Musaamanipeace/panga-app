@@ -3,10 +3,9 @@
 // used when Main (Global) is active and additional workspaces exist.
 
 import {
-  MAX_CACHED_MEDIA_BLOBS,
-  MAX_CACHED_MEDIA_BYTES,
   getMediaItem,
   loadMediaPreviewBlob,
+  pruneMediaBlobCacheInDb,
   updateMediaItem,
   deleteMediaItem,
   uploadMediaItemToDrive,
@@ -817,19 +816,7 @@ async function cacheBlobInConn(conn: PangaDB, id: string, blob: Blob, mimeType?:
       updatedAt: timestamp,
     });
   }
-  const entries = await conn.mediaBlobs.orderBy("updatedAt").toArray();
-  let totalBytes = entries.reduce((sum, e) => sum + (e.size || e.blob?.size || e.bytes?.byteLength || 0), 0);
-  let remaining = entries.length;
-  const toDelete: string[] = [];
-  for (const entry of entries) {
-    if (remaining <= MAX_CACHED_MEDIA_BLOBS && totalBytes <= MAX_CACHED_MEDIA_BYTES) break;
-    toDelete.push(entry.id);
-    remaining -= 1;
-    totalBytes -= entry.size || entry.blob?.size || entry.bytes?.byteLength || 0;
-  }
-  if (toDelete.length > 0) {
-    await conn.mediaBlobs.bulkDelete(toDelete);
-  }
+  await pruneMediaBlobCacheInDb(conn);
 }
 
 export async function loadMediaPreviewBlobInWorkspace(

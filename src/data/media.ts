@@ -2,7 +2,7 @@
 // Lightweight workspace media routes (synced in JSON backups & Google Drive) paired with
 // a device-only IndexedDB preview/audio blob cache so recent uploads & views work offline.
 
-import { db, notifyLocalDataMutated, type MediaItem, type MediaKind } from "./db";
+import { db, notifyLocalDataMutated, type MediaItem, type MediaKind, type PangaDB } from "./db";
 import { newId, now } from "./utils";
 import { emitGlobalItemPrompt } from "./workspaceMove";
 import { getDriveAccessToken } from "../sync/googleAuth";
@@ -307,23 +307,39 @@ async function readAudioDuration(blob: Blob): Promise<number | null> {
   });
 }
 
-export async function pruneMediaBlobCache(): Promise<void> {
-  if (!db.isOpen()) await db.open();
-  const entries = await db.mediaBlobs.orderBy("updatedAt").toArray(); // oldest first
+export async function pruneMediaBlobCacheInDb(conn: PangaDB): Promise<void> {
+  if (!conn.isOpen()) await conn.open();
+  const entries = await conn.mediaBlobs.orderBy("updatedAt").toArray(); // oldest first
+  if (entries.length === 0) return;
+
+  const mediaRows = await conn.mediaItems.bulkGet(entries.map((entry) => entry.id));
+  const protectedIds = new Set<string>();
+  for (let i = 0; i < entries.length; i++) {
+    const item = mediaRows[i];
+    if (item && (item.uploadStatus === "pending" || item.uploadStatus === "error")) {
+      protectedIds.add(entries[i].id);
+    }
+  }
+
   let totalBytes = entries.reduce((sum, e) => sum + (e.size || e.blob?.size || e.bytes?.byteLength || 0), 0);
   let remaining = entries.length;
   const toDelete: string[] = [];
 
   for (const entry of entries) {
     if (remaining <= MAX_CACHED_MEDIA_BLOBS && totalBytes <= MAX_CACHED_MEDIA_BYTES) break;
+    if (protectedIds.has(entry.id)) continue;
     toDelete.push(entry.id);
     remaining -= 1;
     totalBytes -= entry.size || entry.blob?.size || entry.bytes?.byteLength || 0;
   }
 
   if (toDelete.length > 0) {
-    await db.mediaBlobs.bulkDelete(toDelete);
+    await conn.mediaBlobs.bulkDelete(toDelete);
   }
+}
+
+export async function pruneMediaBlobCache(): Promise<void> {
+  await pruneMediaBlobCacheInDb(db);
 }
 
 let cachedBlobCloneSupport: boolean | null = null;

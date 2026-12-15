@@ -307,6 +307,25 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     });
     expect(openThoughtsSpy).toHaveBeenCalledTimes(1);
 
+    // Reopen, scroll Forward to reveal Hide Orb, and click Hide Orb
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    const fwdAfterReopen = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!;
+    await act(async () => {
+      fwdAfterReopen.click();
+      fwdAfterReopen.click();
+    });
+    const hideOrbBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="Hide floating Orb"]')!;
+    expect(hideOrbBtn).not.toBeNull();
+    await act(async () => {
+      hideOrbBtn.click();
+    });
+    expect(document.documentElement.dataset.orbHidden).toBe("true");
+    expect(document.body.querySelector('[data-testid="panga-orb"]')).toBeNull();
+    expect(document.body.textContent).toContain("Orb hidden. Show it again from Menu.");
+
     window.removeEventListener("panga-open-assistant", openChatSpy);
     window.removeEventListener("panga-open-search", openSearchSpy);
     window.removeEventListener("panga-open-thoughts", openThoughtsSpy);
