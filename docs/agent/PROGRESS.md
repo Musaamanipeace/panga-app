@@ -1,5 +1,15 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-15 — Move Thoughts Drawer Close Button Beside Title
+- **Summary**:
+  - **Thoughts Header Layout (`src/components/ThoughtTrain.tsx`, `src/index.css`)**: Moved the `"×"` close button (`button.modal-close-x[aria-label="Close"]`) out of the far top-right header action group into a `.thought-panel-title-row` flex container directly beside `<h2>Thought train</h2>` inside `.thought-panel-header-main`, while placing the optional `godMode` workspace `<select>` in `.thought-panel-header-filter` with wrapping support so the floating voice dictation microphone button (`.voice-fab`) no longer overlaps the close button on mobile devices.
+  - **Regression Test (`src/components/__tests__/thoughtEditAndMobile.test.tsx`)**: Added a test asserting the `"×"` close button sits immediately after `<h2>Thought train</h2>` inside `.thought-panel-title-row` without duplicating close buttons and still triggers `onClose`.
+- **Issue / PR links**: Blocked — `/app/applet` contains no `.git` directory and `gh` CLI is absent.
+- **Checks run (real outcomes)**:
+  - Targeted Vitest (`thoughtEditAndMobile.test.tsx`, `thoughtEditor.test.tsx`, `thoughtMove.test.tsx`, `AppShell.test.tsx`, `layoutRegression.test.tsx`, `newFeaturesUi.test.tsx`): `6/6` files, `47/47` tests passed.
+  - `compile_applet` (`tsc -b` + `vite build`): succeeded (`0` errors).
+  - `lint_applet` (`oxlint`): passed (`0` errors, `200` warnings across `309` files).
+
 ## 2026-12-15 — Erase Standalone Quick Task; Add Resource-Level Quick Task Option
 - **Summary**:
   - **Erased Standalone Quick Task Feature**: Deleted `src/components/QuickTaskSheet.tsx`, `src/components/QuickTaskDestinationChip.tsx`, `src/components/__tests__/QuickTaskSheet.test.tsx`, `src/data/quickTasks.ts`, `src/data/quickTaskDestination.ts`, and `src/data/__tests__/quickTasks.test.ts`; removed all standalone entry points from `AppShell.tsx` (header ⚡ button, draft badge, `Alt+Q`), `shortcuts.ts`, `orbPrefs.ts`, `remoteItems.ts`, `OrbRemoteRing.tsx`, `Orb.tsx`, `appRoutes.ts`, `PangaHome.tsx` (`?quicktask=1`), `Settings.tsx`, `vite.config.ts` (PWA shortcut), and replaced `.qt-*` CSS in `panga-ui.css` with compact `.rqt-*` styles.

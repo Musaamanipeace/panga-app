@@ -222,6 +222,34 @@ describe("Inline thought editing, workspace filing preservation, and mobile voic
     expect((await listThoughts())[0].text).toBe("Updated drawer thought");
   });
 
+  it("places ThoughtTrain close × button right next to the Thought train heading inside the title row", async () => {
+    const onClose = vi.fn();
+
+    await renderNode(
+      <MemoryRouter>
+        <ThoughtTrain open={true} onClose={onClose} />
+        <ToastContainer />
+        <ConfirmDialogHost />
+      </MemoryRouter>
+    );
+
+    const header = host!.querySelector(".thought-panel-header");
+    expect(header).not.toBeNull();
+    const titleRow = header!.querySelector(".thought-panel-title-row");
+    expect(titleRow).not.toBeNull();
+    const heading = titleRow!.querySelector("h2");
+    const closeBtn = titleRow!.querySelector<HTMLButtonElement>('button.modal-close-x[aria-label="Close"]');
+    expect(heading?.textContent).toBe("Thought train");
+    expect(closeBtn).not.toBeNull();
+    expect(heading!.nextElementSibling).toBe(closeBtn);
+    expect(header!.querySelectorAll('button.modal-close-x[aria-label="Close"]')).toHaveLength(1);
+
+    await act(async () => {
+      closeBtn!.click();
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
   it("skips automatic startup voice model warmup on mobile / constrained devices", () => {
     const preloadSpy = vi.spyOn(localWhisper, "preloadWhisperModel").mockResolvedValue();
     vi.spyOn(navigator, "userAgent", "get").mockReturnValue(

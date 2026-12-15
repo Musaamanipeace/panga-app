@@ -2208,8 +2208,24 @@ body {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
   margin-bottom: 12px;
+}
+.thought-panel-header-main {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.thought-panel-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.thought-panel-header-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .thought-panel-header h2 {
   margin: 0;

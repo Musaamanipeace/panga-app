@@ -394,16 +394,21 @@ export default function ThoughtTrain({ open, onClose }: Props) {
         aria-label="Thought train"
       >
         <header className="thought-panel-header">
-          <div>
-            <h2>Thought train</h2>
+          <div className="thought-panel-header-main">
+            <div className="thought-panel-title-row">
+              <h2>Thought train</h2>
+              <button type="button" className="modal-close-x clickable" onClick={onClose} aria-label="Close">
+                ×
+              </button>
+            </div>
             <p className="thought-panel-sub">
               {godMode
                 ? "Showing thoughts across all workspaces. Tap any word to edit at that spot."
                 : "Saved per workspace. Tap any word to edit at that spot."}
             </p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            {godMode && (
+          {godMode && (
+            <div className="thought-panel-header-filter">
               <select
                 aria-label="Filter thoughts by workspace"
                 value={workspaceFilter}
@@ -417,11 +422,8 @@ export default function ThoughtTrain({ open, onClose }: Props) {
                   </option>
                 ))}
               </select>
-            )}
-            <button type="button" className="modal-close-x clickable" onClick={onClose} aria-label="Close">
-              ×
-            </button>
-          </div>
+            </div>
+          )}
         </header>
 
         <div className="thought-input-row">

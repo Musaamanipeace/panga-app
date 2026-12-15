@@ -202,3 +202,5 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-15 — Erase Standalone Quick Task; Make Quick Task a Resource-Level Option
 - "the quick task fucntion was grealy misunderstood. erase it. its an option available on each resource. but most specifically thoughts and notes, as thats what would mostly record an idea you would want to implement."
 
+## 2026-12-15 — Thoughts Drawer Close Button Placement
+- "Tge exit 'x' button on the thoughts tab sgould move right next to the label thoughts since the microphone icon overlaps in on lobile devices."
