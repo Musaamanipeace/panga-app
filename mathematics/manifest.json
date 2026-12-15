@@ -1,0 +1,37 @@
+{
+  "id": "mathematics",
+  "version": "2026.12",
+  "title": "Mathematics (Wiktionary)",
+  "domain": "math",
+  "lang": "en",
+  "entries": 21411,
+  "bytes": 1677673,
+  "installedBytes": 7571425,
+  "license": {
+    "name": "CC BY-SA 4.0 & GFDL",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "Wiktionary contributors via Kaikki.org (CC BY-SA 4.0 & GFDL)"
+  },
+  "chunks": [
+    {
+      "file": "mathematics/chunk-000.ndjson.gz",
+      "bytes": 465646,
+      "sha256": "b75c549464c3db3625ad879aaf6ad6345d5909caf60b765bcaac5b0a6312b15e"
+    },
+    {
+      "file": "mathematics/chunk-001.ndjson.gz",
+      "bytes": 467583,
+      "sha256": "063f588a4f703461989b04647f522364f61d142e5cf9bdc44958ac3d7c232c9f"
+    },
+    {
+      "file": "mathematics/chunk-002.ndjson.gz",
+      "bytes": 465791,
+      "sha256": "95f09117fdc1b9337b9a4722f873adeab1412c510b203e942da4e0348f2e0041"
+    },
+    {
+      "file": "mathematics/chunk-003.ndjson.gz",
+      "bytes": 278653,
+      "sha256": "6024165b384591bfccd36bbc0a6df775dfe739a8b7b2e490c140584f7887fefa"
+    }
+  ]
+}

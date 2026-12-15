@@ -1,0 +1,107 @@
+{
+  "id": "oewn-en",
+  "version": "2025",
+  "title": "English (Open English WordNet)",
+  "domain": "language",
+  "lang": "en",
+  "entries": 135222,
+  "bytes": 6767961,
+  "installedBytes": 36030029,
+  "license": {
+    "name": "CC BY 4.0",
+    "url": "https://creativecommons.org/licenses/by/4.0/",
+    "attribution": "Open English WordNet contributors (CC BY 4.0)"
+  },
+  "chunks": [
+    {
+      "file": "oewn-en/chunk-000.ndjson.gz",
+      "bytes": 380851,
+      "sha256": "1de98a53bde93022c7c504fa871762da1271bb2df7faaf4c269f9b8caae18a59"
+    },
+    {
+      "file": "oewn-en/chunk-001.ndjson.gz",
+      "bytes": 394156,
+      "sha256": "078628173d6c70996d33c27954c4749e5137e19dbd8c086ee8ac019f24b2beca"
+    },
+    {
+      "file": "oewn-en/chunk-002.ndjson.gz",
+      "bytes": 395066,
+      "sha256": "cc7516d1288ec84a7a525b838d44d5cb15847daa39965a39f36ea92ad395a37e"
+    },
+    {
+      "file": "oewn-en/chunk-003.ndjson.gz",
+      "bytes": 397989,
+      "sha256": "76af840c12216c46a6ea02f5d5dfcd0ea61cf75c0d50bea1f2e4b9085524c98b"
+    },
+    {
+      "file": "oewn-en/chunk-004.ndjson.gz",
+      "bytes": 395933,
+      "sha256": "f1d98cbcadfb06eafc9b98654d452a902baff93410a472eeb1faee07298e15ce"
+    },
+    {
+      "file": "oewn-en/chunk-005.ndjson.gz",
+      "bytes": 401847,
+      "sha256": "2031477a57a5d37115318ee9e95e09b0c554c1afab62d700ec159210ae40d82d"
+    },
+    {
+      "file": "oewn-en/chunk-006.ndjson.gz",
+      "bytes": 403425,
+      "sha256": "805a9141876463625fad02dc32b98d8e59664cd970fee54061dbdfbbd5a84d2c"
+    },
+    {
+      "file": "oewn-en/chunk-007.ndjson.gz",
+      "bytes": 389964,
+      "sha256": "ebc5a51117b462abc9ad7e5bb57dde4e142ef2e09a7109dfdbad77a2f52c46b8"
+    },
+    {
+      "file": "oewn-en/chunk-008.ndjson.gz",
+      "bytes": 397284,
+      "sha256": "3fca9867c9b126b6ae238096ef8e163e5afe9e881528b5eb6328679b3dcb1db3"
+    },
+    {
+      "file": "oewn-en/chunk-009.ndjson.gz",
+      "bytes": 388976,
+      "sha256": "d8266a6a58f392be162548e15066dec282dd7a01a966cc39101833978828b8db"
+    },
+    {
+      "file": "oewn-en/chunk-010.ndjson.gz",
+      "bytes": 389322,
+      "sha256": "5a5bda28bfa488711bcb7ab7093ca373d9f9c1ff02193619407dd8509048fc30"
+    },
+    {
+      "file": "oewn-en/chunk-011.ndjson.gz",
+      "bytes": 392091,
+      "sha256": "78a3debedde5cee8035edf67b5fa7df28fe0a2820d603ac5088c4f6ed3169e70"
+    },
+    {
+      "file": "oewn-en/chunk-012.ndjson.gz",
+      "bytes": 404591,
+      "sha256": "c674de652ec4dff685a3e3e96355d9371b62b290ea8d574b1be644ea2b20939d"
+    },
+    {
+      "file": "oewn-en/chunk-013.ndjson.gz",
+      "bytes": 396548,
+      "sha256": "8c0417cc81b12e5da23399714f6870a98116b002cb171ad622dcee5d960804f4"
+    },
+    {
+      "file": "oewn-en/chunk-014.ndjson.gz",
+      "bytes": 396168,
+      "sha256": "ced3b472f77b39dfe3fe309fa0d25ae2c1e0446275ee43b3512b34c113827f41"
+    },
+    {
+      "file": "oewn-en/chunk-015.ndjson.gz",
+      "bytes": 395354,
+      "sha256": "66b2590073c5ae02c73f2c1ccde9a57899f414750029c4d76f0321d6576bce3f"
+    },
+    {
+      "file": "oewn-en/chunk-016.ndjson.gz",
+      "bytes": 387232,
+      "sha256": "10226974bd6f163b21f98a0834de52419d45216c8897195e3706a0c070c40ea7"
+    },
+    {
+      "file": "oewn-en/chunk-017.ndjson.gz",
+      "bytes": 61164,
+      "sha256": "facb44215f2a26f611dec410ec10ac9a6343c718ff1446e9dfb3013e13da225d"
+    }
+  ]
+}

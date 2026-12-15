@@ -1,0 +1,62 @@
+{
+  "id": "medicine-biology",
+  "version": "2026",
+  "title": "Medicine & biology (MeSH)",
+  "domain": "medicine",
+  "lang": "en",
+  "entries": 30964,
+  "bytes": 3491292,
+  "installedBytes": 17252152,
+  "license": {
+    "name": "NLM Public Domain",
+    "url": "https://www.nlm.nih.gov/databases/download/terms_and_conditions.html",
+    "attribution": "Medical Subject Headings (MeSH), courtesy of the U.S. National Library of Medicine"
+  },
+  "chunks": [
+    {
+      "file": "medicine-biology/chunk-000.ndjson.gz",
+      "bytes": 425461,
+      "sha256": "e8874fe4fc6e6561c29c79a7b92dd215b602da19263418ce0e05f9939ba4dd70"
+    },
+    {
+      "file": "medicine-biology/chunk-001.ndjson.gz",
+      "bytes": 424119,
+      "sha256": "dc0de1f8d969ac55f141defc6908865cf0dbb294d070b84f9e968b7ae4a817c8"
+    },
+    {
+      "file": "medicine-biology/chunk-002.ndjson.gz",
+      "bytes": 427546,
+      "sha256": "5b2f75254305f22456a2a2e88c7922f08ee53851b1369917ca21b17b37955c4c"
+    },
+    {
+      "file": "medicine-biology/chunk-003.ndjson.gz",
+      "bytes": 409664,
+      "sha256": "8cdcfb915b387bc0ba6037873fe32cb59136b44ebb3038477e64858afc790ef2"
+    },
+    {
+      "file": "medicine-biology/chunk-004.ndjson.gz",
+      "bytes": 435988,
+      "sha256": "f77e3ae4e45ebed964aeeff91d530e1f9ec9c7fa009820eab89ae72a373b6047"
+    },
+    {
+      "file": "medicine-biology/chunk-005.ndjson.gz",
+      "bytes": 426774,
+      "sha256": "c73c05ef66a091e5df489552bcfcdcd43586336e105187d55d5072af3906feee"
+    },
+    {
+      "file": "medicine-biology/chunk-006.ndjson.gz",
+      "bytes": 411092,
+      "sha256": "c2c9666e4a1e68fde8626c6ba38353807806c3d6076c6b511bc7b24c0a7511b3"
+    },
+    {
+      "file": "medicine-biology/chunk-007.ndjson.gz",
+      "bytes": 433862,
+      "sha256": "028853dab3d7a32b551c6822eef700969f1a662cb067819f62ea1087df2eab3f"
+    },
+    {
+      "file": "medicine-biology/chunk-008.ndjson.gz",
+      "bytes": 96786,
+      "sha256": "9a6f46906a611b10e58a3660dcbc5de1ef0d7b9cc5b75a709aa7a1d6b439f9fe"
+    }
+  ]
+}

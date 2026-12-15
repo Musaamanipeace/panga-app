@@ -1,0 +1,27 @@
+{
+  "id": "kiswahili",
+  "version": "2026.12",
+  "title": "Kiswahili (Wiktionary)",
+  "domain": "kiswahili",
+  "lang": "sw",
+  "entries": 21252,
+  "bytes": 365367,
+  "installedBytes": 2914138,
+  "license": {
+    "name": "CC BY-SA 4.0 & GFDL",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "Wiktionary contributors via Kaikki.org (CC BY-SA 4.0 & GFDL)"
+  },
+  "chunks": [
+    {
+      "file": "kiswahili/chunk-000.ndjson.gz",
+      "bytes": 260099,
+      "sha256": "081e204eee34884209c224f0fa92926212c3b64ab0020d6ff1acb24e565832ce"
+    },
+    {
+      "file": "kiswahili/chunk-001.ndjson.gz",
+      "bytes": 105268,
+      "sha256": "d313bbe6b278f8022fbf49d88fb5afdd503c95459a9cf3f659c263141bc7bd2f"
+    }
+  ]
+}

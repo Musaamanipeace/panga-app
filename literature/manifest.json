@@ -1,0 +1,22 @@
+{
+  "id": "literature",
+  "version": "2026.12",
+  "title": "Literary terms (Wiktionary)",
+  "domain": "literature",
+  "lang": "en",
+  "entries": 3546,
+  "bytes": 414417,
+  "installedBytes": 1617336,
+  "license": {
+    "name": "CC BY-SA 4.0 & GFDL",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "Wiktionary contributors via Kaikki.org (CC BY-SA 4.0 & GFDL)"
+  },
+  "chunks": [
+    {
+      "file": "literature/chunk-000.ndjson.gz",
+      "bytes": 414417,
+      "sha256": "d51d0a9d6b9fb7dde1ca324a3962536f9331cd5b2453e637c170cf86fd112541"
+    }
+  ]
+}

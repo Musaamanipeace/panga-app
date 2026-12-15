@@ -1,0 +1,32 @@
+{
+  "id": "digital-computing",
+  "version": "2026.12",
+  "title": "Digital & programming (MDN + FOLDOC)",
+  "domain": "digital",
+  "lang": "en",
+  "entries": 14581,
+  "bytes": 1434509,
+  "installedBytes": 6186967,
+  "license": {
+    "name": "CC BY-SA 4.0 & GFDL",
+    "url": "https://creativecommons.org/licenses/by-sa/4.0/",
+    "attribution": "MDN Web Docs contributors (CC BY-SA 2.5+/CC0) and FOLDOC (GNU Free Documentation License)"
+  },
+  "chunks": [
+    {
+      "file": "digital-computing/chunk-000.ndjson.gz",
+      "bytes": 486273,
+      "sha256": "02c864603e4ddad0f478edd4b2540fa144be4f1642d3d21c8d634024fa13c533"
+    },
+    {
+      "file": "digital-computing/chunk-001.ndjson.gz",
+      "bytes": 486841,
+      "sha256": "9b76d8fe8a5e94f0fa1caa6ed2c05b885b9e2cbfe7856794ad89651c4a61ce90"
+    },
+    {
+      "file": "digital-computing/chunk-002.ndjson.gz",
+      "bytes": 461395,
+      "sha256": "62b72fc1c0bd18b352e74adf10afbb916af2ae0d123068644b044a9917554779"
+    }
+  ]
+}
