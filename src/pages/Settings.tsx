@@ -1,7 +1,11 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import {
+  AI_PROVIDER_IDS,
+  deleteAIModel,
+  getAIModel,
   getAIProvider,
+  setAIModel,
   setAIProvider,
   getAllAIApiKeys,
   setAIApiKey,
@@ -9,9 +13,22 @@ import {
 } from "../data/settings";
 import {
   getAssistantAutonomy,
+  getCrossProviderFallbackEnabled,
   setAssistantAutonomy,
+  setCrossProviderFallbackEnabled,
   type AssistantAutonomyMode,
 } from "../data/accountSettings";
+import {
+  clearModelCacheForProvider,
+  fetchAvailableModels,
+  type AIModelInfo,
+} from "../ai/providers";
+import {
+  getActiveAiCooldowns,
+  getTodayAiUsage,
+  type AICooldownRecord,
+  type AIUsageRecord,
+} from "../ai/gateway";
 import VoiceSettings from "../voice/VoiceSettings";
 import InstallSettings from "../components/InstallSettings";
 import AccountPanel from "../components/AccountPanel";
@@ -69,8 +86,15 @@ export default function Settings() {
 
   const [activeProvider, setActiveProvider] = useState<AIProviderId>("openrouter");
   const [autonomy, setAutonomy] = useState<AssistantAutonomyMode>(() => getAssistantAutonomy());
+  const [crossFallback, setCrossFallback] = useState<boolean>(() => getCrossProviderFallbackEnabled());
   const [savedKeys, setSavedKeys] = useState<Record<AIProviderId, string>>(EMPTY_KEYS);
   const [draftKeys, setDraftKeys] = useState<Record<AIProviderId, string>>(EMPTY_KEYS);
+  const [savedModels, setSavedModels] = useState<Partial<Record<AIProviderId, string>>>({});
+  const [fetchedModels, setFetchedModels] = useState<Partial<Record<AIProviderId, AIModelInfo[]>>>({});
+  const [loadingModelsMap, setLoadingModelsMap] = useState<Partial<Record<AIProviderId, boolean>>>({});
+  const [modelFetchErrors, setModelFetchErrors] = useState<Partial<Record<AIProviderId, string>>>({});
+  const [todayUsage, setTodayUsage] = useState<AIUsageRecord[]>(() => getTodayAiUsage());
+  const [activeCooldowns, setActiveCooldowns] = useState<AICooldownRecord[]>(() => getActiveAiCooldowns());
   const [savingMap, setSavingMap] = useState<Partial<Record<AIProviderId, boolean>>>({});
   const [revealed, setRevealed] = useState<Partial<Record<AIProviderId, boolean>>>({});
   const [unlocked, setUnlocked] = useState<Partial<Record<AIProviderId, boolean>>>({});
@@ -95,12 +119,29 @@ export default function Settings() {
     activeProviderRef.current = activeProvider;
   }, [activeProvider]);
 
+  const refreshAiStats = useCallback(() => {
+    setTodayUsage(getTodayAiUsage());
+    setActiveCooldowns(getActiveAiCooldowns());
+  }, []);
+
   const loadSettings = useCallback(async () => {
-    const [prov, allKeys] = await Promise.all([getAIProvider(), getAllAIApiKeys()]);
+    const [prov, allKeys, modelEntries] = await Promise.all([
+      getAIProvider(),
+      getAllAIApiKeys(),
+      Promise.all(AI_PROVIDER_IDS.map(async (id) => [id, await getAIModel(id)] as const)),
+    ]);
+    const nextModels: Partial<Record<AIProviderId, string>> = {};
+    for (const [id, m] of modelEntries) {
+      if (m) nextModels[id] = m;
+    }
     setActiveProvider(prov);
     setSavedKeys(allKeys);
     setDraftKeys(allKeys);
-  }, []);
+    setSavedModels(nextModels);
+    setCrossFallback(getCrossProviderFallbackEnabled());
+    setAutonomy(getAssistantAutonomy());
+    refreshAiStats();
+  }, [refreshAiStats]);
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
@@ -128,15 +169,20 @@ export default function Settings() {
   useEffect(() => {
     void loadSettings();
     const onUpdated = () => void loadSettings();
+    const onStatsUpdated = () => refreshAiStats();
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
       if (detail?.domain !== "settings" || !detail.action) return;
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdated);
+    window.addEventListener("panga-settings-updated", onUpdated);
+    window.addEventListener("panga-ai-stats-updated", onStatsUpdated);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdated);
+      window.removeEventListener("panga-settings-updated", onUpdated);
+      window.removeEventListener("panga-ai-stats-updated", onStatsUpdated);
       window.removeEventListener("panga-context-action", onContextAction);
       for (const id of Object.keys(timersRef.current) as AIProviderId[]) {
         const t = timersRef.current[id];
@@ -147,7 +193,7 @@ export default function Settings() {
         if (rt !== undefined) window.clearTimeout(rt);
       }
     };
-  }, [loadSettings]);
+  }, [loadSettings, refreshAiStats]);
 
   const persistProviderKey = useCallback(async (id: AIProviderId, rawValue: string) => {
     const pendingTimer = timersRef.current[id];
@@ -222,6 +268,40 @@ export default function Settings() {
     }
     setRevealed((prev) => ({ ...prev, [id]: false }));
     await persistProviderKey(id, "");
+  }
+
+  async function handleFetchProviderModels(id: AIProviderId) {
+    const key = savedKeysRef.current[id]?.trim();
+    if (!key) return;
+    setLoadingModelsMap((prev) => ({ ...prev, [id]: true }));
+    setModelFetchErrors((prev) => ({ ...prev, [id]: "" }));
+    try {
+      const list = await fetchAvailableModels(id, key);
+      setFetchedModels((prev) => ({ ...prev, [id]: list }));
+      if (list.length === 0) {
+        setModelFetchErrors((prev) => ({ ...prev, [id]: "No models returned for this key." }));
+      }
+    } catch {
+      setModelFetchErrors((prev) => ({ ...prev, [id]: "Could not load models right now." }));
+    } finally {
+      setLoadingModelsMap((prev) => ({ ...prev, [id]: false }));
+    }
+  }
+
+  async function handleSelectModel(id: AIProviderId, nextModel: string) {
+    const clean = nextModel.trim();
+    if (!clean) {
+      await deleteAIModel(id);
+      setSavedModels((prev) => {
+        const copy = { ...prev };
+        delete copy[id];
+        return copy;
+      });
+    } else {
+      await setAIModel(id, clean);
+      setSavedModels((prev) => ({ ...prev, [id]: clean }));
+    }
+    clearModelCacheForProvider(id, savedKeysRef.current[id]);
   }
 
   const q = searchQuery.trim().toLowerCase();
@@ -392,9 +472,135 @@ export default function Settings() {
                         </button>
                       )}
                     </div>
+
+                    {p.id === "gemini" && (
+                      <p style={{ margin: 0, fontSize: 12, color: "var(--color-text-muted)" }}>
+                        Google may use free-tier content to improve its products.
+                      </p>
+                    )}
+
+                    {(hasSaved || Boolean(savedModels[p.id])) && (
+                      <div style={{ display: "flex", flexDirection: "column", gap: 6, paddingTop: 2 }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <label htmlFor={`ai-model-${p.id}`} style={{ fontSize: 12, fontWeight: 600 }}>
+                            Model
+                          </label>
+                          <select
+                            id={`ai-model-${p.id}`}
+                            aria-label={`${p.label} model`}
+                            value={savedModels[p.id] ?? ""}
+                            onFocus={() => {
+                              if (hasSaved && fetchedModels[p.id] === undefined && !loadingModelsMap[p.id]) {
+                                void handleFetchProviderModels(p.id);
+                              }
+                            }}
+                            onChange={(e) => void handleSelectModel(p.id, e.target.value)}
+                            style={{ flex: "1 1 200px", padding: "6px 8px" }}
+                          >
+                            <option value="">Auto (recommended)</option>
+                            {savedModels[p.id] &&
+                              !(fetchedModels[p.id] ?? []).some((m) => m.id === savedModels[p.id]) && (
+                                <option value={savedModels[p.id]!}>{savedModels[p.id]}</option>
+                              )}
+                            {(fetchedModels[p.id] ?? []).map((m) => (
+                              <option key={m.id} value={m.id}>
+                                {m.name && m.name !== m.id ? `${m.name} (${m.id})` : m.id}
+                              </option>
+                            ))}
+                          </select>
+                          {hasSaved && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-small clickable"
+                              disabled={Boolean(loadingModelsMap[p.id])}
+                              onClick={() => void handleFetchProviderModels(p.id)}
+                            >
+                              {loadingModelsMap[p.id]
+                                ? "Loading…"
+                                : fetchedModels[p.id]
+                                  ? "Refresh models"
+                                  : "Load models"}
+                            </button>
+                          )}
+                          {savedModels[p.id] && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-small clickable"
+                              onClick={() => void handleSelectModel(p.id, "")}
+                            >
+                              Use Auto
+                            </button>
+                          )}
+                        </div>
+                        {modelFetchErrors[p.id] && (
+                          <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                            {modelFetchErrors[p.id]}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </form>
                 );
               })}
+            </div>
+
+            <div
+              style={{ marginTop: 18, paddingTop: 14, borderTop: "1px solid var(--color-border)" }}
+            >
+              <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, cursor: "pointer", minHeight: 36 }}>
+                <input
+                  type="checkbox"
+                  checked={crossFallback}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setCrossFallback(next);
+                    setCrossProviderFallbackEnabled(next);
+                  }}
+                />
+                <span>Use my other keys when one is busy</span>
+              </label>
+            </div>
+
+            <div
+              data-testid="ai-usage-panel"
+              style={{ marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--color-border)" }}
+            >
+              <h3 style={{ margin: "0 0 6px", fontSize: 15 }}>Today&apos;s AI usage &amp; limits</h3>
+              {todayUsage.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
+                  No AI requests recorded today.
+                </p>
+              ) : (
+                <ul style={{ margin: 0, paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
+                  {todayUsage.map((u) => {
+                    const pLabel = AI_PROVIDER_OPTIONS.find((opt) => opt.id === u.provider)?.label ?? u.provider;
+                    return (
+                      <li key={`${u.provider}:${u.model}`}>
+                        <strong>{pLabel}</strong> · {u.model}: {u.requests} req · {u.totalTokens.toLocaleString()} tokens (in {u.inputTokens.toLocaleString()} / out {u.outputTokens.toLocaleString()})
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {activeCooldowns.length > 0 && (
+                <div style={{ marginTop: 10 }}>
+                  <strong style={{ fontSize: 13 }}>Active cooldowns</strong>
+                  <ul style={{ margin: "4px 0 0", paddingLeft: 18, display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
+                    {activeCooldowns.map((cd) => {
+                      const pLabel = AI_PROVIDER_OPTIONS.find((opt) => opt.id === cd.provider)?.label ?? cd.provider;
+                      const resetTime = new Date(cd.until).toLocaleTimeString([], {
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      });
+                      return (
+                        <li key={`${cd.provider}:${cd.model}`}>
+                          <strong>{pLabel}</strong> · {cd.model}: {cd.reason} (resets {resetTime})
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
             </div>
 
             <div

@@ -23,6 +23,7 @@ import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import { showToast } from "../ui";
 import { SectionShell, SkeletonCard, type SkeletonMenuItem } from "../skeleton";
 import { descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
+import { ModelNotFoundError } from "../../ai/providers";
 
 function formatNext10Am(nextUpdateAt: number): string {
   const target = new Date(nextUpdateAt);
@@ -49,6 +50,7 @@ export default function HomeDailyInsightsTab() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [isModelError, setIsModelError] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [online, setOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
@@ -113,6 +115,7 @@ export default function HomeDailyInsightsTab() {
 
   async function handleRefresh() {
     setError(null);
+    setIsModelError(false);
     setRefreshing(true);
     try {
       await generateDailyInsights();
@@ -120,6 +123,7 @@ export default function HomeDailyInsightsTab() {
       showToast("Daily insights updated.", "success");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Could not generate daily insights.";
+      setIsModelError(err instanceof ModelNotFoundError);
       setError(msg);
       showToast(msg, "error");
     } finally {
@@ -268,9 +272,9 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="btn-secondary btn-small clickable"
-            onClick={() => navigate("/settings")}
+            onClick={() => navigate("/settings?section=ai")}
           >
-            Open AI Settings
+            {isModelError ? "Choose model" : "Open AI Settings"}
           </button>
         </div>
       )}

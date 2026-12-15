@@ -12,6 +12,7 @@ interface Props {
   toolStepsByMessage: Record<string, string>;
   approvals: PendingApproval[];
   composing: boolean;
+  waitSeconds?: number | null;
   referenceIndex?: ReferenceIndex | null;
   activeWorkspaceId?: string;
   onOpenReference?: (target: ReferenceRouteTarget) => void | Promise<void>;
@@ -84,6 +85,7 @@ export default function MessageList({
   toolStepsByMessage,
   approvals,
   composing,
+  waitSeconds,
   referenceIndex,
   activeWorkspaceId,
   onOpenReference,
@@ -190,7 +192,9 @@ export default function MessageList({
 
       {composing && (
         <div className="assistant-thinking-row" role="status" aria-live="polite">
-          Thinking…
+          {waitSeconds !== null && waitSeconds !== undefined
+            ? `Rate limit — retrying in ${waitSeconds}s…`
+            : "Thinking…"}
         </div>
       )}
 

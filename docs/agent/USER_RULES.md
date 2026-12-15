@@ -177,3 +177,12 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - Deletes happen immediately with no confirmation dialog and no delete toast (relying on Undo); keep confirmations for Start afresh, Upload JSON, unsynced Exit/Sign out, discard unsaved edits, linked-thought move warning, and AI approval cards.
 - Build `/profile` as Phase A (local profile only — NO "Public" workspace toggle), extending `AccountPanel.tsx`, rejecting SVG uploads, enforcing a 5 MB cap, cropping/re-encoding avatars to `256×256` WebP/JPEG on `<canvas>` to strip EXIF, and storing plain-text bios capped at 200 graphemes in `accountSettings` so JSON backups and Google Drive sync carry it.
 - Update Landing copy naturally for Undo/Redo, quiet saves, and local profile with no pricing or unverified claims.
+
+## 2026-12-14 — Tabs icon placement & alignment; remove bold top line on active subtab
+- "but the 'tabs text after the icon, not before the icon. level it as well.its height in the div container."
+- "This bold line on a specific tab window is distracting. do away with it. the bold line atp the div, on the top border of a selected window/subtab."
+
+## 2026-12-14 — PLAN_AI_AND_BACK: back button, and fewer, smaller, safer AI calls
+- Implement `docs/agent/PLAN_AI_AND_BACK.md` strictly in order: `A → B1 → B2 + B4 → B3 → B5` (with B0 cleanup and B7 tests).
+- No mock data in app code, no `Co-authored-by` tags, no new server or dependency, no open questions.
+

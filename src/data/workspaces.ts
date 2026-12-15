@@ -35,6 +35,7 @@ import {
   type WorkspaceInfo,
 } from "./workspaceState";
 import { getSessionUserId } from "../auth/sessionUserId";
+import { clearPlaceHistory } from "../utils/placeHistory";
 import Dexie from "dexie";
 
 export type { WorkspaceInfo };
@@ -78,6 +79,7 @@ export async function switchWorkspace(id: string): Promise<void> {
   if (!listWorkspaces().some((w) => w.id === id)) return;
   await captureAccountSettings();
   setActiveWorkspaceId(id);
+  clearPlaceHistory();
   await switchWorkspaceDb();
   if (typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent("panga-workspace-switched", { detail: { workspaceId: id } }));

@@ -387,7 +387,10 @@ function parseAiAuditJson(raw: string): Record<string, unknown> {
   return parsed as Record<string, unknown>;
 }
 
-export async function runTrackRecordAiCheck(report: TrackRecordReport): Promise<TrackRecordAiAudit> {
+export async function runTrackRecordAiCheck(
+  report: TrackRecordReport,
+  options?: { background?: boolean }
+): Promise<TrackRecordAiAudit> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     throw new Error("You are offline. Connect to the internet to run an AI track record check.");
   }
@@ -433,6 +436,9 @@ export async function runTrackRecordAiCheck(report: TrackRecordReport): Promise<
     const res = await chatCompletion([{ role: "user", content: prompt }], {
       system:
         "You are Panga's Track Record reviewer. Output strictly valid JSON with no markdown or extra commentary.",
+      task: "track_record",
+      background: Boolean(options?.background),
+      cacheKey: JSON.stringify(payload),
     });
     rawAudit = parseAiAuditJson(res.text);
     providerLabel = res.provider;

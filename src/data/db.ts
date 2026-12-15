@@ -2196,6 +2196,8 @@ export async function clearAllLocalData(): Promise<void> {
   ];
 
   clearHistory();
+  const { clearPlaceHistory } = await import("../utils/placeHistory");
+  clearPlaceHistory();
   clearAllTombstones();
   clearAccountSettings();
   clearWheelStorage();

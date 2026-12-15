@@ -138,8 +138,8 @@ function TabSelectorView({
           setOpen((o) => !o);
         }}
       >
-        <span className="sk-tab-trigger-text">Tabs</span>
         <IconTabs width={16} height={16} />
+        <span className="sk-tab-trigger-text">Tabs</span>
       </button>
       {open && (
         <div className="sk-tab-menu dropdown-anim" role="menu" aria-label="Tab routes">

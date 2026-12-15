@@ -117,7 +117,7 @@ describe("Proofread component", () => {
 
     expect(spy).toHaveBeenCalledWith(
       [{ role: "user", content: "how do i split screen super key plus left" }],
-      { system: buildProofreadSystemPrompt("grammar") },
+      expect.objectContaining({ system: buildProofreadSystemPrompt("grammar"), task: "proofread" }),
     );
     expect(box.value).toBe("How do I split screen with Super + Left?");
     expect(box.readOnly).toBe(true);

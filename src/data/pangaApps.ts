@@ -463,6 +463,8 @@ export async function analyzeGreengoProblem(
     const res = await chatCompletion([{ role: "user", content: prompt }], {
       system:
         "You are Greengo, a crisp decision analyst. Return strictly valid JSON with no markdown or extra text.",
+      task: "greengo",
+      cacheKey: JSON.stringify(payload),
     });
     raw = parseJsonPayload<GreengoAnalysisPayload>(res.text);
   } else {
@@ -782,6 +784,8 @@ export async function analyzeSusCase(caseId: string): Promise<SusCase> {
     const res = await chatCompletion([{ role: "user", content: prompt }], {
       system:
         "You are Sus-app, a level-headed skepticism analyst. Weigh red flags fairly against mitigating evidence. Output strictly valid JSON with no markdown.",
+      task: "sus",
+      cacheKey: JSON.stringify(payload),
     });
     raw = parseJsonPayload<SusAnalysisPayload>(res.text);
   } else {
@@ -871,6 +875,8 @@ async function fetchAiDefinition(word: string, notes?: string): Promise<DefinedW
     const res = await chatCompletion([{ role: "user", content: prompt }], {
       system:
         "You are Panga Dictionary, a sharp, up-to-date lexicographer. Handle standard words, acronyms, trends, slang, newly coined words, and new meanings of existing words. Output strictly valid JSON with no markdown.",
+      task: "define",
+      cacheKey: `${word.trim().toLowerCase()}::${(notes ?? "").trim().toLowerCase()}`,
     });
     raw = parseJsonPayload(res.text);
   } else {

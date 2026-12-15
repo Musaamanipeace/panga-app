@@ -10,6 +10,7 @@ import {
   type Message,
 } from "../../data/conversations";
 import { type ChatMessage } from "../../ai/chat";
+import { ModelNotFoundError } from "../../ai/providers";
 import {
   executeAgentAction,
   isDestructiveAction,
@@ -67,7 +68,9 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
   const [activeSnackbar, setActiveSnackbar] = useState<UndoEntry | null>(null);
   const [failedMessages, setFailedMessages] = useState<Record<string, string>>({});
   const [toolStepsByMessage, setToolStepsByMessage] = useState<Record<string, string>>({});
+  const [waitSeconds, setWaitSeconds] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [isModelError, setIsModelError] = useState(false);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [viewportStyle, setViewportStyle] = useState<{ height?: string; top?: string }>({});
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
@@ -413,6 +416,8 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     if (!userText || composing) return;
 
     setError(null);
+    setIsModelError(false);
+    setWaitSeconds(null);
     setClarifying(null);
     setComposing(true);
 
@@ -451,7 +456,11 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
         content: m.text,
       }));
 
-      const turn = await runAgentTurn(workingMessages, currentRoute, navigate, { signal: ac.signal });
+      const turn = await runAgentTurn(workingMessages, currentRoute, navigate, {
+        signal: ac.signal,
+        onCountdown: (sec) => setWaitSeconds(sec),
+      });
+      setWaitSeconds(null);
 
       if (turn.clarify) {
         setClarifying(turn.clarify);
@@ -504,11 +513,15 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
         }
       }
     } catch (err) {
+      setWaitSeconds(null);
       if (err instanceof DOMException && err.name === "AbortError") {
         setError("Stopped.");
       } else {
         const msg = err instanceof Error ? err.message : "Assistant error occurred.";
-        if (userMessageId) {
+        if (err instanceof ModelNotFoundError) {
+          setIsModelError(true);
+          setError(msg);
+        } else if (userMessageId) {
           setFailedMessages((prev) => ({ ...prev, [userMessageId!]: msg }));
         } else {
           setError(msg);
@@ -518,6 +531,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       if (abortControllerRef.current === ac) {
         abortControllerRef.current = null;
       }
+      setWaitSeconds(null);
       setComposing(false);
     }
   }
@@ -692,14 +706,30 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
               {error && (
                 <div className="error-banner" style={{ margin: "8px 12px 0", padding: 8 }}>
                   <p style={{ margin: 0, fontSize: 13 }}>{error}</p>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    style={{ marginTop: 6 }}
-                    onClick={() => setError(null)}
-                  >
-                    Dismiss
-                  </button>
+                  <div style={{ display: "flex", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+                    {isModelError && (
+                      <button
+                        type="button"
+                        className="btn-primary btn-small clickable"
+                        onClick={() => {
+                          closeSheet();
+                          navigate("/settings?section=ai");
+                        }}
+                      >
+                        Choose model
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => {
+                        setError(null);
+                        setIsModelError(false);
+                      }}
+                    >
+                      Dismiss
+                    </button>
+                  </div>
                 </div>
               )}
 
@@ -710,6 +740,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
                 toolStepsByMessage={toolStepsByMessage}
                 approvals={approvals}
                 composing={composing}
+                waitSeconds={waitSeconds}
                 referenceIndex={refIndex}
                 activeWorkspaceId={activeWsId}
                 onOpenReference={handleOpenReference}

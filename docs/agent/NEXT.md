@@ -1,5 +1,13 @@
 # NEXT.md — next phase
 
+## Header Back Button & Unified AI Gateway (`docs/agent/PLAN_AI_AND_BACK.md`, 2026-12-14)
+- [x] Parts A & B0–B7 implemented and tested (`placeHistory.ts`, `AppShell.tsx`, `providers.ts`, `settings.ts`, `accountSettings.ts`, `server.ts`, `gateway.ts`, `chat.ts`, `toolRegistry.ts`, `agent.ts`, callers/banners, `Settings.tsx`, and Vitest suites).
+- [ ] Manual browser check (`360px` phone & desktop):
+  - [ ] Navigate `Vocabulary → Settings → Back → Vocabulary` and confirm header fits cleanly at `360px` with `Back to Vocabulary` tooltip/label.
+  - [ ] Confirm `Settings → AI assistant` renders `"Use my other keys when one is busy"` (default unchecked), Gemini free-tier privacy notice, per-configured-provider Model picker (`Auto (recommended)` + live Load models + `Use Auto`), and Today's AI usage & cooldowns.
+  - [ ] Trigger a live countdown (`429`) or missing model error in Chat / Proofread / Vocabulary / Insights and confirm live countdown text and clickable `"Choose model"` link to `/settings?section=ai`.
+- [ ] Git / PR follow-up (blocked in sandbox — `/app/applet` has no `.git` directory and `gh` CLI is absent): create one issue, branch, small commit series, and PR per part (`A`, `B1`, `B2+B4`, `B3`, `B5`, `B7`) from local clone.
+
 ## Menu Fix, Quiet Saves, Unified Undo/Redo, Instant Deletes, Local Profile & Landing Update (2026-12-14)
 - [x] Stage 1–7 implemented and verified with production build + 83/83 Vitest files (439/439 tests).
 - [ ] Manual browser screenshot checklist (owner's devices — `360px` phone, `768px` tablet, desktop; light & dark themes; Large controls off & on):

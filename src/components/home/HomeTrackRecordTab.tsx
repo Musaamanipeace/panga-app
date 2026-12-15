@@ -45,6 +45,7 @@ import {
   type SkeletonMenuItem,
 } from "../skeleton";
 import { buildRefToken, descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
+import { ModelNotFoundError } from "../../ai/providers";
 
 const PERIODS: Array<{ id: TrackRecordPeriod; label: string }> = [
   { id: "today", label: "Today" },
@@ -87,6 +88,7 @@ export default function HomeTrackRecordTab({
   const [aiAudit, setAiAudit] = useState<TrackRecordAiAudit | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
+  const [aiModelError, setAiModelError] = useState(false);
   const {
     selectMode,
     selectedKeys,
@@ -217,6 +219,7 @@ export default function HomeTrackRecordTab({
   async function handleRunAiCheck() {
     if (!report) return;
     setAiError(null);
+    setAiModelError(false);
     setAiLoading(true);
     try {
       const audit = await runTrackRecordAiCheck(report);
@@ -224,6 +227,7 @@ export default function HomeTrackRecordTab({
       showToast("AI track record check complete.", "success");
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Could not run AI track record check.";
+      setAiModelError(err instanceof ModelNotFoundError);
       setAiError(msg);
       showToast(msg, "error");
     } finally {
@@ -478,9 +482,9 @@ export default function HomeTrackRecordTab({
             <button
               type="button"
               className="btn-secondary btn-small clickable"
-              onClick={() => navigate("/settings")}
+              onClick={() => navigate("/settings?section=ai")}
             >
-              Open AI Settings
+              {aiModelError ? "Choose model" : "Open AI Settings"}
             </button>
           </div>
         )}

@@ -4,6 +4,7 @@
 
 import { switchUserAccount } from "../data/db";
 import { SESSION_USER_ID_KEY, getSessionUserId } from "./sessionUserId";
+import { clearPlaceHistory } from "../utils/placeHistory";
 
 export { SESSION_USER_ID_KEY, getSessionUserId };
 
@@ -124,11 +125,13 @@ export function clearSession(): void {
   localStorage.removeItem(SESSION_USER_ID_KEY);
   localStorage.removeItem(SESSION_USERNAME_KEY);
   localStorage.removeItem(SESSION_PAUSED_KEY);
+  clearPlaceHistory();
 }
 
 /** Exit back to the landing page while preserving the local database for "Continue local". */
 export function exitToLanding(): void {
   clearGuestMode();
+  clearPlaceHistory();
   if (typeof window !== "undefined" && window.localStorage) {
     localStorage.setItem(GUEST_KEY, "0");
     localStorage.setItem(SESSION_PAUSED_KEY, "1");

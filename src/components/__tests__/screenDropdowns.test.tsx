@@ -93,9 +93,9 @@ describe("Top-left Tabs selector", () => {
     expect(trigger).not.toBeNull();
     expect(trigger.textContent).toBe("Tabs");
     expect(trigger.getAttribute("aria-label")).toBe("Tabs — switch tab");
-    // The tabs icon sits to the right of the Tabs text.
+    // The tabs icon sits to the left of the Tabs text.
     const kids = [...trigger.children].map((c) => c.tagName.toLowerCase());
-    expect(kids).toEqual(["span", "svg"]);
+    expect(kids).toEqual(["svg", "span"]);
     expect(host.querySelector(".sk-tab-menu")).toBeNull();
 
     await act(async () => {
@@ -184,6 +184,13 @@ describe("Dropdown layering", () => {
     expect(sectionNameBlocks.some((b) => b.includes("text-decoration: none;"))).toBe(true);
     const triggerBlocks = [...css.matchAll(/\.sk-tab-trigger\s*\{[^}]*\}/g)].map((m) => m[0]);
     expect(triggerBlocks.some((b) => b.includes("text-decoration: none;"))).toBe(true);
+    // The active subtab has no bold top border line.
+    const activeTabBlocks = [...css.matchAll(/\.sk-bottom-tab-active\s*\{[^}]*\}/g)].map((m) => m[0]);
+    expect(activeTabBlocks.length).toBeGreaterThan(0);
+    for (const block of activeTabBlocks) {
+      expect(block).not.toContain("box-shadow: inset");
+      expect(block).not.toContain("border-top");
+    }
   });
 });
 

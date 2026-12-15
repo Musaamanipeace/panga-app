@@ -9,6 +9,7 @@ import {
   executeReadCalls,
   executeUiCalls,
   parseAgentReply,
+  parseWhen,
   runAgentTurn,
   sortActionsParentFirst,
   type AgentAction,
@@ -308,7 +309,9 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
     await switchWorkspace(DEFAULT_WORKSPACE_ID);
 
     try {
-      const prompt = await buildAgentSystemInstruction("/home");
+      const prompt = await buildAgentSystemInstruction("/home", {
+        groups: ["core", "tasks", "settings"],
+      });
       expect(prompt).toContain("Agent Target");
       expect(prompt).toContain("update_settings");
       expect(prompt).toContain("move_item_to_workspace");
@@ -521,7 +524,9 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
       expect(getActiveWorkspaceId()).toBe(clientWs.id);
 
       // System instruction sees both Main and Client X globally
-      const prompt = await buildAgentSystemInstruction("/home");
+      const prompt = await buildAgentSystemInstruction("/home", {
+        groups: ["core", "tasks", "notes"],
+      });
       expect(prompt).toContain("[global default]");
       expect(prompt).toContain('workspaceId: "main"');
       expect(prompt).toContain("Main Master Plan");
@@ -574,5 +579,177 @@ ACTION:{"type":"create_task_list_folder","description":"Create clean folder","da
       await switchWorkspace(DEFAULT_WORKSPACE_ID);
       await deleteWorkspace(clientWs.id);
     }
+  });
+
+  it("keeps prompt under 4,000 estimated tokens on a 500-item workspace", async () => {
+    const baseTime = Date.now();
+    await db.taskLists.put({
+      id: "big-list",
+      title: "Master Backlog",
+      folderId: null,
+      order: 0,
+      archivedAt: null,
+      createdAt: baseTime,
+      updatedAt: baseTime,
+      syncStatus: "pending",
+    });
+    await db.tasks.bulkPut(
+      Array.from({ length: 200 }, (_, i) => ({
+        id: `t-${i}`,
+        listId: "big-list",
+        parentId: null,
+        title: `Task item number ${i} with descriptive backlog details`,
+        notes: `Detailed task note payload ${i} `.repeat(4),
+        completed: i % 3 === 0,
+        completedAt: i % 3 === 0 ? baseTime : null,
+        status: i % 3 === 0 ? ("completed" as const) : ("active" as const),
+        dueDate: null,
+        order: i,
+        tags: [],
+        createdAt: baseTime + i,
+        updatedAt: baseTime + i,
+        syncStatus: "pending" as const,
+      }))
+    );
+    await db.notes.bulkPut(
+      Array.from({ length: 120 }, (_, i) => ({
+        id: `n-${i}`,
+        folderId: null,
+        title: `Architecture Note ${i}`,
+        body: `Long markdown body content for note ${i}. `.repeat(10),
+        tags: ["ops"],
+        createdAt: baseTime + i,
+        updatedAt: baseTime + i,
+        syncStatus: "pending" as const,
+      }))
+    );
+    await db.links.bulkPut(
+      Array.from({ length: 100 }, (_, i) => ({
+        id: `l-${i}`,
+        folderId: null,
+        url: `https://example.com/resource/${i}`,
+        title: `Reference Link ${i}`,
+        notes: "",
+        tags: [],
+        order: i,
+        createdAt: baseTime + i,
+        updatedAt: baseTime + i,
+        syncStatus: "pending" as const,
+      }))
+    );
+    await db.trainOfThought.bulkPut(
+      Array.from({ length: 80 }, (_, i) => ({
+        id: `th-${i}`,
+        text: `Captured thought ${i} about improving productivity`,
+        taskId: null,
+        projectContext: null,
+        createdAt: baseTime + i,
+        updatedAt: baseTime + i,
+        syncStatus: "pending" as const,
+      }))
+    );
+
+    const prompt = await buildAgentSystemInstruction("/home", {
+      userMessage: "check my tasks and notes",
+    });
+    const estimatedTokens = Math.ceil(prompt.length / 4);
+    expect(estimatedTokens).toBeLessThan(4000);
+  });
+
+  it("caps READ tool sections at 6,000 characters with a truncation notice", async () => {
+    const baseTime = Date.now();
+    await db.notes.bulkPut(
+      Array.from({ length: 40 }, (_, i) => ({
+        id: `big-note-${i}`,
+        folderId: null,
+        title: `Verbose Document ${i}`,
+        body: "A".repeat(250),
+        tags: [],
+        createdAt: baseTime + i,
+        updatedAt: baseTime + i,
+        syncStatus: "pending" as const,
+      }))
+    );
+
+    const out = await executeReadCalls([{ tool: "list_notes" }]);
+    expect(out.length).toBeLessThanOrEqual(6_050);
+    expect(out).toContain("truncated at 6,000 chars");
+  });
+
+  it("keeps last 6 messages, loads tools mid-turn via load_tools, and stops after MAX_READ_STEPS = 2", async () => {
+    const seenCounts: number[] = [];
+    const seenSystems: string[] = [];
+    const chatSpy = vi.spyOn(chatMod, "chatCompletion").mockImplementation(async (msgs, opts) => {
+      seenCounts.push(msgs.length);
+      seenSystems.push(opts?.system ?? "");
+      if (seenCounts.length === 1) {
+        return {
+          text: 'READ:{"tool":"load_tools","groups":["notes"]}',
+          provider: "groq",
+          model: "openai/gpt-oss-20b",
+        };
+      }
+      if (seenCounts.length === 2) {
+        return {
+          text: 'READ:{"tool":"list_notes"}',
+          provider: "groq",
+          model: "openai/gpt-oss-20b",
+        };
+      }
+      // Step 2 (MAX_READ_STEPS reached): even if AI outputs another READ, loop stops cleanly
+      return {
+        text: 'Final summary.\nREAD:{"tool":"list_tasks"}',
+        provider: "groq",
+        model: "openai/gpt-oss-20b",
+      };
+    });
+
+    const history = Array.from({ length: 10 }, (_, i) => ({
+      role: (i % 2 === 0 ? "user" : "assistant") as "user" | "assistant",
+      content: `Turn ${i}`,
+    }));
+
+    const res = await runAgentTurn(history, "/home", vi.fn());
+    expect(chatSpy).toHaveBeenCalledTimes(3);
+    expect(seenCounts[0]).toBe(6);
+    expect(seenSystems[0]).not.toContain('"type":"create_note"');
+    expect(seenSystems[1]).toContain('"type":"create_note"');
+    expect(res.cleanText).toBe("Final summary.");
+  });
+
+  it("handles unambiguous open <tab> and offline define <word> locally with 0 AI calls", async () => {
+    const chatSpy = vi.spyOn(chatMod, "chatCompletion");
+    const navSpy = vi.fn();
+
+    const openRes = await runAgentTurn(
+      [{ role: "user", content: "open Notes" }],
+      "/home",
+      navSpy
+    );
+    expect(navSpy).toHaveBeenCalledWith("/home?tab=Notes");
+    expect(openRes.uiSummaries).toEqual(["Opened Notes"]);
+    expect(chatSpy).not.toHaveBeenCalled();
+
+    const defineRes = await runAgentTurn(
+      [{ role: "user", content: "define ephemeral" }],
+      "/home",
+      navSpy
+    );
+    expect(defineRes.cleanText.toLowerCase()).toContain("ephemeral");
+    expect(chatSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("parseWhen", () => {
+  it("parses ISO dates at 09:00 local", () => {
+    const t = parseWhen("2026-11-22");
+    expect(t).not.toBeNull();
+    expect(new Date(t as number).getHours()).toBe(9);
+  });
+
+  it("passes epoch milliseconds through and rejects junk", () => {
+    expect(parseWhen(1_800_000_000_000)).toBe(1_800_000_000_000);
+    expect(parseWhen("not a date")).toBeNull();
+    expect(parseWhen(null)).toBeNull();
   });
 });

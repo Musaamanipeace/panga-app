@@ -1,5 +1,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { VocabEntry } from "../../data/db";
+import { ModelNotFoundError } from "../../ai/providers";
 import {
   deleteVocabEntryInWorkspace,
   retryVocabDefinitionInWorkspace,
@@ -92,6 +94,7 @@ export default function VocabDictionaryPanel({
   const [busySave, setBusySave] = useState(false);
   const [busySync, setBusySync] = useState(false);
   const [busyEntryKey, setBusyEntryKey] = useState<string | null>(null);
+  const [aiActionError, setAiActionError] = useState<{ message: string; isModelError: boolean } | null>(null);
 
   const [editingTarget, setEditingTarget] = useState<{ workspaceId: string; id: string } | null>(null);
   const [editWord, setEditWord] = useState("");
@@ -404,6 +407,7 @@ export default function VocabDictionaryPanel({
   ) {
     const key = `${workspaceId}::${entry.id}`;
     setBusyEntryKey(key);
+    setAiActionError(null);
     try {
       const isEditingThis =
         editingTarget?.workspaceId === workspaceId && editingTarget.id === entry.id;
@@ -426,7 +430,9 @@ export default function VocabDictionaryPanel({
       await onChanged?.();
       showToast(`Updated "${updated.word}" with AI meaning.`, "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not redefine with AI.", "error");
+      const msg = err instanceof Error ? err.message : "Could not redefine with AI.";
+      setAiActionError({ message: msg, isModelError: err instanceof ModelNotFoundError });
+      showToast(msg, "error");
     } finally {
       setBusyEntryKey(null);
     }
@@ -435,11 +441,14 @@ export default function VocabDictionaryPanel({
   async function handleRetryEntry(workspaceId: string, entry: VocabEntry) {
     const key = `${workspaceId}::${entry.id}`;
     setBusyEntryKey(key);
+    setAiActionError(null);
     try {
       await retryVocabDefinitionInWorkspace(workspaceId, entry.id);
       await onChanged?.();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not define.", "error");
+      const msg = err instanceof Error ? err.message : "Could not define.";
+      setAiActionError({ message: msg, isModelError: err instanceof ModelNotFoundError });
+      showToast(msg, "error");
     } finally {
       setBusyEntryKey(null);
     }
@@ -866,6 +875,17 @@ export default function VocabDictionaryPanel({
           aria-label="Filter vocabulary log"
           {...spellInput}
         />
+
+        {aiActionError && (
+          <div className="error-text" role="alert" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <span>{aiActionError.message}</span>
+            {aiActionError.isModelError && (
+              <Link to="/settings?section=ai" className="btn-secondary btn-small clickable">
+                Choose model
+              </Link>
+            )}
+          </div>
+        )}
 
         {visibleSelectKeys.length === 0 ? (
           <p className="pg-muted" style={{ margin: 0, fontSize: 13 }}>

@@ -4955,6 +4955,16 @@ button.header-menu-profile-slot:hover {
   flex: 1 1 auto;
 }
 
+.sk-hdr-btn.sk-header-back-btn {
+  min-width: 36px;
+  width: 36px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0;
+  margin-left: -4px;
+  flex-shrink: 0;
+}
+
 .sk-header-section-link {
   display: inline-flex;
   align-items: center;
@@ -5170,6 +5180,9 @@ button.header-menu-profile-slot:hover {
 .sk-tab-wrap {
   position: relative;
   flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  height: 100%;
   min-width: 0;
   max-width: 100%;
 }
@@ -5187,7 +5200,7 @@ button.header-menu-profile-slot:hover {
     max-width: 44%;
   }
   .sk-tab-trigger {
-    gap: 4px;
+    gap: 5px;
     padding-inline: 6px;
   }
   .sk-section-name {
@@ -5211,6 +5224,7 @@ button.header-menu-profile-slot:hover {
   align-items: center;
   gap: 6px;
   max-width: 100%;
+  height: 44px;
   min-height: 44px;
   margin: 0;
   background: transparent;
@@ -5229,9 +5243,9 @@ button.header-menu-profile-slot:hover {
   outline: 2px solid var(--color-accent-primary);
   outline-offset: 2px;
 }
-.sk-tab-trigger svg { flex-shrink: 0; opacity: 0.75; }
+.sk-tab-trigger svg { display: block; flex-shrink: 0; opacity: 0.75; }
 .sk-tab-trigger[aria-expanded="true"] svg { opacity: 1; color: var(--color-accent-primary); }
-.sk-tab-trigger-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.sk-tab-trigger-text { display: inline-flex; align-items: center; line-height: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sk-tab-menu {
   position: absolute;
   top: calc(100% + 6px);
@@ -5259,6 +5273,10 @@ button.header-menu-profile-slot:hover {
   white-space: nowrap;
   flex-shrink: 0;
   text-decoration: none;
+}
+.sk-section-name.sk-tab-trigger {
+  padding: 0 8px;
+  line-height: 1;
 }
 
 .sk-section-ws {
@@ -5760,7 +5778,6 @@ button.sk-card-body:focus-visible {
 :root:not([data-theme="dark"]) .sk-bottom-tab-active {
   color: #4c1d95;
   background: linear-gradient(135deg, rgba(91, 33, 182, 0.1), rgba(234, 88, 12, 0.1));
-  box-shadow: inset 0 2px 0 #c2410c;
 }
 .sk-bottom-tab:focus-visible {
   outline: 2px solid var(--color-accent-primary);

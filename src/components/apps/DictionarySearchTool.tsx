@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import type { VocabEntry } from "../../data/db";
 import {
   lookupDictionary,
@@ -7,6 +8,7 @@ import {
 } from "../../data/pangaApps";
 import { normalizeDictWord } from "../../data/pangaAppsLexicon";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { ModelNotFoundError } from "../../ai/providers";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { showToast } from "../ui";
 
@@ -46,6 +48,7 @@ export default function DictionarySearchTool({
   const [localResults, setLocalResults] = useState<DictionaryLookupResult[]>([]);
   const [aiResult, setAiResult] = useState<DictionaryLookupResult | null>(null);
   const [busyLookup, setBusyLookup] = useState(false);
+  const [lookupError, setLookupError] = useState<{ message: string; isModelError: boolean } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -78,6 +81,7 @@ export default function DictionarySearchTool({
   async function handleAiLookup() {
     if (!trimmedQuery) return;
     setBusyLookup(true);
+    setLookupError(null);
     try {
       const res = await lookupDictionary(trimmedQuery, {
         allowAi: true,
@@ -93,7 +97,9 @@ export default function DictionarySearchTool({
         showToast("Offline — add a custom meaning or connect to define with AI.", "info");
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Dictionary lookup failed.", "error");
+      const msg = err instanceof Error ? err.message : "Dictionary lookup failed.";
+      setLookupError({ message: msg, isModelError: err instanceof ModelNotFoundError });
+      showToast(msg, "error");
     } finally {
       setBusyLookup(false);
     }
@@ -168,6 +174,17 @@ export default function DictionarySearchTool({
           />
         )}
       </form>
+
+      {lookupError && (
+        <p className="pg-error" role="alert" style={{ margin: "6px 0 0", fontSize: 13 }}>
+          {lookupError.message}{" "}
+          {lookupError.isModelError && (
+            <Link to="/settings?section=ai" style={{ color: "var(--color-accent-primary)", fontWeight: 600 }}>
+              Choose model
+            </Link>
+          )}
+        </p>
+      )}
 
       {(trimmedQuery || aiResult) && (
         <div className="pa-dict-results">

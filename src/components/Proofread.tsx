@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { chatCompletion, type ChatMessage } from "../ai/chat";
+import { ModelNotFoundError } from "../ai/providers";
 import {
   buildProofreadSystemPrompt,
   parseProofreadReply,
@@ -38,7 +39,10 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
   const [hasResult, setHasResult] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busyMode, setBusyMode] = useState<ProofreadMode | null>(null);
+  const [waitSeconds, setWaitSeconds] = useState<number | null>(null);
+  const [lastMode, setLastMode] = useState<ProofreadMode>("grammar");
   const [error, setError] = useState<string | null>(null);
+  const [isModelError, setIsModelError] = useState(false);
   const [clarify, setClarify] = useState<ClarifyState | null>(null);
   const [customAnswer, setCustomAnswer] = useState("");
   const [offlineNote, setOfflineNote] = useState<string | null>(null);
@@ -75,7 +79,10 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     }
 
     setBusyMode(mode);
+    setLastMode(mode);
+    setWaitSeconds(null);
     setError(null);
+    setIsModelError(false);
     setClarify(null);
 
     const originalText = text;
@@ -84,7 +91,12 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     try {
       const res = await chatCompletion(messages, {
         system: buildProofreadSystemPrompt(mode),
+        task: "proofread",
+        inputTokens: Math.ceil(originalText.length / 4),
+        cacheKey: `${mode}:${originalText}`,
+        onCountdown: (sec) => setWaitSeconds(sec),
       });
+      setWaitSeconds(null);
       if (!res.text.trim()) {
         throw new Error("Empty response returned by the AI model.");
       }
@@ -103,6 +115,8 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         setHasResult(true);
       }
     } catch (e) {
+      setWaitSeconds(null);
+      setIsModelError(e instanceof ModelNotFoundError);
       setError(e instanceof Error ? e.message : "Could not proofread this text.");
     } finally {
       setBusyMode(null);
@@ -118,7 +132,9 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     }
 
     setBusyMode(clarify.mode);
+    setWaitSeconds(null);
     setError(null);
+    setIsModelError(false);
 
     const messages: ChatMessage[] = [
       ...clarify.history,
@@ -128,7 +144,13 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     try {
       const res = await chatCompletion(messages, {
         system: buildProofreadSystemPrompt(clarify.mode),
+        task: "proofread",
+        inputTokens: Math.ceil(
+          messages.reduce((acc, m) => acc + m.content.length, 0) / 4
+        ),
+        onCountdown: (sec) => setWaitSeconds(sec),
       });
+      setWaitSeconds(null);
       if (!res.text.trim()) {
         throw new Error("Empty response returned by the AI model.");
       }
@@ -150,6 +172,8 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         setCustomAnswer("");
       }
     } catch (e) {
+      setWaitSeconds(null);
+      setIsModelError(e instanceof ModelNotFoundError);
       setError(e instanceof Error ? e.message : "Could not complete proofreading.");
     } finally {
       setBusyMode(null);
@@ -166,6 +190,9 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
   }
 
   const missingKey = error && /API key|model selected/i.test(error);
+  const showChooseModel = Boolean(
+    error && (isModelError || /Choose a different model|was not found/i.test(error))
+  );
 
   return (
     <form
@@ -208,15 +235,40 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         </p>
       )}
 
+      {busyMode !== null && waitSeconds !== null && (
+        <p className="pg-muted" role="status" style={{ margin: 0, fontSize: 12.5 }}>
+          Rate limit — retrying in {waitSeconds}s…
+        </p>
+      )}
+
       {error && (
-        <p className="pg-error" role="alert" style={{ margin: 0 }}>
-          {error}{" "}
-          {missingKey && (
-            <Link to="/settings" style={{ color: "var(--color-accent-primary)" }} onClick={onClose}>
+        <div className="pg-error" role="alert" style={{ margin: 0, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+          <span>{error}</span>
+          {showChooseModel && (
+            <Link
+              to="/settings?section=ai"
+              style={{ color: "var(--color-accent-primary)", fontWeight: 600 }}
+              onClick={onClose}
+            >
+              Choose model
+            </Link>
+          )}
+          {missingKey && !showChooseModel && (
+            <Link to="/settings?section=ai" style={{ color: "var(--color-accent-primary)" }} onClick={onClose}>
               Open Settings
             </Link>
           )}
-        </p>
+          {!locked && text.trim() && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              disabled={busyMode !== null}
+              onClick={() => void runProofread(lastMode)}
+            >
+              Retry
+            </button>
+          )}
+        </div>
       )}
 
       {clarify && (

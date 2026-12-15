@@ -386,6 +386,7 @@ let serverInsightsEndpointMissing = false;
 
 export async function generateDailyInsights(options?: {
   nowMs?: number;
+  background?: boolean;
 }): Promise<DailyInsightReport> {
   if (inFlightGeneration) return inFlightGeneration;
 
@@ -420,6 +421,9 @@ export async function generateDailyInsights(options?: {
       const res = await chatCompletion([{ role: "user", content: prompt }], {
         system:
           "You are Panga's cross-workspace daily briefing analyst. Output strictly valid JSON with no markdown or extra commentary.",
+        task: "insights",
+        background: Boolean(options?.background),
+        cacheKey: JSON.stringify(digest),
       });
       rawReport = parseJsonPayload(res.text);
       providerLabel = res.provider;
@@ -536,7 +540,7 @@ export async function runDailyInsightsTick(nowMs = Date.now()): Promise<DailyIns
 
   lastAutoAttemptCycleKey = win.cycleKey;
   try {
-    return await generateDailyInsights({ nowMs });
+    return await generateDailyInsights({ nowMs, background: true });
   } catch {
     return null;
   }

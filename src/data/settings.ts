@@ -81,10 +81,23 @@ export async function findConfiguredAIProvider(): Promise<AIProviderId | null> {
 }
 
 export async function getAIModel(provider: AIProviderId): Promise<string | null> {
-  return (await getSetting<string>(`aiModel_${provider}`)) ?? null;
+  const val = await getSetting<string>(`aiModel_${provider}`);
+  return typeof val === "string" && val.trim() ? val.trim() : null;
 }
 export async function setAIModel(provider: AIProviderId, model: string): Promise<void> {
-  await setSetting(`aiModel_${provider}`, model);
+  const clean = model.trim();
+  if (!clean) {
+    await deleteAIModel(provider);
+    return;
+  }
+  await setSetting(`aiModel_${provider}`, clean);
+}
+export async function deleteAIModel(provider: AIProviderId): Promise<void> {
+  if (!db.isOpen()) await db.open();
+  const key = `aiModel_${provider}`;
+  const { deleteAccountSetting } = await import("./accountSettings");
+  deleteAccountSetting(key);
+  await db.settings.delete(key);
 }
 
 // Keep Gemini helpers for backward compatibility

@@ -17,6 +17,7 @@ export function isAccountSettingKey(key: string): boolean {
     key === "geminiApiKey" ||
     key === "aiProvider" ||
     key === "spellCheckEnabled" ||
+    key === "crossProviderFallbackEnabled" ||
     key === "customThemes" ||
     key === "userProfile" ||
     key.startsWith("aiApiKey_") ||
@@ -158,6 +159,19 @@ export function getAssistantAutonomy(): AssistantAutonomyMode {
 
 export function setAssistantAutonomy(mode: AssistantAutonomyMode): void {
   setAccountSetting(ASSISTANT_AUTONOMY_KEY, mode);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("panga-settings-updated"));
+  }
+}
+
+const CROSS_PROVIDER_FALLBACK_KEY = "crossProviderFallbackEnabled";
+
+export function getCrossProviderFallbackEnabled(): boolean {
+  return getAccountSetting<boolean>(CROSS_PROVIDER_FALLBACK_KEY) === true;
+}
+
+export function setCrossProviderFallbackEnabled(enabled: boolean): void {
+  setAccountSetting(CROSS_PROVIDER_FALLBACK_KEY, enabled);
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("panga-settings-updated"));
   }

@@ -10,6 +10,8 @@ import { db } from "../../data/db";
 import * as googleAuth from "../../sync/googleAuth";
 import * as driveSync from "../../sync/googleDriveSync";
 import { resetDriveSyncRuntime } from "../../sync/syncStatus";
+import { clearPlaceHistory } from "../../utils/placeHistory";
+import { createWorkspace, switchWorkspace } from "../../data/workspaces";
 import { getOrbPrefs, updateOrbPrefs } from "../orb/orbPrefs";
 import {
   canUseApp,
@@ -50,6 +52,8 @@ async function mount(initial = "/home", opts?: { realLanding?: boolean }) {
           <Route element={<AppShell />}>
             <Route path="/home" element={<LocationTracker />} />
             <Route path="/settings" element={<LocationTracker />} />
+            <Route path="/profile" element={<LocationTracker />} />
+            <Route path="/customize" element={<LocationTracker />} />
           </Route>
         </Routes>
         <ToastContainer />
@@ -79,6 +83,8 @@ function buttonByText(text: string): HTMLButtonElement | undefined {
 }
 
 beforeEach(() => {
+  sessionStorage.clear();
+  clearPlaceHistory();
   localStorage.clear();
   localStorage.setItem("panga_guest", "1");
   latestLocation = "";
@@ -88,6 +94,8 @@ afterEach(async () => {
   vi.restoreAllMocks();
   resetDriveSyncRuntime();
   delete document.documentElement.dataset.orbHidden;
+  sessionStorage.clear();
+  clearPlaceHistory();
   localStorage.clear();
   await act(async () => root?.unmount());
   host?.remove();
@@ -556,5 +564,59 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(getOrbPrefs().hidden).toBe(false);
     expect(document.documentElement.dataset.orbHidden).toBeUndefined();
     expect(orbToggleAfterReload!.textContent?.trim()).toBe("Orb: Shown");
+  });
+
+  it("shows Back button left of Panga logo across places (Notes -> Vocabulary -> Settings -> Back -> Vocabulary -> Notes) and clears on workspace switch", async () => {
+    await setGuestMode();
+    await mount("/home?tab=Notes&folder=f1");
+    expect(host.querySelector(".sk-header-back-btn")).toBeNull();
+
+    // Navigate to Vocabulary with params, then Settings.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("panga-navigate", { detail: { to: "/home?tab=Vocabulary&list=v1" } }));
+    });
+    await settle();
+    const backToNotes = host.querySelector<HTMLButtonElement>("button.sk-header-back-btn");
+    expect(backToNotes).not.toBeNull();
+    expect(backToNotes!.getAttribute("aria-label")).toBe("Back to Notes");
+    expect(backToNotes!.getAttribute("title")).toBe("Back to Notes");
+
+    // Change query param within Vocabulary -> stack does not push another Vocabulary.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("panga-navigate", { detail: { to: "/home?tab=Vocabulary&list=v2" } }));
+    });
+    await settle();
+    expect(host.querySelector<HTMLButtonElement>("button.sk-header-back-btn")!.getAttribute("aria-label")).toBe("Back to Notes");
+
+    // Navigate to Settings -> Back button appears left of Panga logo in .sk-header-brand.
+    await click(buttonByText("Menu"));
+    const settingsLink = [...host.querySelectorAll('[role="menu"] a')].find((a) => a.textContent?.trim() === "Settings");
+    await click(settingsLink);
+    expect(latestLocation).toBe("/settings");
+    const brand = host.querySelector<HTMLElement>(".sk-header-brand")!;
+    expect([...brand.children].map((c) => c.tagName.toLowerCase())).toEqual(["button", "a", "button"]);
+    const backBtn = brand.children[0] as HTMLButtonElement;
+    expect(backBtn.getAttribute("aria-label")).toBe("Back to Vocabulary");
+
+    // Back -> Vocabulary (with latest full URL) -> Back -> Notes (no ping-pong) -> Back hidden.
+    await click(backBtn);
+    expect(latestLocation).toBe("/home?tab=Vocabulary&list=v2");
+    const backBtn2 = host.querySelector<HTMLButtonElement>("button.sk-header-back-btn")!;
+    expect(backBtn2.getAttribute("aria-label")).toBe("Back to Notes");
+
+    await click(backBtn2);
+    expect(latestLocation).toBe("/home?tab=Notes&folder=f1");
+    expect(host.querySelector(".sk-header-back-btn")).toBeNull();
+
+    // Navigating again populates Back button, and switching workspaces clears it.
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("panga-navigate", { detail: { to: "/settings" } }));
+    });
+    await settle();
+    expect(host.querySelector(".sk-header-back-btn")).not.toBeNull();
+    const secondWs = await createWorkspace("Work2");
+    await switchWorkspace(secondWs.id);
+    await settle();
+    expect(host.querySelector(".sk-header-back-btn")).toBeNull();
   });
 });

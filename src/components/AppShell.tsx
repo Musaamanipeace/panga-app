@@ -7,7 +7,15 @@ import { isOrbUiTarget } from "./orb/orbUi";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
 import PangaLogo from "./PangaLogo";
-import { IconMenu, IconPaste, IconThoughts } from "./skeleton/SkeletonIcons";
+import { IconBack, IconMenu, IconPaste, IconThoughts } from "./skeleton/SkeletonIcons";
+import {
+  clearPlaceHistory,
+  consumeBackPlace,
+  peekBackPlace,
+  PLACE_HISTORY_EVENT,
+  recordPlaceNavigation,
+  type PlaceEntry,
+} from "../utils/placeHistory";
 import { captureAccountSettings } from "../data/workspaces";
 import { getTheme, toggleTheme, type ThemeId } from "../theme/theme";
 import { pasteWithFeedback } from "./quickPaste";
@@ -76,6 +84,7 @@ export default function AppShell() {
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
+  const [backPlace, setBackPlace] = useState<PlaceEntry | null>(() => peekBackPlace());
   const drive = useGoogleDriveSync({ enableAutoSync: true });
   const { syncNow } = drive;
   const sync = useSyncIndicator();
@@ -132,6 +141,16 @@ export default function AppShell() {
   useEffect(() => {
     stopSpeaking();
   }, [location.pathname]);
+
+  useEffect(() => {
+    setBackPlace(recordPlaceNavigation(location.pathname, location.search, location.hash));
+  }, [location.pathname, location.search, location.hash]);
+
+  useEffect(() => {
+    const syncBackPlace = () => setBackPlace(peekBackPlace());
+    window.addEventListener(PLACE_HISTORY_EVENT, syncBackPlace);
+    return () => window.removeEventListener(PLACE_HISTORY_EVENT, syncBackPlace);
+  }, []);
 
   const openThoughts = useCallback(() => {
     setThoughtsOpened(true);
@@ -328,6 +347,7 @@ export default function AppShell() {
       if (!ok) return;
       const snapshot = await readSnapshotFile(file);
       await importSnapshot(snapshot);
+      clearPlaceHistory();
       notifyWorkspaceUpdated();
       setWorkspaceEpoch((n) => n + 1);
       showToast("JSON backup restored.", "success");
@@ -375,6 +395,23 @@ export default function AppShell() {
       <header className="app-header sk-header">
         <div className="sk-header-inner">
           <div className="sk-header-brand">
+            {backPlace && (
+              <button
+                type="button"
+                className="sk-hdr-btn sk-header-back-btn clickable"
+                aria-label={`Back to ${backPlace.label}`}
+                title={`Back to ${backPlace.label}`}
+                data-tip={`Back to ${backPlace.label}`}
+                data-tip-pos="bottom"
+                data-tip-align="left"
+                onClick={() => {
+                  const target = consumeBackPlace();
+                  if (target) navigate(target.url);
+                }}
+              >
+                <IconBack width={18} height={18} />
+              </button>
+            )}
             <Link
               to="/home?tab=Home"
               className="sk-header-section-link clickable"

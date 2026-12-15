@@ -237,7 +237,7 @@ app.post("/api/ai/models", rateLimit, async (req, res) => {
 });
 
 app.post("/api/ai/chat", rateLimit, async (req, res) => {
-  const { provider, apiKey, model, messages, system } = req.body ?? {};
+  const { provider, apiKey, model, messages, system, maxTokens, reasoningEffort } = req.body ?? {};
   if (!isAIProviderId(provider)) {
     return res.status(400).json({ error: "Unsupported AI provider." });
   }
@@ -255,6 +255,16 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
     return res.status(400).json({ error: "Missing model or messages." });
   }
 
+  const parsedMaxTokens =
+    typeof maxTokens === "number" && Number.isFinite(maxTokens) && maxTokens > 0
+      ? Math.min(8192, Math.round(maxTokens))
+      : undefined;
+
+  const forwardRetryHeader = (upstream: Response) => {
+    const retryAfter = upstream.headers.get("retry-after");
+    if (retryAfter) res.setHeader("Retry-After", retryAfter);
+  };
+
   try {
     if (provider === "gemini") {
       const contents = messages
@@ -265,23 +275,37 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
         }));
       const body: Record<string, unknown> = { contents };
       if (system) body.system_instruction = { parts: [{ text: String(system) }] };
+      const generationConfig: Record<string, unknown> = {};
+      if (parsedMaxTokens) generationConfig.maxOutputTokens = parsedMaxTokens;
       if (/^gemini-(3|4)/i.test(model)) {
-        body.generationConfig = { thinkingConfig: { thinkingLevel: "LOW" } };
+        generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
+      }
+      if (Object.keys(generationConfig).length > 0) {
+        body.generationConfig = generationConfig;
       }
       const url = `${cfg.baseUrl}/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
       const upstream = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(20_000),
+        signal: AbortSignal.timeout(60_000),
       });
       if (!upstream.ok) {
+        forwardRetryHeader(upstream);
         const detail = await upstream.text();
         return res.status(upstream.status).json({ error: `Gemini error ${upstream.status}: ${detail}` });
       }
       const data = await upstream.json();
       const text = data.candidates?.[0]?.content?.parts?.[0]?.text ?? "";
-      return res.json({ text, provider, model });
+      const um = data.usageMetadata;
+      const usage = um
+        ? {
+            inputTokens: Number(um.promptTokenCount) || 0,
+            outputTokens: Number(um.candidatesTokenCount) || 0,
+            totalTokens: Number(um.totalTokenCount) || 0,
+          }
+        : undefined;
+      return res.json({ text, provider, model, ...(usage ? { usage } : {}) });
     }
 
     if (provider === "anthropic") {
@@ -301,19 +325,28 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
         },
         body: JSON.stringify({
           model,
-          max_tokens: 4096,
+          max_tokens: parsedMaxTokens ?? 1200,
           system: systemMsg || undefined,
           messages: anthropicMessages,
         }),
         signal: AbortSignal.timeout(60_000),
       });
       if (!upstream.ok) {
+        forwardRetryHeader(upstream);
         const detail = await upstream.text();
         return res.status(upstream.status).json({ error: `Anthropic error ${upstream.status}: ${detail}` });
       }
       const data = await upstream.json();
       const text = data.content?.[0]?.text ?? "";
-      return res.json({ text, provider, model });
+      const u = data.usage;
+      const usage = u
+        ? {
+            inputTokens: Number(u.input_tokens) || 0,
+            outputTokens: Number(u.output_tokens) || 0,
+            totalTokens: (Number(u.input_tokens) || 0) + (Number(u.output_tokens) || 0),
+          }
+        : undefined;
+      return res.json({ text, provider, model, ...(usage ? { usage } : {}) });
     }
 
     // OpenAI-compatible: openai, xai, openrouter, groq
@@ -325,6 +358,12 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
     ];
     const originHeader = req.get("origin") || `${req.protocol}://${req.get("host") || "panga.app"}`;
     const upstreamBody: Record<string, unknown> = { model, messages: oaiMessages };
+    if (parsedMaxTokens) upstreamBody.max_tokens = parsedMaxTokens;
+    if (typeof reasoningEffort === "string" && reasoningEffort) {
+      upstreamBody.reasoning_effort = reasoningEffort;
+    } else if (/gpt-oss/i.test(model)) {
+      upstreamBody.reasoning_effort = "low";
+    }
     if (provider === "openrouter") {
       upstreamBody.provider = { sort: "latency", allow_fallbacks: true };
     }
@@ -338,15 +377,26 @@ app.post("/api/ai/chat", rateLimit, async (req, res) => {
           : {}),
       },
       body: JSON.stringify(upstreamBody),
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(60_000),
     });
     if (!upstream.ok) {
+      forwardRetryHeader(upstream);
       const detail = await upstream.text();
       return res.status(upstream.status).json({ error: `${cfg.label} error ${upstream.status}: ${detail}` });
     }
     const data = await upstream.json();
     const text = data.choices?.[0]?.message?.content ?? "";
-    return res.json({ text, provider, model });
+    const u = data.usage;
+    const usage = u
+      ? {
+          inputTokens: Number(u.prompt_tokens) || 0,
+          outputTokens: Number(u.completion_tokens) || 0,
+          totalTokens:
+            Number(u.total_tokens) ||
+            (Number(u.prompt_tokens) || 0) + (Number(u.completion_tokens) || 0),
+        }
+      : undefined;
+    return res.json({ text, provider, model, ...(usage ? { usage } : {}) });
   } catch (error: any) {
     console.error(`[ai/chat] ${provider} error:`, error);
     return res.status(502).json({

@@ -666,6 +666,8 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
 
   const finishSignOut = useCallback(async () => {
     await googleSignOut();
+    const { clearPlaceHistory } = await import("../utils/placeHistory");
+    clearPlaceHistory();
     setReport(null);
     setModalOpenState(false);
     setPendingLeaveAction(null);

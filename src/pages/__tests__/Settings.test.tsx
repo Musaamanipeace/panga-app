@@ -2,10 +2,13 @@ import "fake-indexeddb/auto";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Settings from "../Settings";
 import { db } from "../../data/db";
-import { AI_PROVIDER_IDS, getAIApiKey, getAIProvider } from "../../data/settings";
+import { AI_PROVIDER_IDS, getAIApiKey, getAIModel, getAIProvider, setAIApiKey, setAIProvider } from "../../data/settings";
+import { clearAccountSettings, getCrossProviderFallbackEnabled } from "../../data/accountSettings";
+import { clearAiStatsForTests } from "../../ai/gateway";
+import { clearResolvedModelCache } from "../../ai/providers";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -50,11 +53,18 @@ async function openAiGroup() {
 
 beforeEach(() => {
   localStorage.clear();
+  clearAiStatsForTests();
+  clearResolvedModelCache();
+  clearAccountSettings();
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   await unmountSettings();
   await db.settings.clear();
+  clearAiStatsForTests();
+  clearResolvedModelCache();
+  clearAccountSettings();
   localStorage.clear();
 });
 
@@ -186,4 +196,115 @@ describe("Settings AI configuration", () => {
     });
     expect(geminiInput.type).toBe("password");
   }, 10000);
+
+  it("renders cross-provider toggle, Gemini notice, model selector + Use Auto, and today's usage & cooldowns", async () => {
+    await setAIProvider("groq");
+    await setAIApiKey("groq", "gsk-live-123");
+    localStorage.setItem(
+      "panga.ai.usage.v1",
+      JSON.stringify([
+        {
+          date: (() => {
+            const d = new Date();
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          })(),
+          provider: "groq",
+          model: "openai/gpt-oss-20b",
+          requests: 3,
+          inputTokens: 120,
+          outputTokens: 80,
+          totalTokens: 200,
+        },
+      ])
+    );
+    localStorage.setItem(
+      "panga.ai.cooldowns.v1",
+      JSON.stringify([
+        {
+          provider: "groq",
+          model: "llama-3.1-8b-instant",
+          until: Date.now() + 60_000,
+          reason: "Daily limit reached",
+          kind: "daily",
+        },
+      ])
+    );
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("api.groq.com/openai/v1/models")) {
+        return new Response(
+          JSON.stringify({
+            data: [
+              { id: "openai/gpt-oss-20b" },
+              { id: "openai/gpt-oss-120b" },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      throw new Error(`Unexpected fetch: ${url}`);
+    });
+
+    await mountSettings();
+    await openAiGroup();
+
+    const aiSection = host!.querySelector("section.settings-section")!;
+    expect(aiSection.textContent).toContain("Google may use free-tier content to improve its products.");
+
+    const fallbackCheckbox = [...aiSection.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].find((el) =>
+      el.parentElement?.textContent?.includes("Use my other keys when one is busy")
+    );
+    expect(fallbackCheckbox).toBeDefined();
+    expect(fallbackCheckbox!.checked).toBe(false);
+    expect(getCrossProviderFallbackEnabled()).toBe(false);
+
+    await act(async () => {
+      fallbackCheckbox!.click();
+    });
+    expect(getCrossProviderFallbackEnabled()).toBe(true);
+
+    const usagePanel = aiSection.querySelector('[data-testid="ai-usage-panel"]')!;
+    expect(usagePanel.textContent).toContain("openai/gpt-oss-20b: 3 req · 200 tokens");
+    expect(usagePanel.textContent).toContain("Daily limit reached");
+
+    const groqForm = aiSection.querySelector('form[data-provider="groq"]')!;
+    const loadModelsBtn = [...groqForm.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Load models"
+    )!;
+    await act(async () => {
+      loadModelsBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+
+    const modelSelect = groqForm.querySelector('select[aria-label="Groq model"]') as HTMLSelectElement;
+    expect(modelSelect).not.toBeNull();
+    expect([...modelSelect.options].map((o) => o.value)).toEqual([
+      "",
+      "openai/gpt-oss-20b",
+      "openai/gpt-oss-120b",
+    ]);
+
+    await act(async () => {
+      modelSelect.value = "openai/gpt-oss-120b";
+      modelSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(await getAIModel("groq")).toBe("openai/gpt-oss-120b");
+
+    const useAutoBtn = [...groqForm.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Use Auto"
+    )!;
+    await act(async () => {
+      useAutoBtn.click();
+    });
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 30));
+    });
+    expect(await getAIModel("groq")).toBeNull();
+  });
 });

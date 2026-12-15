@@ -250,6 +250,8 @@ export async function exportSnapshot(): Promise<Snapshot> {
  */
 export async function importSnapshot(snapshot: Snapshot): Promise<void> {
   clearHistory();
+  const { clearPlaceHistory } = await import("../utils/placeHistory");
+  clearPlaceHistory();
   await withoutHistory(async () => {
     const identity = snapshot.identity;
 

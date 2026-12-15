@@ -230,16 +230,51 @@ export function filterFreeModels(models: AIModelInfo[]): AIModelInfo[] {
   return models.filter((m) => m.isFree === true || m.id.includes(":free") || m.id === "openrouter/free");
 }
 
-const DEFAULT_CHAT_MODELS: Record<AIProviderId, string> = {
+export const DEFAULT_CHAT_MODELS: Record<AIProviderId, string> = {
   openrouter: "openrouter/free",
   gemini: "gemini-3.1-flash-lite",
-  groq: "llama-3.1-8b-instant",
+  groq: "openai/gpt-oss-20b",
   openai: "gpt-4o-mini",
   anthropic: "claude-haiku-4-5",
   xai: "grok-3-mini",
 };
 
+export class ModelNotFoundError extends Error {
+  readonly code = "model_not_found";
+  readonly provider: AIProviderId;
+  readonly model: string;
+  readonly isExplicitModel: boolean;
+  readonly settingsPath = "/settings?section=ai";
+
+  constructor(
+    provider: AIProviderId,
+    model: string,
+    message?: string,
+    isExplicitModel = false
+  ) {
+    const label = AI_PROVIDERS[provider]?.label ?? provider;
+    super(
+      message ||
+        (isExplicitModel
+          ? `Model "${model}" was not found for ${label}. Choose a different model in Settings → AI assistant.`
+          : `No compatible chat model is available for ${label}. Choose a model in Settings → AI assistant.`)
+    );
+    this.name = "ModelNotFoundError";
+    this.provider = provider;
+    this.model = model;
+    this.isExplicitModel = isExplicitModel;
+  }
+}
+
+export function isModelNotFoundError(status: number, bodyText: string): boolean {
+  if (status === 404) return true;
+  return /model_not_found|does not exist|model not found|not found for API version|unknown model|invalid model/i.test(
+    bodyText
+  );
+}
+
 const GEMINI_FAST_PRESETS = ["gemini-3.1-flash-lite", "gemini-4-hydrogen"];
+const GROQ_PREFERRED_MODELS = ["openai/gpt-oss-20b", "openai/gpt-oss-120b"];
 
 const RESOLVED_MODEL_LS_PREFIX = "panga.ai.resolved_model.";
 const RESOLVED_MODEL_TTL_MS = 12 * 60 * 60 * 1000;
@@ -301,7 +336,7 @@ function clearPersistedResolvedModel(cacheKey?: string): void {
 }
 
 const NON_CHAT_MODEL_RE =
-  /embed|whisper|audio|tts|image|vision|toolcall|tool-call|function-call|guard|safeguard|moderation|rerank|scaledown/i;
+  /embed|whisper|audio|tts|image|vision|toolcall|tool-call|function-call|guard|safeguard|moderation|rerank|scaledown|playai|orpheus/i;
 const SLOW_REASONING_MODEL_RE = /thinking|reason|r1|qwq|deepthink|405b|235b|671b/i;
 const FAST_CHAT_MODEL_RE = /flash|lite|mini|instant|nano|fast|8b|7b|4b|3b|9b|small/i;
 const PREFERRED_OPENROUTER_CHAT_RE =
@@ -340,6 +375,24 @@ function pickOpenRouterChatModel(
   return best.id;
 }
 
+export function clearModelCacheForProvider(
+  providerId: AIProviderId,
+  apiKey?: string
+): void {
+  if (apiKey !== undefined) {
+    const cacheKey = `${providerId}:${apiKey}`;
+    resolvedModelCache.delete(cacheKey);
+    clearPersistedResolvedModel(cacheKey);
+    return;
+  }
+  for (const key of resolvedModelCache.keys()) {
+    if (key.startsWith(`${providerId}:`)) {
+      resolvedModelCache.delete(key);
+      clearPersistedResolvedModel(key);
+    }
+  }
+}
+
 export function markAutoModelFailed(
   providerId: AIProviderId,
   apiKey: string,
@@ -366,22 +419,36 @@ export function markAutoModelFailed(
  */
 export async function resolveDefaultModel(
   providerId: AIProviderId,
-  apiKey: string
+  apiKey: string,
+  excludeModels?: Set<string>
 ): Promise<string> {
   const cacheKey = `${providerId}:${apiKey}`;
-  const failed = failedAutoModels.get(cacheKey) ?? new Set<string>();
+  const failed = new Set<string>(failedAutoModels.get(cacheKey) ?? []);
+  if (excludeModels) {
+    for (const m of excludeModels) failed.add(m);
+  }
+
   const cached = resolvedModelCache.get(cacheKey) ?? getPersistedResolvedModel(cacheKey);
   if (cached && !failed.has(cached)) {
     resolvedModelCache.set(cacheKey, cached);
     return cached;
   }
 
-  let chosen = DEFAULT_CHAT_MODELS[providerId];
+  let chosen: string | null = DEFAULT_CHAT_MODELS[providerId];
 
   if (providerId === "openrouter") {
     const models = await fetchAvailableModels(providerId, apiKey);
     const picked = pickOpenRouterChatModel(models, failed);
-    if (picked) chosen = picked;
+    if (picked) {
+      chosen = picked;
+    } else if (failed.has(DEFAULT_CHAT_MODELS.openrouter) || models.length > 0) {
+      throw new ModelNotFoundError(
+        "openrouter",
+        "auto",
+        "No free chat model is currently available on OpenRouter. Choose a model in Settings → AI assistant.",
+        false
+      );
+    }
   } else if (providerId === "gemini") {
     const preset = GEMINI_FAST_PRESETS.find((id) => !failed.has(id));
     if (preset) {
@@ -390,20 +457,61 @@ export async function resolveDefaultModel(
       const models = await fetchAvailableModels(providerId, apiKey);
       const available = models.filter((m) => !failed.has(m.id));
       const flashCandidate =
-        available.find((m) => /^gemini-.*flash-lite/i.test(m.id) && !/tts|image/i.test(m.id)) ??
-        available.find((m) => /^gemini-.*(flash|hydrogen)/i.test(m.id) && !/tts|image/i.test(m.id)) ??
-        available.find((m) => /^gemini-/i.test(m.id) && !/embed|tts|image/i.test(m.id)) ??
-        available[0];
-      if (flashCandidate) chosen = flashCandidate.id;
+        available.find((m) => /^gemini-.*flash-lite/i.test(m.id) && !NON_CHAT_MODEL_RE.test(m.id)) ??
+        available.find((m) => /^gemini-.*(flash|hydrogen)/i.test(m.id) && !NON_CHAT_MODEL_RE.test(m.id)) ??
+        available.find((m) => /^gemini-/i.test(m.id) && !NON_CHAT_MODEL_RE.test(m.id));
+      if (!flashCandidate) {
+        throw new ModelNotFoundError(
+          "gemini",
+          "auto",
+          "No compatible Gemini chat model was found. Choose a model in Settings → AI assistant.",
+          false
+        );
+      }
+      chosen = flashCandidate.id;
     }
   } else if (providerId === "groq") {
     const models = await fetchAvailableModels(providerId, apiKey);
-    const chatModels = models.filter((m) => !failed.has(m.id) && !/whisper|tts|guard/i.test(m.id));
-    const preferred =
-      chatModels.find((m) => /8b-instant/i.test(m.id)) ??
-      chatModels.find((m) => /llama/i.test(m.id)) ??
-      chatModels[0];
-    if (preferred) chosen = preferred.id;
+    const chatModels = models.filter(
+      (m) =>
+        !failed.has(m.id) &&
+        !NON_CHAT_MODEL_RE.test(m.id) &&
+        !NON_CHAT_MODEL_RE.test(m.name)
+    );
+    const preferredFromLive =
+      GROQ_PREFERRED_MODELS.map((id) => chatModels.find((m) => m.id === id)).find(Boolean) ??
+      chatModels.find((m) => /gpt-oss-20b/i.test(m.id)) ??
+      chatModels.find((m) => /gpt-oss-120b/i.test(m.id)) ??
+      chatModels.find((m) => /llama-3\.\d+.*(versatile|instant)/i.test(m.id)) ??
+      chatModels.find((m) => /llama.*8b-instant/i.test(m.id));
+    if (preferredFromLive) {
+      chosen = preferredFromLive.id;
+    } else if (models.length === 0) {
+      const fallbackPreset = GROQ_PREFERRED_MODELS.find((id) => !failed.has(id));
+      if (!fallbackPreset) {
+        throw new ModelNotFoundError(
+          "groq",
+          "auto",
+          "No compatible Groq chat model is available right now. Choose a model in Settings → AI assistant.",
+          false
+        );
+      }
+      chosen = fallbackPreset;
+    } else {
+      throw new ModelNotFoundError(
+        "groq",
+        "auto",
+        "No compatible Groq chat model was found in your model list. Choose a model in Settings → AI assistant.",
+        false
+      );
+    }
+  } else if (failed.has(chosen)) {
+    throw new ModelNotFoundError(
+      providerId,
+      chosen,
+      `Default model "${chosen}" is unavailable for ${AI_PROVIDERS[providerId].label}. Choose a model in Settings → AI assistant.`,
+      false
+    );
   }
 
   resolvedModelCache.set(cacheKey, chosen);
