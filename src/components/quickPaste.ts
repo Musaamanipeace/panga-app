@@ -8,8 +8,7 @@ export async function pasteWithFeedback(): Promise<boolean> {
     showToast("Your browser blocked reading the clipboard. Open Clipboard and paste into the box.", "info", 4500);
     return false;
   }
-  if (result === "saved") showToast("Saved to Clipboard", "success");
-  else if (result === "duplicate") showToast("Already the latest clip", "info");
-  else showToast("Clipboard is empty", "info");
+  if (result === "duplicate") showToast("Already the latest clip", "info");
+  else if (result === "empty") showToast("Clipboard is empty", "info");
   return true;
 }

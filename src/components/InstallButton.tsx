@@ -90,7 +90,13 @@ function InstallHelp({ onClose }: { onClose: () => void }) {
  * available; otherwise opens step-by-step instructions for the user's browser.
  * Hidden once Panga is running as an installed app.
  */
-export default function InstallButton({ variant = "compact" }: { variant?: "compact" | "large" }) {
+export default function InstallButton({
+  variant = "compact",
+  onAfterClick,
+}: {
+  variant?: "compact" | "large" | "menu";
+  onAfterClick?: () => void;
+}) {
   const state = useInstallState();
   const [helpOpen, setHelpOpen] = useState(false);
 
@@ -99,10 +105,36 @@ export default function InstallButton({ variant = "compact" }: { variant?: "comp
   async function onClick() {
     if (!state.canPrompt) {
       setHelpOpen(true);
+      onAfterClick?.();
       return;
     }
     const outcome = await promptInstall();
-    if (outcome === "accepted") showToast("Installing Panga…", "success");
+    onAfterClick?.();
+    if (outcome === "accepted") showToast("Installing Panga…", "info");
+  }
+
+  if (variant === "menu") {
+    return (
+      <>
+        <button
+          type="button"
+          className="header-menu-item clickable"
+          role="menuitem"
+          onClick={() => void onClick()}
+          title="Install Panga as an app on this device"
+        >
+          <span className="header-menu-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="7 10 12 15 17 10" />
+              <line x1="12" y1="15" x2="12" y2="3" />
+            </svg>
+          </span>
+          <span className="header-menu-label">Install app</span>
+        </button>
+        {helpOpen && <InstallHelp onClose={() => setHelpOpen(false)} />}
+      </>
+    );
   }
 
   return (

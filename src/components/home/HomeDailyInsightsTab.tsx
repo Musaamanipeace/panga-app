@@ -20,7 +20,7 @@ import {
 } from "../../data/globalWorkspace";
 import { getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
-import { confirmDelete, showToast } from "../ui";
+import { showToast } from "../ui";
 import { SectionShell, SkeletonCard, type SkeletonMenuItem } from "../skeleton";
 import { descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 
@@ -171,12 +171,9 @@ export default function HomeDailyInsightsTab() {
     });
   }
 
-  async function handleDeleteReport(id: string, cycleKey: string) {
-    const ok = await confirmDelete({ kind: "daily briefing", name: cycleKey });
-    if (!ok) return;
+  async function handleDeleteReport(id: string, _cycleKey: string) {
     await deleteDailyInsight(id);
     await reload();
-    showToast("Briefing removed.", "info");
   }
 
   const latest = reports[0] ?? null;

@@ -16,6 +16,7 @@ import {
   notifyWorkspaceUpdated,
   runAgentTurn,
 } from "../../ai/agent";
+import { withHistory } from "../../data/history";
 import { getAssistantAutonomy } from "../../data/accountSettings";
 import {
   formatWorkspaceLabel,
@@ -353,7 +354,9 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     const completed: Array<{ id: string; summary: string; undo?: () => Promise<void> }> = [];
     for (const item of items) {
       try {
-        const exec = await executeAgentAction(item.action, { navigate });
+        const exec = await withHistory(`assistant: ${item.action.type}`, () =>
+          executeAgentAction(item.action, { navigate })
+        );
         completed.push({
           id: item.id,
           summary: exec.summary,

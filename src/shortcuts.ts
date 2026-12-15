@@ -52,6 +52,8 @@ export const SHORTCUT_ENTRIES: readonly ShortcutEntry[] = [
   { keys: "Alt+R", action: "TaskFlow Reminders" },
   { keys: "Ctrl/Cmd+K", action: "Search" },
   { keys: "Alt+S", action: "Search" },
+  { keys: "Ctrl/Cmd+Z", action: "Undo" },
+  { keys: "Ctrl/Cmd+Shift+Z", action: "Redo" },
   { keys: "Alt+Shift+M", action: "Voice dictation" },
   { keys: "?", action: "Show shortcuts" },
 ];

@@ -17,7 +17,8 @@ import {
 } from "../../data/referenceRoutes";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
-import { confirmAction, copyToClipboard, showToast } from "../ui";
+import { copyToClipboard, showToast } from "../ui";
+import { withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
   MoveWorkspaceModal,
@@ -137,13 +138,8 @@ export default function ClipboardPanel({
         showToast("Clipboard is already empty.", "info");
         return;
       }
-      void confirmAction({
-        title: "Clear clipboard history?",
-        message: "All saved clips will be removed.",
-        confirmLabel: "Clear all",
-        danger: true,
-      }).then((ok) => {
-        if (ok) void clearClips();
+      void withHistory("clear clipboard", async () => {
+        await clearClips();
       });
       return;
     }
@@ -256,28 +252,19 @@ export default function ClipboardPanel({
   async function handleBulkDelete() {
     if (selectedEntries.length === 0 || bulkBusy) return;
     const count = selectedEntries.length;
-    if (
-      !(await confirmAction({
-        title: `Delete ${count} selected ${count === 1 ? "clip" : "clips"}?`,
-        message: "Selected clips will be permanently removed.",
-        confirmLabel: "Delete all",
-        danger: true,
-      }))
-    ) {
-      return;
-    }
     setBulkBusy(true);
     try {
-      for (const entry of selectedEntries) {
-        if (godMode) {
-          await removeClipInWorkspace(entry.workspaceId, entry.clip.id);
-        } else {
-          await removeClip(entry.clip.id);
+      await withHistory(`delete ${count} ${count === 1 ? "clip" : "clips"}`, async () => {
+        for (const entry of selectedEntries) {
+          if (godMode) {
+            await removeClipInWorkspace(entry.workspaceId, entry.clip.id);
+          } else {
+            await removeClip(entry.clip.id);
+          }
         }
-      }
+      });
       exitSelectMode();
       await reload();
-      showToast(`Deleted ${count} ${count === 1 ? "clip" : "clips"}`, "info");
     } finally {
       setBulkBusy(false);
     }
@@ -489,18 +476,11 @@ export default function ClipboardPanel({
       danger: true,
       disabled: allScopedClips.length === 0,
       onSelect: async () => {
-        if (
-          await confirmAction({
-            title: "Clear clipboard history?",
-            message: "All saved clips will be removed.",
-            confirmLabel: "Clear all",
-            danger: true,
-          })
-        ) {
+        await withHistory("clear clipboard", async () => {
           await clearClips();
-          exitSelectMode();
-          await reload();
-        }
+        });
+        exitSelectMode();
+        await reload();
       },
     },
     { id: "cancel", label: "Cancel", onSelect: () => {} },

@@ -17,6 +17,7 @@ import type {
   VocabEntry,
 } from "./db";
 import { listWorkspaces, workspaceDbSuffix } from "./workspaceState";
+import { attachDexieHistoryHooks, withoutHistory } from "./historyCore";
 
 export const REMINDERS_MIGRATED_KEY = "remindersMigrated_v1";
 export const WORKSPACE_REMINDERS_MOVED_KEY = "remindersMovedToAccount";
@@ -81,6 +82,7 @@ class AccountDB extends Dexie {
       dictionaryCache: "wordKey, word, updatedAt",
       offendedEntries: "id, status, severity, occurredOn, updatedAt, createdAt",
     });
+    attachDexieHistoryHooks(this, "account", () => null);
   }
 }
 
@@ -179,13 +181,15 @@ export async function migrateWorkspaceRemindersToAccount(): Promise<void> {
     }
 
     if (mergedReminders.size > 0 || mergedFolders.size > 0) {
-      await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders], async () => {
-        if (mergedFolders.size > 0) {
-          await accountDb.reminderFolders.bulkPut([...mergedFolders.values()]);
-        }
-        if (mergedReminders.size > 0) {
-          await accountDb.reminders.bulkPut([...mergedReminders.values()]);
-        }
+      await withoutHistory(async () => {
+        await accountDb.transaction("rw", [accountDb.reminders, accountDb.reminderFolders], async () => {
+          if (mergedFolders.size > 0) {
+            await accountDb.reminderFolders.bulkPut([...mergedFolders.values()]);
+          }
+          if (mergedReminders.size > 0) {
+            await accountDb.reminders.bulkPut([...mergedReminders.values()]);
+          }
+        });
       });
     }
 
@@ -253,37 +257,39 @@ export async function importAccountDbState(data: Partial<AccountDataDump>): Prom
   const dictionaryCache = Array.isArray(data.dictionaryCache) ? data.dictionaryCache : [];
   const offendedEntries = Array.isArray(data.offendedEntries) ? data.offendedEntries : [];
 
-  await accountDb.transaction(
-    "rw",
-    [
-      accountDb.reminders,
-      accountDb.reminderFolders,
-      accountDb.dailyInsights,
-      accountDb.greengoProblems,
-      accountDb.susCases,
-      accountDb.vocabEntries,
-      accountDb.dictionaryCache,
-      accountDb.offendedEntries,
-    ],
-    async () => {
-      await accountDb.reminders.clear();
-      await accountDb.reminderFolders.clear();
-      await accountDb.dailyInsights.clear();
-      await accountDb.greengoProblems.clear();
-      await accountDb.susCases.clear();
-      await accountDb.vocabEntries.clear();
-      await accountDb.dictionaryCache.clear();
-      await accountDb.offendedEntries.clear();
-      if (reminderFolders.length > 0) await accountDb.reminderFolders.bulkPut(reminderFolders);
-      if (reminders.length > 0) await accountDb.reminders.bulkPut(reminders);
-      if (dailyInsights.length > 0) await accountDb.dailyInsights.bulkPut(dailyInsights);
-      if (greengoProblems.length > 0) await accountDb.greengoProblems.bulkPut(greengoProblems);
-      if (susCases.length > 0) await accountDb.susCases.bulkPut(susCases);
-      if (vocabEntries.length > 0) await accountDb.vocabEntries.bulkPut(vocabEntries);
-      if (dictionaryCache.length > 0) await accountDb.dictionaryCache.bulkPut(dictionaryCache);
-      if (offendedEntries.length > 0) await accountDb.offendedEntries.bulkPut(offendedEntries);
-    }
-  );
+  await withoutHistory(async () => {
+    await accountDb.transaction(
+      "rw",
+      [
+        accountDb.reminders,
+        accountDb.reminderFolders,
+        accountDb.dailyInsights,
+        accountDb.greengoProblems,
+        accountDb.susCases,
+        accountDb.vocabEntries,
+        accountDb.dictionaryCache,
+        accountDb.offendedEntries,
+      ],
+      async () => {
+        await accountDb.reminders.clear();
+        await accountDb.reminderFolders.clear();
+        await accountDb.dailyInsights.clear();
+        await accountDb.greengoProblems.clear();
+        await accountDb.susCases.clear();
+        await accountDb.vocabEntries.clear();
+        await accountDb.dictionaryCache.clear();
+        await accountDb.offendedEntries.clear();
+        if (reminderFolders.length > 0) await accountDb.reminderFolders.bulkPut(reminderFolders);
+        if (reminders.length > 0) await accountDb.reminders.bulkPut(reminders);
+        if (dailyInsights.length > 0) await accountDb.dailyInsights.bulkPut(dailyInsights);
+        if (greengoProblems.length > 0) await accountDb.greengoProblems.bulkPut(greengoProblems);
+        if (susCases.length > 0) await accountDb.susCases.bulkPut(susCases);
+        if (vocabEntries.length > 0) await accountDb.vocabEntries.bulkPut(vocabEntries);
+        if (dictionaryCache.length > 0) await accountDb.dictionaryCache.bulkPut(dictionaryCache);
+        if (offendedEntries.length > 0) await accountDb.offendedEntries.bulkPut(offendedEntries);
+      }
+    );
+  });
 }
 
 export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promise<void> {
@@ -310,93 +316,95 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
     return;
   }
 
-  await accountDb.transaction(
-    "rw",
-    [
-      accountDb.reminders,
-      accountDb.reminderFolders,
-      accountDb.dailyInsights,
-      accountDb.greengoProblems,
-      accountDb.susCases,
-      accountDb.vocabEntries,
-      accountDb.dictionaryCache,
-      accountDb.offendedEntries,
-    ],
-    async () => {
-      if (incomingFolders.length > 0) {
-        const existing = await accountDb.reminderFolders.toArray();
-        const map = new Map<string, ReminderFolder>(existing.map((f) => [f.id, f]));
-        for (const f of incomingFolders) {
-          if (!f || typeof f.id !== "string") continue;
-          map.set(f.id, pickNewer(map.get(f.id), f));
+  await withoutHistory(async () => {
+    await accountDb.transaction(
+      "rw",
+      [
+        accountDb.reminders,
+        accountDb.reminderFolders,
+        accountDb.dailyInsights,
+        accountDb.greengoProblems,
+        accountDb.susCases,
+        accountDb.vocabEntries,
+        accountDb.dictionaryCache,
+        accountDb.offendedEntries,
+      ],
+      async () => {
+        if (incomingFolders.length > 0) {
+          const existing = await accountDb.reminderFolders.toArray();
+          const map = new Map<string, ReminderFolder>(existing.map((f) => [f.id, f]));
+          for (const f of incomingFolders) {
+            if (!f || typeof f.id !== "string") continue;
+            map.set(f.id, pickNewer(map.get(f.id), f));
+          }
+          await accountDb.reminderFolders.bulkPut([...map.values()]);
         }
-        await accountDb.reminderFolders.bulkPut([...map.values()]);
-      }
-      if (incomingReminders.length > 0) {
-        const existing = await accountDb.reminders.toArray();
-        const map = new Map<string, Reminder>(existing.map((r) => [r.id, r]));
-        for (const r of incomingReminders) {
-          if (!r || typeof r.id !== "string") continue;
-          map.set(r.id, pickNewer(map.get(r.id), r));
+        if (incomingReminders.length > 0) {
+          const existing = await accountDb.reminders.toArray();
+          const map = new Map<string, Reminder>(existing.map((r) => [r.id, r]));
+          for (const r of incomingReminders) {
+            if (!r || typeof r.id !== "string") continue;
+            map.set(r.id, pickNewer(map.get(r.id), r));
+          }
+          await accountDb.reminders.bulkPut([...map.values()]);
         }
-        await accountDb.reminders.bulkPut([...map.values()]);
-      }
-      if (incomingInsights.length > 0) {
-        const existing = await accountDb.dailyInsights.toArray();
-        const map = new Map<string, DailyInsightReport>(existing.map((i) => [i.id, i]));
-        for (const item of incomingInsights) {
-          if (!item || typeof item.id !== "string") continue;
-          map.set(item.id, pickNewer(map.get(item.id), item));
+        if (incomingInsights.length > 0) {
+          const existing = await accountDb.dailyInsights.toArray();
+          const map = new Map<string, DailyInsightReport>(existing.map((i) => [i.id, i]));
+          for (const item of incomingInsights) {
+            if (!item || typeof item.id !== "string") continue;
+            map.set(item.id, pickNewer(map.get(item.id), item));
+          }
+          await accountDb.dailyInsights.bulkPut([...map.values()]);
         }
-        await accountDb.dailyInsights.bulkPut([...map.values()]);
-      }
-      if (incomingGreengo.length > 0) {
-        const existing = await accountDb.greengoProblems.toArray();
-        const map = new Map<string, GreengoProblem>(existing.map((g) => [g.id, g]));
-        for (const item of incomingGreengo) {
-          if (!item || typeof item.id !== "string") continue;
-          map.set(item.id, pickNewer(map.get(item.id), item));
+        if (incomingGreengo.length > 0) {
+          const existing = await accountDb.greengoProblems.toArray();
+          const map = new Map<string, GreengoProblem>(existing.map((g) => [g.id, g]));
+          for (const item of incomingGreengo) {
+            if (!item || typeof item.id !== "string") continue;
+            map.set(item.id, pickNewer(map.get(item.id), item));
+          }
+          await accountDb.greengoProblems.bulkPut([...map.values()]);
         }
-        await accountDb.greengoProblems.bulkPut([...map.values()]);
-      }
-      if (incomingSus.length > 0) {
-        const existing = await accountDb.susCases.toArray();
-        const map = new Map<string, SusCase>(existing.map((s) => [s.id, s]));
-        for (const item of incomingSus) {
-          if (!item || typeof item.id !== "string") continue;
-          map.set(item.id, pickNewer(map.get(item.id), item));
+        if (incomingSus.length > 0) {
+          const existing = await accountDb.susCases.toArray();
+          const map = new Map<string, SusCase>(existing.map((s) => [s.id, s]));
+          for (const item of incomingSus) {
+            if (!item || typeof item.id !== "string") continue;
+            map.set(item.id, pickNewer(map.get(item.id), item));
+          }
+          await accountDb.susCases.bulkPut([...map.values()]);
         }
-        await accountDb.susCases.bulkPut([...map.values()]);
-      }
-      if (incomingVocab.length > 0) {
-        const existing = await accountDb.vocabEntries.toArray();
-        const map = new Map<string, VocabEntry>(existing.map((v) => [v.id, v]));
-        for (const item of incomingVocab) {
-          if (!item || typeof item.id !== "string") continue;
-          map.set(item.id, pickNewer(map.get(item.id), item));
+        if (incomingVocab.length > 0) {
+          const existing = await accountDb.vocabEntries.toArray();
+          const map = new Map<string, VocabEntry>(existing.map((v) => [v.id, v]));
+          for (const item of incomingVocab) {
+            if (!item || typeof item.id !== "string") continue;
+            map.set(item.id, pickNewer(map.get(item.id), item));
+          }
+          await accountDb.vocabEntries.bulkPut([...map.values()]);
         }
-        await accountDb.vocabEntries.bulkPut([...map.values()]);
-      }
-      if (incomingDictCache.length > 0) {
-        const existing = await accountDb.dictionaryCache.toArray();
-        const map = new Map<string, DictionaryCacheEntry>(existing.map((d) => [d.wordKey, d]));
-        for (const item of incomingDictCache) {
-          if (!item || typeof item.wordKey !== "string") continue;
-          map.set(item.wordKey, pickNewer(map.get(item.wordKey), item));
+        if (incomingDictCache.length > 0) {
+          const existing = await accountDb.dictionaryCache.toArray();
+          const map = new Map<string, DictionaryCacheEntry>(existing.map((d) => [d.wordKey, d]));
+          for (const item of incomingDictCache) {
+            if (!item || typeof item.wordKey !== "string") continue;
+            map.set(item.wordKey, pickNewer(map.get(item.wordKey), item));
+          }
+          await accountDb.dictionaryCache.bulkPut([...map.values()]);
         }
-        await accountDb.dictionaryCache.bulkPut([...map.values()]);
-      }
-      if (incomingOffended.length > 0) {
-        const existing = await accountDb.offendedEntries.toArray();
-        const map = new Map<string, OffendedEntry>(existing.map((o) => [o.id, o]));
-        for (const item of incomingOffended) {
-          if (!item || typeof item.id !== "string") continue;
-          map.set(item.id, pickNewer(map.get(item.id), item));
+        if (incomingOffended.length > 0) {
+          const existing = await accountDb.offendedEntries.toArray();
+          const map = new Map<string, OffendedEntry>(existing.map((o) => [o.id, o]));
+          for (const item of incomingOffended) {
+            if (!item || typeof item.id !== "string") continue;
+            map.set(item.id, pickNewer(map.get(item.id), item));
+          }
+          await accountDb.offendedEntries.bulkPut([...map.values()]);
         }
-        await accountDb.offendedEntries.bulkPut([...map.values()]);
       }
-    }
-  );
+    );
+  });
 }
 
 export async function hasAccountData(): Promise<boolean> {
@@ -424,27 +432,29 @@ export async function hasAccountData(): Promise<boolean> {
 export async function clearAccountDbData(): Promise<void> {
   migrationInFlight = null;
   if (!accountDb.isOpen()) await accountDb.open();
-  await accountDb.transaction(
-    "rw",
-    [
-      accountDb.reminders,
-      accountDb.reminderFolders,
-      accountDb.dailyInsights,
-      accountDb.greengoProblems,
-      accountDb.susCases,
-      accountDb.vocabEntries,
-      accountDb.dictionaryCache,
-      accountDb.offendedEntries,
-    ],
-    async () => {
-      await accountDb.reminders.clear();
-      await accountDb.reminderFolders.clear();
-      await accountDb.dailyInsights.clear();
-      await accountDb.greengoProblems.clear();
-      await accountDb.susCases.clear();
-      await accountDb.vocabEntries.clear();
-      await accountDb.dictionaryCache.clear();
-      await accountDb.offendedEntries.clear();
-    }
-  );
+  await withoutHistory(async () => {
+    await accountDb.transaction(
+      "rw",
+      [
+        accountDb.reminders,
+        accountDb.reminderFolders,
+        accountDb.dailyInsights,
+        accountDb.greengoProblems,
+        accountDb.susCases,
+        accountDb.vocabEntries,
+        accountDb.dictionaryCache,
+        accountDb.offendedEntries,
+      ],
+      async () => {
+        await accountDb.reminders.clear();
+        await accountDb.reminderFolders.clear();
+        await accountDb.dailyInsights.clear();
+        await accountDb.greengoProblems.clear();
+        await accountDb.susCases.clear();
+        await accountDb.vocabEntries.clear();
+        await accountDb.dictionaryCache.clear();
+        await accountDb.offendedEntries.clear();
+      }
+    );
+  });
 }

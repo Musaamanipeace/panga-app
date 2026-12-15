@@ -242,17 +242,13 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     await click([...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Save")!);
     expect(host.textContent).not.toContain("ETA reply");
 
-    // Delete first item via CardActionMenu -> Delete -> confirmation modal
+    // Delete first item via CardActionMenu -> Delete (instant, no confirmation modal)
     const menu7 = await openItemMenu("On my way!");
     await click(menu7.closest(".sk-card")?.querySelector("button.sk-dots-btn"));
     const deleteMenu = document.body.querySelector('[role="menu"]')!;
     await click([...deleteMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete"));
-    const confirmModal = document.body.querySelector(".confirm-dialog")!;
-    const confirmDeleteBtn = [...confirmModal.querySelectorAll("button")].find((b) =>
-      b.textContent?.trim() === "Yes, Delete"
-    )!;
-    await click(confirmDeleteBtn);
     await settle();
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(host.textContent).not.toContain("On my way!");
     expect(host.querySelectorAll(".sk-card")).toHaveLength(1);
     await click(host.querySelector('button[aria-label="Back to lists"]'));

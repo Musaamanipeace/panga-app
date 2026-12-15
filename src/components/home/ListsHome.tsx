@@ -26,7 +26,8 @@ import {
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../ProofreadTrigger";
-import { confirmAction, confirmDelete, copyToClipboard, showToast, useAsync } from "../ui";
+import { copyToClipboard, showToast, useAsync } from "../ui";
+import { withHistory } from "../../data/history";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
@@ -331,8 +332,9 @@ export default function ListsHome({
   }
 
   async function handleDeleteList(workspaceId: string, targetList: SavedList) {
-    if (!(await confirmDelete({ kind: "list", name: targetList.title }))) return;
-    await deleteSavedListInWorkspace(workspaceId, targetList.id);
+    await withHistory(`delete list "${targetList.title}"`, async () => {
+      await deleteSavedListInWorkspace(workspaceId, targetList.id);
+    });
     if (sel?.workspaceId === workspaceId && sel.listId === targetList.id) setSel(null);
     await reload();
   }
@@ -395,32 +397,26 @@ export default function ListsHome({
 
   async function handleBulkDelete() {
     if (activeSelectedCount === 0 || bulkBusy) return;
-    const ok = await confirmAction({
-      title: list
-        ? `Delete ${activeSelectedCount} selected item${activeSelectedCount === 1 ? "" : "s"}?`
-        : `Delete ${activeSelectedCount} selected list${activeSelectedCount === 1 ? "" : "s"}?`,
-      message: list
-        ? "This cannot be undone."
-        : "Deleting lists removes all items inside them. This cannot be undone.",
-      confirmLabel: "Yes, Delete",
-      danger: true,
-    });
-    if (!ok) return;
+    const count = activeSelectedCount;
+    const label = list
+      ? `delete ${count} list item${count === 1 ? "" : "s"}`
+      : `delete ${count} list${count === 1 ? "" : "s"}`;
 
     setBulkBusy(true);
     try {
-      if (list) {
-        for (const row of selectedItemRows) {
-          await deleteSavedListItemInWorkspace(row.workspaceId, row.item.id);
+      await withHistory(label, async () => {
+        if (list) {
+          for (const row of selectedItemRows) {
+            await deleteSavedListItemInWorkspace(row.workspaceId, row.item.id);
+          }
+        } else {
+          for (const row of selectedListRows) {
+            await deleteSavedListInWorkspace(row.workspaceId, row.list.id);
+          }
         }
-      } else {
-        for (const row of selectedListRows) {
-          await deleteSavedListInWorkspace(row.workspaceId, row.list.id);
-        }
-      }
+      });
       exitSelectMode();
       await reload();
-      showToast(`Deleted ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}.`, "info");
     } finally {
       setBulkBusy(false);
     }
@@ -729,8 +725,10 @@ export default function ListsHome({
         label: "Delete",
         danger: true,
         onSelect: async () => {
-          if (!(await confirmDelete({ kind: "list item", name: item.title ?? item.text }))) return;
-          await deleteSavedListItemInWorkspace(workspaceId, item.id);
+          const itemLabel = (item.title ?? item.text).trim();
+          await withHistory(itemLabel ? `delete "${itemLabel}"` : "delete list item", async () => {
+            await deleteSavedListItemInWorkspace(workspaceId, item.id);
+          });
           await reload();
         },
       },

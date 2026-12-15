@@ -6,6 +6,7 @@ import TabSelector from "./TabSelector";
 import ScreenLinkExtractOverlay from "../ScreenLinkExtractOverlay";
 import { startScreenLinkExtraction } from "../../data/routeLinkExtractor";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { UndoRedoButtons } from "../UndoRedoControls";
 
 export interface SectionAddAction {
   ariaLabel: string;
@@ -152,6 +153,7 @@ export default function SectionShell({
                   <WorkspaceSwitcher compact onChanged={onWorkspaceChanged ?? (() => {})} />
                 </div>
               )}
+              <UndoRedoButtons />
               {canSearch && (
                 <button
                   type="button"

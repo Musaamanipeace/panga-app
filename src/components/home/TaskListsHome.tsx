@@ -33,12 +33,11 @@ import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { ProofreadTrigger } from "../ProofreadTrigger";
 import {
   Loading,
-  confirmAction,
-  confirmDelete,
   copyToClipboard,
   showToast,
   useAsync,
 } from "../ui";
+import { withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
   MoveWorkspaceModal,
@@ -904,35 +903,25 @@ export default function TaskListsHome({
   async function handleBulkDelete() {
     if (activeSelectedCount === 0 || bulkBusy) return;
     const total = activeSelectedCount;
-    const repeatingReminders = selectedReminderRows.filter((r) => r.reminder.recurrence).length;
-    const ok = await confirmAction({
-      title: `Delete ${total} selected item${total === 1 ? "" : "s"}?`,
-      message:
-        repeatingReminders > 0
-          ? `Includes ${repeatingReminders} repeating reminder${repeatingReminders === 1 ? "" : "s"} and all future repeats. This cannot be undone.`
-          : "This cannot be undone.",
-      confirmLabel: "Yes, Delete",
-      danger: true,
-    });
-    if (!ok) return;
 
     setBulkBusy(true);
     try {
-      // Deduplicate ancestor/descendant tasks so deleting a parent doesn't double-delete children
-      const selectedTaskIdSet = new Set(
-        selectedTaskRows.map((r) => `${r.workspaceId}:${r.task.id}`)
-      );
-      for (const row of selectedTaskRows) {
-        if (row.task.parentId && selectedTaskIdSet.has(`${row.workspaceId}:${row.task.parentId}`)) continue;
-        await deleteTaskInWorkspace(row.workspaceId, row.task.id);
-      }
-      for (const row of selectedReminderRows) {
-        await deleteReminder(row.reminder.id);
-      }
+      await withHistory(`delete ${total} item${total === 1 ? "" : "s"}`, async () => {
+        // Deduplicate ancestor/descendant tasks so deleting a parent doesn't double-delete children
+        const selectedTaskIdSet = new Set(
+          selectedTaskRows.map((r) => `${r.workspaceId}:${r.task.id}`)
+        );
+        for (const row of selectedTaskRows) {
+          if (row.task.parentId && selectedTaskIdSet.has(`${row.workspaceId}:${row.task.parentId}`)) continue;
+          await deleteTaskInWorkspace(row.workspaceId, row.task.id);
+        }
+        for (const row of selectedReminderRows) {
+          await deleteReminder(row.reminder.id);
+        }
+      });
       exitSelectMode();
       await reload();
       window.dispatchEvent(new CustomEvent("panga-data-updated"));
-      showToast(`Deleted ${total} item${total === 1 ? "" : "s"}.`, "info");
     } finally {
       setBulkBusy(false);
     }
@@ -1373,8 +1362,9 @@ export default function TaskListsHome({
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
             }
             onDeleteTask={async (wsId, t) => {
-              if (!(await confirmDelete({ kind: "task", name: t.title }))) return;
-              await deleteTaskInWorkspace(wsId, t.id);
+              await withHistory(`delete task "${t.title}"`, async () => {
+                await deleteTaskInWorkspace(wsId, t.id);
+              });
               await reload();
             }}
             onCompleteReminder={async (r) => {
@@ -1439,8 +1429,9 @@ export default function TaskListsHome({
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
             }
             onDeleteTask={async (wsId, t) => {
-              if (!(await confirmDelete({ kind: "task", name: t.title }))) return;
-              await deleteTaskInWorkspace(wsId, t.id);
+              await withHistory(`delete task "${t.title}"`, async () => {
+                await deleteTaskInWorkspace(wsId, t.id);
+              });
               await reload();
             }}
           />
@@ -1526,8 +1517,9 @@ export default function TaskListsHome({
                               label: "Delete",
                               danger: true,
                               onSelect: async () => {
-                                if (!(await confirmDelete({ kind: "task", name: t.title }))) return;
-                                await deleteTaskInWorkspace(g.workspaceId, t.id);
+                                await withHistory(`delete task "${t.title}"`, async () => {
+                                  await deleteTaskInWorkspace(g.workspaceId, t.id);
+                                });
                                 await reload();
                                 window.dispatchEvent(new CustomEvent("panga-data-updated"));
                               },
@@ -1566,8 +1558,9 @@ export default function TaskListsHome({
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
             }
             onDeleteTask={async (wsId, t) => {
-              if (!(await confirmDelete({ kind: "task", name: t.title }))) return;
-              await deleteTaskInWorkspace(wsId, t.id);
+              await withHistory(`delete task "${t.title}"`, async () => {
+                await deleteTaskInWorkspace(wsId, t.id);
+              });
               await reload();
               window.dispatchEvent(new CustomEvent("panga-data-updated"));
             }}

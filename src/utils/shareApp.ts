@@ -37,7 +37,7 @@ export async function shareApp(): Promise<"shared" | "copied" | "cancelled"> {
 
   const ok = await copyToClipboard(url);
   if (ok) {
-    showToast("App link copied to clipboard.", "success");
+    showToast("App link copied to clipboard.", "info");
     return "copied";
   }
   showToast("Could not copy app link.", "error");

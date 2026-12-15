@@ -45,6 +45,13 @@ import {
   setSession,
   setSessionUsername,
 } from "../auth/session";
+import {
+  clearAllTombstones,
+  clearHistory,
+  getTombstones,
+  setTombstones,
+  withoutHistory,
+} from "../data/historyCore";
 
 export const SNAPSHOT_VERSION = "1.0";
 export const JSON_USERNAME_SETTING_KEY = "jsonAccountUsername";
@@ -93,6 +100,8 @@ export interface Snapshot {
   data: Record<string, any[]>;
   /** Present when the account has more than one workspace; carries all of them. */
   workspaces?: SnapshotWorkspaces;
+  /** Deletion tombstones keyed by scope:workspaceId:table:id -> deletedAt ms. */
+  tombstones?: Record<string, number>;
 }
 
 /** BYOK keys and provider/model choices are account-level; make sure the export carries the current ones. */
@@ -213,6 +222,8 @@ export async function exportSnapshot(): Promise<Snapshot> {
   const guest = isGuest();
   const savedUsername = await getJsonAccountUsername();
   const username = savedUsername || (guest ? "guest" : email.split("@")[0]);
+  const tombstones = getTombstones();
+  const hasTombstones = Object.keys(tombstones).length > 0;
   return {
     metadata: {
       version: SNAPSHOT_VERSION,
@@ -229,6 +240,7 @@ export async function exportSnapshot(): Promise<Snapshot> {
     accountData,
     data,
     ...(workspaces ? { workspaces } : {}),
+    ...(hasTombstones ? { tombstones } : {}),
   };
 }
 
@@ -237,64 +249,74 @@ export async function exportSnapshot(): Promise<Snapshot> {
  * username before loading the records into IndexedDB.
  */
 export async function importSnapshot(snapshot: Snapshot): Promise<void> {
-  const identity = snapshot.identity;
+  clearHistory();
+  await withoutHistory(async () => {
+    const identity = snapshot.identity;
 
-  if (identity?.loggedIn && identity.userId) {
-    await setSession(identity.userId, identity.email || `${identity.username || "user"}@local`, identity.username || "");
-  } else {
-    await resetGuestSession();
-    await setGuestMode();
-  }
+    if (identity?.loggedIn && identity.userId) {
+      await setSession(identity.userId, identity.email || `${identity.username || "user"}@local`, identity.username || "");
+    } else {
+      await resetGuestSession();
+      await setGuestMode();
+    }
 
-  const restoredWorkspaces = snapshot.workspaces?.items?.filter((w) => w && typeof w.id === "string" && w.data);
-  const legacyTemplateIds = new Map<string, string>();
-  if (restoredWorkspaces && restoredWorkspaces.length > 0) {
-    for (const w of restoredWorkspaces) {
-      const legacyTplId = (w as { templateId?: unknown }).templateId;
-      if (typeof legacyTplId === "string" && legacyTplId) {
-        legacyTemplateIds.set(w.id, legacyTplId);
+    const restoredWorkspaces = snapshot.workspaces?.items?.filter((w) => w && typeof w.id === "string" && w.data);
+    const legacyTemplateIds = new Map<string, string>();
+    if (restoredWorkspaces && restoredWorkspaces.length > 0) {
+      for (const w of restoredWorkspaces) {
+        const legacyTplId = (w as { templateId?: unknown }).templateId;
+        if (typeof legacyTplId === "string" && legacyTplId) {
+          legacyTemplateIds.set(w.id, legacyTplId);
+        }
       }
+      replaceWorkspaceEntries(
+        restoredWorkspaces.map((w) => ({
+          id: w.id,
+          name: w.name || "Workspace",
+          ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
+          ...(w.archived === true ? { archived: true } : {}),
+        }))
+      );
+      const wanted = snapshot.workspaces?.activeId;
+      const targetActive = restoredWorkspaces.some(
+        (w) => w.id === wanted && w.archived !== true
+      )
+        ? (wanted as string)
+        : DEFAULT_WORKSPACE_ID;
+      setActiveWorkspaceId(targetActive);
+      await switchWorkspaceDb();
+      for (const w of restoredWorkspaces) {
+        await importWorkspaceDbState(w.id, w.data, { includeSecrets: true });
+        restoreAccountSettings(w.data);
+      }
+    } else {
+      await importDbState(snapshot.data, { includeSecrets: true });
+      restoreAccountSettings(snapshot.data);
     }
-    replaceWorkspaceEntries(
-      restoredWorkspaces.map((w) => ({
-        id: w.id,
-        name: w.name || "Workspace",
-        ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
-        ...(w.archived === true ? { archived: true } : {}),
-      }))
-    );
-    const wanted = snapshot.workspaces?.activeId;
-    const targetActive = restoredWorkspaces.some(
-      (w) => w.id === wanted && w.archived !== true
-    )
-      ? (wanted as string)
-      : DEFAULT_WORKSPACE_ID;
-    setActiveWorkspaceId(targetActive);
-    await switchWorkspaceDb();
-    for (const w of restoredWorkspaces) {
-      await importWorkspaceDbState(w.id, w.data, { includeSecrets: true });
-      restoreAccountSettings(w.data);
+
+    // Restore account-level reminders and reminder folders (supporting pre-account snapshots cleanly).
+    const accountData = snapshot.accountData ? snapshot.accountData : collectLegacyAccountData(snapshot);
+    await importAccountDbState(accountData);
+    await migrateLegacyAccountVocabToMain();
+    await removeUntouchedLegacyTemplates(legacyTemplateIds);
+    setAccountSetting(REMINDERS_MIGRATED_KEY, true);
+
+    // Restore deletion tombstones if present
+    if (snapshot.tombstones && typeof snapshot.tombstones === "object") {
+      setTombstones(snapshot.tombstones);
+    } else {
+      clearAllTombstones();
     }
-  } else {
-    await importDbState(snapshot.data, { includeSecrets: true });
-    restoreAccountSettings(snapshot.data);
-  }
 
-  // Restore account-level reminders and reminder folders (supporting pre-account snapshots cleanly).
-  const accountData = snapshot.accountData ? snapshot.accountData : collectLegacyAccountData(snapshot);
-  await importAccountDbState(accountData);
-  await migrateLegacyAccountVocabToMain();
-  await removeUntouchedLegacyTemplates(legacyTemplateIds);
-  setAccountSetting(REMINDERS_MIGRATED_KEY, true);
-
-  // Restore JSON account username from identity or settings row
-  const fromIdentity = identity?.username && identity.username !== "guest" ? identity.username.trim() : "";
-  const settingsRows = Array.isArray(snapshot.data.settings) ? snapshot.data.settings : [];
-  const fromSettings = settingsRows.find((r: any) => r?.key === JSON_USERNAME_SETTING_KEY)?.value;
-  const restoredUsername = (typeof fromSettings === "string" && fromSettings.trim()) || fromIdentity;
-  if (restoredUsername) {
-    await setJsonAccountUsername(restoredUsername);
-  }
+    // Restore JSON account username from identity or settings row
+    const fromIdentity = identity?.username && identity.username !== "guest" ? identity.username.trim() : "";
+    const settingsRows = Array.isArray(snapshot.data.settings) ? snapshot.data.settings : [];
+    const fromSettings = settingsRows.find((r: any) => r?.key === JSON_USERNAME_SETTING_KEY)?.value;
+    const restoredUsername = (typeof fromSettings === "string" && fromSettings.trim()) || fromIdentity;
+    if (restoredUsername) {
+      await setJsonAccountUsername(restoredUsername);
+    }
+  });
 }
 
 function restoreAccountSettings(data: Record<string, any[]>): void {

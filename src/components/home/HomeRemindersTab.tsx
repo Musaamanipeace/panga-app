@@ -33,14 +33,13 @@ import {
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
 import {
-  confirmAction,
-  confirmDelete,
   copyToClipboard,
   ErrorNote,
   Loading,
   showToast,
   useAsync,
 } from "../../components/ui";
+import { withHistory } from "../../data/history";
 import { importCalendarFiles } from "../../data/icsImport";
 import {
   buildRefToken,
@@ -829,18 +828,12 @@ export default function HomeRemindersTab({
   }
 
   async function handleDelete(r: Reminder) {
-    if (r.recurrence) {
-      const ok = await confirmAction({
-        title: "Delete repeating reminder?",
-        message: "This reminder repeats. Delete it and all future repeats?",
-        confirmLabel: "Yes, Delete",
-        danger: true,
-      });
-      if (!ok) return;
-    } else {
-      if (!(await confirmDelete({ kind: "reminder", name: r.message }))) return;
-    }
-    await deleteReminder(r.id);
+    await withHistory(
+      r.message ? `delete reminder "${r.message}"` : "delete reminder",
+      async () => {
+        await deleteReminder(r.id);
+      }
+    );
     if (editingId === r.id) {
       resetForm(true);
       setFormOpen(false);
@@ -899,26 +892,16 @@ export default function HomeRemindersTab({
   async function handleBulkDelete() {
     if (selectedReminders.length === 0 || bulkBusy) return;
     const count = selectedReminders.length;
-    const repeatingCount = selectedReminders.filter((r) => r.recurrence).length;
-    const ok = await confirmAction({
-      title: `Delete ${count} reminder${count === 1 ? "" : "s"}?`,
-      message:
-        repeatingCount > 0
-          ? `This includes ${repeatingCount} repeating reminder${repeatingCount === 1 ? "" : "s"} and all future repeats. This cannot be undone.`
-          : "This cannot be undone.",
-      confirmLabel: "Yes, Delete",
-      danger: true,
-    });
-    if (!ok) return;
     setBulkBusy(true);
     try {
-      for (const r of selectedReminders) {
-        await deleteReminder(r.id);
-      }
+      await withHistory(`delete ${count} reminder${count === 1 ? "" : "s"}`, async () => {
+        for (const r of selectedReminders) {
+          await deleteReminder(r.id);
+        }
+      });
       exitSelectMode();
       await reload();
       onRemindersChanged?.();
-      showToast(`Deleted ${count} reminder${count === 1 ? "" : "s"}.`, "info");
     } finally {
       setBulkBusy(false);
     }
@@ -985,20 +968,12 @@ export default function HomeRemindersTab({
 
   async function handleDeleteFolder(id: string) {
     const folder = folders.find((f) => f.id === id);
-    const countInFolder = openReminders.filter((r) => r.folderId === id).length;
-    if (
-      countInFolder > 0 &&
-      !(await confirmDelete({
-        kind: "reminder folder",
-        name: `${folder?.title} (contains ${countInFolder} reminders — contents will be reparented)`,
-      }))
-    ) {
-      return;
-    }
-    if (countInFolder === 0 && !(await confirmDelete({ kind: "reminder folder", name: folder?.title }))) {
-      return;
-    }
-    await deleteReminderFolder(id);
+    await withHistory(
+      folder?.title ? `delete reminder folder "${folder.title}"` : "delete reminder folder",
+      async () => {
+        await deleteReminderFolder(id);
+      }
+    );
     if (selFolderId === id) setSelFolderId(null);
     if (folderFilter === id) setFolderFilter("__all__");
     await reload();

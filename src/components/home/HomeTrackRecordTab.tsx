@@ -30,7 +30,8 @@ import {
 } from "../../data/workspaces";
 import ReferenceText from "../ReferenceText";
 import { MoveMultipleWorkspacesModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
-import { confirmAction, copyToClipboard, showToast } from "../ui";
+import { copyToClipboard, showToast } from "../ui";
+import { withHistory } from "../../data/history";
 import {
   BottomNavBar,
   BottomPanel,
@@ -295,24 +296,15 @@ export default function HomeTrackRecordTab({
   async function handleBulkDeleteTasks() {
     if (selectedTasks.length === 0 || bulkBusy) return;
     const count = selectedTasks.length;
-    if (
-      !(await confirmAction({
-        title: `Delete ${count} selected ${count === 1 ? "task" : "tasks"}?`,
-        message: "This will also remove any nested subtasks inside the selected tasks.",
-        confirmLabel: "Delete all",
-        danger: true,
-      }))
-    ) {
-      return;
-    }
     setBulkBusy(true);
     try {
-      for (const row of selectedTasks) {
-        await deleteTaskInWorkspace(row.workspaceId, row.taskId);
-      }
+      await withHistory(`delete ${count} ${count === 1 ? "task" : "tasks"}`, async () => {
+        for (const row of selectedTasks) {
+          await deleteTaskInWorkspace(row.workspaceId, row.taskId);
+        }
+      });
       exitSelectMode();
       await reload();
-      showToast(`Deleted ${count} ${count === 1 ? "task" : "tasks"}`, "info");
     } finally {
       setBulkBusy(false);
     }

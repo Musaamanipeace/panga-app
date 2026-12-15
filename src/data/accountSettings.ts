@@ -3,6 +3,12 @@
 // outside the per-workspace IndexedDB so switching workspaces never touches them.
 
 import { getSessionUserId } from "../auth/sessionUserId";
+import {
+  clampGraphemes,
+  isSafeAvatarDataUrl,
+  MAX_BIO_GRAPHEMES,
+  MAX_DISPLAY_NAME_GRAPHEMES,
+} from "../utils/profileUtils";
 
 const STORE_KEY = "panga_account_settings";
 
@@ -12,6 +18,7 @@ export function isAccountSettingKey(key: string): boolean {
     key === "aiProvider" ||
     key === "spellCheckEnabled" ||
     key === "customThemes" ||
+    key === "userProfile" ||
     key.startsWith("aiApiKey_") ||
     key.startsWith("aiModel_")
   );
@@ -176,6 +183,63 @@ export function setSpellCheckEnabled(enabled: boolean): void {
 export function toggleSpellCheckEnabled(): boolean {
   const next = !getSpellCheckEnabled();
   setSpellCheckEnabled(next);
+  return next;
+}
+
+export interface UserProfile {
+  displayName: string;
+  bio: string;
+  avatarDataUrl: string | null;
+  updatedAt: number;
+}
+
+const USER_PROFILE_KEY = "userProfile";
+
+export function getUserProfile(): UserProfile {
+  const raw = getAccountSetting<unknown>(USER_PROFILE_KEY);
+  if (!raw || typeof raw !== "object") {
+    return { displayName: "", bio: "", avatarDataUrl: null, updatedAt: 0 };
+  }
+  const obj = raw as Record<string, unknown>;
+  const displayName =
+    typeof obj.displayName === "string"
+      ? clampGraphemes(obj.displayName.trim(), MAX_DISPLAY_NAME_GRAPHEMES)
+      : "";
+  const bio =
+    typeof obj.bio === "string"
+      ? clampGraphemes(obj.bio, MAX_BIO_GRAPHEMES)
+      : "";
+  const avatarDataUrl = isSafeAvatarDataUrl(obj.avatarDataUrl) ? obj.avatarDataUrl : null;
+  const updatedAt = typeof obj.updatedAt === "number" && Number.isFinite(obj.updatedAt) ? obj.updatedAt : 0;
+  return { displayName, bio, avatarDataUrl, updatedAt };
+}
+
+export function setUserProfile(
+  patch: Partial<Pick<UserProfile, "displayName" | "bio" | "avatarDataUrl">>
+): UserProfile {
+  const prev = getUserProfile();
+  const next: UserProfile = {
+    displayName:
+      patch.displayName !== undefined
+        ? clampGraphemes(patch.displayName.trim(), MAX_DISPLAY_NAME_GRAPHEMES)
+        : prev.displayName,
+    bio:
+      patch.bio !== undefined
+        ? clampGraphemes(patch.bio, MAX_BIO_GRAPHEMES)
+        : prev.bio,
+    avatarDataUrl:
+      patch.avatarDataUrl !== undefined
+        ? isSafeAvatarDataUrl(patch.avatarDataUrl)
+          ? patch.avatarDataUrl
+          : null
+        : prev.avatarDataUrl,
+    updatedAt: Date.now(),
+  };
+  setAccountSetting(USER_PROFILE_KEY, next);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("panga-profile-updated"));
+    window.dispatchEvent(new Event("panga-settings-updated"));
+  }
   return next;
 }
 

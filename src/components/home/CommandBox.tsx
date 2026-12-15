@@ -9,6 +9,7 @@ import {
   type AgentAction,
 } from "../../ai/agent";
 import type { ChatMessage } from "../../ai/chat";
+import { withHistory } from "../../data/history";
 
 type Status = "pending" | "done" | "failed" | "discarded";
 
@@ -112,7 +113,9 @@ export default function CommandBox() {
 
   async function approve(card: Card): Promise<boolean> {
     try {
-      const exec = await executeAgentAction(card.action);
+      const exec = await withHistory(`assistant: ${card.action.type}`, () =>
+        executeAgentAction(card.action)
+      );
       patch(card.id, "done", exec.summary);
       notifyWorkspaceUpdated();
       if (exec.undo) {

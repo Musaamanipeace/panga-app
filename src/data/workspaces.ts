@@ -2,7 +2,18 @@
 // Workspace switching. Each workspace is its own IndexedDB under the same account;
 // BYOK credentials live in the account-level store, so they are untouched by switches.
 
-import { db, notifyLocalDataMutated, switchWorkspaceDb } from "./db";
+import {
+  db,
+  exportWorkspaceDbState,
+  notifyLocalDataMutated,
+  switchWorkspaceDb,
+} from "./db";
+import {
+  recordHistoryMutation,
+  withHistory,
+  withoutHistory,
+  type WorkspaceDeleteSnapshot,
+} from "./historyCore";
 import {
   getAllAccountSettings,
   isAccountSettingKey,
@@ -107,15 +118,35 @@ export function setWorkspacesParent(ids: string[], parentWorkspaceId: string | n
 /** Deletes a workspace and its data. The default workspace cannot be deleted. */
 export async function deleteWorkspace(id: string): Promise<void> {
   if (id === DEFAULT_WORKSPACE_ID) return;
-  if (getActiveWorkspaceId() === id) await switchWorkspace(DEFAULT_WORKSPACE_ID);
-  removeWorkspaceEntry(id);
-  const userId = getSessionUserId();
-  const base = userId ? `panga-db-${userId}` : "panga-db-guest";
+  const info = listWorkspaces().find((w) => w.id === id);
+  if (!info) return;
+  const previousActiveWorkspaceId = getActiveWorkspaceId();
+  const wasActive = previousActiveWorkspaceId === id;
+  let snapData: Record<string, unknown[]> = {};
   try {
-    await Dexie.delete(`${base}${workspaceDbSuffix(id)}`);
-  } catch (e) {
-    console.warn("deleteWorkspace error:", e);
+    snapData = await exportWorkspaceDbState(id, { includeSecrets: true });
+  } catch {
+    snapData = {};
   }
+
+  await withHistory(`delete workspace "${info.name}"`, async () => {
+    await withoutHistory(async () => {
+      if (wasActive) await switchWorkspace(DEFAULT_WORKSPACE_ID);
+      removeWorkspaceEntry(id);
+      const userId = getSessionUserId();
+      const base = userId ? `panga-db-${userId}` : "panga-db-guest";
+      try {
+        await Dexie.delete(`${base}${workspaceDbSuffix(id)}`);
+      } catch (e) {
+        console.warn("deleteWorkspace error:", e);
+      }
+    });
+    recordHistoryMutation({
+      kind: "workspace_delete",
+      workspaces: [{ workspace: { ...info }, data: snapData, wasActive }],
+      previousActiveWorkspaceId,
+    });
+  });
   notifyLocalDataMutated();
 }
 
@@ -124,24 +155,59 @@ export async function deleteWorkspaces(ids: string[]): Promise<number> {
   const uniqueIds = [...new Set(ids)].filter((id) => id !== DEFAULT_WORKSPACE_ID);
   if (uniqueIds.length === 0) return 0;
 
-  if (uniqueIds.includes(getActiveWorkspaceId())) {
-    await switchWorkspace(DEFAULT_WORKSPACE_ID);
-  }
+  const allWorkspaces = listWorkspaces();
+  const targets = uniqueIds
+    .map((id) => allWorkspaces.find((w) => w.id === id))
+    .filter((w): w is WorkspaceInfo => Boolean(w));
+  if (targets.length === 0) return 0;
 
-  const userId = getSessionUserId();
-  const base = userId ? `panga-db-${userId}` : "panga-db-guest";
-  let deleted = 0;
-
-  for (const id of uniqueIds) {
-    if (!listWorkspaces().some((w) => w.id === id)) continue;
-    removeWorkspaceEntry(id);
+  const previousActiveWorkspaceId = getActiveWorkspaceId();
+  const snapshots: WorkspaceDeleteSnapshot[] = [];
+  for (const w of targets) {
+    let data: Record<string, unknown[]> = {};
     try {
-      await Dexie.delete(`${base}${workspaceDbSuffix(id)}`);
-    } catch (e) {
-      console.warn("deleteWorkspaces error:", e);
+      data = await exportWorkspaceDbState(w.id, { includeSecrets: true });
+    } catch {
+      data = {};
     }
-    deleted++;
+    snapshots.push({
+      workspace: { ...w },
+      data,
+      wasActive: w.id === previousActiveWorkspaceId,
+    });
   }
+
+  const label =
+    targets.length === 1
+      ? `delete workspace "${targets[0].name}"`
+      : `delete ${targets.length} workspaces`;
+
+  let deleted = 0;
+  await withHistory(label, async () => {
+    await withoutHistory(async () => {
+      if (uniqueIds.includes(getActiveWorkspaceId())) {
+        await switchWorkspace(DEFAULT_WORKSPACE_ID);
+      }
+      const userId = getSessionUserId();
+      const base = userId ? `panga-db-${userId}` : "panga-db-guest";
+      for (const w of targets) {
+        removeWorkspaceEntry(w.id);
+        try {
+          await Dexie.delete(`${base}${workspaceDbSuffix(w.id)}`);
+        } catch (e) {
+          console.warn("deleteWorkspaces error:", e);
+        }
+        deleted++;
+      }
+    });
+    if (deleted > 0) {
+      recordHistoryMutation({
+        kind: "workspace_delete",
+        workspaces: snapshots,
+        previousActiveWorkspaceId,
+      });
+    }
+  });
 
   if (deleted > 0) {
     notifyLocalDataMutated();

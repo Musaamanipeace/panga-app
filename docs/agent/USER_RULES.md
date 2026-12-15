@@ -170,3 +170,10 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-14 — Hide Orb option in scrollable Orb menu
 - "Then add a hide-orb option to the scrollable the orb menu"
 
+## 2026-12-14 — Menu fix, quiet saves, unified Undo/Redo, instant deletes, local Profile (Phase A) & Landing update
+- Fix Menu CSS by merging duplicate rules into one owner, using uniform wrapping rows with right-aligned values, grouping under Navigate / Data and sync / App / Account, scrolling on short screens, and reserving the top row for the profile header.
+- Saving items shows no pop-up toast (suppress passive `"success"` toasts without an `action`; keep `"error"`, `"info"`, actionable toasts, and inline button labels).
+- Provide unified Dexie Undo/Redo (50-step cap, `Ctrl/Cmd+Z` & `Ctrl/Cmd+Shift+Z` ignored in inputs, device-local **Menu → Quick actions → Show undo and redo** toggle placing Undo/Redo beside the workspace switcher, deletion tombstones in sync, cancellable deferred Drive media deletes, and workspace delete undo).
+- Deletes happen immediately with no confirmation dialog and no delete toast (relying on Undo); keep confirmations for Start afresh, Upload JSON, unsynced Exit/Sign out, discard unsaved edits, linked-thought move warning, and AI approval cards.
+- Build `/profile` as Phase A (local profile only — NO "Public" workspace toggle), extending `AccountPanel.tsx`, rejecting SVG uploads, enforcing a 5 MB cap, cropping/re-encoding avatars to `256×256` WebP/JPEG on `<canvas>` to strip EXIF, and storing plain-text bios capped at 200 graphemes in `accountSettings` so JSON backups and Google Drive sync carry it.
+- Update Landing copy naturally for Undo/Redo, quiet saves, and local profile with no pricing or unverified claims.

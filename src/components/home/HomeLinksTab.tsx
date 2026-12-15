@@ -19,7 +19,8 @@ import {
 import { MoveNewFolderForm, collectDescendantFolderIds } from "./MoveNewFolderForm";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
-import { copyToClipboard, confirmAction, confirmDelete, showToast } from "../ui";
+import { copyToClipboard, showToast } from "../ui";
+import { withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
   MoveWorkspaceModal,
@@ -497,8 +498,9 @@ export default function HomeLinksTab({
   }
 
   async function handleDeleteFolder(folder: LinkFolder) {
-    if (!(await confirmDelete({ kind: "link folder", name: folder.title }))) return;
-    await deleteLinkFolder(folder.id);
+    await withHistory(`delete link folder "${folder.title}"`, async () => {
+      await deleteLinkFolder(folder.id);
+    });
     if (selectedFolderId === folder.id) {
       setSelectedFolderId(folder.parentFolderId ?? null);
     }
@@ -506,38 +508,32 @@ export default function HomeLinksTab({
   }
 
   async function handleDeleteLink(link: Link, workspaceId: string) {
-    if (!(await confirmDelete({ kind: "link", name: link.title || link.url }))) return;
-    await deleteLinkInWorkspace(workspaceId, link.id);
+    const label = (link.title || link.url).trim();
+    await withHistory(label ? `delete link "${label}"` : "delete link", async () => {
+      await deleteLinkInWorkspace(workspaceId, link.id);
+    });
     await reload();
   }
 
   async function handleBulkDelete() {
     if (activeSelectedCount === 0 || bulkBusy) return;
-    const ok = await confirmAction({
-      title: `Delete ${activeSelectedCount} selected item${activeSelectedCount === 1 ? "" : "s"}?`,
-      message:
-        selectedFolderRows.length > 0
-          ? "Links inside deleted folders stay in Unfiled. This cannot be undone."
-          : "This cannot be undone.",
-      confirmLabel: "Yes, Delete",
-      danger: true,
-    });
-    if (!ok) return;
+    const count = activeSelectedCount;
 
     setBulkBusy(true);
     try {
-      for (const row of selectedLinkRows) {
-        await deleteLinkInWorkspace(row.workspaceId, row.link.id);
-      }
-      for (const row of selectedFolderRows) {
-        await deleteLinkFolder(row.folder.id);
-        if (selectedFolderId === row.folder.id) {
-          setSelectedFolderId(row.folder.parentFolderId ?? null);
+      await withHistory(`delete ${count} item${count === 1 ? "" : "s"}`, async () => {
+        for (const row of selectedLinkRows) {
+          await deleteLinkInWorkspace(row.workspaceId, row.link.id);
         }
-      }
+        for (const row of selectedFolderRows) {
+          await deleteLinkFolder(row.folder.id);
+          if (selectedFolderId === row.folder.id) {
+            setSelectedFolderId(row.folder.parentFolderId ?? null);
+          }
+        }
+      });
       exitSelectMode();
       await reload();
-      showToast(`Deleted ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}.`, "info");
     } finally {
       setBulkBusy(false);
     }

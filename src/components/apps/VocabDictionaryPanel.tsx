@@ -28,7 +28,8 @@ import {
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
-import { showToast, confirmAction } from "../ui";
+import { showToast } from "../ui";
+import { withHistory } from "../../data/history";
 import { BulkActionBar, useMultiSelect, type BulkActionItem } from "../skeleton";
 import { buildRefToken, extractAttr } from "../../data/routeLinkExtractor";
 import DictionarySearchTool from "./DictionarySearchTool";
@@ -213,24 +214,18 @@ export default function VocabDictionaryPanel({
   async function handleBulkDeleteVocab() {
     if (selectedItems.length === 0 || bulkBusy) return;
     const count = selectedItems.length;
-    if (
-      !(await confirmAction({
-        title: `Delete ${count} selected vocabulary ${count === 1 ? "word" : "words"}?`,
-        message: "Selected entries will be removed from your vocabulary log.",
-        confirmLabel: "Delete all",
-        danger: true,
-      }))
-    ) {
-      return;
-    }
     setBulkBusy(true);
     try {
-      for (const item of selectedItems) {
-        await deleteVocabEntryInWorkspace(item.workspaceId, item.entry.id);
-      }
+      await withHistory(
+        `delete ${count} vocabulary ${count === 1 ? "word" : "words"}`,
+        async () => {
+          for (const item of selectedItems) {
+            await deleteVocabEntryInWorkspace(item.workspaceId, item.entry.id);
+          }
+        }
+      );
       exitSelectMode();
       await onChanged?.();
-      showToast(`Deleted ${count} vocabulary ${count === 1 ? "word" : "words"}`, "info");
     } finally {
       setBulkBusy(false);
     }

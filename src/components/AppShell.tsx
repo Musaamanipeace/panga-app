@@ -34,6 +34,22 @@ import {
   isScreenLinkExtractActive,
   startScreenLinkExtraction,
 } from "../data/routeLinkExtractor";
+import { getUserProfile, type UserProfile } from "../data/accountSettings";
+import { getProfileInitials, isSafeAvatarDataUrl } from "../utils/profileUtils";
+import {
+  QUICK_ACTION_ITEMS,
+  setQuickActionEnabled,
+  useQuickActionsPrefs,
+} from "../data/quickActionsPrefs";
+import { useGlobalHistoryShortcuts } from "./UndoRedoControls";
+
+function MenuRowIcon({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="header-menu-icon" aria-hidden="true">
+      {children}
+    </span>
+  );
+}
 
 export default function AppShell() {
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
@@ -47,11 +63,15 @@ export default function AppShell() {
   } | null>(null);
   const searchDetailNonceRef = useRef(0);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [pendingExitAfterModal, setPendingExitAfterModal] = useState(false);
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [theme, setThemeState] = useState<ThemeId>(() => getTheme());
+  const [profile, setProfile] = useState<UserProfile>(() => getUserProfile());
   const orbPrefs = useOrbPrefs();
+  const quickActionsPrefs = useQuickActionsPrefs();
+  useGlobalHistoryShortcuts();
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -84,17 +104,25 @@ export default function AppShell() {
       if (!cancelled) setWorkspaceEpoch((n) => n + 1);
     };
     const onThemeUpdated = () => {
-      if (!cancelled) setThemeState(getTheme());
+      if (!cancelled) {
+        setThemeState(getTheme());
+        setProfile(getUserProfile());
+      }
+    };
+    const onProfileUpdated = () => {
+      if (!cancelled) setProfile(getUserProfile());
     };
     window.addEventListener("panga-workspace-switched", onSwitched);
     window.addEventListener("panga-theme-updated", onThemeUpdated);
     window.addEventListener("panga-settings-updated", onThemeUpdated);
+    window.addEventListener("panga-profile-updated", onProfileUpdated);
     return () => {
       cancelled = true;
       stopInsights?.();
       window.removeEventListener("panga-workspace-switched", onSwitched);
       window.removeEventListener("panga-theme-updated", onThemeUpdated);
       window.removeEventListener("panga-settings-updated", onThemeUpdated);
+      window.removeEventListener("panga-profile-updated", onProfileUpdated);
     };
   }, []);
 
@@ -116,6 +144,7 @@ export default function AppShell() {
       if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         setShortcutsOpen(false);
+        setQuickActionsOpen(false);
         setMenuOpen(false);
         return;
       }
@@ -124,16 +153,19 @@ export default function AppShell() {
       e.preventDefault();
       if (match.type === "tab") {
         setShortcutsOpen(false);
+        setQuickActionsOpen(false);
         setMenuOpen(false);
         setSearchOpen(false);
         navigate(match.route ?? homeTabRoute(match.tabId));
       } else if (match.type === "search") {
         setShortcutsOpen(false);
+        setQuickActionsOpen(false);
         setMenuOpen(false);
         setSearchOpened(true);
         setSearchOpen((o) => !o);
       } else if (match.type === "shortcuts") {
         setMenuOpen(false);
+        setQuickActionsOpen(false);
         setSearchOpen(false);
         setShortcutsOpen((o) => !o);
       }
@@ -163,6 +195,7 @@ export default function AppShell() {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
       if (except !== "header_menu" && except !== "this_screen") setMenuOpen(false);
       if (except !== "header_shortcuts" && except !== "this_screen") setShortcutsOpen(false);
+      if (except !== "header_quick_actions" && except !== "this_screen") setQuickActionsOpen(false);
       if (except !== "thought" && except !== "this_screen") setThoughtsOpen(false);
       if (except !== "search" && except !== "this_screen") setSearchOpen(false);
     };
@@ -187,13 +220,14 @@ export default function AppShell() {
 
   // Close popovers when clicking outside them.
   useEffect(() => {
-    if (!shortcutsOpen && !menuOpen) return;
+    if (!shortcutsOpen && !quickActionsOpen && !menuOpen) return;
     function onPointerDown(e: MouseEvent | TouchEvent) {
       if (isScreenLinkExtractActive()) return;
       const target = e.target as Node | null;
       if (isOrbUiTarget(target)) return;
       if (target && menuRef.current && !menuRef.current.contains(target)) {
         setShortcutsOpen(false);
+        setQuickActionsOpen(false);
         setMenuOpen(false);
       }
     }
@@ -203,7 +237,7 @@ export default function AppShell() {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("touchstart", onPointerDown);
     };
-  }, [shortcutsOpen, menuOpen]);
+  }, [shortcutsOpen, quickActionsOpen, menuOpen]);
 
   const finishExit = useCallback(() => {
     setPendingExitAfterModal(false);
@@ -414,207 +448,442 @@ export default function AppShell() {
                     window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_menu" } }));
                   }
                   setShortcutsOpen(false);
+                  setQuickActionsOpen(false);
                   setMenuOpen((o) => !o);
                 }}
               >
                 <IconMenu />
                 <span className="sk-hdr-label">Menu</span>
               </button>
-              {menuOpen && (
-                <div className="header-popover dropdown-anim" role="menu" aria-label="App menu">
+              {menuOpen && (() => {
+                const profileName =
+                  profile.displayName.trim() ||
+                  drive.auth.user?.displayName ||
+                  drive.auth.user?.email ||
+                  "Local Profile";
+                const profileSub =
+                  profile.bio.trim() ||
+                  drive.auth.user?.email ||
+                  "Edit name, photo & bio";
+                const avatarSafe = isSafeAvatarDataUrl(profile.avatarDataUrl)
+                  ? profile.avatarDataUrl
+                  : "";
+                const initials = getProfileInitials(profileName);
+                const driveSummary = drive.auth.user
+                  ? `${drive.auth.user.email || drive.auth.user.displayName || "Signed in"}${drive.auth.needsAuth ? " (reconnect)" : ""}`
+                  : "Signed out";
+
+                return (
+                  <div className="header-popover dropdown-anim" role="menu" aria-label="App menu">
+                    <div className="panel-head-row">
+                      <strong className="panel-head-title">Menu</strong>
+                      <button
+                        type="button"
+                        className="modal-close-x clickable"
+                        aria-label="Close menu"
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        ×
+                      </button>
+                    </div>
+
+                    <div className="header-popover-scroll">
+                      {/* Profile header row linking to /profile */}
+                      <Link
+                        to="/profile"
+                        className="header-menu-profile-slot clickable"
+                        role="menuitem"
+                        data-testid="menu-profile-slot"
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        <span className="header-menu-profile-avatar" aria-hidden="true">
+                          {avatarSafe ? (
+                            <img src={avatarSafe} alt="" />
+                          ) : (
+                            initials
+                          )}
+                        </span>
+                        <span className="header-menu-profile-meta">
+                          <span className="header-menu-profile-name">{profileName}</span>
+                          <span className="header-menu-profile-sub">{profileSub}</span>
+                        </span>
+                      </Link>
+
+                      {/* Group 1: Navigate */}
+                      <div className="header-menu-group" role="group" aria-label="Navigate">
+                        <div className="header-menu-group-label">Navigate</div>
+                        <Link
+                          to="/settings"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => setMenuOpen(false)}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <circle cx="12" cy="12" r="3" />
+                              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Settings</span>
+                        </Link>
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            startScreenLinkExtraction();
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Extract link to clipboard</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setShortcutsOpen(true);
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <rect x="2" y="4" width="20" height="16" rx="2" />
+                              <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Shortcuts</span>
+                        </button>
+                      </div>
+
+                      {/* Group 2: Data and sync */}
+                      <div className="header-menu-divider" role="separator" />
+                      <div className="header-menu-group" role="group" aria-label="Data and sync">
+                        <div className="header-menu-group-label">Data and sync</div>
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          aria-live="polite"
+                          title={`${sync.detail} Click to continue syncing.`}
+                          disabled={sync.state === "syncing"}
+                          onClick={() => {
+                            setMenuOpen(false);
+                            handleContinueSync();
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="23 4 23 10 17 10" />
+                              <polyline points="1 20 1 14 7 14" />
+                              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">
+                            Sync<span className="sr-only">: </span>
+                            {drive.auth.user && sync.relativeSummary && (
+                              <span className="header-menu-sublabel">{sync.relativeSummary}</span>
+                            )}
+                          </span>
+                          <span className="header-menu-value">{sync.label}</span>
+                        </button>
+                        <div
+                          className="header-menu-status"
+                          title={drive.auth.user?.email ?? undefined}
+                          aria-live="polite"
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">
+                            Google Drive<span className="sr-only">: </span>
+                          </span>
+                          <span className="header-menu-value">{driveSummary}</span>
+                        </div>
+                        {!drive.auth.user ? (
+                          <button
+                            type="button"
+                            className="header-menu-item clickable"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void drive.openSyncReview();
+                            }}
+                          >
+                            <MenuRowIcon>
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                                <polyline points="10 17 15 12 10 7" />
+                                <line x1="15" y1="12" x2="3" y2="12" />
+                              </svg>
+                            </MenuRowIcon>
+                            <span className="header-menu-label">Sign in with Google</span>
+                          </button>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              className="header-menu-item clickable"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                void drive.openSyncReview();
+                              }}
+                            >
+                              <MenuRowIcon>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <polyline points="23 4 23 10 17 10" />
+                                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                                </svg>
+                              </MenuRowIcon>
+                              <span className="header-menu-label">
+                                {drive.auth.needsAuth ? "Reconnect Google Drive" : "Sync Google Drive"}
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              className="header-menu-item clickable"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                void drive.handleSignOut();
+                              }}
+                            >
+                              <MenuRowIcon>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                                  <polyline points="16 17 21 12 16 7" />
+                                  <line x1="21" y1="12" x2="9" y2="12" />
+                                </svg>
+                              </MenuRowIcon>
+                              <span className="header-menu-label">Sign out of Google</span>
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            jsonInputRef.current?.click();
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                              <polyline points="17 8 12 3 7 8" />
+                              <line x1="12" y1="3" x2="12" y2="15" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Upload JSON</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="header-menu-item header-menu-danger clickable"
+                          role="menuitem"
+                          onClick={() => void handleMenuStartAfresh()}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <polyline points="3 6 5 6 21 6" />
+                              <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                              <path d="M10 11v6M14 11v6" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Start afresh</span>
+                        </button>
+                      </div>
+
+                      {/* Group 3: App */}
+                      <div className="header-menu-divider" role="separator" />
+                      <div className="header-menu-group" role="group" aria-label="App">
+                        <div className="header-menu-group-label">App</div>
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          aria-pressed={!orbPrefs.hidden}
+                          onClick={() => setOrbHidden(!orbPrefs.hidden)}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <circle cx="12" cy="12" r="9" />
+                              <circle cx="12" cy="12" r="3" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">
+                            Orb<span className="sr-only">: </span>
+                          </span>
+                          <span className="header-menu-value">{orbPrefs.hidden ? "Hidden" : "Shown"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => setThemeState(toggleTheme())}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">
+                            Theme<span className="sr-only">: </span>
+                          </span>
+                          <span className="header-menu-value">{theme === "dark" ? "Dark" : "Light"}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            setQuickActionsOpen(true);
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Quick actions</span>
+                          <span className="header-menu-value">
+                            {quickActionsPrefs.undoRedo ? "On" : "Off"}
+                          </span>
+                        </button>
+                        <InstallButton variant="menu" onAfterClick={() => setMenuOpen(false)} />
+                        <button
+                          type="button"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuOpen(false);
+                            void shareApp();
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <circle cx="18" cy="5" r="3" />
+                              <circle cx="6" cy="12" r="3" />
+                              <circle cx="18" cy="19" r="3" />
+                              <line x1="8.59" y1="13.51" x2="15.42" y2="17.49" />
+                              <line x1="15.41" y1="6.51" x2="8.59" y2="10.49" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Share this app</span>
+                        </button>
+                        <a
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          href="/privacy.html"
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={() => setMenuOpen(false)}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Privacy Policy</span>
+                        </a>
+                      </div>
+
+                      {/* Group 4: Account */}
+                      <div className="header-menu-divider" role="separator" />
+                      <div className="header-menu-group" role="group" aria-label="Account">
+                        <div className="header-menu-group-label">Account</div>
+                        <button
+                          type="button"
+                          className="header-menu-item header-menu-danger clickable"
+                          role="menuitem"
+                          onClick={() => void handleExit()}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                              <polyline points="16 17 21 12 16 7" />
+                              <line x1="21" y1="12" x2="9" y2="12" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Exit</span>
+                          {sync.waitingChanges > 0 && (
+                            <span
+                              className="pg-exit-badge"
+                              aria-label={`${sync.waitingChanges} changes waiting`}
+                            >
+                              {sync.waitingChanges}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="panel-foot-row">
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        onClick={() => setMenuOpen(false)}
+                      >
+                        Close
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
+              {quickActionsOpen && (
+                <div className="header-popover dropdown-anim" role="dialog" aria-label="Quick actions">
                   <div className="panel-head-row">
-                    <strong className="panel-head-title">Menu</strong>
+                    <span className="header-popover-title" style={{ margin: 0 }}>Quick actions</span>
                     <button
                       type="button"
                       className="modal-close-x clickable"
-                      aria-label="Close menu"
-                      onClick={() => setMenuOpen(false)}
+                      aria-label="Close quick actions"
+                      onClick={() => setQuickActionsOpen(false)}
                     >
                       ×
                     </button>
                   </div>
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    aria-pressed={!orbPrefs.hidden}
-                    onClick={() => setOrbHidden(!orbPrefs.hidden)}
-                  >
-                    Orb: {orbPrefs.hidden ? "Hidden" : "Shown"}
-                  </button>
-                  <Link
-                    to="/settings"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Settings
-                  </Link>
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      startScreenLinkExtraction();
-                    }}
-                  >
-                    Extract link to clipboard
-                  </button>
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      setShortcutsOpen(true);
-                    }}
-                  >
-                    Shortcuts
-                  </button>
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => setThemeState(toggleTheme())}
-                  >
-                    Theme: {theme === "dark" ? "Dark" : "Light"}
-                  </button>
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      jsonInputRef.current?.click();
-                    }}
-                  >
-                    Upload JSON
-                  </button>
-                  <button
-                    type="button"
-                    className="header-menu-item header-menu-danger clickable"
-                    role="menuitem"
-                    onClick={() => void handleMenuStartAfresh()}
-                  >
-                    Start afresh
-                  </button>
-                  <div className="header-menu-status" title={drive.auth.user?.email ?? undefined} aria-live="polite">
-                    {drive.auth.user
-                      ? `Google Drive: ${drive.auth.user.email || drive.auth.user.displayName || "Signed in"}${drive.auth.needsAuth ? " (reconnect)" : ""}`
-                      : "Google Drive: Signed out"}
+                  <div className="header-popover-scroll">
+                    <p style={{ fontSize: 12, color: "var(--color-text-muted)", margin: "0 0 10px" }}>
+                      Choose which quick buttons appear in the header on this device.
+                    </p>
+                    {QUICK_ACTION_ITEMS.map((item) => {
+                      const checked = quickActionsPrefs[item.id];
+                      return (
+                        <label
+                          key={item.id}
+                          className="header-quick-action-row clickable"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={(e) => setQuickActionEnabled(item.id, e.target.checked)}
+                          />
+                          <span className="header-quick-action-text">
+                            <span className="header-quick-action-title">{item.label}</span>
+                            <span className="header-quick-action-desc">{item.description}</span>
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
-                  {!drive.auth.user ? (
+                  <div className="panel-foot-row">
                     <button
                       type="button"
-                      className="header-menu-item clickable"
-                      role="menuitem"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        void drive.openSyncReview();
-                      }}
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => setQuickActionsOpen(false)}
                     >
-                      Sign in with Google
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className="header-menu-item clickable"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          void drive.openSyncReview();
-                        }}
-                      >
-                        {drive.auth.needsAuth ? "Reconnect Google Drive" : "Sync Google Drive"}
-                      </button>
-                      <button
-                        type="button"
-                        className="header-menu-item clickable"
-                        role="menuitem"
-                        onClick={() => {
-                          setMenuOpen(false);
-                          void drive.handleSignOut();
-                        }}
-                      >
-                        Sign out of Google
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    style={{ whiteSpace: "nowrap" }}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      void shareApp();
-                    }}
-                  >
-                    Share this app
-                  </button>
-                  <a
-                    className="header-menu-item clickable"
-                    role="menuitem"
-                    href="/privacy.html"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    style={{ display: "block", textDecoration: "none", color: "inherit" }}
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Privacy Policy
-                  </a>
-                  <button
-                    type="button"
-                    className="header-menu-item header-menu-status clickable"
-                    role="menuitem"
-                    aria-live="polite"
-                    title={`${sync.detail} Click to continue syncing.`}
-                    disabled={sync.state === "syncing"}
-                    onClick={() => {
-                      setMenuOpen(false);
-                      handleContinueSync();
-                    }}
-                  >
-                    <span>Sync: {sync.label}</span>
-                    {drive.auth.user && (
-                      <span style={{ display: "block", fontSize: 11, color: "var(--color-text-muted)", fontWeight: 400 }}>
-                        {sync.relativeSummary}
-                      </span>
-                    )}
-                  </button>
-                  <div className="header-menu-install">
-                    <InstallButton />
-                  </div>
-                  <button
-                    type="button"
-                    className="header-menu-item header-menu-danger clickable"
-                    role="menuitem"
-                    onClick={() => void handleExit()}
-                    style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
-                  >
-                    <span>Exit</span>
-                    {sync.waitingChanges > 0 && (
-                      <span
-                        className="pg-exit-badge"
-                        aria-label={`${sync.waitingChanges} changes waiting`}
-                        style={{
-                          fontSize: 11,
-                          fontWeight: 700,
-                          padding: "1px 6px",
-                          borderRadius: 999,
-                          background: "var(--color-accent-issue, #dc2626)",
-                          color: "#fff",
-                        }}
-                      >
-                        {sync.waitingChanges}
-                      </span>
-                    )}
-                  </button>
-                  <div className="panel-foot-row">
-                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMenuOpen(false)}>
-                      Close
+                      Done
                     </button>
                   </div>
                 </div>

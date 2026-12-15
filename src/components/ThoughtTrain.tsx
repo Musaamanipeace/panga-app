@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { CopyButton, confirmAction, showToast, confirmDelete } from "./ui";
+import { CopyButton, confirmAction, showToast } from "./ui";
+import { withHistory } from "../data/history";
 import ReadAloudButton from "./ReadAloudButton";
 import { ProofreadTrigger } from "./ProofreadTrigger";
 import { listThoughts, addThought, type ThoughtEntry } from "../data/thoughts";
@@ -519,8 +520,9 @@ export default function ThoughtTrain({ open, onClose }: Props) {
                     className="btn-secondary btn-small clickable"
                     title="Delete"
                     onClick={async () => {
-                      if (!(await confirmDelete({ kind: "thought" }))) return;
-                      await deleteThoughtInWorkspace(entry.workspaceId, th.id);
+                      await withHistory("delete thought", async () => {
+                        await deleteThoughtInWorkspace(entry.workspaceId, th.id);
+                      });
                       reload();
                     }}
                   >

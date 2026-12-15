@@ -1,4 +1,5 @@
-// Settings section: JSON account username + Download JSON / Upload JSON + Google Drive sync.
+// Settings & Profile section: local profile (avatar, display name, 200-grapheme plain-text bio)
+// + JSON account username + Download JSON / Upload JSON + Google Drive sync.
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import {
   downloadSnapshot,
@@ -9,7 +10,22 @@ import {
 } from "../sync/snapshot";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { useSyncIndicator } from "../sync/syncStatus";
-import { getDriveAutoSyncEnabled, setDriveAutoSyncEnabled } from "../data/accountSettings";
+import {
+  getDriveAutoSyncEnabled,
+  getUserProfile,
+  setDriveAutoSyncEnabled,
+  setUserProfile,
+  type UserProfile,
+} from "../data/accountSettings";
+import {
+  clampGraphemes,
+  countGraphemes,
+  getProfileInitials,
+  isSafeAvatarDataUrl,
+  MAX_BIO_GRAPHEMES,
+  MAX_DISPLAY_NAME_GRAPHEMES,
+  processProfileAvatar,
+} from "../utils/profileUtils";
 import GoogleSignInButton from "./GoogleSignInButton";
 
 const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
@@ -23,6 +39,12 @@ const DRIVE_STATUS_TEXT: Record<string, string> = {
 };
 
 export default function AccountPanel() {
+  const [profile, setProfile] = useState<UserProfile>(() => getUserProfile());
+  const [displayName, setDisplayName] = useState<string>(() => getUserProfile().displayName);
+  const [bio, setBio] = useState<string>(() => getUserProfile().bio);
+  const [profileStatus, setProfileStatus] = useState<"idle" | "saving" | "saved">("idle");
+  const [avatarBusy, setAvatarBusy] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
   const [username, setUsername] = useState("");
   const [userStatus, setUserStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [backupStatus, setBackupStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -30,15 +52,60 @@ export default function AccountPanel() {
   const [backupLoading, setBackupLoading] = useState(false);
   const [autoSync, setAutoSync] = useState<boolean>(() => getDriveAutoSyncEnabled());
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const avatarInputRef = useRef<HTMLInputElement>(null);
   const drive = useGoogleDriveSync();
   const sync = useSyncIndicator();
 
   useEffect(() => {
     void getJsonAccountUsername().then(setUsername);
     const onSettings = () => setAutoSync(getDriveAutoSyncEnabled());
+    const onProfile = () => {
+      const latest = getUserProfile();
+      setProfile(latest);
+      setDisplayName(latest.displayName);
+      setBio(latest.bio);
+    };
     window.addEventListener("panga-settings-updated", onSettings);
-    return () => window.removeEventListener("panga-settings-updated", onSettings);
+    window.addEventListener("panga-profile-updated", onProfile);
+    return () => {
+      window.removeEventListener("panga-settings-updated", onSettings);
+      window.removeEventListener("panga-profile-updated", onProfile);
+    };
   }, []);
+
+  function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    setProfileStatus("saving");
+    const saved = setUserProfile({
+      displayName: clampGraphemes(displayName, MAX_DISPLAY_NAME_GRAPHEMES),
+      bio: clampGraphemes(bio, MAX_BIO_GRAPHEMES),
+    });
+    setProfile(saved);
+    setDisplayName(saved.displayName);
+    setBio(saved.bio);
+    setProfileStatus("saved");
+    setTimeout(() => setProfileStatus("idle"), 2000);
+  }
+
+  async function handleAvatarFileChange(file: File) {
+    setAvatarBusy(true);
+    setAvatarError(null);
+    try {
+      const encoded = await processProfileAvatar(file);
+      const saved = setUserProfile({ avatarDataUrl: encoded });
+      setProfile(saved);
+    } catch (err: unknown) {
+      setAvatarError(err instanceof Error ? err.message : "Could not process that image.");
+    } finally {
+      setAvatarBusy(false);
+    }
+  }
+
+  function handleRemoveAvatar() {
+    setAvatarError(null);
+    const saved = setUserProfile({ avatarDataUrl: null });
+    setProfile(saved);
+  }
 
   async function handleSaveUsername(e: React.FormEvent) {
     e.preventDefault();
@@ -84,6 +151,10 @@ export default function AccountPanel() {
       await importSnapshot(snap);
       const restoredName = await getJsonAccountUsername();
       setUsername(restoredName);
+      const restoredProfile = getUserProfile();
+      setProfile(restoredProfile);
+      setDisplayName(restoredProfile.displayName);
+      setBio(restoredProfile.bio);
       setBackupStatus("saved");
       setBackupMessage("JSON backup restored. Reloading...");
       setTimeout(() => window.location.reload(), 1000);
@@ -96,9 +167,122 @@ export default function AccountPanel() {
   }
 
   const driveBusy = drive.auth.signingIn || drive.checking || drive.busy;
+  const bioCount = countGraphemes(bio);
+  const safeAvatarUrl = isSafeAvatarDataUrl(profile.avatarDataUrl) ? profile.avatarDataUrl : null;
+  const effectiveLabel =
+    displayName.trim() ||
+    profile.displayName ||
+    drive.auth.user?.displayName ||
+    username.trim() ||
+    drive.auth.user?.email ||
+    "Local profile";
+  const initials = getProfileInitials(effectiveLabel);
 
   return (
     <section id="account" className="settings-section" style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}>
+      <div className="profile-editor-block">
+        <h2 style={{ margin: "0 0 6px", fontSize: 18 }}>Profile</h2>
+        <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--color-text-muted)" }}>
+          Saved on this device and carried in your JSON backups and Google Drive sync.
+        </p>
+
+        <div className="profile-avatar-row">
+          <div className="profile-avatar-preview" aria-label="Profile photo preview">
+            {safeAvatarUrl ? (
+              <img src={safeAvatarUrl} alt="Profile" />
+            ) : (
+              <span aria-hidden="true">{initials}</span>
+            )}
+          </div>
+          <div className="profile-avatar-controls">
+            <div className="profile-avatar-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                disabled={avatarBusy}
+                onClick={() => avatarInputRef.current?.click()}
+              >
+                {avatarBusy ? "Processing…" : safeAvatarUrl ? "Change photo" : "Upload photo"}
+              </button>
+              {safeAvatarUrl && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  disabled={avatarBusy}
+                  onClick={handleRemoveAvatar}
+                >
+                  Remove photo
+                </button>
+              )}
+            </div>
+            <p className="profile-avatar-hint">
+              PNG, JPEG, WebP, or GIF up to 5 MB. Cropped to 256×256; photo metadata is stripped.
+            </p>
+            <input
+              ref={avatarInputRef}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif,image/avif,image/bmp"
+              aria-label="Upload profile photo"
+              style={{ display: "none" }}
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleAvatarFileChange(f);
+                e.target.value = "";
+              }}
+            />
+          </div>
+        </div>
+
+        {avatarError && (
+          <p className="profile-error" role="alert">
+            {avatarError}
+          </p>
+        )}
+
+        <form onSubmit={handleSaveProfile} className="profile-form">
+          <label className="profile-field">
+            <span>Display name</span>
+            <input
+              type="text"
+              value={displayName}
+              onChange={(e) => setDisplayName(clampGraphemes(e.target.value, MAX_DISPLAY_NAME_GRAPHEMES))}
+              placeholder="Your name"
+              autoComplete="name"
+            />
+          </label>
+
+          <label className="profile-field">
+            <span className="profile-bio-label-row">
+              <span>Bio</span>
+              <span className="profile-bio-counter" aria-live="polite">
+                {bioCount} / {MAX_BIO_GRAPHEMES}
+              </span>
+            </span>
+            <textarea
+              rows={3}
+              value={bio}
+              onChange={(e) => setBio(clampGraphemes(e.target.value, MAX_BIO_GRAPHEMES))}
+              placeholder="A short note about yourself (plain text)"
+            />
+          </label>
+
+          {profile.bio && (
+            <div className="profile-bio-preview" aria-label="Saved bio">
+              <span className="profile-bio-preview-label">Saved bio</span>
+              <p className="profile-bio-preview-text">{profile.bio}</p>
+            </div>
+          )}
+
+          <div>
+            <button type="submit" className="btn-primary btn-small clickable" disabled={profileStatus === "saving"}>
+              {profileStatus === "saving" ? "Saving…" : profileStatus === "saved" ? "Saved" : "Save profile"}
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <hr className="profile-section-divider" />
+
       <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>JSON account &amp; backup</h2>
       <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-text-muted)" }}>
         Save your JSON backup regularly or sync it to Google Drive — browser storage can be cleared at any time.

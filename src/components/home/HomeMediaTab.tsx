@@ -32,7 +32,8 @@ import {
   MoveWorkspaceModal,
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
-import { CopyButton, confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
+import { CopyButton, copyToClipboard, showToast } from "../ui";
+import { withHistory } from "../../data/history";
 import {
   BottomNavBar,
   BottomPanel,
@@ -388,15 +389,6 @@ export default function HomeMediaTab({
 
   async function handleDelete(entry: ScopedMediaEntry) {
     const { item, workspaceId } = entry;
-    if (
-      !(await confirmDelete({
-        kind: "media item",
-        name: item.title,
-        detail: "Removes the saved Drive route and local preview cache from this workspace.",
-      }))
-    ) {
-      return;
-    }
     if (urlsRef.current[item.id]) {
       URL.revokeObjectURL(urlsRef.current[item.id]);
       delete urlsRef.current[item.id];
@@ -510,29 +502,21 @@ export default function HomeMediaTab({
   async function handleBulkDelete() {
     if (selectedEntries.length === 0 || bulkBusy) return;
     const count = selectedEntries.length;
-    if (
-      !(await confirmAction({
-        title: `Delete ${count} selected media ${count === 1 ? "item" : "items"}?`,
-        message: "Removes saved Drive routes and local preview caches from their workspaces.",
-        confirmLabel: "Delete all",
-        danger: true,
-      }))
-    ) {
-      return;
-    }
     setBulkBusy(true);
     try {
       const removedIds = new Set<string>();
-      for (const entry of selectedEntries) {
-        const { item, workspaceId } = entry;
-        if (urlsRef.current[item.id]) {
-          URL.revokeObjectURL(urlsRef.current[item.id]);
-          delete urlsRef.current[item.id];
+      await withHistory(`delete ${count} media ${count === 1 ? "item" : "items"}`, async () => {
+        for (const entry of selectedEntries) {
+          const { item, workspaceId } = entry;
+          if (urlsRef.current[item.id]) {
+            URL.revokeObjectURL(urlsRef.current[item.id]);
+            delete urlsRef.current[item.id];
+          }
+          loadedTextIdsRef.current.delete(item.id);
+          removedIds.add(item.id);
+          await deleteMediaItemInWorkspace(workspaceId, item.id);
         }
-        loadedTextIdsRef.current.delete(item.id);
-        removedIds.add(item.id);
-        await deleteMediaItemInWorkspace(workspaceId, item.id);
-      }
+      });
       setPreviewUrls((prev) => {
         const next = { ...prev };
         for (const id of removedIds) delete next[id];
@@ -548,7 +532,6 @@ export default function HomeMediaTab({
       }
       exitSelectMode();
       await reload();
-      showToast(`Deleted ${count} media ${count === 1 ? "item" : "items"}`, "info");
     } finally {
       setBulkBusy(false);
     }

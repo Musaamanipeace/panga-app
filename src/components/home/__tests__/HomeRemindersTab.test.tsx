@@ -263,19 +263,14 @@ describe("HomeRemindersTab (Stage 2 dated checklist)", () => {
     expect(host.textContent).toContain("Today (1)");
     expect(host.textContent).toContain("Overdue (0)");
 
-    // Switch to Today and test Delete series warning via CardActionMenu
+    // Switch to Today and test instant delete via CardActionMenu (no confirmation modal)
     await click(host.querySelectorAll('[role="tab"]')[0]);
     const card = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Daily stretch"));
     await click(card?.querySelector("button.sk-card-body"));
     const menu = document.body.querySelector('[role="menu"]')!;
     const delBtn = [...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete");
     await click(delBtn);
-    expect(host.textContent).toContain("This reminder repeats. Delete it and all future repeats?");
-
-    const confirmBtn = [...host.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Yes, Delete"
-    );
-    await click(confirmBtn);
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(host.textContent).toContain("Nothing on for today.");
     expect(await listReminders()).toHaveLength(0);
   });

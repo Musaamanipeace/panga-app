@@ -12,6 +12,7 @@ import {
 } from "./snapshot";
 import { invalidateDriveAccessToken } from "./googleAuth";
 import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME } from "../data/workspaceState";
+import { tombstoneKey, type HistoryScope } from "../data/historyCore";
 
 export const DRIVE_BACKUP_FILENAME = "panga-backup.json";
 /** Folder in the user's Drive that holds the backup. Created on first save. */
@@ -284,6 +285,13 @@ export function computeSnapshotDigest(snap: Snapshot): string {
             })),
         }
       : null,
+    ...(snap.tombstones && Object.keys(snap.tombstones).length > 0
+      ? {
+          tombstones: Object.fromEntries(
+            Object.entries(snap.tombstones).sort(([a], [b]) => a.localeCompare(b))
+          ),
+        }
+      : {}),
   };
   const json = JSON.stringify(stable);
   // FNV-1a 32-bit hash encoded as base36 with byte length for fast collision-resistant comparison.
@@ -387,7 +395,17 @@ function rowTimestamp(row: any): number {
   );
 }
 
-function mergeTableRows(tableName: string, localRows: any[], remoteRows: any[], remoteNewer: boolean): any[] {
+function mergeTableRows(
+  tableName: string,
+  localRows: any[],
+  remoteRows: any[],
+  remoteNewer: boolean,
+  tombstoneCtx?: {
+    tombstones: Record<string, number>;
+    scope: HistoryScope;
+    workspaceId: string | null;
+  }
+): any[] {
   if (tableName === "settings") {
     const map = new Map<string, any>();
     for (const row of localRows) {
@@ -428,29 +446,55 @@ function mergeTableRows(tableName: string, localRows: any[], remoteRows: any[], 
       byId.set(row.id, row);
     }
   }
+
+  if (tombstoneCtx && Object.keys(tombstoneCtx.tombstones).length > 0) {
+    for (const [id, row] of byId.entries()) {
+      const tKey = tombstoneKey(tombstoneCtx.scope, tombstoneCtx.workspaceId, tableName, id);
+      const deletedAt = tombstoneCtx.tombstones[tKey];
+      if (typeof deletedAt === "number" && deletedAt > rowTimestamp(row)) {
+        byId.delete(id);
+      }
+    }
+  }
+
   return [...byId.values(), ...extras];
 }
 
 function mergeTableMaps(
   localData: Record<string, any[]>,
   remoteData: Record<string, any[]>,
-  remoteNewer: boolean
+  remoteNewer: boolean,
+  tombstoneCtx?: {
+    tombstones: Record<string, number>;
+    scope: HistoryScope;
+    workspaceId: string | null;
+  }
 ): Record<string, any[]> {
   const keys = new Set([...Object.keys(localData || {}), ...Object.keys(remoteData || {})]);
   const merged: Record<string, any[]> = {};
   for (const key of keys) {
     const a = Array.isArray(localData?.[key]) ? localData[key] : [];
     const b = Array.isArray(remoteData?.[key]) ? remoteData[key] : [];
-    merged[key] = mergeTableRows(key, a, b, remoteNewer);
+    merged[key] = mergeTableRows(key, a, b, remoteNewer, tombstoneCtx);
   }
   return merged;
 }
 
-/** Non-destructive record-level merge keeping unique items and newer edits by timestamp. */
+/** Non-destructive record-level merge keeping unique items, newer edits, and deletion tombstones. */
 export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snapshot {
   const localExported = Date.parse(localSnap.metadata?.exportedAt || "") || 0;
   const remoteExported = Date.parse(remoteSnap.metadata?.exportedAt || "") || 0;
   const remoteNewer = remoteExported > localExported;
+
+  const mergedTombstones: Record<string, number> = {};
+  for (const src of [localSnap.tombstones, remoteSnap.tombstones]) {
+    if (!src || typeof src !== "object") continue;
+    for (const [k, v] of Object.entries(src)) {
+      if (typeof v === "number" && Number.isFinite(v)) {
+        mergedTombstones[k] = Math.max(mergedTombstones[k] ?? 0, v);
+      }
+    }
+  }
 
   type WsEntry = SnapshotWorkspaces["items"][number];
   const toWorkspaceMap = (snap: Snapshot): Map<string, WsEntry> => {
@@ -496,12 +540,30 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
         name: a.name || b.name || DEFAULT_WORKSPACE_NAME,
         ...(parentWorkspaceId !== undefined ? { parentWorkspaceId } : {}),
         ...(archived ? { archived: true } : {}),
-        data: mergeTableMaps(a.data, b.data, remoteNewer),
+        data: mergeTableMaps(a.data, b.data, remoteNewer, {
+          tombstones: mergedTombstones,
+          scope: "workspace",
+          workspaceId: id,
+        }),
       });
     } else if (a) {
-      mergedItems.push(a);
+      mergedItems.push({
+        ...a,
+        data: mergeTableMaps(a.data, {}, remoteNewer, {
+          tombstones: mergedTombstones,
+          scope: "workspace",
+          workspaceId: id,
+        }),
+      });
     } else if (b) {
-      mergedItems.push(b);
+      mergedItems.push({
+        ...b,
+        data: mergeTableMaps({}, b.data, remoteNewer, {
+          tombstones: mergedTombstones,
+          scope: "workspace",
+          workspaceId: id,
+        }),
+      });
     }
   }
 
@@ -512,7 +574,11 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
   const activeData =
     mergedItems.find((w) => w.id === activeId)?.data ??
     mergedItems[0]?.data ??
-    mergeTableMaps(localSnap.data || {}, remoteSnap.data || {}, remoteNewer);
+    mergeTableMaps(localSnap.data || {}, remoteSnap.data || {}, remoteNewer, {
+      tombstones: mergedTombstones,
+      scope: "workspace",
+      workspaceId: activeId,
+    });
 
   const extractAccountMap = (snap: Snapshot): Record<string, any[]> => {
     if (snap.accountData) {
@@ -547,7 +613,8 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
   const mergedAccountMap = mergeTableMaps(
     extractAccountMap(localSnap),
     extractAccountMap(remoteSnap),
-    remoteNewer
+    remoteNewer,
+    { tombstones: mergedTombstones, scope: "account", workspaceId: null }
   );
 
   // Fold any legacy accountData.vocabEntries into the Main workspace's vocabEntries table.
@@ -626,6 +693,7 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
       cleanedItems.find((w) => w.id === activeId)?.data ?? activeData
     ),
     ...(cleanedItems.length > 1 ? { workspaces: { activeId, items: cleanedItems } } : {}),
+    ...(Object.keys(mergedTombstones).length > 0 ? { tombstones: mergedTombstones } : {}),
   };
 }
 

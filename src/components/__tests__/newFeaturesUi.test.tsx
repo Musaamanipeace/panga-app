@@ -387,14 +387,8 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
       delBtnAfter.click();
     });
 
-    const confirmDialog = host!.querySelector('[role="dialog"][aria-label="Delete 2 workspaces?"]');
-    expect(confirmDialog).not.toBeNull();
-    const confirmBtn = [...confirmDialog!.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Delete 2"
-    );
-    await act(async () => {
-      confirmBtn!.click();
-    });
+    // Stage 5: instant delete with no confirmation dialog
+    expect(host!.querySelector('[role="dialog"][aria-label="Delete 2 workspaces?"]')).toBeNull();
     await act(async () => {
       await new Promise((r) => setTimeout(r, 80));
     });

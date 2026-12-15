@@ -27,7 +27,7 @@ import {
   type InspectedTemplateZip,
   type TemplateWorkspacePreview,
 } from "../data/templateBundle";
-import { confirmAction, confirmDelete, showToast } from "./ui";
+import { showToast } from "./ui";
 
 interface TreeRow {
   workspace: WorkspaceInfo;
@@ -313,32 +313,13 @@ export default function WorkspaceSwitcher({
   async function handleBulkDelete() {
     const targets = visibleWorkspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID && selectedIds.has(w.id));
     if (targets.length === 0 || bulkBusy) return;
-    const confirmed =
-      targets.length === 1
-        ? await confirmDelete({
-            kind: "workspace",
-            name: targets[0].name,
-            detail: "All of its tasks, notes, links, media links, and clips are removed. Your reminders and AI keys are not affected.",
-          })
-        : await confirmAction({
-            title: `Delete ${targets.length} workspaces?`,
-            message: `Delete ${targets.map((w) => w.name).join(", ")}? All of their tasks, notes, links, media links, and clips are removed. Your reminders and AI keys are not affected.`,
-            confirmLabel: `Delete ${targets.length}`,
-            cancelLabel: "Cancel",
-            danger: true,
-          });
-    if (!confirmed) return;
     setBulkBusy("delete");
     try {
       const activeDeleted = targets.some((w) => w.id === active.id);
-      const count = await deleteWorkspaces(targets.map((w) => w.id));
+      await deleteWorkspaces(targets.map((w) => w.id));
       clearSelectionAndEditors();
       if (activeDeleted) onChanged();
       bump((n) => n + 1);
-      showToast(
-        count === 1 ? `Deleted workspace "${targets[0].name}".` : `Deleted ${count} workspaces.`,
-        "info"
-      );
     } finally {
       setBulkBusy(null);
     }

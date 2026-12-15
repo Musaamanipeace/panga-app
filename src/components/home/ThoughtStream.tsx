@@ -3,7 +3,8 @@ import { addThought, countThoughts, deleteThought, listThoughts, updateThought, 
 import { createTask } from "../../data/tasks";
 import { createNote } from "../../data/notes";
 import { listNoteFolders, type NoteFolder } from "../../data/noteFolders";
-import { CopyButton, confirmDelete, showToast } from "../ui";
+import { CopyButton } from "../ui";
+import { withHistory } from "../../data/history";
 import ReadAloudButton from "../ReadAloudButton";
 import { ProofreadTrigger } from "../ProofreadTrigger";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
@@ -68,7 +69,6 @@ export default function ThoughtStream() {
     if (!trimmed) return;
     if (trimmed !== th.text) {
       await updateThought(th.id, { text: trimmed });
-      showToast("Thought updated", "success");
     }
     setEditingId(null);
     setEditDraft("");
@@ -80,7 +80,6 @@ export default function ThoughtStream() {
     await updateThought(th.id, { taskId: task.id });
     setPromoting(null);
     window.dispatchEvent(new CustomEvent("panga-data-updated"));
-    showToast("Added to tasks", "success");
   }
 
   async function toNote(th: ThoughtEntry) {
@@ -92,7 +91,6 @@ export default function ThoughtStream() {
     setPromoteAs(null);
     setPromoteFolderId(null);
     window.dispatchEvent(new CustomEvent("panga-data-updated"));
-    showToast("Added to notes", "success");
   }
 
   return (
@@ -227,7 +225,9 @@ export default function ThoughtStream() {
                         className="btn-secondary btn-small clickable"
                         aria-label="Delete thought"
                         onClick={async () => {
-                          if (await confirmDelete({ kind: "thought" })) await deleteThought(th.id);
+                          await withHistory("delete thought", async () => {
+                            await deleteThought(th.id);
+                          });
                         }}
                       >
                         Delete

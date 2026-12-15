@@ -65,7 +65,7 @@ if (typeof window !== "undefined") {
     deferred = null;
     installedThisSession = true;
     emit();
-    showToast("Panga installed! Find it in your apps, or pin it to your taskbar or home screen.", "success", 5000);
+    showToast("Panga installed! Find it in your apps, or pin it to your taskbar or home screen.", "info", 5000);
   });
   window.matchMedia?.("(display-mode: standalone)").addEventListener?.("change", emit);
 }

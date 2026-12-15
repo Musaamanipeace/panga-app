@@ -15,6 +15,7 @@ const AppShell = lazy(() => import("./components/AppShell"));
 const PangaHome = lazy(() => import("./pages/PangaHome"));
 const WheelWindow = lazy(() => import("./pages/WheelWindow"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Profile = lazy(() => import("./pages/Profile"));
 const OrbCustomize = lazy(() => import("./pages/OrbCustomize"));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
@@ -96,6 +97,7 @@ function App() {
             <Route path="/apps" element={<LegacyAppsRedirect />} />
             <Route path="/customize" element={<OrbCustomize />} />
             <Route path="/settings" element={<Settings />} />
+            <Route path="/profile" element={<Profile />} />
           </Route>
           <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />
         </Routes>

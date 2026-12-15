@@ -78,7 +78,10 @@ describe("Landing page", () => {
 
   it("is styled by its own stylesheet and never claims unverified features", async () => {
     await mountLanding();
-    expect(host.textContent).not.toMatch(/encrypt/i);
+    const text = host.textContent ?? "";
+    expect(text).not.toMatch(/encrypt/i);
+    expect(text).toMatch(/undo\s*&\s*redo/i);
+    expect(text).toMatch(/local profile/i);
     expect(host.querySelector(".lp-preview")?.getAttribute("aria-hidden")).toBe("true");
   });
 });

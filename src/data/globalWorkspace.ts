@@ -11,6 +11,7 @@ import {
   uploadMediaItemToDrive,
 } from "./media";
 import { CLIPBOARD_CATEGORY, clipTitle, removeClip } from "./clips";
+import { registerDeferredDriveDelete, withHistory } from "./historyCore";
 import {
   isTaskArchived,
   isTaskListArchived,
@@ -875,21 +876,27 @@ export async function deleteMediaItemInWorkspace(
     await deleteMediaItem(id, opts);
     return;
   }
-  await runInWorkspaceDb(
-    workspaceId,
-    async (conn) => {
-      const existing = await conn.mediaItems.get(id);
-      if (opts?.deleteFromDrive && existing?.driveFileId) {
-        const token = opts.token ?? (await getDriveAccessToken());
-        if (token) {
-          await deleteMediaFileFromDrive(token, existing.driveFileId).catch(() => {});
+  await withHistory("delete media item", async () => {
+    await runInWorkspaceDb(
+      workspaceId,
+      async (conn) => {
+        const existing = await conn.mediaItems.get(id);
+        await conn.mediaItems.delete(id);
+        await conn.mediaBlobs.delete(id);
+        if (opts?.deleteFromDrive && existing?.driveFileId) {
+          const driveFileId = existing.driveFileId;
+          const explicitToken = opts.token ?? null;
+          registerDeferredDriveDelete(async () => {
+            const token = explicitToken ?? (await getDriveAccessToken());
+            if (token) {
+              await deleteMediaFileFromDrive(token, driveFileId).catch(() => {});
+            }
+          });
         }
-      }
-      await conn.mediaItems.delete(id);
-      await conn.mediaBlobs.delete(id);
-    },
-    { mutate: true }
-  );
+      },
+      { mutate: true }
+    );
+  });
 }
 
 export async function uploadMediaItemToDriveInWorkspace(

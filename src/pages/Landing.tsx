@@ -164,8 +164,9 @@ export default function Landing() {
               Organize <span className="lp-title-accent">everything.</span>
             </h1>
             <p className="lp-sub">
-              Panga is your ultra-fast offline-first workspace. Task lists with subtasks, instant copy-paste,
-              mobile navigation assist, Vocabulary, and Wheel Typer — built to stay local or back up to Google Drive.
+              Panga is your ultra-fast offline-first workspace. Task lists with subtasks, instant undo &amp; redo,
+              quick copy-paste, local profiles, mobile navigation assist, Vocabulary, and Wheel Typer — built to stay
+              local or back up to Google Drive.
             </p>
 
             <div className="lp-cta">
@@ -236,12 +237,12 @@ export default function Landing() {
             <article className="lp-card" id="lp-workspaces">
               <IconFolder />
               <h2>Multiple Workspaces</h2>
-              <p>Separate context for work, life and ideas, with nested workspaces when you need them.</p>
+              <p>Separate context for work, life and ideas, with nested workspaces and your own local profile photo and bio.</p>
             </article>
             <article className="lp-card" id="lp-notes-tasks">
               <IconChecks />
               <h2>Notes &amp; Tasks</h2>
-              <p>Task lists with subtasks, notes, links, lists and reminders in one place.</p>
+              <p>Task lists with subtasks, notes, links, lists and reminders in one place — with quiet saves and instant Undo &amp; Redo.</p>
             </article>
             <article className="lp-card" id="lp-quick-copy">
               <IconBolt />

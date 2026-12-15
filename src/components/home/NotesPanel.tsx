@@ -28,7 +28,8 @@ import { db } from "../../data/db";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import { getSessionUserId } from "../../auth/sessionUserId";
-import { confirmAction, confirmDelete, copyToClipboard, showToast } from "../ui";
+import { confirmAction, copyToClipboard, showToast } from "../ui";
+import { withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
   MoveWorkspaceModal,
@@ -647,9 +648,12 @@ export default function NotesPanel({
       setDraft(emptyDraft(draft?.folderId ?? null));
       return;
     }
-    if (!(await confirmDelete({ kind: "note", name: draft.title }))) return;
     const wsId = draft.workspaceId ?? getActiveWorkspaceId();
-    await deleteNoteInWorkspace(wsId, draft.id);
+    const noteId = draft.id;
+    const noteTitle = draft.title.trim();
+    await withHistory(noteTitle ? `delete note "${noteTitle}"` : "delete note", async () => {
+      await deleteNoteInWorkspace(wsId, noteId);
+    });
     setDraft(null);
     await reload();
   }
@@ -850,16 +854,9 @@ export default function NotesPanel({
   }
 
   async function handleDeleteFolder(folder: NoteFolder) {
-    if (
-      !(await confirmDelete({
-        kind: "note folder",
-        name: folder.title,
-        detail: "Its notes move up one level. This cannot be undone.",
-      }))
-    ) {
-      return;
-    }
-    await deleteNoteFolder(folder.id);
+    await withHistory(`delete note folder "${folder.title}"`, async () => {
+      await deleteNoteFolder(folder.id);
+    });
     if (selectedFolderId === folder.id) {
       setSelectedFolderId(folder.parentFolderId ?? null);
     }
@@ -903,31 +900,23 @@ export default function NotesPanel({
 
   async function handleBulkDelete() {
     if (activeSelectedCount === 0 || bulkBusy) return;
-    const ok = await confirmAction({
-      title: `Delete ${activeSelectedCount} selected item${activeSelectedCount === 1 ? "" : "s"}?`,
-      message:
-        selectedFolderRows.length > 0
-          ? "Notes inside deleted folders move up one level. This cannot be undone."
-          : "This cannot be undone.",
-      confirmLabel: "Yes, Delete",
-      danger: true,
-    });
-    if (!ok) return;
+    const count = activeSelectedCount;
 
     setBulkBusy(true);
     try {
-      for (const entry of selectedNoteRows) {
-        await deleteNoteInWorkspace(entry.workspaceId, entry.note.id);
-      }
-      for (const row of selectedFolderRows) {
-        await deleteNoteFolder(row.folder.id);
-        if (selectedFolderId === row.folder.id) {
-          setSelectedFolderId(row.folder.parentFolderId ?? null);
+      await withHistory(`delete ${count} item${count === 1 ? "" : "s"}`, async () => {
+        for (const entry of selectedNoteRows) {
+          await deleteNoteInWorkspace(entry.workspaceId, entry.note.id);
         }
-      }
+        for (const row of selectedFolderRows) {
+          await deleteNoteFolder(row.folder.id);
+          if (selectedFolderId === row.folder.id) {
+            setSelectedFolderId(row.folder.parentFolderId ?? null);
+          }
+        }
+      });
       exitSelectMode();
       await reload();
-      showToast(`Deleted ${activeSelectedCount} item${activeSelectedCount === 1 ? "" : "s"}.`, "info");
     } finally {
       setBulkBusy(false);
     }
@@ -1029,8 +1018,9 @@ export default function NotesPanel({
         label: "Delete",
         danger: true,
         onSelect: async () => {
-          if (!(await confirmDelete({ kind: "note", name: n.title }))) return;
-          await deleteNoteInWorkspace(entry.workspaceId, n.id);
+          await withHistory(n.title ? `delete note "${n.title}"` : "delete note", async () => {
+            await deleteNoteInWorkspace(entry.workspaceId, n.id);
+          });
           await reload();
         },
       },

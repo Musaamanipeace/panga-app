@@ -53,7 +53,7 @@ export default function NotificationSetup() {
     if (granted) {
       setOsNotificationsEnabled(true);
       setOsEnabledState(true);
-      showToast("Desktop notifications enabled.", "success");
+      showToast("Desktop notifications enabled.", "info");
     } else {
       showToast("Desktop notification permission was not granted.", "info");
     }

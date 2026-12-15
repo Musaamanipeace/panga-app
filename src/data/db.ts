@@ -18,6 +18,12 @@ import { clearAccountSettings, deleteAccountSetting } from "./accountSettings";
 import { accountDb, clearAccountDbData, ensureAccountDbReady, hasAccountData, mergeAccountDbState, switchAccountDb } from "./accountDb";
 import { getSessionUserId } from "../auth/sessionUserId";
 import { newId } from "./utils";
+import {
+  attachDexieHistoryHooks,
+  clearAllTombstones,
+  clearHistory,
+  withoutHistory,
+} from "./historyCore";
 
 export type TaskStatus = "active" | "inactive" | "completed";
 export type TaskHorizon = "short" | "long";
@@ -738,9 +744,11 @@ export class PangaDB extends Dexie {
   mediaItems!: Table<MediaItem, string>;
   mediaBlobs!: Table<MediaBlobCache, string>;
   vocabEntries!: Table<VocabEntry, string>;
+  private workspaceIdForHistory: string;
 
-  constructor(dbName: string = getUserDbName()) {
+  constructor(dbName: string = getUserDbName(), workspaceId?: string) {
     super(dbName);
+    this.workspaceIdForHistory = workspaceId ?? getActiveWorkspaceId();
     this.version(2).stores({
       projects: "id, status, updatedAt, syncStatus",
       tasks: "id, projectId, status, dueDate, updatedAt, syncStatus, *tags",
@@ -1235,6 +1243,8 @@ export class PangaDB extends Dexie {
     this.version(19).stores({
       vocabEntries: "id, normalizedWord, learnedDate, definitionStatus, createdAt, updatedAt, syncStatus",
     });
+
+    attachDexieHistoryHooks(this, "workspace", () => this.workspaceIdForHistory);
   }
 }
 
@@ -1275,6 +1285,7 @@ export function switchWorkspaceDb(): Promise<void> {
  * correct per-user database names. Called on session/account changes.
  */
 export async function switchUserAccount(): Promise<void> {
+  clearHistory();
   await switchWorkspaceDb();
   await switchAccountDb();
 }
@@ -1385,7 +1396,7 @@ export async function readWorkspaceTablesForSearch(workspaceId: string): Promise
   try {
     const exists = await Dexie.exists(dbName);
     if (!exists) return empty;
-    const tempDb = new PangaDB(dbName);
+    const tempDb = new PangaDB(dbName, workspaceId);
     try {
       await tempDb.open();
       return await readFrom(tempDb);
@@ -1414,7 +1425,7 @@ export async function runInWorkspaceDb<T>(
     const dbName = getWorkspaceDbName(workspaceId);
     const exists = await Dexie.exists(dbName);
     if (!exists && !options.ensureExists) return null;
-    const tempDb = new PangaDB(dbName);
+    const tempDb = new PangaDB(dbName, workspaceId);
     try {
       await tempDb.open();
       result = await fn(tempDb);
@@ -1481,67 +1492,69 @@ const LEGACY_SEED_PURGED_KEY = "legacySeedPurged";
  * missing). Those test records are purged once here, then never touched again.
  */
 export async function ensureSeedData() {
-  try {
-    if (!db.isOpen()) {
-      await db.open();
-    }
-    const initialized = await db.settings.get(SETTINGS_KEYS.appInitialized);
-    if (!initialized) {
-      await db.settings.put({ key: SETTINGS_KEYS.appInitialized, value: true });
-    }
+  await withoutHistory(async () => {
+    try {
+      if (!db.isOpen()) {
+        await db.open();
+      }
+      const initialized = await db.settings.get(SETTINGS_KEYS.appInitialized);
+      if (!initialized) {
+        await db.settings.put({ key: SETTINGS_KEYS.appInitialized, value: true });
+      }
 
-    const purged = await db.settings.get(LEGACY_SEED_PURGED_KEY);
-    if (!purged) {
-      const legacyProjectId = "project_default";
-      const legacyResourceIds = new Set(["res_default_list", "res_default_checklist"]);
-      const isLegacyResource = (r: Resource) =>
-        legacyResourceIds.has(r.id) ||
-        ((r.id.startsWith("res_list_") || r.id.startsWith("res_chk_")) &&
-          (r.tags || []).includes("default"));
+      const purged = await db.settings.get(LEGACY_SEED_PURGED_KEY);
+      if (!purged) {
+        const legacyProjectId = "project_default";
+        const legacyResourceIds = new Set(["res_default_list", "res_default_checklist"]);
+        const isLegacyResource = (r: Resource) =>
+          legacyResourceIds.has(r.id) ||
+          ((r.id.startsWith("res_list_") || r.id.startsWith("res_chk_")) &&
+            (r.tags || []).includes("default"));
 
-      await db.transaction(
-        "rw",
-        [
-          db.projects,
-          db.tasks,
-          db.resources,
-          db.docEntries,
-          db.milestones,
-          db.issues,
-          db.reminders,
-          db.calendarEvents,
-          db.scheduleItems,
-          db.insights,
-          db.settings,
-        ],
-        async () => {
-          const resources = await db.resources.toArray();
-          const doomed = resources.filter(
-            (r) => r.projectId === legacyProjectId || isLegacyResource(r)
-          );
-          if (doomed.length) await db.resources.bulkDelete(doomed.map((r) => r.id));
+        await db.transaction(
+          "rw",
+          [
+            db.projects,
+            db.tasks,
+            db.resources,
+            db.docEntries,
+            db.milestones,
+            db.issues,
+            db.reminders,
+            db.calendarEvents,
+            db.scheduleItems,
+            db.insights,
+            db.settings,
+          ],
+          async () => {
+            const resources = await db.resources.toArray();
+            const doomed = resources.filter(
+              (r) => r.projectId === legacyProjectId || isLegacyResource(r)
+            );
+            if (doomed.length) await db.resources.bulkDelete(doomed.map((r) => r.id));
 
-          if (await db.projects.get(legacyProjectId)) {
-            await db.tasks.where("projectId").equals(legacyProjectId).delete();
-            await db.docEntries.where("projectId").equals(legacyProjectId).delete();
-            await db.milestones.where("projectId").equals(legacyProjectId).delete();
-            await db.issues.where("projectId").equals(legacyProjectId).delete();
-            await db.reminders.where("projectId").equals(legacyProjectId).delete();
-            await db.calendarEvents.where("projectId").equals(legacyProjectId).delete();
-            await db.scheduleItems.where("projectId").equals(legacyProjectId).delete();
-            await db.insights.where("projectId").equals(legacyProjectId).delete();
-            await db.projects.delete(legacyProjectId);
+            if (await db.projects.get(legacyProjectId)) {
+              await db.tasks.where("projectId").equals(legacyProjectId).delete();
+              await db.docEntries.where("projectId").equals(legacyProjectId).delete();
+              await db.milestones.where("projectId").equals(legacyProjectId).delete();
+              await db.issues.where("projectId").equals(legacyProjectId).delete();
+              await db.reminders.where("projectId").equals(legacyProjectId).delete();
+              await db.calendarEvents.where("projectId").equals(legacyProjectId).delete();
+              await db.scheduleItems.where("projectId").equals(legacyProjectId).delete();
+              await db.insights.where("projectId").equals(legacyProjectId).delete();
+              await db.projects.delete(legacyProjectId);
+            }
+            await db.settings.put({ key: LEGACY_SEED_PURGED_KEY, value: true });
           }
-          await db.settings.put({ key: LEGACY_SEED_PURGED_KEY, value: true });
-        }
-      );
+        );
+      }
+      await ensureAccountDbReady();
+      await migrateLegacyAccountVocabToMain();
+      await removeUntouchedLegacyTemplates();
+    } catch (e) {
+      console.error("ensureSeedData error:", e);
     }
-    await ensureAccountDbReady();
-    await migrateLegacyAccountVocabToMain();
-    await removeUntouchedLegacyTemplates();
-  } catch (e) {
-    console.error("ensureSeedData error:", e);
-  }
+  });
 }
 
 let legacyVocabMigrationInFlight: Promise<void> | null = null;
@@ -1555,36 +1568,38 @@ export async function migrateLegacyAccountVocabToMain(): Promise<void> {
     return legacyVocabMigrationInFlight;
   }
   const run = async () => {
-    try {
-      await ensureAccountDbReady();
-      const count = await accountDb.vocabEntries.count().catch(() => 0);
-      if (count === 0) return;
-      const legacyRows = await accountDb.vocabEntries.toArray();
-      if (legacyRows.length === 0) return;
+    await withoutHistory(async () => {
+      try {
+        await ensureAccountDbReady();
+        const count = await accountDb.vocabEntries.count().catch(() => 0);
+        if (count === 0) return;
+        const legacyRows = await accountDb.vocabEntries.toArray();
+        if (legacyRows.length === 0) return;
 
-      await runInWorkspaceDb(
-        DEFAULT_WORKSPACE_ID,
-        async (conn) => {
-          const existing = await conn.vocabEntries.toArray();
-          const byId = new Map<string, VocabEntry>(existing.map((v) => [v.id, v]));
-          const toPut: VocabEntry[] = [];
-          for (const row of legacyRows) {
-            if (!row || typeof row.id !== "string") continue;
-            const prev = byId.get(row.id);
-            if (!prev || (row.updatedAt ?? 0) > (prev.updatedAt ?? 0)) {
-              toPut.push(row);
+        await runInWorkspaceDb(
+          DEFAULT_WORKSPACE_ID,
+          async (conn) => {
+            const existing = await conn.vocabEntries.toArray();
+            const byId = new Map<string, VocabEntry>(existing.map((v) => [v.id, v]));
+            const toPut: VocabEntry[] = [];
+            for (const row of legacyRows) {
+              if (!row || typeof row.id !== "string") continue;
+              const prev = byId.get(row.id);
+              if (!prev || (row.updatedAt ?? 0) > (prev.updatedAt ?? 0)) {
+                toPut.push(row);
+              }
             }
-          }
-          if (toPut.length > 0) {
-            await conn.vocabEntries.bulkPut(toPut);
-          }
-        },
-        { ensureExists: true }
-      );
-      await accountDb.vocabEntries.clear();
-    } catch (e) {
-      console.warn("migrateLegacyAccountVocabToMain error:", e);
-    }
+            if (toPut.length > 0) {
+              await conn.vocabEntries.bulkPut(toPut);
+            }
+          },
+          { ensureExists: true }
+        );
+        await accountDb.vocabEntries.clear();
+      } catch (e) {
+        console.warn("migrateLegacyAccountVocabToMain error:", e);
+      }
+    });
   };
   legacyVocabMigrationInFlight = run().finally(() => {
     legacyVocabMigrationInFlight = null;
@@ -1711,7 +1726,7 @@ export async function removeUntouchedLegacyTemplates(
     return legacyTemplatesCleanupInFlight;
   }
 
-  const run = async () => {
+  const run = async () => withoutHistory(async () => {
     try {
       deleteAccountSetting("defaultWorkspaceTemplatesSeeded");
 
@@ -1862,7 +1877,9 @@ export async function removeUntouchedLegacyTemplates(
       }
 
       // Normalize stored workspace entries so stale templateId keys are stripped.
-      replaceWorkspaceEntries(listWorkspaces());
+      replaceWorkspaceEntries(
+        listWorkspaces().map(({ templateId: _drop, ...rest }) => rest)
+      );
 
       if (mutatedAny && typeof window !== "undefined") {
         notifyLocalDataMutated();
@@ -1878,7 +1895,7 @@ export async function removeUntouchedLegacyTemplates(
     } catch (e) {
       console.warn("removeUntouchedLegacyTemplates error:", e);
     }
-  };
+  });
 
   legacyTemplatesCleanupInFlight = run().finally(() => {
     legacyTemplatesCleanupInFlight = null;
@@ -1968,32 +1985,34 @@ async function importConnState(
 
   suppressChangeHooks = true;
   try {
-    await conn.transaction("rw", WORKSPACE_EXPORT_TABLES, async () => {
-      for (const name of WORKSPACE_EXPORT_TABLES) {
-        const tableData = data[name] ?? [];
-        const table = (conn as any)[name];
-        if (table) {
-          if (name === "settings") {
-            await table.clear();
-            // A full snapshot restore keeps its credentials; ordinary imports do not.
-            const safeIncoming = includeSecrets
-              ? tableData
-              : tableData.filter((r: any) => !isSensitiveSettingKey(r.key));
-            if (safeIncoming.length > 0) {
-              await table.bulkAdd(safeIncoming);
-            }
-            // Keep local credentials unless the snapshot supplied its own value.
-            for (const cred of localCredentialsToKeep) {
-              if (!safeIncoming.some((r: any) => r.key === cred.key)) await table.put(cred);
-            }
-          } else {
-            await table.clear();
-            if (tableData.length > 0) {
-              await table.bulkAdd(tableData);
+    await withoutHistory(async () => {
+      await conn.transaction("rw", WORKSPACE_EXPORT_TABLES, async () => {
+        for (const name of WORKSPACE_EXPORT_TABLES) {
+          const tableData = data[name] ?? [];
+          const table = (conn as any)[name];
+          if (table) {
+            if (name === "settings") {
+              await table.clear();
+              // A full snapshot restore keeps its credentials; ordinary imports do not.
+              const safeIncoming = includeSecrets
+                ? tableData
+                : tableData.filter((r: any) => !isSensitiveSettingKey(r.key));
+              if (safeIncoming.length > 0) {
+                await table.bulkAdd(safeIncoming);
+              }
+              // Keep local credentials unless the snapshot supplied its own value.
+              for (const cred of localCredentialsToKeep) {
+                if (!safeIncoming.some((r: any) => r.key === cred.key)) await table.put(cred);
+              }
+            } else {
+              await table.clear();
+              if (tableData.length > 0) {
+                await table.bulkAdd(tableData);
+              }
             }
           }
         }
-      }
+      });
     });
   } finally {
     suppressChangeHooks = false;
@@ -2023,7 +2042,7 @@ export async function exportWorkspaceDbState(
   if (!exists) {
     return Object.fromEntries(WORKSPACE_EXPORT_TABLES.map((t) => [t, []]));
   }
-  const tempDb = new PangaDB(dbName);
+  const tempDb = new PangaDB(dbName, workspaceId);
   try {
     await tempDb.open();
     return await exportConnState(tempDb, options);
@@ -2056,7 +2075,7 @@ export async function importWorkspaceDbState(
   if (workspaceId === getActiveWorkspaceId()) {
     return importDbState(data, options);
   }
-  const tempDb = new PangaDB(getWorkspaceDbName(workspaceId));
+  const tempDb = new PangaDB(getWorkspaceDbName(workspaceId), workspaceId);
   try {
     await tempDb.open();
     await importConnState(tempDb, data, options);
@@ -2080,20 +2099,22 @@ export async function mergeDbState(data: Record<string, any[]>): Promise<void> {
   ];
   suppressChangeHooks = true;
   try {
-    await db.transaction("rw", tables, async () => {
-      for (const name of tables) {
-        const rows = data[name] ?? [];
-        if (!rows.length) continue;
-        const table = (db as any)[name];
-        if (table) await table.bulkPut(rows);
+    await withoutHistory(async () => {
+      await db.transaction("rw", tables, async () => {
+        for (const name of tables) {
+          const rows = data[name] ?? [];
+          if (!rows.length) continue;
+          const table = (db as any)[name];
+          if (table) await table.bulkPut(rows);
+        }
+      });
+      if (data.reminders?.length || data.reminderFolders?.length) {
+        await mergeAccountDbState({
+          reminders: data.reminders,
+          reminderFolders: data.reminderFolders,
+        });
       }
     });
-    if (data.reminders?.length || data.reminderFolders?.length) {
-      await mergeAccountDbState({
-        reminders: data.reminders,
-        reminderFolders: data.reminderFolders,
-      });
-    }
   } finally {
     suppressChangeHooks = false;
   }
@@ -2174,18 +2195,22 @@ export async function clearAllLocalData(): Promise<void> {
     "vocabEntries",
   ];
 
+  clearHistory();
+  clearAllTombstones();
   clearAccountSettings();
   clearWheelStorage();
   await clearAccountDbData();
   suppressChangeHooks = true;
   try {
-    await db.transaction("rw", tables, async () => {
-      for (const name of tables) {
-        const table = (db as any)[name];
-        if (table) {
-          await table.clear();
+    await withoutHistory(async () => {
+      await db.transaction("rw", tables, async () => {
+        for (const name of tables) {
+          const table = (db as any)[name];
+          if (table) {
+            await table.clear();
+          }
         }
-      }
+      });
     });
   } finally {
     suppressChangeHooks = false;

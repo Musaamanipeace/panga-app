@@ -367,6 +367,9 @@ export function showToast(
   durationMs = 2800,
   action?: ToastAction,
 ) {
+  // Stage 2: quiet saves — suppress passive "success" toasts that carry no action.
+  if (type === "success" && !action) return;
+
   const toast: Toast = { id: crypto.randomUUID(), message, type, durationMs, action };
   toastState.toasts.push(toast);
   emitChange();
@@ -449,7 +452,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       document.execCommand("copy");
       document.body.removeChild(textarea);
     }
-    showToast("Copied to clipboard", "success");
+    showToast("Copied to clipboard", "info");
     return true;
   } catch {
     showToast("Failed to copy to clipboard", "error");
@@ -569,7 +572,7 @@ export function confirmAction(opts: {
   });
 }
 
-/** Standard "Delete <kind>?" confirmation. Resolves true only if the user confirms. */
+/** Standard confirmation dialog for destructive actions that still require confirmation. */
 export function confirmDelete(opts: {
   kind: string;
   name?: string;
@@ -581,8 +584,8 @@ export function confirmDelete(opts: {
     message: (
       <>
         Are you sure you want to delete{" "}
-        {opts.name ? <strong>"{opts.name}"</strong> : `this ${opts.kind}`}?{" "}
-        {opts.detail ?? "This cannot be undone."}
+        {opts.name ? <strong>"{opts.name}"</strong> : `this ${opts.kind}`}?
+        {opts.detail ? <> {opts.detail}</> : null}
       </>
     ),
     confirmLabel: "Yes, Delete",

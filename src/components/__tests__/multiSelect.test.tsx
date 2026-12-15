@@ -81,12 +81,6 @@ async function openPencilAction(pencilAriaLabel: string, actionLabel: string, ex
   await click(findButtonByText(menu, actionLabel, exact));
 }
 
-async function confirmDialog(confirmLabel = "Delete all") {
-  const dlg = document.body.querySelector(".confirm-dialog");
-  if (!dlg) throw new Error("Expected confirm dialog");
-  await click(findButtonByText(dlg, confirmLabel));
-}
-
 describe("Multi-select across TaskFlow, Reminders, and all management tabs", () => {
   beforeEach(async () => {
     stopReminderScheduler();
@@ -241,7 +235,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await click(host!.querySelector('input[aria-label="Select Parent job"]') as HTMLInputElement);
     await click(host!.querySelector('input[aria-label="Select Child step"]') as HTMLInputElement);
     await click(findButtonByText(bar2, "Delete"));
-    await confirmDialog("Yes, Delete");
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     const afterDelete = await listAllTasks();
     expect(afterDelete.some((t) => t.id === parent.id)).toBe(false);
     expect(afterDelete.map((t) => t.title)).toEqual(["Solo task"]);
@@ -277,14 +271,12 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     await click(findButtonByText(document.body, "Undo"));
     expect((await listReminders()).some((r) => r.message === "Call dentist")).toBe(true);
 
-    // Mass delete including a repeating reminder shows repeating series warning
+    // Mass delete including a repeating reminder happens immediately with no modal (Undo available)
     await openPencilAction("Reminders actions", "Select");
     const bar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(bar2, "Select all"));
     await click(findButtonByText(bar2, "Delete"));
-    const dlg = document.body.querySelector(".confirm-dialog")!;
-    expect(dlg.textContent).toContain("future repeats");
-    await click(findButtonByText(dlg, "Yes, Delete"));
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(await listReminders()).toHaveLength(0);
   });
 
@@ -310,7 +302,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const overviewBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(overviewBar, "Select all"));
     await click(findButtonByText(overviewBar, "Delete"));
-    await confirmDialog("Yes, Delete");
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(await listSavedLists()).toHaveLength(0);
   });
 
@@ -332,7 +324,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const linkBar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(linkBar2, "Select all"));
     await click(findButtonByText(linkBar2, "Delete"));
-    await confirmDialog("Yes, Delete");
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(await listAllLinks()).toHaveLength(0);
 
     await act(async () => root?.unmount());
@@ -355,7 +347,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const noteBar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(noteBar2, "Select all"));
     await click(findButtonByText(noteBar2, "Delete"));
-    await confirmDialog("Yes, Delete");
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(await listAllNotes()).toHaveLength(0);
   });
 
@@ -373,7 +365,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const clipBar2 = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(clipBar2, "Select all"));
     await click(findButtonByText(clipBar2, "Delete"));
-    await confirmDialog("Delete all");
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(await listClips()).toHaveLength(0);
 
     await act(async () => root?.unmount());
@@ -387,7 +379,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const mediaBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(mediaBar, "Select all"));
     await click(findButtonByText(mediaBar, "Delete"));
-    await confirmDialog("Delete all");
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(await listMediaItems()).toHaveLength(0);
 
     await act(async () => root?.unmount());
@@ -416,7 +408,7 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const vBar = document.body.querySelector('[role="region"][aria-label="Bulk selection actions"]')!;
     await click(findButtonByText(vBar, "Select all"));
     await click(findButtonByText(vBar, "Delete"));
-    await confirmDialog("Delete all");
+    expect(document.body.querySelector(".confirm-dialog")).toBeNull();
     expect(await listVocabEntries()).toHaveLength(0);
   });
 });

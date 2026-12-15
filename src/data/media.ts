@@ -11,6 +11,7 @@ import {
   downloadMediaBlobFromDrive,
   uploadMediaFileToDrive,
 } from "../sync/googleDriveMedia";
+import { registerDeferredDriveDelete, withHistory } from "./historyCore";
 
 export type { MediaItem, MediaKind };
 
@@ -602,14 +603,23 @@ export async function deleteMediaItem(
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const existing = await db.mediaItems.get(id);
-  if (opts?.deleteFromDrive && existing?.driveFileId) {
-    const token = opts.token ?? (await getDriveAccessToken());
-    if (token) {
-      await deleteMediaFileFromDrive(token, existing.driveFileId).catch(() => {});
+  await withHistory(
+    existing?.title ? `delete "${existing.title}"` : "delete media item",
+    async () => {
+      await db.mediaItems.delete(id);
+      await db.mediaBlobs.delete(id);
+      if (opts?.deleteFromDrive && existing?.driveFileId) {
+        const driveFileId = existing.driveFileId;
+        const explicitToken = opts.token ?? null;
+        registerDeferredDriveDelete(async () => {
+          const token = explicitToken ?? (await getDriveAccessToken());
+          if (token) {
+            await deleteMediaFileFromDrive(token, driveFileId).catch(() => {});
+          }
+        });
+      }
     }
-  }
-  await db.mediaItems.delete(id);
-  await db.mediaBlobs.delete(id);
+  );
   notifyLocalDataMutated();
   if (typeof window !== "undefined") window.dispatchEvent(new Event("panga-data-updated"));
 }

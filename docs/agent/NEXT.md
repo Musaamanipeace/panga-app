@@ -1,5 +1,16 @@
 # NEXT.md — next phase
 
+## Menu Fix, Quiet Saves, Unified Undo/Redo, Instant Deletes, Local Profile & Landing Update (2026-12-14)
+- [x] Stage 1–7 implemented and verified with production build + 83/83 Vitest files (439/439 tests).
+- [ ] Manual browser screenshot checklist (owner's devices — `360px` phone, `768px` tablet, desktop; light & dark themes; Large controls off & on):
+  - [ ] Menu popover: top Profile header row, 4 grouped sections (**Navigate**, **Data and sync**, **App**, **Account**), wrapping labels, right-aligned status values, scrollable on short viewports, no clipped/overlapping text or stray dividers.
+  - [ ] Quiet saves: saving thoughts, notes, tasks, clips, reminders, links, and vocabulary shows no toast pop-up while error/info toasts and inline `Saving…`/`Saved` button labels still appear.
+  - [ ] Quick actions & Undo/Redo: toggle **Menu → Quick actions → Show undo and redo**, verify Undo/Redo buttons beside `WorkspaceSwitcher`, hover tooltips (`Undo: …` / `Redo: …`), and `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` outside inputs.
+  - [ ] Instant deletes: delete items and a test workspace with no confirmation dialog or delete toast, then press Undo to restore them immediately.
+  - [ ] Local Profile (`/profile`): open from Menu top row, upload a photo (confirm SVG rejected & photo cropped to square), edit display name + 200-grapheme plain-text bio, verify no "Public" workspace toggle, and verify JSON backup/Drive sync preserves profile.
+  - [ ] Landing page: confirm updated feature copy matches light-green + sunset-orange/purple aesthetic with no pricing.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits per stage, push, and open PR.
+
 ## User Accounts & Template Sharing (`docs/agent/PLAN_ACCOUNTS_SHARING.md`) + Hide Orb (2026-12-14)
 - [x] Stage 1: Protected `pending` and `error` media blobs from cache eviction across all workspace DBs (`src/data/media.ts`, `src/data/globalWorkspace.ts`, `src/data/__tests__/media.test.ts`).
 - [x] Stage 2: Strict allow-list `.panga-template.zip` export/import (`src/data/templateBundle.ts`, `src/data/workspaceShare.ts`, `src/components/WorkspaceSwitcher.tsx`, `src/data/__tests__/templateBundle.test.tsx`).
