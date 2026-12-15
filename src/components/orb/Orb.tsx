@@ -953,6 +953,12 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
         setActiveSheet(null);
         void pasteWithFeedback();
         break;
+      case "quick_task":
+        setActiveSheet(null);
+        setHighlightActive(false);
+        window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "quick_task" } }));
+        window.dispatchEvent(new Event("panga-open-quick-task"));
+        break;
       case "hide_orb":
         setActiveSheet(null);
         setHighlightActive(false);

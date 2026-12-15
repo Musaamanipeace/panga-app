@@ -540,9 +540,10 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
 
     // Drag Chat down to the end of the unified ring list using pointer events
     const ringContainer = host.querySelector<HTMLElement>('[data-drop-container="ring"]')!;
-    ringContainer.getBoundingClientRect = () =>
-      ({ left: 10, top: 10, right: 300, bottom: 520, width: 290, height: 510, x: 10, y: 10, toJSON: () => ({}) });
     const slots = [...ringContainer.querySelectorAll<HTMLElement>("[data-drop-slot]")];
+    const containerBottom = 20 + slots.length * 45 + 60;
+    ringContainer.getBoundingClientRect = () =>
+      ({ left: 10, top: 10, right: 300, bottom: containerBottom, width: 290, height: containerBottom - 10, x: 10, y: 10, toJSON: () => ({}) });
     slots.forEach((slot, idx) => {
       const top = 20 + idx * 45;
       slot.getBoundingClientRect = () =>
@@ -550,14 +551,15 @@ describe("Orb keyboard snap, global typing tools, Go To hierarchy, Screen Map & 
     });
 
     const dragChatHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat"]')!;
+    const dropEndY = containerBottom - 20;
     await act(async () => {
       dragChatHandle.dispatchEvent(createPointerEvent("pointerdown", { clientX: 30, clientY: 30 }));
     });
     await act(async () => {
-      window.dispatchEvent(createPointerEvent("pointermove", { clientX: 40, clientY: 480 }));
+      window.dispatchEvent(createPointerEvent("pointermove", { clientX: 40, clientY: dropEndY }));
     });
     await act(async () => {
-      window.dispatchEvent(createPointerEvent("pointerup", { clientX: 40, clientY: 480 }));
+      window.dispatchEvent(createPointerEvent("pointerup", { clientX: 40, clientY: dropEndY }));
     });
     expect(getOrbPrefs().remoteItems[getOrbPrefs().remoteItems.length - 1]).toBe("chat");
     expect(getOrbPrefs().remoteItems[0]).not.toBe("chat");

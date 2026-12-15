@@ -31,7 +31,19 @@ export interface GlobalPromptPayload {
   title: string;
 }
 
+let globalPromptSuppressionDepth = 0;
+
+export async function withGlobalPromptSuppressed<T>(fn: () => Promise<T>): Promise<T> {
+  globalPromptSuppressionDepth++;
+  try {
+    return await fn();
+  } finally {
+    globalPromptSuppressionDepth = Math.max(0, globalPromptSuppressionDepth - 1);
+  }
+}
+
 export function emitGlobalItemPrompt(payload: GlobalPromptPayload): void {
+  if (globalPromptSuppressionDepth > 0) return;
   if (typeof window === "undefined") return;
   if (getActiveWorkspaceId() !== DEFAULT_WORKSPACE_ID) return;
   if (listActiveWorkspaces().length <= 1) return;

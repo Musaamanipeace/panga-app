@@ -135,6 +135,14 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     keywords: "tasks todos taskflow task lists",
   },
   {
+    id: "QuickTask",
+    label: "Quick task",
+    description: "Fast multi-line task capture across workspaces",
+    route: "/home?quicktask=1",
+    targetTab: "TaskFlow",
+    keywords: "quick task instant capture add tasks bolt tray",
+  },
+  {
     id: "Calendar",
     label: "Calendar",
     description: "TaskFlow calendar schedule",

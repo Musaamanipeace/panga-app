@@ -31,6 +31,7 @@ import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDri
 
 const GlobalSearch = lazy(() => import("./GlobalSearch"));
 const ThoughtTrain = lazy(() => import("./ThoughtTrain"));
+const QuickTaskSheet = lazy(() => import("./QuickTaskSheet"));
 const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
 import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
 import { startReminderScheduler } from "../data/reminders";
@@ -59,9 +60,23 @@ function MenuRowIcon({ children }: { children: React.ReactNode }) {
   );
 }
 
+function readQuickTaskDraftCount(): number {
+  try {
+    const raw = localStorage.getItem("panga_quick_task_drafts_v1");
+    if (!raw) return 0;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.length : 0;
+  } catch {
+    return 0;
+  }
+}
+
 export default function AppShell() {
   const [thoughtsOpen, setThoughtsOpen] = useState(false);
   const [thoughtsOpened, setThoughtsOpened] = useState(false);
+  const [quickTaskOpen, setQuickTaskOpen] = useState(false);
+  const [quickTaskOpened, setQuickTaskOpened] = useState(false);
+  const [quickTaskDraftCount, setQuickTaskDraftCount] = useState<number>(() => readQuickTaskDraftCount());
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchOpened, setSearchOpened] = useState(false);
   const [searchInitialDetail, setSearchInitialDetail] = useState<{
@@ -152,9 +167,27 @@ export default function AppShell() {
     return () => window.removeEventListener(PLACE_HISTORY_EVENT, syncBackPlace);
   }, []);
 
+  useEffect(() => {
+    const refreshCount = () => setQuickTaskDraftCount(readQuickTaskDraftCount());
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === "panga_quick_task_drafts_v1") refreshCount();
+    };
+    window.addEventListener("panga-quick-tasks-updated", refreshCount);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("panga-quick-tasks-updated", refreshCount);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, []);
+
   const openThoughts = useCallback(() => {
     setThoughtsOpened(true);
     setThoughtsOpen(true);
+  }, []);
+
+  const openQuickTask = useCallback(() => {
+    setQuickTaskOpened(true);
+    setQuickTaskOpen(true);
   }, []);
 
   // Global keyboard shortcuts across tabs, search, and the shortcuts popover.
@@ -180,8 +213,17 @@ export default function AppShell() {
         setShortcutsOpen(false);
         setQuickActionsOpen(false);
         setMenuOpen(false);
+        setQuickTaskOpen(false);
         setSearchOpened(true);
         setSearchOpen((o) => !o);
+      } else if (match.type === "quick_task") {
+        setShortcutsOpen(false);
+        setQuickActionsOpen(false);
+        setMenuOpen(false);
+        setSearchOpen(false);
+        setThoughtsOpen(false);
+        setQuickTaskOpened(true);
+        setQuickTaskOpen((o) => !o);
       } else if (match.type === "shortcuts") {
         setMenuOpen(false);
         setQuickActionsOpen(false);
@@ -192,6 +234,9 @@ export default function AppShell() {
     window.addEventListener("keydown", onKeyDown);
     const onOpenThoughts = () => {
       openThoughts();
+    };
+    const onOpenQuickTask = () => {
+      openQuickTask();
     };
     const onOpenSearch = (ev: Event) => {
       const detail = (ev as CustomEvent<{ query?: string; focus?: boolean }>).detail;
@@ -216,11 +261,13 @@ export default function AppShell() {
       if (except !== "header_shortcuts" && except !== "this_screen") setShortcutsOpen(false);
       if (except !== "header_quick_actions" && except !== "this_screen") setQuickActionsOpen(false);
       if (except !== "thought" && except !== "this_screen") setThoughtsOpen(false);
+      if (except !== "quick_task" && except !== "this_screen") setQuickTaskOpen(false);
       if (except !== "search" && except !== "this_screen") setSearchOpen(false);
     };
     const onDriveSyncRequest = () => handleContinueSync();
     const onDriveSyncReview = () => void drive.openSyncReview();
     window.addEventListener("panga-open-thoughts", onOpenThoughts);
+    window.addEventListener("panga-open-quick-task", onOpenQuickTask);
     window.addEventListener("panga-open-search", onOpenSearch);
     window.addEventListener("panga-navigate", onNavigate);
     window.addEventListener("panga-close-overlays", onCloseOverlays);
@@ -229,13 +276,14 @@ export default function AppShell() {
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("panga-open-thoughts", onOpenThoughts);
+      window.removeEventListener("panga-open-quick-task", onOpenQuickTask);
       window.removeEventListener("panga-open-search", onOpenSearch);
       window.removeEventListener("panga-navigate", onNavigate);
       window.removeEventListener("panga-close-overlays", onCloseOverlays);
       window.removeEventListener("panga-drive-sync-request", onDriveSyncRequest);
       window.removeEventListener("panga-drive-sync-review", onDriveSyncReview);
     };
-  }, [navigate, handleContinueSync, drive, openThoughts]);
+  }, [navigate, handleContinueSync, drive, openThoughts, openQuickTask]);
 
   // Close popovers when clicking outside them.
   useEffect(() => {
@@ -446,6 +494,33 @@ export default function AppShell() {
           </div>
 
           <div className="sk-header-actions">
+            <button
+              type="button"
+              className="sk-hdr-btn clickable qt-hdr-btn"
+              aria-label={
+                quickTaskDraftCount > 0
+                  ? `Quick task (${quickTaskDraftCount} pending)`
+                  : "Quick task"
+              }
+              data-orb-avoid="true"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "quick_task" } }));
+                openQuickTask();
+              }}
+              data-tip="Quick task (Alt+Q) — capture tasks into any workspace"
+              data-tip-pos="bottom"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" />
+              </svg>
+              <span className="sk-hdr-label">Quick task</span>
+              {quickTaskDraftCount > 0 && (
+                <span className="qt-hdr-badge" data-testid="qt-hdr-badge" aria-hidden="true">
+                  {quickTaskDraftCount}
+                </span>
+              )}
+            </button>
+
             <button
               type="button"
               className="sk-hdr-btn clickable"
@@ -987,6 +1062,11 @@ export default function AppShell() {
       {thoughtsOpened && (
         <Suspense fallback={null}>
           <ThoughtTrain open={thoughtsOpen} onClose={() => setThoughtsOpen(false)} />
+        </Suspense>
+      )}
+      {quickTaskOpened && (
+        <Suspense fallback={null}>
+          <QuickTaskSheet open={quickTaskOpen} onClose={() => setQuickTaskOpen(false)} />
         </Suspense>
       )}
       <GlobalWorkspacePrompt />

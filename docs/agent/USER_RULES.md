@@ -186,3 +186,11 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - Implement `docs/agent/PLAN_AI_AND_BACK.md` strictly in order: `A → B1 → B2 + B4 → B3 → B5` (with B0 cleanup and B7 tests).
 - No mock data in app code, no `Co-authored-by` tags, no new server or dependency, no open questions.
 
+## 2026-12-15 — Instant Tasks, Offline Dictionaries & Selective Sync (`docs/agent/PLAN_QUICKTASK_DICT_SYNC.md`)
+- Selective sync ("files" & "versions"): Google Drive workspaces, `panga/media`, `panga/exports`, and Drive revisions.
+- Offline dictionary pack host: Hugging Face dataset repo.
+- Offline dictionary domain order: English general, digital & programming, medicine & biology, mathematics, Kiswahili; Wiktionary subject slice (CC BY-SA / GFDL) is approved for literary terms.
+- Quick tasks: Manual `"New list…"` only (never auto-propose creating new lists), and unapproved drafts stay device-local (`localStorage`, excluded from snapshots and Drive sync).
+- Delivery order: Implement Phases 1 & 2 (Instant tasks) first, then proceed to Phases 3–4 (Offline dictionaries) and 5a–5c (Selective sync) in subsequent sessions.
+
+

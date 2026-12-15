@@ -45,6 +45,7 @@ export default defineConfig({
         scope: "/",
         start_url: "/home",
         shortcuts: [
+          { name: "Quick task", short_name: "Quick task", url: "/home?quicktask=1", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
           { name: "Quick capture", short_name: "Capture", url: "/home?capture=1", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
           { name: "Clipboard", url: "/home?tab=Clipboard", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
           { name: "Tasks", url: "/home", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },

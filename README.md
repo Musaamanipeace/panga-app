@@ -23,7 +23,8 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 - **AI Assistant sheet**: Opens in front as an `85dvh` swipe-down bottom sheet from the Orb remote (`Chat`) backed by the unified AI gateway (`gateway.ts` with task-specific token/timeout profiles, serial user-before-background priority queue, in-flight deduplication, `429`/`413`/`5xx`/`404` rate-limit handling & countdowns, Groq `openai/gpt-oss-20b` / `gemini-3.1-flash-lite` / OpenRouter `:free` routing, and local `open <tab>` / offline `define <word>` shortcuts). Sends scoped tool groups (`toolRegistry.ts` + `load_tools`), reads and searches globally across **all active workspaces** and account reminders, defaults new creations to **Main (Global)** unless you name another workspace (everything remains movable), and includes History & 24h **Activity** undo log, clickable item mentions, and approval-gated app-control / cross-workspace actions.
 - **Wheel Typer**: A Home tab (`/home?tab=Wheel%20Typer`), Orb Typing Assistant dock, and standalone desktop window (`/wheel`) for typing with a mouse wheel or tap scrollers, with English and Kiswahili word suggestions. Scroll or use the left/right scrollers to move through characters or suggestions, and use the left/right **Cursor** scrollers to shift the caret position; left or wheel click types; right click is a space; hold left and scroll deletes; hold right and scroll changes layer (abc, ABC, 123, symbols, emoji). The first click in the text area turns typing on; `Escape` or a click outside turns it off. **Copy** the text, or save it as a Thought, Note or Clip in `Main (Global)`. Touch-only devices can tap the on-screen buttons. Drafts and learned words stay in this browser and are not part of JSON snapshots or Drive sync. Word data licences are listed in `src/wheel/data/SOURCES.md`.
 
-### Task lists (nested checklists)
+### Task lists (nested checklists) & Quick task
+- **Quick task (`Alt+Q`)**: Open from the header **⚡ Quick task** button (showing a pending draft badge when unapproved drafts wait), the Orb remote (**Quick task**), `Alt+Q`, **Go to**, or the PWA app shortcut (`/home?quicktask=1`). Enter one task per line (indent or start lines with `-`/`*`/`•` for subtasks; use `#Workspace`, `#Workspace/List`, and `!high` / `!med` / `!low`). Switch per device between **Ask me** (explicit workspace/list dropdowns, manual `New list…`, `Apply to all`, nothing saved until `Confirm`) and **Suggest & confirm** (destination chips with `sure`/`likely`/`check me` confidence, `Approve`, inline `Review` editor, `Discard`, and `Approve all confident` skipping unsure rows; optional AI ranking of unsure titles via `Settings → Writing & Input`). Commits multiple tasks across workspaces quietly in one single-Undo batch without global-prompt pop-ups; unapproved drafts stay on this device only.
 - **Task lists**: Flat named containers (`Alt+T`). Create, rename, delete, archive/restore, move across workspaces, copy a whole list as markdown (`# Title` and nested `- [ ]` / `- [x]` items), or enter **Select** mode from the page/card menu for mass archive/restore, cross-workspace move, and mass delete.
 - **Nested tasks**: Checkable items belonging to a list or parent task (subtasks). Toggle complete/incomplete, park/activate, optional due date, notes, priority, tags, Grammar & Spelling modal, per-item **Copy**, and **Select** mode across lists, All tasks, Priority, and Calendar for bulk complete/reopen, priority, due date, list/workspace move, archive/restore, and subtask-deduplicated delete.
 
@@ -52,9 +53,10 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
 - **Track record (`Alt+K`)**: Cross-workspace completion metrics (interactive section jump cards), daily streak, stalled-list and overdue checks, filterable completed task log with cross-workspace `Open`/`Reopen`/`Tick off` and **Select** mode (`Done`, `Reopen`, `Copy`, `Move`, mass delete), Daily Insights follow-through verification, and optional AI audit (`/api/insights/track-record`) with clickable item mentions.
 
 ### Navigation & Shortcuts
-- **Header & Sharing**: **Back** button left of the `Panga` home link returning to your previous tab/page with saved sub-route parameters (`placeHistory.ts`), beside the actionable **Sync** status button, **💭 Thoughts**, **📋 Paste**, top-left **Tabs** selector (`TabSelector`, switching across Home tabs on `/home`), and **Menu** (Orb Shown/Hidden toggle, Settings, Extract link to clipboard, Shortcuts, Theme Light/Dark, **Share this app** via Web Share / clipboard copy — also on the Landing page, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, actionable `Sync:` button, Install app, Exit).
+- **Header & Sharing**: **Back** button left of the `Panga` home link returning to your previous tab/page with saved sub-route parameters (`placeHistory.ts`), beside the actionable **Sync** status button, **⚡ Quick task** (with pending draft count badge), **📋 Paste**, **💭 Thoughts**, top-left **Tabs** selector (`TabSelector`, switching across Home tabs on `/home`), and **Menu** (Profile header link, Orb Shown/Hidden toggle, Quick actions, Settings, Extract link to clipboard, Shortcuts, Theme Light/Dark, **Share this app** via Web Share / clipboard copy — also on the Landing page, Upload JSON, Start afresh, Google Drive status/actions, Privacy Policy, actionable `Sync:` button, Install app, Exit).
 - **Keyboard shortcuts**:
   - `Alt+T` — Task lists tab
+  - `Alt+Q` — Quick task
   - `Alt+U` — Lists tab
   - `Alt+L` — Links tab
   - `Alt+N` — Notes tab
@@ -64,6 +66,7 @@ Offline-first PWA for computers and phones. Capture thoughts in one click, organ
   - `Alt+I` — Daily insights tab
   - `Alt+K` — Track record tab
   - `Ctrl/Cmd+K` or `Alt+S` — Search
+  - `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z` — Undo / Redo
   - `Alt+Shift+M` — Voice dictation
   - `?` — Show shortcuts popover
 
