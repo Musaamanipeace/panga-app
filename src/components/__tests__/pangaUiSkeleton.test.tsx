@@ -5,6 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { resetGuestSession } from "../../auth/session";
 import { ensureSeedData, db, switchWorkspaceDb } from "../../data/db";
+import { createWorkspace, deleteWorkspace } from "../../data/workspaces";
 import { createTaskList } from "../../data/taskLists";
 import { archiveTask, createTask, listAllTasks, toggleTaskCompleted } from "../../data/tasks";
 import { createReminder } from "../../data/reminders";
@@ -14,6 +15,7 @@ import { globalSearch } from "../../search/search";
 import { exportSnapshot, importSnapshot } from "../../sync/snapshot";
 import { executeAgentAction } from "../../ai/agent";
 import TaskListsHome from "../home/TaskListsHome";
+import SkeletonCard from "../skeleton/SkeletonCard";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -374,7 +376,59 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     await click(remindersTabBtn);
 
     expect(remindersTabBtn?.getAttribute("aria-selected")).toBe("true");
-    expect(host.querySelector('[role="tablist"][aria-label="Reminder views"]')).not.toBeNull();
-    expect(host.textContent).toContain("Check fused reminders tab");
+    await vi.waitFor(
+      () => expect(host.querySelector('[role="tablist"][aria-label="Reminder views"]')).not.toBeNull(),
+      { timeout: 3000 }
+    );
+    await vi.waitFor(
+      () => expect(host.textContent).toContain("Check fused reminders tab"),
+      { timeout: 3000 }
+    );
+  });
+
+  it("SkeletonCard renders media between .sk-card-body and .sk-card-trailing, and task cards keep copy, subtask, edit, move, and more buttons", async () => {
+    const workWs = await createWorkspace("Work");
+    try {
+      await createTask({ listId: null, title: "Write layout verification" });
+      await mountTasks();
+
+      const taskCard = [...host.querySelectorAll(".sk-card")].find((c) =>
+        c.textContent?.includes("Write layout verification")
+      )!;
+      expect(taskCard).toBeDefined();
+      const trailing = taskCard.querySelector(".sk-card-trailing")!;
+      expect(trailing).not.toBeNull();
+      expect(trailing.querySelector('button[aria-label="Copy Write layout verification"]')).not.toBeNull();
+      expect(trailing.querySelector('button[aria-label="Add subtask to Write layout verification"]')).not.toBeNull();
+      expect(trailing.querySelector('button[title="Edit"]')).not.toBeNull();
+      expect(trailing.querySelector('button[title="Move"]')).not.toBeNull();
+      expect(trailing.querySelector('button[aria-label="Actions for Write layout verification"]')).not.toBeNull();
+    } finally {
+      await deleteWorkspace(workWs.id);
+    }
+
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=TaskFlow"]}>
+          <SkeletonCard
+            title="Card with media"
+            media={<div data-testid="card-media-slot">Preview</div>}
+            menuItems={[{ id: "delete", label: "Delete", danger: true, onSelect: () => {} }]}
+            onCopy={() => {}}
+          />
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    const card = host.querySelector(".sk-card")!;
+    const children = [...card.children];
+    const bodyIdx = children.findIndex((el) => el.classList.contains("sk-card-body"));
+    const mediaIdx = children.findIndex((el) => el.classList.contains("sk-card-media"));
+    const trailingIdx = children.findIndex((el) => el.classList.contains("sk-card-trailing"));
+    expect(bodyIdx).toBeGreaterThanOrEqual(0);
+    expect(mediaIdx).toBeGreaterThan(bodyIdx);
+    expect(trailingIdx).toBeGreaterThan(mediaIdx);
+    expect(children[mediaIdx].querySelector('[data-testid="card-media-slot"]')).not.toBeNull();
   });
 });

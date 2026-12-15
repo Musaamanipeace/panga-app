@@ -707,7 +707,7 @@ export default function HomeMediaTab({
       metaNodes.push({ key: "stamp", node: <span className="sk-meta-date">{stamp}</span> });
     }
     if (item.notes?.trim()) {
-      metaNodes.push({ key: "notes", node: <span>{item.notes.trim().slice(0, 60)}</span> });
+      metaNodes.push({ key: "notes", node: <span>{item.notes.trim()}</span> });
     }
 
     const textPreview = textPreviews[item.id];
@@ -716,51 +716,57 @@ export default function HomeMediaTab({
         ? textPreview.text
         : item.driveUrl || item.driveRoute || item.title;
     const mediaLabel = item.title || item.fileName;
+    const mediaContent: ReactNode =
+      item.kind === "image" && url ? (
+        <button
+          type="button"
+          className="sk-card-media-img-btn clickable"
+          aria-label={`Preview ${item.title}`}
+          onClick={() => setLightboxEntry(entry)}
+        >
+          <img src={url} alt={item.title} />
+        </button>
+      ) : item.kind === "audio" && url ? (
+        <audio controls preload="metadata" src={url} className="media-audio-player" />
+      ) : item.kind === "text" && textPreview ? (
+        <pre className="sk-card-media-text">{textPreview.text}</pre>
+      ) : null;
 
     return (
-      <div key={`${entry.workspaceId}:${item.id}`} className="sk-cards-stack">
-        <SkeletonCard
-          highlighted={initialMediaId === item.id}
-          selectable={selectMode}
-          selected={isSelected(selectKey)}
-          selectAriaLabel={`Select ${item.title}`}
-          onToggleSelect={() => toggleKey(selectKey)}
-          leading={
-            item.kind === "image" && url ? (
-              <img
-                src={url}
-                alt={item.title}
-                style={{ width: 42, height: 42, objectFit: "cover", borderRadius: 6 }}
-              />
-            ) : item.kind === "audio" ? (
-              <IconBell />
-            ) : item.kind === "text" ? (
-              <IconNotes />
-            ) : (
-              <IconMedia />
-            )
-          }
-          title={item.title}
-          subtitle={metaNodes.map((part, idx) => (
-            <Fragment key={part.key}>
-              {idx > 0 && <span aria-hidden="true">·</span>}
-              {part.node}
-            </Fragment>
-          ))}
-          onPress={() => setLightboxEntry(entry)}
-          onCopy={() => void copyToClipboard(quickCopyText)}
-          copyAriaLabel={`Copy ${mediaLabel}`}
-          extractToken={buildRefToken("media", item.id, mediaLabel)}
-          extractLabel={mediaLabel}
-          extractRoute={`/home?tab=Media&media=${encodeURIComponent(item.id)}`}
-          menuTriggerMode="dots"
-          menuAriaLabel={`Actions for ${item.title}`}
-          menuItems={mediaMenuItems(entry)}
-        />
-        {item.kind === "audio" && url && (
-          <audio controls preload="metadata" src={url} className="media-audio-player" />
-        )}
-      </div>
+      <SkeletonCard
+        key={`${entry.workspaceId}:${item.id}`}
+        highlighted={initialMediaId === item.id}
+        selectable={selectMode}
+        selected={isSelected(selectKey)}
+        selectAriaLabel={`Select ${item.title}`}
+        onToggleSelect={() => toggleKey(selectKey)}
+        leading={
+          item.kind === "image" && url ? undefined : item.kind === "audio" ? (
+            <IconBell />
+          ) : item.kind === "text" ? (
+            <IconNotes />
+          ) : (
+            <IconMedia />
+          )
+        }
+        title={item.title}
+        subtitle={metaNodes.map((part, idx) => (
+          <Fragment key={part.key}>
+            {idx > 0 && <span aria-hidden="true">·</span>}
+            {part.node}
+          </Fragment>
+        ))}
+        media={mediaContent}
+        onPress={() => setLightboxEntry(entry)}
+        onCopy={() => void copyToClipboard(quickCopyText)}
+        copyAriaLabel={`Copy ${mediaLabel}`}
+        extractToken={buildRefToken("media", item.id, mediaLabel)}
+        extractLabel={mediaLabel}
+        extractRoute={`/home?tab=Media&media=${encodeURIComponent(item.id)}`}
+        menuTriggerMode="dots"
+        menuAriaLabel={`Actions for ${item.title}`}
+        menuItems={mediaMenuItems(entry)}
+      />
     );
   }
 

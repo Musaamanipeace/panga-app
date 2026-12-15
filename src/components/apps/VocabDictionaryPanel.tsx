@@ -472,12 +472,12 @@ export default function VocabDictionaryPanel({
     return (
       <article
         key={entryKey}
-        className={`pa-word-card${selectedId === entry.id ? " sk-card-highlighted" : ""}`}
+        className={`sk-card pa-word-card${selectedId === entry.id ? " sk-card-highlight sk-card-highlighted" : ""}`}
         {...extractAttr(token, entry.word, route)}
       >
         {isEditing ? (
           <form
-            className="pa-form-stack"
+            className="pa-form-stack pa-word-edit-form"
             onSubmit={(e) => {
               e.preventDefault();
               void handleSaveEdit(workspaceId, entry);
@@ -589,20 +589,22 @@ export default function VocabDictionaryPanel({
           </form>
         ) : (
           <>
-            <div className="pa-word-head">
-              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                {selectMode && (
-                  <input
-                    type="checkbox"
-                    className="sk-select-checkbox"
-                    checked={isSelected(entryKey)}
-                    aria-label={`Select ${entry.word}`}
-                    onChange={() => toggleKey(entryKey)}
-                  />
-                )}
-                <div>
-                  <span className="pa-word-title">{entry.word}</span>
-                  <span className="pa-meta-line" style={{ marginLeft: 8 }}>
+            {selectMode && (
+              <div className="sk-card-leading">
+                <input
+                  type="checkbox"
+                  className="sk-select-checkbox sk-card-checkbox"
+                  checked={isSelected(entryKey)}
+                  aria-label={`Select ${entry.word}`}
+                  onChange={() => toggleKey(entryKey)}
+                />
+              </div>
+            )}
+            <div className="sk-card-body">
+              <div className="pa-word-title-row">
+                <span className="pa-word-title">{entry.word}</span>
+                {metaParts.length > 0 && (
+                  <span className="pa-meta-line">
                     {metaParts.map((part, idx) => (
                       <Fragment key={part.key}>
                         {idx > 0 && " · "}
@@ -610,67 +612,65 @@ export default function VocabDictionaryPanel({
                       </Fragment>
                     ))}
                   </span>
-                </div>
+                )}
               </div>
-              <div className="pa-form-row" style={{ gap: 6 }}>
+              <p className="pa-word-meaning">{entry.meaning}</p>
+              {entry.examples.length > 0 && (
+                <p className="pa-word-example">“{entry.examples[0]}”</p>
+              )}
+              {entry.synonyms.length > 0 && (
+                <div className="pa-meta-line">Related: {entry.synonyms.join(", ")}</div>
+              )}
+              {entry.notes && <div className="pa-meta-line">Note: {entry.notes}</div>}
+            </div>
+            <div className="sk-card-trailing pa-word-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                aria-label={`Edit ${entry.word}`}
+                onClick={() => startEditing(workspaceId, entry)}
+              >
+                Edit
+              </button>
+              {entry.definitionStatus === "pending" ? (
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
-                  aria-label={`Edit ${entry.word}`}
-                  onClick={() => startEditing(workspaceId, entry)}
+                  disabled={isBusy}
+                  onClick={() => void handleRetryEntry(workspaceId, entry)}
                 >
-                  Edit
+                  Retry
                 </button>
-                {entry.definitionStatus === "pending" ? (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    disabled={isBusy}
-                    onClick={() => void handleRetryEntry(workspaceId, entry)}
-                  >
-                    Retry
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    disabled={isBusy}
-                    aria-label={`Redefine ${entry.word} with AI`}
-                    onClick={() => void handleRedefineWithAi(workspaceId, entry)}
-                  >
-                    {isBusy ? "Updating…" : "AI sense"}
-                  </button>
-                )}
-                {canMoveWs && (
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    aria-label={`Move ${entry.word}`}
-                    onClick={() => setMoveTarget({ workspaceId, entry })}
-                  >
-                    Move
-                  </button>
-                )}
+              ) : (
                 <button
                   type="button"
-                  className="task-delete-btn"
-                  aria-label={`Delete ${entry.word}`}
-                  onClick={() => void handleDeleteEntry(workspaceId, entry)}
+                  className="btn-secondary btn-small clickable"
+                  disabled={isBusy}
+                  aria-label={`Redefine ${entry.word} with AI`}
+                  onClick={() => void handleRedefineWithAi(workspaceId, entry)}
                 >
-                  ×
+                  {isBusy ? "Updating…" : "AI sense"}
                 </button>
-              </div>
+              )}
+              {canMoveWs && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  aria-label={`Move ${entry.word}`}
+                  onClick={() => setMoveTarget({ workspaceId, entry })}
+                >
+                  Move
+                </button>
+              )}
+              <button
+                type="button"
+                className="task-delete-btn"
+                aria-label={`Delete ${entry.word}`}
+                onClick={() => void handleDeleteEntry(workspaceId, entry)}
+              >
+                ×
+              </button>
             </div>
-            <p style={{ margin: 0, fontSize: 13.5 }}>{entry.meaning}</p>
-            {entry.examples.length > 0 && (
-              <p style={{ margin: 0, fontSize: 12.5, color: "var(--color-text-muted)", fontStyle: "italic" }}>
-                “{entry.examples[0]}”
-              </p>
-            )}
-            {entry.synonyms.length > 0 && (
-              <div className="pa-meta-line">Related: {entry.synonyms.join(", ")}</div>
-            )}
-            {entry.notes && <div className="pa-meta-line">Note: {entry.notes}</div>}
           </>
         )}
       </article>

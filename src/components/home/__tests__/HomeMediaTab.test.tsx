@@ -117,4 +117,23 @@ describe("HomeMediaTab text file support", () => {
     });
     expect(host!.querySelector('[role="dialog"]')).toBeNull();
   });
+
+  it("renders audio player inside .sk-card and shows full notes without slicing", async () => {
+    const longNote =
+      "Detailed field recording note that exceeds sixty characters and should appear completely inside the card subtitle.";
+    await createMediaFromFile(new File([new Uint8Array([1, 2, 3, 4])], "voice-memo.mp3", { type: "audio/mpeg" }), {
+      notes: longNote,
+    });
+
+    await renderMediaTab();
+
+    const audioCard = Array.from(host!.querySelectorAll(".sk-card")).find((c) =>
+      c.textContent?.includes("voice-memo")
+    );
+    expect(audioCard).toBeDefined();
+    const audioEl = audioCard!.querySelector(".sk-card-media audio");
+    expect(audioEl).not.toBeNull();
+    expect(audioCard!.contains(audioEl!)).toBe(true);
+    expect(audioCard!.textContent).toContain(longNote);
+  });
 });

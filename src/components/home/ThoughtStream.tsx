@@ -123,7 +123,7 @@ export default function ThoughtStream() {
             const promotingThis = promoting?.id === th.id;
             const editingThis = editingId === th.id;
             return (
-              <li key={th.id} className="pg-row">
+              <li key={th.id} className="sk-card pg-row">
                 {editingThis ? (
                   <div className="pg-capture-row" style={{ width: "100%", marginBottom: 0 }}>
                     <textarea
@@ -160,75 +160,79 @@ export default function ThoughtStream() {
                   </div>
                 ) : (
                   <>
-                    <span className="pg-grow">
-                      {th.text}
-                      <time className="pg-muted"> · {new Date(th.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
-                    </span>
-                    {th.taskId ? (
-                      <span className="chip-small">In tasks</span>
-                    ) : th.noteId ? (
-                      <span className="chip-small">In notes</span>
-                    ) : promotingThis ? (
-                      <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", maxWidth: "100%", minWidth: 0 }}>
-                        <select
-                          value={promoteAs ?? ""}
-                          onChange={(e) => setPromoteAs(e.target.value as "task" | "note")}
-                          style={{ fontSize: "12px", padding: "2px 6px", borderRadius: "var(--radius-sm)", maxWidth: "100%", minWidth: 0 }}
-                        >
-                          <option value="task">Task</option>
-                          <option value="note">Note</option>
-                        </select>
-                        {promoteAs === "task" ? (
-                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toTask(th)}>Create</button>
-                        ) : (
-                          <>
-                            <select
-                              value={promoteFolderId ?? ""}
-                              onChange={(e) => setPromoteFolderId(e.target.value || null)}
-                              style={{ fontSize: "12px", padding: "2px 6px", borderRadius: "var(--radius-sm)", maxWidth: "100%", minWidth: 0 }}
-                            >
-                              <option value="">Inbox</option>
-                              {folders.map((f) => (
-                                <option key={f.id} value={f.id}>
-                                  {f.title}
-                                </option>
-                              ))}
-                            </select>
-                            <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toNote(th)}>Create</button>
-                          </>
-                        )}
-                        <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting(null); setPromoteAs(null); setPromoteFolderId(null); }}>Cancel</button>
-                      </div>
-                    ) : (
-                      <>
-                        <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting({ id: th.id, text: th.text }); setPromoteAs("task"); }} title="Turn this into a task">
-                          To task
-                        </button>
-                        <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting({ id: th.id, text: th.text }); setPromoteAs("note"); }} title="Turn this into a note">
-                          To note
-                        </button>
-                      </>
-                    )}
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      aria-label="Edit thought"
-                      onClick={() => startEdit(th)}
-                    >
-                      Edit
-                    </button>
-                    <CopyButton text={th.text} />
-                    <ReadAloudButton text={th.text} />
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      aria-label="Delete thought"
-                      onClick={async () => {
-                        if (await confirmDelete({ kind: "thought" })) await deleteThought(th.id);
-                      }}
-                    >
-                      Delete
-                    </button>
+                    <div className="sk-card-body">
+                      <span className="sk-card-title pg-grow">
+                        {th.text}
+                        <time className="pg-muted"> · {new Date(th.createdAt).toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}</time>
+                      </span>
+                    </div>
+                    <div className="sk-card-trailing">
+                      {th.taskId ? (
+                        <span className="chip-small">In tasks</span>
+                      ) : th.noteId ? (
+                        <span className="chip-small">In notes</span>
+                      ) : promotingThis ? (
+                        <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", maxWidth: "100%", minWidth: 0 }}>
+                          <select
+                            value={promoteAs ?? ""}
+                            onChange={(e) => setPromoteAs(e.target.value as "task" | "note")}
+                            style={{ fontSize: "12px", padding: "2px 6px", borderRadius: "var(--radius-sm)", maxWidth: "100%", minWidth: 0 }}
+                          >
+                            <option value="task">Task</option>
+                            <option value="note">Note</option>
+                          </select>
+                          {promoteAs === "task" ? (
+                            <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toTask(th)}>Create</button>
+                          ) : (
+                            <>
+                              <select
+                                value={promoteFolderId ?? ""}
+                                onChange={(e) => setPromoteFolderId(e.target.value || null)}
+                                style={{ fontSize: "12px", padding: "2px 6px", borderRadius: "var(--radius-sm)", maxWidth: "100%", minWidth: 0 }}
+                              >
+                                <option value="">Inbox</option>
+                                {folders.map((f) => (
+                                  <option key={f.id} value={f.id}>
+                                    {f.title}
+                                  </option>
+                                ))}
+                              </select>
+                              <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toNote(th)}>Create</button>
+                            </>
+                          )}
+                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting(null); setPromoteAs(null); setPromoteFolderId(null); }}>Cancel</button>
+                        </div>
+                      ) : (
+                        <>
+                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting({ id: th.id, text: th.text }); setPromoteAs("task"); }} title="Turn this into a task">
+                            To task
+                          </button>
+                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting({ id: th.id, text: th.text }); setPromoteAs("note"); }} title="Turn this into a note">
+                            To note
+                          </button>
+                        </>
+                      )}
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        aria-label="Edit thought"
+                        onClick={() => startEdit(th)}
+                      >
+                        Edit
+                      </button>
+                      <CopyButton text={th.text} />
+                      <ReadAloudButton text={th.text} />
+                      <button
+                        type="button"
+                        className="btn-secondary btn-small clickable"
+                        aria-label="Delete thought"
+                        onClick={async () => {
+                          if (await confirmDelete({ kind: "thought" })) await deleteThought(th.id);
+                        }}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </>
                 )}
               </li>

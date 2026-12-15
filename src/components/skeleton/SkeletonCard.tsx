@@ -7,6 +7,7 @@ interface Props {
   title: ReactNode;
   subtitle?: ReactNode;
   leading?: ReactNode;
+  media?: ReactNode;
   trailing?: ReactNode;
   menuItems?: SkeletonMenuItem[];
   menuTriggerMode?: "card" | "dots";
@@ -32,6 +33,7 @@ export default function SkeletonCard({
   title,
   subtitle,
   leading,
+  media,
   trailing,
   menuItems,
   menuTriggerMode = "card",
@@ -188,6 +190,12 @@ export default function SkeletonCard({
         <div className="sk-card-body">
           <span className="sk-card-title">{title}</span>
           {subtitle && <span className="sk-card-meta">{subtitle}</span>}
+        </div>
+      )}
+
+      {media && (
+        <div className="sk-card-media" onClick={(e) => e.stopPropagation()}>
+          {media}
         </div>
       )}
 

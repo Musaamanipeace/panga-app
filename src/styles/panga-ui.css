@@ -2249,11 +2249,21 @@ body {
 }
 
 /* ---- Phase 1B: Thought reading tokens & full-height ThoughtEditorSheet ---- */
+.thought-panel .thought-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.thought-list .thought-list-row,
 .thought-list-row {
   display: flex;
   flex-direction: column;
   align-items: stretch;
   gap: 8px;
+  padding: 14px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
 }
 .thought-reading-text {
   width: 100%;
@@ -3636,18 +3646,38 @@ body {
 }
 .search-card-row {
   display: flex;
+  flex-direction: column;
   align-items: stretch;
-  gap: 6px;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  min-width: 0;
+}
+.search-card-row:hover {
+  border-color: var(--color-border-strong);
 }
 .search-card-row .search-card {
-  flex: 1;
+  flex: 0 0 auto;
+  width: 100%;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+.search-card-row .search-card:hover {
+  border-color: transparent;
+  box-shadow: none;
+  transform: none;
 }
 .search-card-extract {
   flex-shrink: 0;
   min-height: 44px;
   padding: 6px 10px;
-  align-self: center;
+  align-self: flex-end;
   white-space: nowrap;
 }
 .ref-picker-item:hover {
@@ -3668,6 +3698,18 @@ body {
   color: var(--color-text-muted);
   white-space: nowrap;
   flex-shrink: 0;
+}
+@media (max-width: 480px) {
+  .ref-picker-item {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .ref-picker-item-meta {
+    white-space: normal;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
 }
 .ref-picker-url-form {
   display: flex;
@@ -3860,6 +3902,9 @@ body {
   font-size: 12px;
   color: var(--color-text-muted);
   font-variant-numeric: tabular-nums;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 
 .pa-form-stack {
@@ -4089,13 +4134,13 @@ body {
 }
 
 .pa-word-card {
-  padding: 12px;
-  border-radius: 12px;
+  padding: 14px;
+  border-radius: var(--radius);
   border: 1px solid var(--color-border);
-  background: var(--color-bg-subtle);
+  background: var(--color-surface);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .pa-word-card-accent {
@@ -4110,9 +4155,48 @@ body {
   gap: 8px;
 }
 
+.pa-word-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 8px;
+  row-gap: 2px;
+  width: 100%;
+  min-width: 0;
+}
+
 .pa-word-title {
   font-size: 16px;
   font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.pa-word-meaning {
+  margin: 0;
+  width: 100%;
+  font-size: 13.5px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.pa-word-example {
+  margin: 0;
+  width: 100%;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--color-text-muted);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
+.pa-word-edit-form {
+  width: 100%;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.pa-word-actions {
+  gap: 6px;
 }
 
 .pa-guide-modal {
@@ -5076,6 +5160,7 @@ body {
 .sk-card {
   width: 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 10px;
   padding: 14px;
@@ -5119,7 +5204,7 @@ body {
   cursor: pointer;
 }
 .sk-card-body {
-  flex: 1;
+  flex: 1 1 0%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -5147,8 +5232,9 @@ button.sk-card-body:focus-visible {
   font-weight: 500;
   line-height: 1.4;
   color: var(--color-text);
-  white-space: normal;
-  word-break: break-word;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 .sk-card-title-done {
   text-decoration: line-through;
@@ -5163,6 +5249,11 @@ button.sk-card-body:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+}
+.sk-card-meta > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .sk-meta-overdue {
   color: #dc2626;
@@ -5191,13 +5282,55 @@ button.sk-card-body:focus-visible {
 :root[data-theme="dark"] .sk-meta-date {
   color: #bbf7d0;
 }
+.sk-card-media {
+  flex: 1 0 100%;
+  min-width: 0;
+}
+.sk-card-media img {
+  display: block;
+  width: 100%;
+  max-height: 220px;
+  object-fit: contain;
+  border-radius: 6px;
+}
+.sk-card-media-img-btn {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.sk-card-media-img-btn:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: 2px;
+}
+.sk-card-media-text {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 6;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
 .sk-card-trailing {
+  flex: 1 0 100%;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  margin-top: -6px;
-  margin-right: -6px;
+  justify-content: flex-end;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+}
+.sk-card-trailing .sk-subtask-toggle {
+  margin-right: auto;
 }
 .sk-subtask-toggle {
   min-height: 44px;
@@ -5666,9 +5799,6 @@ button.sk-card-body:focus-visible {
   min-height: 34px;
   width: 34px;
   height: 34px;
-}
-.sk-card-trailing {
-  gap: 2px;
 }
 
 /* View switcher (Folders / All / Calendar ...) sits inside .sk-section-top directly below

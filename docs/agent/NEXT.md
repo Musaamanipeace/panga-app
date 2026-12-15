@@ -1,5 +1,17 @@
 # NEXT.md — next phase
 
+## Full-Width Resource Cards (`docs/agent/PLAN_CARD_LAYOUT.md`, Option A — 2026-12-14)
+- [x] Steps 1–6 implemented (`panga-ui.css`, `SkeletonCard.tsx`, `HomeMediaTab.tsx`, `VocabDictionaryPanel.tsx`, `ThoughtStream.tsx`) plus Section 3C `360px` `.ref-picker-item-meta` wrap fix and Vitest checks (`pangaUiSkeleton.test.tsx`, `HomeMediaTab.test.tsx`).
+- [ ] Manual browser check (`360px` mobile & desktop width, light & dark themes, Large controls off & on — jsdom cannot verify visual layout):
+  - [ ] Task with a subtask toggle: nothing crosses the card edge
+  - [ ] Nested subtask two levels deep
+  - [ ] Select mode in Tasks, Notes and Media
+  - [ ] Long URL (Links), multi-line clip, long list item
+  - [ ] Image, audio and text media cards
+  - [ ] Thought, search result, vocabulary entry
+  - [ ] `⋯` menu still opens next to its button
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): commit each step locally, push branch, and open PR closing the issue.
+
 ## Template Removal & Menu Orb Toggle (2026-12-13)
 - [x] Removed starter workspace/folder templates (`workspaceTemplates.ts`, `WorkspaceTemplateId`, `templateId`), swapped Landing preview labels to `Work` / `Personal` / `Study`, and added safe cleanup (`removeUntouchedLegacyTemplates`) preserving user-modified workspaces/items.
 - [x] Replaced the Menu `Wheel Typer window` item in `AppShell.tsx` with a persistent `Orb: Shown` / `Orb: Hidden` toggle (`OrbPrefs.hidden`), cleanly unmounting `OrbContent` when hidden.
