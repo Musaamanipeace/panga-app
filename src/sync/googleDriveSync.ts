@@ -13,6 +13,12 @@ import {
 import { invalidateDriveAccessToken } from "./googleAuth";
 import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME } from "../data/workspaceState";
 import { tombstoneKey, type HistoryScope } from "../data/historyCore";
+import {
+  buildSelectivePushSnapshot,
+  DriveRemoteChangedError,
+  filterSnapshotForDeviceSelection,
+  getSyncSelection,
+} from "./selection";
 
 export const DRIVE_BACKUP_FILENAME = "panga-backup.json";
 /** Folder in the user's Drive that holds the backup. Created on first save. */
@@ -845,13 +851,62 @@ function buildMultipartBody(metadata: Record<string, unknown>, contentJson: stri
   ].join("\r\n");
 }
 
+async function fetchDriveFileModifiedTime(
+  token: string,
+  fileId: string
+): Promise<string | null> {
+  const url = `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}?fields=id,name,modifiedTime`;
+  const res = await driveFetch(url, token);
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Could not check Google Drive backup metadata (${res.status}): ${text || res.statusText}`);
+  }
+  const meta = (await res.json()) as { modifiedTime?: string };
+  return meta.modifiedTime ?? null;
+}
+
 /** Uploads a snapshot to Google Drive (creating or updating panga/panga-backup.json). Call only after user confirmation. */
 export async function pushSnapshotToDrive(
   token: string,
-  options: { uid?: string | null; fileId?: string | null; snapshot?: Snapshot }
+  options: {
+    uid?: string | null;
+    fileId?: string | null;
+    snapshot?: Snapshot;
+    expectedRemoteModifiedTime?: string | null;
+    remoteSnapshot?: Snapshot | null;
+  }
 ): Promise<DriveSyncBaseline> {
-  const snapshot = options.snapshot ?? (await exportSnapshot());
-  const contentJson = JSON.stringify(snapshot, null, 2);
+  const localSnapshot = options.snapshot ?? (await exportSnapshot());
+  const excludedWorkspaceIds = getSyncSelection().excludedWorkspaceIds;
+  let uploadSnapshot = localSnapshot;
+
+  if (excludedWorkspaceIds.length > 0 && options.fileId) {
+    // Phase 5b read-modify-write: preserve excluded workspaces unchanged on Drive
+    // and abort without uploading if Drive's modifiedTime changed between download and upload.
+    const preDownloadModified =
+      options.expectedRemoteModifiedTime !== undefined
+        ? options.expectedRemoteModifiedTime
+        : await fetchDriveFileModifiedTime(token, options.fileId);
+
+    let remoteSnap = options.remoteSnapshot ?? null;
+    if (!remoteSnap) {
+      remoteSnap = await downloadDriveBackup(token, options.fileId);
+    }
+
+    const preUploadModified = await fetchDriveFileModifiedTime(token, options.fileId);
+    if (
+      preDownloadModified !== null &&
+      preUploadModified !== null &&
+      preUploadModified !== preDownloadModified
+    ) {
+      throw new DriveRemoteChangedError();
+    }
+
+    uploadSnapshot = buildSelectivePushSnapshot(localSnapshot, remoteSnap, excludedWorkspaceIds);
+  }
+
+  const contentJson = JSON.stringify(uploadSnapshot, null, 2);
   const boundary = `panga_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
   // New files are created inside the "panga" folder; updates keep the file where it already lives.
@@ -884,7 +939,7 @@ export async function pushSnapshotToDrive(
     fileName: uploaded.name || DRIVE_BACKUP_FILENAME,
     remoteModifiedTime: uploaded.modifiedTime ?? null,
     lastSyncedAt: new Date().toISOString(),
-    lastSyncedDigest: computeSnapshotDigest(snapshot),
+    lastSyncedDigest: computeSnapshotDigest(localSnapshot),
   };
   saveDriveSyncBaseline(baseline);
   return baseline;
@@ -896,8 +951,14 @@ export async function pullSnapshotFromDrive(options: {
   remoteFile: DriveFileMeta;
   remoteSnapshot: Snapshot;
 }): Promise<DriveSyncBaseline> {
-  await importSnapshot(options.remoteSnapshot);
-  const digest = computeSnapshotDigest(options.remoteSnapshot);
+  const excludedWorkspaceIds = getSyncSelection().excludedWorkspaceIds;
+  const localTargetSnapshot =
+    excludedWorkspaceIds.length > 0
+      ? filterSnapshotForDeviceSelection(options.remoteSnapshot, excludedWorkspaceIds)
+      : options.remoteSnapshot;
+
+  await importSnapshot(localTargetSnapshot);
+  const digest = computeSnapshotDigest(localTargetSnapshot);
   const baseline: DriveSyncBaseline = {
     uid: options.uid || "default",
     fileId: options.remoteFile.id,
@@ -926,12 +987,19 @@ export async function mergeAndSyncDrive(
       snapshot: report.localSnapshot,
     });
   }
+  const excludedWorkspaceIds = getSyncSelection().excludedWorkspaceIds;
   const merged = mergeSnapshots(report.localSnapshot, report.remoteSnapshot);
-  await importSnapshot(merged);
+  const localMerged =
+    excludedWorkspaceIds.length > 0
+      ? filterSnapshotForDeviceSelection(merged, excludedWorkspaceIds)
+      : merged;
+  await importSnapshot(localMerged);
   const baseline = await pushSnapshotToDrive(token, {
     uid,
     fileId: report.remoteFile?.id ?? null,
-    snapshot: merged,
+    snapshot: localMerged,
+    expectedRemoteModifiedTime: report.remoteFile?.modifiedTime ?? null,
+    remoteSnapshot: report.remoteSnapshot,
   });
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event("panga-data-updated"));

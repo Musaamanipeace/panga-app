@@ -193,4 +193,12 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - Quick tasks: Manual `"New list…"` only (never auto-propose creating new lists), and unapproved drafts stay device-local (`localStorage`, excluded from snapshots and Drive sync).
 - Delivery order: Implement Phases 1 & 2 (Instant tasks) first, then proceed to Phases 3–4 (Offline dictionaries) and 5a–5c (Selective sync) in subsequent sessions.
 
+## 2026-12-15 — Expanded Orb Ring: Replace Duplicate Search With Hide Orb
+- "instead of having a search icon both on the unexpanded orb and the expanded orb, replace the expanded orb search with gide orb icon. righ there on the first appearing icons by default."
+
+## 2026-12-15 — GitHub Turnkey Offline Dictionary Packs
+- "yes use github. i dont understand what i have to do on hugging face, it seems i have to look for a dictionary, create a repo, paste the repo/ctalog link, sunds like alot. is there a way, using github, where all you click is download?" (Zero env keys, zero Hugging Face setup, automatic default GitHub `dict-packs` catalog built via GitHub Actions workflow.)
+
+## 2026-12-15 — Erase Standalone Quick Task; Make Quick Task a Resource-Level Option
+- "the quick task fucntion was grealy misunderstood. erase it. its an option available on each resource. but most specifically thoughts and notes, as thats what would mostly record an idea you would want to implement."
 

@@ -49,6 +49,7 @@ import {
   useRouteReference,
 } from "../../data/routeLinkExtractor";
 import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
+import { openResourceQuickTask } from "../../data/resourceQuickTask";
 
 interface WorkspaceLinkGroup {
   workspaceId: string;
@@ -598,6 +599,20 @@ export default function HomeLinksTab({
         id: "open",
         label: "Open",
         onSelect: () => safeOpenExternal(link.url),
+      },
+      {
+        id: "quick-task",
+        label: "Quick task",
+        onSelect: () => {
+          const label = link.title.trim() || link.url;
+          const refToken = buildRefToken("link", link.id, label);
+          openResourceQuickTask({
+            title: label,
+            notes: [link.url, refToken].filter(Boolean).join("\n\n"),
+            workspaceId,
+            sourceKind: "link",
+          });
+        },
       },
       {
         id: "copy",

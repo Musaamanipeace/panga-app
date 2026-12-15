@@ -50,7 +50,6 @@ export interface ShortcutEntry {
 export const SHORTCUT_ENTRIES: readonly ShortcutEntry[] = [
   ...HOME_TABS.map((t) => ({ keys: t.shortcut, action: `${t.description} tab` })),
   { keys: "Alt+R", action: "TaskFlow Reminders" },
-  { keys: "Alt+Q", action: "Quick task" },
   { keys: "Ctrl/Cmd+K", action: "Search" },
   { keys: "Alt+S", action: "Search" },
   { keys: "Ctrl/Cmd+Z", action: "Undo" },
@@ -70,7 +69,6 @@ export function isEditableTarget(target: EventTarget | null): boolean {
 export type ShortcutMatch =
   | { type: "tab"; tabId: string; route?: string }
   | { type: "search" }
-  | { type: "quick_task" }
   | { type: "shortcuts" };
 
 export function matchShortcut(e: {
@@ -91,9 +89,6 @@ export function matchShortcut(e: {
   if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
     if (e.code === "KeyS") {
       return { type: "search" };
-    }
-    if (e.code === "KeyQ") {
-      return { type: "quick_task" };
     }
     if (e.code === "KeyR") {
       return { type: "tab", tabId: "TaskFlow", route: "/home?tab=TaskFlow&view=reminders" };

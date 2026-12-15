@@ -1,0 +1,109 @@
+name: Build Offline Dictionary Packs
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Prepare workspace directories
+        run: mkdir -p .dict-work dist-dicts
+
+      - name: 1. Build English pack (Open English WordNet)
+        continue-on-error: true
+        run: |
+          if curl -fsSL "https://en-word.net/static/english-wordnet-2025.xml.gz" -o .dict-work/oewn.xml.gz; then
+            VERSION="2025"
+          else
+            curl -fsSL "https://en-word.net/static/english-wordnet-2024.xml.gz" -o .dict-work/oewn.xml.gz
+            VERSION="2024"
+          fi
+          node tools/dict-build/build-oewn.mjs --input .dict-work/oewn.xml.gz --out dist-dicts --version "$VERSION"
+          rm -f .dict-work/oewn.xml.gz
+
+      - name: 2. Build Digital & Programming pack (MDN + FOLDOC)
+        continue-on-error: true
+        run: |
+          git clone --depth 1 --filter=blob:none --sparse https://github.com/mdn/content.git .dict-work/mdn-content
+          git -C .dict-work/mdn-content sparse-checkout set files/en-us/glossary
+          FOLDOC_ARG=""
+          if curl -fsSL "https://foldoc.org/Dictionary.gz" -o .dict-work/foldoc.gz && gunzip -f .dict-work/foldoc.gz; then
+            FOLDOC_ARG="--foldoc .dict-work/foldoc"
+          fi
+          node tools/dict-build/build-digital.mjs --mdn .dict-work/mdn-content/files/en-us/glossary $FOLDOC_ARG --out dist-dicts --version "$(date +%Y.%m)"
+          rm -rf .dict-work/mdn-content .dict-work/foldoc .dict-work/foldoc.gz
+
+      - name: 3. Build Medicine & Biology pack (NLM MeSH)
+        continue-on-error: true
+        run: |
+          if curl -fsSL "https://nlmpubs.nlm.nih.gov/projects/mesh/MESH_FILES/xmlmesh/desc2026.xml" -o .dict-work/mesh.xml; then
+            VERSION="2026"
+          else
+            curl -fsSL "https://nlmpubs.nlm.nih.gov/projects/mesh/2025/xmlmesh/desc2025.xml" -o .dict-work/mesh.xml
+            VERSION="2025"
+          fi
+          node tools/dict-build/build-mesh.mjs --input .dict-work/mesh.xml --out dist-dicts --version "$VERSION"
+          rm -f .dict-work/mesh.xml
+
+      - name: 4. Build Kiswahili pack (Wiktionary via Kaikki.org)
+        continue-on-error: true
+        run: |
+          SW_URL="https://kaikki.org/dictionary/Swahili/kaikki.org-dictionary-Swahili.jsonl.gz"
+          if ! curl -fsSL "$SW_URL" -o .dict-work/kaikki-sw.jsonl.gz; then
+            SW_HREF=$(curl -fsSL "https://kaikki.org/dictionary/Swahili/" | grep -oE 'https?://[^"]+Swahili[^"]*\.jsonl\.gz|[^"]+Swahili[^"]*\.jsonl\.gz' | head -n 1 || true)
+            if [ -n "$SW_HREF" ]; then
+              case "$SW_HREF" in
+                http*) curl -fsSL "$SW_HREF" -o .dict-work/kaikki-sw.jsonl.gz ;;
+                *) curl -fsSL "https://kaikki.org/dictionary/Swahili/$SW_HREF" -o .dict-work/kaikki-sw.jsonl.gz ;;
+              esac
+            fi
+          fi
+          if [ -s .dict-work/kaikki-sw.jsonl.gz ]; then
+            node tools/dict-build/build-kaikki-slices.mjs --slice kiswahili --input .dict-work/kaikki-sw.jsonl.gz --out dist-dicts --version "$(date +%Y.%m)"
+            rm -f .dict-work/kaikki-sw.jsonl.gz
+          fi
+
+      - name: 5. Build Mathematics & Literature packs (English Wiktionary via Kaikki.org)
+        continue-on-error: true
+        run: |
+          EN_URL="https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl.gz"
+          if curl -fsSL "$EN_URL" -o .dict-work/kaikki-en.jsonl.gz; then
+            node tools/dict-build/build-kaikki-slices.mjs --slice mathematics,literature --input .dict-work/kaikki-en.jsonl.gz --out dist-dicts --version "$(date +%Y.%m)"
+            rm -f .dict-work/kaikki-en.jsonl.gz
+          fi
+
+      - name: Verify catalog.json was generated
+        run: |
+          test -s dist-dicts/catalog.json
+          node -e 'const c = JSON.parse(require("fs").readFileSync("dist-dicts/catalog.json", "utf8")); console.log("Built packs:", c.packs.map(p => `${p.id} (${p.entries} entries, ${p.chunks.length} chunks)`).join(", ")); if (!c.packs.length) process.exit(1);'
+
+      - name: Publish dist-dicts to orphan dict-packs branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          rm -rf .dict-work
+          mv dist-dicts /tmp/panga-dict-packs
+          git checkout --orphan dict-packs
+          git rm -rf . >/dev/null 2>&1 || true
+          cp -r /tmp/panga-dict-packs/. .
+          cat <<'EOF' > README.md
+          # Panga Offline Dictionary Packs
+
+          Auto-built openly licensed dictionary packs served via `raw.githubusercontent.com` for Panga's Offline Dictionaries feature.
+          See `/dictionary-licences.html` in the main app for full licences and attributions.
+          EOF
+          git add -A
+          git commit -m "chore(dict): publish offline dictionary packs ($(date -u +%Y-%m-%d))"
+          git push --force origin dict-packs

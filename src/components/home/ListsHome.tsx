@@ -46,6 +46,7 @@ import {
   useRouteReference,
 } from "../../data/routeLinkExtractor";
 import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
+import { openResourceQuickTask, suggestTaskTitleFromText } from "../../data/resourceQuickTask";
 
 interface SelectedPlainListRef {
   workspaceId: string;
@@ -689,8 +690,28 @@ export default function ListsHome({
 
   function itemMenuItems(workspaceId: string, item: SavedListItem): SkeletonMenuItem[] {
     const sameWsLists = groups.find((g) => g.workspace.id === workspaceId)?.lists ?? [];
+    const parentList = sameWsLists.find((l) => l.id === item.listId);
     const otherLists = sameWsLists.filter((l) => l.id !== item.listId);
     const menu: SkeletonMenuItem[] = [
+      {
+        id: "quick-task",
+        label: "Quick task",
+        onSelect: () => {
+          const suggestedTitle =
+            (item.title ?? "").trim() || suggestTaskTitleFromText(item.text, "List item");
+          const detail =
+            item.text.trim() && item.text.trim() !== suggestedTitle ? item.text.trim() : "";
+          const refToken = parentList
+            ? buildRefToken("list", parentList.id, parentList.title)
+            : "";
+          openResourceQuickTask({
+            title: suggestedTitle,
+            notes: [detail, refToken].filter(Boolean).join("\n\n"),
+            workspaceId,
+            sourceKind: "list",
+          });
+        },
+      },
       {
         id: "copy",
         label: "Copy",

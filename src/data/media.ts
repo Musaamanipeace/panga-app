@@ -12,6 +12,16 @@ import {
   uploadMediaFileToDrive,
 } from "../sync/googleDriveMedia";
 import { registerDeferredDriveDelete, withHistory } from "./historyCore";
+import { isMediaDriveOnly } from "../sync/selection";
+
+export class MediaOfflineDriveOnlyError extends Error {
+  constructor(
+    message = "This file is kept on Google Drive only. Connect to the internet to open it."
+  ) {
+    super(message);
+    this.name = "MediaOfflineDriveOnlyError";
+  }
+}
 
 export type { MediaItem, MediaKind };
 
@@ -577,13 +587,21 @@ export async function loadMediaPreviewBlob(
   const cached = await getCachedMediaBlob(item.id);
   if (cached) return { blob: cached, source: "cache" };
 
+  const driveOnly = isMediaDriveOnly(item.id);
   if (!item.driveFileId) return null;
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return null;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (driveOnly) {
+      throw new MediaOfflineDriveOnlyError();
+    }
+    return null;
+  }
   const token = explicitToken ?? (await getDriveAccessToken());
   if (!token) return null;
 
   const blob = await downloadMediaBlobFromDrive(token, item.driveFileId);
-  await cacheMediaBlob(item.id, blob, item.mimeType);
+  if (!driveOnly) {
+    await cacheMediaBlob(item.id, blob, item.mimeType);
+  }
   return { blob, source: "drive" };
 }
 

@@ -127,7 +127,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(syncBtn).not.toBeNull();
     expect(syncBtn!.dataset.sync).toBe("local");
     const headerButtons = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "");
-    expect(headerButtons).toEqual(["Sync: Local only", "Quick task", "Paste", "Thoughts", "Menu"]);
+    expect(headerButtons).toEqual(["Sync: Local only", "Paste", "Thoughts", "Menu"]);
     expect(header.textContent).not.toContain("Shortcuts");
     expect(header.textContent).not.toContain("Settings");
     expect(header.textContent).not.toContain("Exit");

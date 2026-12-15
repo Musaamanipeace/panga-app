@@ -34,6 +34,7 @@ import { showToast } from "../ui";
 import { withHistory } from "../../data/history";
 import { BulkActionBar, useMultiSelect, type BulkActionItem } from "../skeleton";
 import { buildRefToken, extractAttr } from "../../data/routeLinkExtractor";
+import { openResourceQuickTask } from "../../data/resourceQuickTask";
 import DictionarySearchTool from "./DictionarySearchTool";
 
 interface Props {
@@ -628,6 +629,23 @@ export default function VocabDictionaryPanel({
               {entry.notes && <div className="pa-meta-line">Note: {entry.notes}</div>}
             </div>
             <div className="sk-card-trailing pa-word-actions">
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                aria-label={`Quick task for ${entry.word}`}
+                title="Create a task from this word"
+                onClick={() => {
+                  const detail = [entry.meaning, entry.notes].filter(Boolean).join("\n");
+                  openResourceQuickTask({
+                    title: entry.word,
+                    notes: [detail, token].filter(Boolean).join("\n\n"),
+                    workspaceId,
+                    sourceKind: "vocab",
+                  });
+                }}
+              >
+                Quick task
+              </button>
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"

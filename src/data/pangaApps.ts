@@ -846,7 +846,25 @@ interface DefinedWordResult {
   meaning: string;
   examples: string[];
   synonyms: string[];
-  source: "offline_lexicon" | "local_cache" | "ai" | "user";
+  source: "offline_lexicon" | "local_cache" | "ai" | "user" | "pack";
+  packId?: string;
+  packTitle?: string;
+  packDomain?: string;
+  packVersion?: string;
+}
+
+const DICT_INSTALLED_IDS_STORAGE_KEY = "panga_dict_installed_packs_v1";
+
+function hasInstalledDictPacksFast(): boolean {
+  try {
+    if (typeof window === "undefined" || !window.localStorage) return false;
+    const raw = window.localStorage.getItem(DICT_INSTALLED_IDS_STORAGE_KEY);
+    if (!raw) return false;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0;
+  } catch {
+    return false;
+  }
 }
 
 async function fetchAiDefinition(word: string, notes?: string): Promise<DefinedWordResult> {
@@ -976,10 +994,36 @@ async function deleteVocabFromWorkspace(workspaceId: string, id: string): Promis
 
 async function resolveDefinitionLocally(
   word: string,
-  workspaceId = getActiveWorkspaceId()
+  workspaceId = getActiveWorkspaceId(),
+  options?: { domain?: string }
 ): Promise<DefinedWordResult | null> {
   const key = normalizeDictWord(word);
   if (!key) return null;
+
+  const domainFilter =
+    options?.domain && options.domain !== "all" ? options.domain : undefined;
+
+  if (domainFilter && hasInstalledDictPacksFast()) {
+    const { lookupExactInPacks } = await import("../dict/PangaDictDB");
+    const packHit = await lookupExactInPacks(word, {
+      domain: domainFilter as import("../dict/packTypes").DictDomain,
+    });
+    if (packHit) {
+      return {
+        word: packHit.word,
+        partOfSpeech: packHit.partOfSpeech,
+        meaning: packHit.meaning,
+        examples: packHit.examples,
+        synonyms: packHit.synonyms,
+        source: "pack",
+        packId: packHit.packId,
+        packTitle: packHit.packTitle,
+        packDomain: packHit.packDomain,
+        packVersion: packHit.packVersion,
+      };
+    }
+    return null;
+  }
 
   const cached = await accountDb.dictionaryCache.get(key);
   if (cached && cached.meaning) {
@@ -1034,6 +1078,25 @@ async function resolveDefinitionLocally(
       synonyms: offline.synonyms,
       source: "offline_lexicon",
     };
+  }
+
+  if (hasInstalledDictPacksFast()) {
+    const { lookupExactInPacks } = await import("../dict/PangaDictDB");
+    const packHit = await lookupExactInPacks(word);
+    if (packHit) {
+      return {
+        word: packHit.word,
+        partOfSpeech: packHit.partOfSpeech,
+        meaning: packHit.meaning,
+        examples: packHit.examples,
+        synonyms: packHit.synonyms,
+        source: "pack",
+        packId: packHit.packId,
+        packTitle: packHit.packTitle,
+        packDomain: packHit.packDomain,
+        packVersion: packHit.packVersion,
+      };
+    }
   }
   return null;
 }
@@ -1127,7 +1190,7 @@ export async function saveVocabWord(input: {
         examples: localDef.examples,
         synonyms: localDef.synonyms,
         notes: input.notes?.trim() || "",
-        source: localDef.source,
+        source: localDef.source === "pack" ? "offline_lexicon" : localDef.source,
         definitionStatus: "ready",
         learnedDate,
         createdAt: ts,
@@ -1218,7 +1281,7 @@ export async function retryVocabDefinition(
         meaning: localDef.meaning,
         examples: localDef.examples,
         synonyms: localDef.synonyms,
-        source: localDef.source,
+        source: localDef.source === "pack" ? "offline_lexicon" : localDef.source,
         definitionStatus: "ready",
         updatedAt: now(),
         syncStatus: "pending",
@@ -1385,12 +1448,16 @@ export interface DictionaryLookupResult {
   meaning: string;
   examples: string[];
   synonyms: string[];
-  source: "offline_lexicon" | "local_cache" | "ai" | "user";
+  source: "offline_lexicon" | "local_cache" | "ai" | "user" | "pack";
+  packId?: string;
+  packTitle?: string;
+  packDomain?: string;
+  packVersion?: string;
 }
 
 export async function lookupDictionary(
   rawWord: string,
-  options?: { allowAi?: boolean; forceAi?: boolean; context?: string }
+  options?: { allowAi?: boolean; forceAi?: boolean; context?: string; domain?: string }
 ): Promise<DictionaryLookupResult | null> {
   await ensureAccountDbReady();
   const cleanWord = rawWord.trim();
@@ -1398,7 +1465,9 @@ export async function lookupDictionary(
   if (!key) return null;
 
   if (!options?.forceAi) {
-    const localDef = await resolveDefinitionLocally(cleanWord);
+    const localDef = await resolveDefinitionLocally(cleanWord, getActiveWorkspaceId(), {
+      domain: options?.domain,
+    });
     if (localDef) {
       return {
         word: localDef.word,
@@ -1408,6 +1477,10 @@ export async function lookupDictionary(
         examples: localDef.examples,
         synonyms: localDef.synonyms,
         source: localDef.source,
+        ...(localDef.packId ? { packId: localDef.packId } : {}),
+        ...(localDef.packTitle ? { packTitle: localDef.packTitle } : {}),
+        ...(localDef.packDomain ? { packDomain: localDef.packDomain } : {}),
+        ...(localDef.packVersion ? { packVersion: localDef.packVersion } : {}),
       };
     }
   }
@@ -1415,7 +1488,9 @@ export async function lookupDictionary(
   if (options?.allowAi === false) return null;
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     if (options?.forceAi) {
-      const localFallback = await resolveDefinitionLocally(cleanWord);
+      const localFallback = await resolveDefinitionLocally(cleanWord, getActiveWorkspaceId(), {
+        domain: options?.domain,
+      });
       if (localFallback) {
         return {
           word: localFallback.word,
@@ -1425,6 +1500,10 @@ export async function lookupDictionary(
           examples: localFallback.examples,
           synonyms: localFallback.synonyms,
           source: localFallback.source,
+          ...(localFallback.packId ? { packId: localFallback.packId } : {}),
+          ...(localFallback.packTitle ? { packTitle: localFallback.packTitle } : {}),
+          ...(localFallback.packDomain ? { packDomain: localFallback.packDomain } : {}),
+          ...(localFallback.packVersion ? { packVersion: localFallback.packVersion } : {}),
         };
       }
     }
@@ -1452,9 +1531,37 @@ export async function lookupDictionary(
   };
 }
 
-export async function searchDictionary(query: string, limit = 24): Promise<DictionaryLookupResult[]> {
+export async function searchDictionary(
+  query: string,
+  limit = 24,
+  options?: { domain?: string }
+): Promise<DictionaryLookupResult[]> {
   await migrateLegacyAccountVocabToMain();
   const q = normalizeDictWord(query);
+  const domainFilter =
+    options?.domain && options.domain !== "all" ? options.domain : undefined;
+
+  if (domainFilter) {
+    if (!hasInstalledDictPacksFast()) return [];
+    const { searchPrefixInPacks } = await import("../dict/PangaDictDB");
+    const packHits = await searchPrefixInPacks(query, limit, {
+      domain: domainFilter as import("../dict/packTypes").DictDomain,
+    });
+    return packHits.map((h) => ({
+      word: h.word,
+      wordKey: h.wordKey,
+      partOfSpeech: h.partOfSpeech,
+      meaning: h.meaning,
+      examples: h.examples,
+      synonyms: h.synonyms,
+      source: "pack",
+      packId: h.packId,
+      packTitle: h.packTitle,
+      packDomain: h.packDomain,
+      packVersion: h.packVersion,
+    }));
+  }
+
   const activeWorkspaces = listActiveWorkspaces();
   const [workspaceTables, cachedRows] = await Promise.all([
     Promise.all(activeWorkspaces.map((w) => readWorkspaceTablesForSearch(w.id))),
@@ -1519,6 +1626,28 @@ export async function searchDictionary(query: string, limit = 24): Promise<Dicti
       synonyms: lex.synonyms,
       source: "offline_lexicon",
     });
+  }
+
+  if (hasInstalledDictPacksFast()) {
+    const { searchPrefixInPacks } = await import("../dict/PangaDictDB");
+    const packHits = await searchPrefixInPacks(query, limit);
+    for (const hit of packHits) {
+      if (existingWordKeys.has(hit.wordKey)) continue;
+      existingWordKeys.add(hit.wordKey);
+      byKey.set(`pack:${hit.packId}:${hit.wordKey}`, {
+        word: hit.word,
+        wordKey: hit.wordKey,
+        partOfSpeech: hit.partOfSpeech,
+        meaning: hit.meaning,
+        examples: hit.examples,
+        synonyms: hit.synonyms,
+        source: "pack",
+        packId: hit.packId,
+        packTitle: hit.packTitle,
+        packDomain: hit.packDomain,
+        packVersion: hit.packVersion,
+      });
+    }
   }
 
   return [...byKey.values()]

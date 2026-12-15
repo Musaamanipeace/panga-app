@@ -32,6 +32,7 @@ import {
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isOrbUiTarget } from "./orb/orbUi";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
+import { openResourceQuickTask, suggestTaskTitleFromText } from "../data/resourceQuickTask";
 
 interface Props {
   open: boolean;
@@ -495,6 +496,32 @@ export default function ThoughtTrain({ open, onClose }: Props) {
                       minute: "2-digit",
                     })}
                   </time>
+                  {th.taskId && <span className="chip-small">In tasks</span>}
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    aria-label="Quick task"
+                    title="Create a task from this thought"
+                    onClick={() => {
+                      const suggestedTitle = suggestTaskTitleFromText(th.text);
+                      openResourceQuickTask({
+                        title: suggestedTitle,
+                        notes:
+                          th.text.trim().length > suggestedTitle.length ? th.text.trim() : "",
+                        workspaceId: entry.workspaceId,
+                        sourceKind: "thought",
+                        onCreated: async ({ id, workspaceId: targetWsId }) => {
+                          if (targetWsId === entry.workspaceId) {
+                            await updateThoughtInWorkspace(entry.workspaceId, th.id, {
+                              taskId: id,
+                            });
+                          }
+                        },
+                      });
+                    }}
+                  >
+                    Quick task
+                  </button>
                   <button
                     type="button"
                     className="btn-secondary btn-small clickable"

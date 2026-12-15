@@ -81,6 +81,7 @@ import {
   useRouteReference,
 } from "../../data/routeLinkExtractor";
 import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
+import { openResourceQuickTask, suggestTaskTitleFromText } from "../../data/resourceQuickTask";
 
 const UNFILED = "__unfiled__";
 const NOTES_STATE_PREFIX = "panga_notes_editor_state";
@@ -985,6 +986,23 @@ export default function NotesPanel({
     const noteKey = `note::${entry.workspaceId}::${n.id}`;
     return [
       {
+        id: "quick-task",
+        label: "Quick task",
+        onSelect: () => {
+          const cleanBody = stripMarkdown(n.body).trim();
+          const suggestedTitle =
+            n.title.trim() || suggestTaskTitleFromText(cleanBody, "Untitled note");
+          const refToken = buildRefToken("note", n.id, n.title || "Untitled note");
+          const excerpt = cleanBody.slice(0, 400);
+          openResourceQuickTask({
+            title: suggestedTitle,
+            notes: excerpt ? `${excerpt}\n\n${refToken}` : refToken,
+            workspaceId: entry.workspaceId,
+            sourceKind: "note",
+          });
+        },
+      },
+      {
         id: "copy",
         label: "Copy",
         onSelect: () => void copyToClipboard(n.body || n.title),
@@ -1339,6 +1357,44 @@ export default function NotesPanel({
                 text={() => `${draft.title}. ${stripMarkdown(draft.body)}`}
                 label="Read"
               />
+              <button
+                type="button"
+                className="btn-secondary clickable"
+                disabled={!draft.title.trim() && !draft.body.trim()}
+                title="Create a task from this note (or highlighted text)"
+                onClick={() => {
+                  const el = bodyRef.current;
+                  const selected =
+                    noteMode === "edit" &&
+                    el &&
+                    el.selectionStart !== null &&
+                    el.selectionEnd !== null &&
+                    el.selectionEnd > el.selectionStart
+                      ? draft.body.slice(el.selectionStart, el.selectionEnd).trim()
+                      : "";
+                  const cleanBody = stripMarkdown(draft.body).trim();
+                  const suggestedTitle = selected
+                    ? suggestTaskTitleFromText(stripMarkdown(selected))
+                    : draft.title.trim() || suggestTaskTitleFromText(cleanBody);
+                  const refToken = draft.id
+                    ? buildRefToken("note", draft.id, draft.title || "Untitled note")
+                    : "";
+                  const detailText = selected
+                    ? selected.length > suggestedTitle.length
+                      ? selected
+                      : ""
+                    : cleanBody.slice(0, 400);
+                  const taskNotes = [detailText, refToken].filter(Boolean).join("\n\n");
+                  openResourceQuickTask({
+                    title: suggestedTitle,
+                    notes: taskNotes,
+                    workspaceId: draft.workspaceId ?? getActiveWorkspaceId(),
+                    sourceKind: "note",
+                  });
+                }}
+              >
+                Quick task
+              </button>
               <button
                 type="submit"
                 className="btn-primary clickable notes-save"

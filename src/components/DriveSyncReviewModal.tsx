@@ -14,6 +14,7 @@ interface DriveSyncReviewModalProps {
   onPushLocal: () => void;
   onPullRemote: () => void;
   onClose: () => void;
+  onOpenChooser?: () => void;
   leaveActionLabel?: string;
   onLeaveAnyway?: () => void;
 }
@@ -76,6 +77,7 @@ export default function DriveSyncReviewModal({
   onPushLocal,
   onPullRemote,
   onClose,
+  onOpenChooser,
   leaveActionLabel,
   onLeaveAnyway,
 }: DriveSyncReviewModalProps) {
@@ -201,6 +203,28 @@ export default function DriveSyncReviewModal({
               onClick={onLeaveAnyway}
             >
               {leaveActionLabel}
+            </button>
+          )}
+          {onOpenChooser && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              data-testid="drive-choose-what-to-sync-btn"
+              disabled={busy}
+              onClick={onOpenChooser}
+            >
+              Choose what to sync…
+            </button>
+          )}
+          {onOpenChooser && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              data-testid="drive-choose-what-to-sync-btn"
+              disabled={busy}
+              onClick={onOpenChooser}
+            >
+              Choose what to sync…
             </button>
           )}
           <button

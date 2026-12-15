@@ -48,6 +48,7 @@ import {
   extractTargetToClipboard,
   useRouteReference,
 } from "../../data/routeLinkExtractor";
+import { openResourceQuickTask } from "../../data/resourceQuickTask";
 import FolderTree from "./FolderTree";
 import { MoveNewFolderForm, collectDescendantFolderIds } from "./MoveNewFolderForm";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
@@ -1029,6 +1030,20 @@ export default function HomeRemindersTab({
     }
 
     const menuItems: SkeletonMenuItem[] = [
+      {
+        id: "quick-task",
+        label: "Quick task",
+        onSelect: () => {
+          const refToken = buildRefToken("reminder", r.id, r.message);
+          openResourceQuickTask({
+            title: r.message,
+            dueDate: Number.isFinite(r.triggerAt) ? r.triggerAt : null,
+            notes: [r.notes?.trim() ?? "", refToken].filter(Boolean).join("\n\n"),
+            workspaceId: r.workspaceId || getActiveWorkspaceId(),
+            sourceKind: "reminder",
+          });
+        },
+      },
       { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(r.message) },
       {
         id: "extract-link",

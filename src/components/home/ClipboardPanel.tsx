@@ -39,6 +39,7 @@ import {
 } from "../skeleton";
 import { buildRefToken, descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
+import { openResourceQuickTask, suggestTaskTitleFromText } from "../../data/resourceQuickTask";
 
 interface WorkspaceClipGroup {
   workspaceId: string;
@@ -368,11 +369,23 @@ export default function ClipboardPanel({
         },
       },
       {
-        id: "save-task",
-        label: "Save as task",
-        onSelect: async () => {
-          await saveClipAsTaskInWorkspace(workspaceId, c);
-          showToast("Saved as a task", "success");
+        id: "quick-task",
+        label: "Quick task",
+        onSelect: () => {
+          const customTitled = hasCustomClipTitle(c);
+          const body = (c.body ?? "").trim();
+          const suggestedTitle = customTitled
+            ? c.title.trim()
+            : suggestTaskTitleFromText(body, c.title || "Clip");
+          const label = customTitled ? c.title : suggestedTitle;
+          const refToken = buildRefToken("clip", c.id, label);
+          const detail = body.length > suggestedTitle.length || customTitled ? body.slice(0, 400) : "";
+          openResourceQuickTask({
+            title: suggestedTitle,
+            notes: [detail, refToken].filter(Boolean).join("\n\n"),
+            workspaceId,
+            sourceKind: "clip",
+          });
         },
       },
     ];

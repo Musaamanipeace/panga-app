@@ -29,6 +29,7 @@ import {
 import GoogleSignInButton from "./GoogleSignInButton";
 
 const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
+const SyncChooserSheet = lazy(() => import("./SyncChooserSheet"));
 
 const DRIVE_STATUS_TEXT: Record<string, string> = {
   no_remote: "No Drive backup file yet",
@@ -51,6 +52,8 @@ export default function AccountPanel() {
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupLoading, setBackupLoading] = useState(false);
   const [autoSync, setAutoSync] = useState<boolean>(() => getDriveAutoSyncEnabled());
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [chooserMounted, setChooserMounted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const avatarInputRef = useRef<HTMLInputElement>(null);
   const drive = useGoogleDriveSync();
@@ -401,6 +404,18 @@ export default function AccountPanel() {
                   >
                     Check status
                   </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    data-testid="account-choose-what-to-sync-btn"
+                    disabled={driveBusy}
+                    onClick={() => {
+                      setChooserMounted(true);
+                      setChooserOpen(true);
+                    }}
+                  >
+                    Choose what to sync…
+                  </button>
                 </>
               )}
               {(drive.baseline?.fileId || drive.report?.remoteFile) && !drive.auth.needsAuth && (
@@ -454,7 +469,21 @@ export default function AccountPanel() {
                 if (ok) void getJsonAccountUsername().then(setUsername);
               });
             }}
+            onOpenChooser={() => {
+              drive.setModalOpen(false);
+              setChooserMounted(true);
+              setChooserOpen(true);
+            }}
             onClose={() => drive.setModalOpen(false)}
+          />
+        </Suspense>
+      )}
+      {chooserMounted && (
+        <Suspense fallback={null}>
+          <SyncChooserSheet
+            open={chooserOpen}
+            report={drive.report}
+            onClose={() => setChooserOpen(false)}
           />
         </Suspense>
       )}

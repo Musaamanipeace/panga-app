@@ -188,7 +188,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     }
   });
 
-  it("opens 6 visible items without page switcher, steps Forward/Back across all items & swipe, and fires Chat, Search, and Thought", async () => {
+  it("opens 6 visible items with Hide Orb replacing duplicate Search, steps Forward/Back across all items & swipe, and fires Chat, Thought, and Hide Orb", async () => {
     const openChatSpy = vi.fn();
     const openSearchSpy = vi.fn();
     const openThoughtsSpy = vi.fn();
@@ -237,15 +237,16 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect(executeBtn).not.toBeNull();
 
     const labels = [...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent);
-    expect(labels).toEqual(["Chat", "Search", "Quick links", "Thought", "Go to", "This screen"]);
+    expect(labels).toEqual(["Chat", "Hide Orb", "Quick links", "Thought", "Go to", "This screen"]);
+    expect(labels).not.toContain("Search");
     expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Quick links");
 
-    // Step Forward -> slides Paste into the arc (no duplicate Dictate button) and focuses Thought
+    // Step Forward -> slides Paste into the arc (no duplicate Dictate or Search button) and focuses Thought
     await act(async () => {
       forwardBtn.click();
     });
     expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
-      "Search",
+      "Hide Orb",
       "Quick links",
       "Thought",
       "Go to",
@@ -255,7 +256,7 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).not.toContain("Dictate");
     expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Thought");
 
-    // Step Back -> returns focus to Quick links, then Search (sliding Settings into start)
+    // Step Back -> returns focus to Quick links, then Hide Orb (sliding Settings into start)
     await act(async () => {
       backBtn.click();
     });
@@ -266,12 +267,12 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     expect([...document.body.querySelectorAll(".pg-orb-ring-label")].map((el) => el.textContent)).toEqual([
       "Settings",
       "Chat",
-      "Search",
+      "Hide Orb",
       "Quick links",
       "Thought",
       "Go to",
     ]);
-    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Search");
+    expect(document.body.querySelector('[data-middle-focus="true"] .pg-orb-ring-label')?.textContent).toBe("Hide Orb");
 
     // Swipe steps selection forward back to Quick links
     const ring = document.body.querySelector<HTMLElement>('[aria-label="Orb remote"]')!;
@@ -287,16 +288,6 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     });
     expect(openChatSpy).toHaveBeenCalledTimes(1);
 
-    // Reopen and tap Search -> opens Panga Search without Web search UI (hidden until 6.2)
-    await act(async () => {
-      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
-      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
-    });
-    await act(async () => {
-      document.body.querySelector<HTMLButtonElement>('button[aria-label="Open Search"]')!.click();
-    });
-    expect(openSearchSpy).toHaveBeenCalledTimes(1);
-
     // Reopen and tap Thought
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
@@ -307,15 +298,16 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     });
     expect(openThoughtsSpy).toHaveBeenCalledTimes(1);
 
-    // Reopen, scroll Forward to reveal Hide Orb, and click Hide Orb
+    // Search stays directly accessible on the unexpanded Orb bar (not duplicated in the expanded ring)
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>(".pg-orb-compose-bar .pg-orb-search-pill")!.click();
+    });
+    expect(openSearchSpy).toHaveBeenCalledTimes(1);
+
+    // Reopen -> Hide Orb is immediately visible on the first appearing ring icons (no scrolling needed)
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
       orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
-    });
-    const fwdAfterReopen = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-forward"]')!;
-    await act(async () => {
-      fwdAfterReopen.click();
-      fwdAfterReopen.click();
     });
     const hideOrbBtn = document.body.querySelector<HTMLButtonElement>('button[aria-label="Hide floating Orb"]')!;
     expect(hideOrbBtn).not.toBeNull();
@@ -329,6 +321,53 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     window.removeEventListener("panga-open-assistant", openChatSpy);
     window.removeEventListener("panga-open-search", openSearchSpy);
     window.removeEventListener("panga-open-thoughts", openThoughtsSpy);
+  });
+
+  it("migrates unmodified legacy saved ring defaults to Hide Orb while preserving custom ring orders and keeping Search available in Customize Orb", () => {
+    localStorage.setItem(
+      "panga_orb_prefs_v1",
+      JSON.stringify({
+        remoteItems: [
+          "chat",
+          "search",
+          "quick_links",
+          "thought",
+          "go_to",
+          "this_screen",
+          "paste",
+          "hide_orb",
+          "customize",
+          "settings",
+        ],
+      }),
+    );
+    const migrated = getOrbPrefs();
+    expect(migrated.remoteItems.slice(0, 6)).toEqual([
+      "chat",
+      "hide_orb",
+      "quick_links",
+      "thought",
+      "go_to",
+      "this_screen",
+    ]);
+    expect(migrated.remoteItems).not.toContain("search");
+
+    // Explicit user customization adding Search back persists cleanly without re-migrating
+    updateOrbPrefs({
+      remoteItems: [
+        "chat",
+        "search",
+        "quick_links",
+        "thought",
+        "go_to",
+        "this_screen",
+        "paste",
+        "hide_orb",
+        "customize",
+        "settings",
+      ],
+    });
+    expect(getOrbPrefs().remoteItems[1]).toBe("search");
   });
 
   it("opens, adds (URL + Panga target), and removes Quick links shortcuts inside the Remote sheet and navigates Go to sheet", async () => {

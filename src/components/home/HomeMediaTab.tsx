@@ -56,6 +56,7 @@ import {
   useRouteReference,
 } from "../../data/routeLinkExtractor";
 import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
+import { openResourceQuickTask } from "../../data/resourceQuickTask";
 
 interface ScopedMediaEntry {
   workspaceId: string;
@@ -630,6 +631,20 @@ export default function HomeMediaTab({
         onSelect: () => void handleRetryOne(entry),
       });
     }
+    menu.push({
+      id: "quick-task",
+      label: "Quick task",
+      onSelect: () => {
+        const label = item.title || item.fileName;
+        const refToken = buildRefToken("media", item.id, label);
+        openResourceQuickTask({
+          title: label,
+          notes: [item.notes?.trim() ?? "", refToken].filter(Boolean).join("\n\n"),
+          workspaceId: entry.workspaceId,
+          sourceKind: "media",
+        });
+      },
+    });
     menu.push({
       id: "edit",
       label: "Edit",

@@ -12,7 +12,6 @@ export type OrbRemoteItemId =
   | "go_to"
   | "this_screen"
   | "paste"
-  | "quick_task"
   | "hide_orb"
   | "customize"
   | "settings";
@@ -65,19 +64,33 @@ export const ORB_DIAMETERS: Record<OrbSize, number> = {
 
 export const DEFAULT_REMOTE_ITEMS: OrbRemoteItemId[] = [
   "chat",
-  "search",
+  "hide_orb",
   "quick_links",
   "thought",
   "go_to",
   "this_screen",
   "paste",
-  "hide_orb",
-  "quick_task",
   "customize",
   "settings",
 ];
 
-export const ALL_REMOTE_ITEM_IDS: OrbRemoteItemId[] = [...DEFAULT_REMOTE_ITEMS];
+export const ALL_REMOTE_ITEM_IDS: OrbRemoteItemId[] = [
+  ...DEFAULT_REMOTE_ITEMS,
+  "search",
+];
+
+const RING_DEFAULTS_VERSION = 2;
+
+const LEGACY_DEFAULT_REMOTE_LISTS: ReadonlyArray<readonly OrbRemoteItemId[]> = [
+  ["chat", "search", "quick_links", "thought", "go_to", "this_screen", "paste", "customize", "settings"],
+  ["chat", "search", "quick_links", "thought", "go_to", "this_screen", "paste", "hide_orb", "customize", "settings"],
+];
+
+function matchesLegacyDefaultRemoteList(items: readonly OrbRemoteItemId[]): boolean {
+  return LEGACY_DEFAULT_REMOTE_LISTS.some(
+    (legacy) => legacy.length === items.length && legacy.every((id, idx) => items[idx] === id),
+  );
+}
 
 export const MAX_STATIC_TOOLS = 3;
 
@@ -92,7 +105,6 @@ export const ALL_STATIC_TOOL_IDS: OrbStaticToolId[] = [
   "go_to",
   "this_screen",
   "paste",
-  "quick_task",
   "hide_orb",
   "customize",
   "settings",
@@ -239,6 +251,12 @@ export function getOrbPrefs(): OrbPrefs {
         ? [...parsed.remoteItems, ...parsed.remotePage2Items]
         : parsed.remoteItems
       : DEFAULT_REMOTE_ITEMS;
+    const normalizedRemote = normalizeRemoteList(mergedRemoteRaw, DEFAULT_REMOTE_ITEMS, false);
+    const remoteItems =
+      parsed.ringDefaultsVersion !== RING_DEFAULTS_VERSION &&
+      matchesLegacyDefaultRemoteList(normalizedRemote)
+        ? [...DEFAULT_REMOTE_ITEMS]
+        : normalizedRemote;
     return {
       size,
       leftHanded,
@@ -246,7 +264,7 @@ export function getOrbPrefs(): OrbPrefs {
         portrait: normalizePosition(posObj.portrait, defaultSide),
         landscape: normalizePosition(posObj.landscape, defaultSide),
       },
-      remoteItems: normalizeRemoteList(mergedRemoteRaw, DEFAULT_REMOTE_ITEMS, false),
+      remoteItems,
       staticTools: normalizeStaticTools(parsed.staticTools),
       typingAssistantItems: normalizeTypingList(parsed.typingAssistantItems),
       largeControls: Boolean(parsed.largeControls),
@@ -284,7 +302,10 @@ export function syncOrbDocumentFlags(
 export function writeOrbPrefs(next: OrbPrefs): OrbPrefs {
   if (typeof window !== "undefined" && window.localStorage) {
     try {
-      window.localStorage.setItem(ORB_PREFS_STORAGE_KEY, JSON.stringify(next));
+      window.localStorage.setItem(
+        ORB_PREFS_STORAGE_KEY,
+        JSON.stringify({ ...next, ringDefaultsVersion: RING_DEFAULTS_VERSION }),
+      );
     } catch {
       /* ignore storage quota errors */
     }

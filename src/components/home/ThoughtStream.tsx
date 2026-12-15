@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
 import { addThought, countThoughts, deleteThought, listThoughts, updateThought, type ThoughtEntry } from "../../data/thoughts";
-import { createTask } from "../../data/tasks";
 import { createNote } from "../../data/notes";
 import { listNoteFolders, type NoteFolder } from "../../data/noteFolders";
 import { CopyButton } from "../ui";
@@ -8,6 +7,8 @@ import { withHistory } from "../../data/history";
 import ReadAloudButton from "../ReadAloudButton";
 import { ProofreadTrigger } from "../ProofreadTrigger";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { getActiveWorkspaceId } from "../../data/workspaceState";
+import { openResourceQuickTask, suggestTaskTitleFromText } from "../../data/resourceQuickTask";
 
 export const CAPTURE_INPUT_ID = "panga-capture-input";
 
@@ -22,7 +23,6 @@ export default function ThoughtStream() {
   const [showAll, setShowAll] = useState(false);
   const [folders, setFolders] = useState<NoteFolder[]>([]);
   const [promoting, setPromoting] = useState<{ id: string; text: string } | null>(null);
-  const [promoteAs, setPromoteAs] = useState<"task" | "note" | null>(null);
   const [promoteFolderId, setPromoteFolderId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editDraft, setEditDraft] = useState("");
@@ -54,7 +54,6 @@ export default function ThoughtStream() {
 
   function startEdit(th: ThoughtEntry) {
     setPromoting(null);
-    setPromoteAs(null);
     setEditingId(th.id);
     setEditDraft(th.text);
   }
@@ -74,12 +73,20 @@ export default function ThoughtStream() {
     setEditDraft("");
   }
 
-  async function toTask(th: ThoughtEntry) {
-    const firstLine = th.text.split(/\r?\n/)[0].slice(0, 160);
-    const task = await createTask({ listId: null, title: firstLine, notes: th.text.length > firstLine.length ? th.text : "" });
-    await updateThought(th.id, { taskId: task.id });
-    setPromoting(null);
-    window.dispatchEvent(new CustomEvent("panga-data-updated"));
+  function openQuickTaskForThought(th: ThoughtEntry) {
+    const sourceWsId = getActiveWorkspaceId();
+    const suggestedTitle = suggestTaskTitleFromText(th.text);
+    openResourceQuickTask({
+      title: suggestedTitle,
+      notes: th.text.trim().length > suggestedTitle.length ? th.text.trim() : "",
+      workspaceId: sourceWsId,
+      sourceKind: "thought",
+      onCreated: async ({ id, workspaceId: targetWsId }) => {
+        if (targetWsId === sourceWsId) {
+          await updateThought(th.id, { taskId: id });
+        }
+      },
+    });
   }
 
   async function toNote(th: ThoughtEntry) {
@@ -88,7 +95,6 @@ export default function ThoughtStream() {
     const note = await createNote({ folderId, title: firstLine, body: th.text.length > firstLine.length ? th.text : "" });
     await updateThought(th.id, { noteId: note.id });
     setPromoting(null);
-    setPromoteAs(null);
     setPromoteFolderId(null);
     window.dispatchEvent(new CustomEvent("panga-data-updated"));
   }
@@ -165,49 +171,46 @@ export default function ThoughtStream() {
                       </span>
                     </div>
                     <div className="sk-card-trailing">
-                      {th.taskId ? (
-                        <span className="chip-small">In tasks</span>
-                      ) : th.noteId ? (
-                        <span className="chip-small">In notes</span>
-                      ) : promotingThis ? (
+                      {th.taskId && <span className="chip-small">In tasks</span>}
+                      {th.noteId && <span className="chip-small">In notes</span>}
+                      {promotingThis ? (
                         <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", maxWidth: "100%", minWidth: 0 }}>
                           <select
-                            value={promoteAs ?? ""}
-                            onChange={(e) => setPromoteAs(e.target.value as "task" | "note")}
+                            aria-label="Note folder"
+                            value={promoteFolderId ?? ""}
+                            onChange={(e) => setPromoteFolderId(e.target.value || null)}
                             style={{ fontSize: "12px", padding: "2px 6px", borderRadius: "var(--radius-sm)", maxWidth: "100%", minWidth: 0 }}
                           >
-                            <option value="task">Task</option>
-                            <option value="note">Note</option>
+                            <option value="">Inbox</option>
+                            {folders.map((f) => (
+                              <option key={f.id} value={f.id}>
+                                {f.title}
+                              </option>
+                            ))}
                           </select>
-                          {promoteAs === "task" ? (
-                            <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toTask(th)}>Create</button>
-                          ) : (
-                            <>
-                              <select
-                                value={promoteFolderId ?? ""}
-                                onChange={(e) => setPromoteFolderId(e.target.value || null)}
-                                style={{ fontSize: "12px", padding: "2px 6px", borderRadius: "var(--radius-sm)", maxWidth: "100%", minWidth: 0 }}
-                              >
-                                <option value="">Inbox</option>
-                                {folders.map((f) => (
-                                  <option key={f.id} value={f.id}>
-                                    {f.title}
-                                  </option>
-                                ))}
-                              </select>
-                              <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toNote(th)}>Create</button>
-                            </>
-                          )}
-                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting(null); setPromoteAs(null); setPromoteFolderId(null); }}>Cancel</button>
+                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => void toNote(th)}>Create</button>
+                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting(null); setPromoteFolderId(null); }}>Cancel</button>
                         </div>
                       ) : (
                         <>
-                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting({ id: th.id, text: th.text }); setPromoteAs("task"); }} title="Turn this into a task">
-                            To task
+                          <button
+                            type="button"
+                            className="btn-secondary btn-small clickable"
+                            onClick={() => openQuickTaskForThought(th)}
+                            title="Create a task from this thought"
+                          >
+                            Quick task
                           </button>
-                          <button type="button" className="btn-secondary btn-small clickable" onClick={() => { setPromoting({ id: th.id, text: th.text }); setPromoteAs("note"); }} title="Turn this into a note">
-                            To note
-                          </button>
+                          {!th.noteId && (
+                            <button
+                              type="button"
+                              className="btn-secondary btn-small clickable"
+                              onClick={() => setPromoting({ id: th.id, text: th.text })}
+                              title="Turn this into a note"
+                            >
+                              To note
+                            </button>
+                          )}
                         </>
                       )}
                       <button

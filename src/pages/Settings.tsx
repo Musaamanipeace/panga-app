@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, useCallback } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import {
   AI_PROVIDER_IDS,
@@ -38,10 +38,13 @@ import NotificationSetup from "../components/settings/NotificationSetup";
 import OrbSettings from "../components/orb/OrbSettings";
 import AppearanceSettings from "../components/settings/AppearanceSettings";
 import { useSpellCheckEnabled } from "../data/useSpellCheck";
-import { getQuickTaskPrefs, setQuickTaskPrefs, type QuickTaskMode } from "../data/quickTasks";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
 import { SETTINGS_GROUPS, type SettingsGroupId } from "../data/appRoutes";
 import { descriptorForSettingsSection, useRouteReference } from "../data/routeLinkExtractor";
+
+const LazyDictionaryManager = lazy(() =>
+  import("../components/DictionaryPanel").then((m) => ({ default: m.DictionaryManagerContent }))
+);
 
 const AI_PROVIDER_OPTIONS: { id: AIProviderId; label: string; hint: string }[] = [
   { id: "openrouter", label: "OpenRouter", hint: "Best free + paid" },
@@ -643,6 +646,18 @@ export default function Settings() {
         return <AppearanceSettings />;
       case "writing":
         return <WritingSettingsSection />;
+      case "dictionaries":
+        return (
+          <section
+            data-settings-section="dictionaries"
+            className="settings-section"
+            style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}
+          >
+            <Suspense fallback={<p className="pg-muted">Loading offline dictionaries…</p>}>
+              <LazyDictionaryManager />
+            </Suspense>
+          </section>
+        );
       case "account":
         return <AccountPanel />;
       case "notifications":
@@ -705,15 +720,6 @@ export default function Settings() {
 
 function WritingSettingsSection() {
   const { enabled, setEnabled } = useSpellCheckEnabled();
-  const [qtPrefs, setQtPrefsState] = useState(() => getQuickTaskPrefs());
-
-  const updateQtMode = (mode: QuickTaskMode) => {
-    setQtPrefsState(setQuickTaskPrefs({ mode }));
-  };
-
-  const updateQtAi = (aiRankingEnabled: boolean) => {
-    setQtPrefsState(setQuickTaskPrefs({ aiRankingEnabled }));
-  };
 
   return (
     <section
@@ -732,32 +738,6 @@ function WritingSettingsSection() {
           onChange={(e) => setEnabled(e.target.checked)}
         />
         <span>Inline browser spellcheck across Notes, Thoughts, Tasks, Lists, Reminders &amp; Chat</span>
-      </label>
-
-      <hr style={{ border: "none", borderTop: "1px solid var(--color-border)", margin: "18px 0" }} />
-
-      <h3 style={{ margin: "0 0 6px", fontSize: 16 }}>Quick tasks</h3>
-      <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-text-muted)" }}>
-        Choose how Quick task picks destinations on this device. Unapproved drafts stay on this device only.
-      </p>
-      <label style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, fontSize: 14, minHeight: 44, flexWrap: "wrap" }}>
-        <span>Default mode</span>
-        <select
-          aria-label="Quick tasks default mode"
-          value={qtPrefs.mode}
-          onChange={(e) => updateQtMode(e.target.value as QuickTaskMode)}
-        >
-          <option value="ask">Ask me</option>
-          <option value="suggest">Suggest &amp; confirm</option>
-        </select>
-      </label>
-      <label style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 14, cursor: "pointer", minHeight: 44, marginTop: 6 }}>
-        <input
-          type="checkbox"
-          checked={qtPrefs.aiRankingEnabled}
-          onChange={(e) => updateQtAi(e.target.checked)}
-        />
-        <span>Use AI to rank unsure destinations (sends task titles and list names only, when online with an API key)</span>
       </label>
     </section>
   );

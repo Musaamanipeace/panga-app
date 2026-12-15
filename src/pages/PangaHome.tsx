@@ -101,14 +101,8 @@ export default function PangaHome() {
     1
   );
 
-  // Launched from the "Quick capture" or "Quick task" app shortcut.
+  // Launched from the "Quick capture" app shortcut.
   useEffect(() => {
-    if (params.get("quicktask") === "1") {
-      const t = window.setTimeout(() => {
-        window.dispatchEvent(new Event("panga-open-quick-task"));
-      }, 150);
-      return () => window.clearTimeout(t);
-    }
     if (params.get("capture") === "1") {
       const t = window.setTimeout(() => {
         window.dispatchEvent(new Event("panga-open-thoughts"));

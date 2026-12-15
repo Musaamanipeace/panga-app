@@ -37,6 +37,7 @@ export type SettingsGroupId =
   | "orb"
   | "appearance"
   | "writing"
+  | "dictionaries"
   | "account"
   | "notifications"
   | "read-aloud"
@@ -74,6 +75,12 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
     label: "Writing & Input",
     description: "Inline browser spellcheck preferences",
     keywords: "spellcheck autocorrect typing input swahili language",
+  },
+  {
+    id: "dictionaries",
+    label: "Offline dictionaries",
+    description: "Download and manage offline word & subject packs on this device",
+    keywords: "dictionary offline packs wordnet mesh mdn foldoc wiktionary kiswahili math medicine literature",
   },
   {
     id: "account",
@@ -133,14 +140,6 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     route: "/home",
     targetTab: "TaskFlow",
     keywords: "tasks todos taskflow task lists",
-  },
-  {
-    id: "QuickTask",
-    label: "Quick task",
-    description: "Fast multi-line task capture across workspaces",
-    route: "/home?quicktask=1",
-    targetTab: "TaskFlow",
-    keywords: "quick task instant capture add tasks bolt tray",
   },
   {
     id: "Calendar",

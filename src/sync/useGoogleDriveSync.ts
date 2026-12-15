@@ -86,6 +86,8 @@ async function executeSyncBeforeLeaveCore(): Promise<{
         uid: auth.user.uid,
         fileId: rep.remoteFile?.id ?? null,
         snapshot: rep.localSnapshot,
+        ...(rep.remoteFile?.modifiedTime ? { expectedRemoteModifiedTime: rep.remoteFile.modifiedTime } : {}),
+        ...(rep.remoteSnapshot ? { remoteSnapshot: rep.remoteSnapshot } : {}),
       });
       setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
       if (typeof window !== "undefined") {
@@ -325,6 +327,8 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
             uid,
             fileId: rep.remoteFile?.id ?? null,
             snapshot: rep.localSnapshot,
+            ...(rep.remoteFile?.modifiedTime ? { expectedRemoteModifiedTime: rep.remoteFile.modifiedTime } : {}),
+            ...(rep.remoteSnapshot ? { remoteSnapshot: rep.remoteSnapshot } : {}),
           });
           setBaseline(next);
           setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "in_sync", error: null });
@@ -494,6 +498,8 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
           uid,
           fileId: rep.remoteFile?.id ?? null,
           snapshot: rep.localSnapshot,
+          ...(rep.remoteFile?.modifiedTime ? { expectedRemoteModifiedTime: rep.remoteFile.modifiedTime } : {}),
+          ...(rep.remoteSnapshot ? { remoteSnapshot: rep.remoteSnapshot } : {}),
         });
         setBaseline(next);
         setDriveSyncRuntime({ syncing: false, reportStatus: "in_sync", error: null });
@@ -576,6 +582,8 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
         uid: session.uid,
         fileId: report.remoteFile?.id ?? null,
         snapshot: report.localSnapshot,
+        ...(report.remoteFile?.modifiedTime ? { expectedRemoteModifiedTime: report.remoteFile.modifiedTime } : {}),
+        ...(report.remoteSnapshot ? { remoteSnapshot: report.remoteSnapshot } : {}),
       });
       setBaseline(next);
       setModalOpen(false);

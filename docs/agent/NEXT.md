@@ -1,18 +1,19 @@
 # NEXT.md — next phase
 
-## Quick Tasks, Offline Dictionaries & Selective Sync (`docs/agent/PLAN_QUICKTASK_DICT_SYNC.md`, 2026-12-15)
-- [x] **Phase 1 & Phase 2 — Instant Tasks (Quick Task Sheet, Ask Me & Suggest & Confirm)**: Implemented and verified (`87/87` Vitest files, `467/467` tests, `dist/assets/index-*.js` = `479K` `< 700 kB`, `QuickTaskSheet` `19K` lazy).
-- [ ] Manual browser/device check for Phases 1 & 2 (`360px` phone & desktop, light & dark themes, Large controls off & on):
-  - [ ] Open Quick task via header ⚡ button (verify pending draft count badge appears after leaving unapproved drafts), `Alt+Q`, Orb remote **Quick task**, and **Go to**.
-  - [ ] Verify multi-line input with subtasks (`-` / indented), `#Workspace/List`, and `!high` in **Ask me** (`Apply to all`, manual `New list…`, `Confirm`) and **Suggest & confirm** (destination chips, `Approve`, inline `Review`, `Discard`, `Approve all confident` skipping `check me` rows).
-  - [ ] Dictate into Quick task using the Orb Mic pill (confirm no second Mic button exists inside the sheet) and verify inline commit summary + single `Undo` reverses a multi-workspace batch with zero toasts and zero global-prompt pop-ups.
-  - [ ] Check **Settings → Writing & Input → Quick tasks** default mode and AI-ranking toggle.
-- [ ] **Phase 3 — Offline Dictionary Core**: Pack manifest/registry (`english-core`, `digital-programming`, `medicine-biology`, `mathematics`, `kiswahili`, `literature` via Wiktionary CC BY-SA/GFDL), Cache Storage downloader with resume/cancel/delete, `src/dict/` lazy loader + `offlineLookup`, offline-first `searchDictionary` integration, and `Settings → Offline dictionaries`.
-- [ ] **Phase 4 — Offline Dictionary Pack Build Pipeline**: Reproducible `scripts/build-dict-packs.mjs` from open sources (Kaikki/Wiktionary, FreeDict, Kiswahili, domain slices), `SOURCES_DICT.md` licensing, and publishing to the Hugging Face dataset repo.
-- [ ] **Phase 5a — Selective Sync (Settings UI & Drive Sync Filters)**: Per-device `syncScope` (`workspaces: "all" | string[]`, `sections` toggles, `includeMedia`, `includeExports`) respecting local-vs-Drive scoping without deleting unchecked workspaces/files.
-- [ ] **Phase 5b — Selective Sync (Files, Media & Exports Picker)**: Browse/download/upload/keep-local controls for Drive `panga/media` and `panga/exports` without automatic bulk downloads.
-- [ ] **Phase 5c — Selective Sync (Drive Versions / Revisions)**: List Google Drive revisions for `panga-backup.json`, preview diffs, and restore selected revisions safely (with undo/backup guard).
-- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and open PR for Phases 1 & 2.
+## Resource Quick Tasks, GitHub Offline Dictionaries & Selective Sync (`docs/agent/PLAN_QUICKTASK_DICT_SYNC.md`, 2026-12-15)
+- [x] **Resource-Level Quick Task Replacement (`ResourceQuickTaskModal.tsx`, `resourceQuickTask.ts`)**: Erased standalone Quick Task sheet/header/Orb/`Alt+Q`/Settings and added `Quick task` directly on Thoughts (`ThoughtTrain` + `ThoughtStream`), Notes (card `⋯` menu + open Note editor with highlighted text support), Clipboard, Links, Lists, Media, Reminders, and Vocabulary (`ResourceQuickTaskModal` lazy-loaded; `compile_applet`, `lint_applet`, `phase4BundleSize`, and targeted Vitest green).
+- [x] **Offline Dictionaries — GitHub Turnkey Flow (`PangaDictDB`, Worker Installer, UI, `/dictionary-licences.html`, `.github/workflows/build-dict-packs.yml`, `tools/dict-build/`)**: Switched default catalog to `https://raw.githubusercontent.com/Musaamanipeace/panga-app/dict-packs` with zero env keys or Hugging Face setup required.
+- [x] **Phase 5a & Phase 5b — Selective Sync, Media/Exports Picker & Drive Versions (`selection.ts`, `driveRevisions.ts`, `SyncChooserSheet.tsx`)**: Implemented and verified.
+- [ ] **GitHub 1-Click Offline Dictionary Pack Publish (Owner Action — No Env Keys Needed)**:
+  - [ ] Push these changes to `Musaamanipeace/panga-app` on GitHub.
+  - [ ] Open the repo on GitHub → **Actions** tab → **Build Offline Dictionary Packs** → **Run workflow** (uses GitHub's built-in `GITHUB_TOKEN` to build and publish `catalog.json` + chunks to the orphan `dict-packs` branch).
+  - [ ] Open Panga → **Vocabulary → Get offline dictionaries** (or **Settings → Offline dictionaries**) and click **Download**; verify offline lookups and pause/resume/cancel.
+- [ ] **Manual Browser & Two-Device Checklist**:
+  - [ ] Resource Quick task (`360px` phone & desktop, light & dark, Large controls): trigger **Quick task** from **Thoughts** (`Thought train` & Home capture), **Notes** (card `⋯` menu + open Note editor with and without highlighted text), and other resources (**Clipboard**, **Links**, **Lists**, **Media**, **Reminders**, **Vocabulary**); test workspace/list selection, inline **+ New list…**, quiet save, and single-step **Undo**.
+  - [ ] Offline Dictionaries (`360px` phone & desktop): after running the GitHub Action once, open **Vocabulary → Get offline dictionaries** and **Settings → Offline dictionaries**, install a pack, turn off network, verify Vocabulary & Assistant `define <word>` lookups, domain filter chips, `/dictionary-licences.html`, and verify JSON export excludes `PangaDictDB`.
+  - [ ] Phases 5a–5b (two physical devices with real Google Drive account): Open **Choose what to sync…** from Sync Review / Settings; exclude one workspace on Device A (**Remove from this device**), edit another workspace and sync, verify Device B still receives the excluded workspace unchanged; mark a media item **Keep on Drive only** and check offline error message; list & download an export from `panga/exports/`; preview and restore an older Drive revision (Merge & Replace) and pin a revision.
+- [ ] **Phase 5c — Split Per-Workspace Drive Files (`panga/index.json` + `panga/ws/<id>.json`) (GATED)**: Do **NOT** implement until Phase 5b has been exercised across two physical devices without data loss and confirmed needed for large multi-workspace backup size/latency.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and open PR.
 
 ## Header Back Button & Unified AI Gateway (`docs/agent/PLAN_AI_AND_BACK.md`, 2026-12-14)
 - [x] Parts A & B0–B7 implemented and tested (`placeHistory.ts`, `AppShell.tsx`, `providers.ts`, `settings.ts`, `accountSettings.ts`, `server.ts`, `gateway.ts`, `chat.ts`, `toolRegistry.ts`, `agent.ts`, callers/banners, `Settings.tsx`, and Vitest suites).

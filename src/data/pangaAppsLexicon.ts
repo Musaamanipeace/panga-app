@@ -389,7 +389,7 @@ export function normalizeDictWord(raw: string): string {
     .replace(/\s+/g, " ");
 }
 
-function candidateStems(wordKey: string): string[] {
+export function candidateStems(wordKey: string): string[] {
   const candidates: string[] = [wordKey];
   if (wordKey.endsWith("ies") && wordKey.length > 4) {
     candidates.push(`${wordKey.slice(0, -3)}y`);

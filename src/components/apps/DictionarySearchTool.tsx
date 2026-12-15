@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import type { VocabEntry } from "../../data/db";
 import {
@@ -9,8 +9,12 @@ import {
 import { normalizeDictWord } from "../../data/pangaAppsLexicon";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { ModelNotFoundError } from "../../ai/providers";
+import { getInstalledPackIds } from "../../dict/PangaDictDB";
+import { DICT_DOMAINS, DICT_DOMAIN_LABEL, type DictDomain } from "../../dict/packTypes";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { showToast } from "../ui";
+
+const DictionaryPanel = lazy(() => import("../DictionaryPanel"));
 
 interface Props {
   savedEntries: VocabEntry[];
@@ -27,10 +31,18 @@ interface Props {
   focusSearchSignal?: number;
 }
 
-function formatSourceLabel(source: DictionaryLookupResult["source"]): string {
-  if (source === "user") return "Custom";
-  if (source === "ai") return "AI · cached offline";
-  if (source === "local_cache") return "Saved offline";
+function formatSourceLabel(item: DictionaryLookupResult): string {
+  if (item.source === "pack") {
+    const domLabel =
+      item.packDomain && item.packDomain in DICT_DOMAIN_LABEL
+        ? DICT_DOMAIN_LABEL[item.packDomain as DictDomain]
+        : item.packDomain || "Offline pack";
+    const title = item.packTitle || item.packId || "Dictionary pack";
+    return item.packVersion ? `${domLabel} · ${title} ${item.packVersion}` : `${domLabel} · ${title}`;
+  }
+  if (item.source === "user") return "Custom";
+  if (item.source === "ai") return "AI · cached offline";
+  if (item.source === "local_cache") return "Saved offline";
   return "Built-in offline";
 }
 
@@ -45,11 +57,21 @@ export default function DictionarySearchTool({
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [query, setQuery] = useState("");
   const [context, setContext] = useState("");
+  const [domainFilter, setDomainFilter] = useState<DictDomain | "all">("all");
+  const [installedCount, setInstalledCount] = useState(() => getInstalledPackIds().length);
+  const [packsOpen, setPacksOpen] = useState(false);
+  const [packsMounted, setPacksMounted] = useState(false);
   const [localResults, setLocalResults] = useState<DictionaryLookupResult[]>([]);
   const [aiResult, setAiResult] = useState<DictionaryLookupResult | null>(null);
   const [busyLookup, setBusyLookup] = useState(false);
   const [lookupError, setLookupError] = useState<{ message: string; isModelError: boolean } | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const onDictUpdated = () => setInstalledCount(getInstalledPackIds().length);
+    window.addEventListener("panga-dict-updated", onDictUpdated);
+    return () => window.removeEventListener("panga-dict-updated", onDictUpdated);
+  }, []);
 
   useEffect(() => {
     if (focusSearchSignal && focusSearchSignal > 0) {
@@ -65,18 +87,18 @@ export default function DictionarySearchTool({
   const trimmedQuery = query.trim();
 
   useEffect(() => {
-    if (!trimmedQuery) {
+    if (!trimmedQuery && domainFilter === "all") {
       setLocalResults([]);
       return;
     }
     let cancelled = false;
-    void searchDictionary(trimmedQuery, 8).then((rows) => {
+    void searchDictionary(trimmedQuery, 12, { domain: domainFilter }).then((rows) => {
       if (!cancelled) setLocalResults(rows);
     });
     return () => {
       cancelled = true;
     };
-  }, [trimmedQuery, savedEntries]);
+  }, [trimmedQuery, savedEntries, domainFilter, installedCount]);
 
   async function handleAiLookup() {
     if (!trimmedQuery) return;
@@ -90,9 +112,8 @@ export default function DictionarySearchTool({
       });
       if (res) {
         setAiResult(res);
-        const refreshed = await searchDictionary(trimmedQuery, 8);
+        const refreshed = await searchDictionary(trimmedQuery, 12, { domain: domainFilter });
         setLocalResults(refreshed);
-        showToast(`"${res.word}" cached in your offline dictionary.`, "success");
       } else {
         showToast("Offline — add a custom meaning or connect to define with AI.", "info");
       }
@@ -111,10 +132,49 @@ export default function DictionarySearchTool({
         <div>
           <h2 style={{ margin: 0, fontSize: 16 }}>Dictionary search</h2>
           <span className="pa-meta-line">
-            Search saved terms &amp; offline dictionary, or look up acronyms, trends, coined words, and new meanings with AI.
+            Search saved terms &amp; offline dictionary
+            {installedCount > 0 ? ` (${installedCount} pack${installedCount === 1 ? "" : "s"} installed)` : ""}
+            , or look up acronyms, trends, coined words, and new meanings with AI.
           </span>
         </div>
+        <button
+          type="button"
+          className="btn-secondary btn-small clickable"
+          data-testid="open-offline-dictionaries-btn"
+          onClick={() => {
+            setPacksMounted(true);
+            setPacksOpen(true);
+          }}
+        >
+          Get offline dictionaries
+        </button>
       </div>
+
+      {installedCount > 0 && (
+        <div className="dict-domain-chips" role="tablist" aria-label="Filter dictionary by domain">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={domainFilter === "all"}
+            className={`dict-domain-chip clickable${domainFilter === "all" ? " active" : ""}`}
+            onClick={() => setDomainFilter("all")}
+          >
+            All
+          </button>
+          {DICT_DOMAINS.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              role="tab"
+              aria-selected={domainFilter === d.id}
+              className={`dict-domain-chip clickable${domainFilter === d.id ? " active" : ""}`}
+              onClick={() => setDomainFilter(d.id)}
+            >
+              {d.shortLabel}
+            </button>
+          ))}
+        </div>
+      )}
 
       <form
         className="pa-form-stack"
@@ -186,7 +246,7 @@ export default function DictionarySearchTool({
         </p>
       )}
 
-      {(trimmedQuery || aiResult) && (
+      {(trimmedQuery || aiResult || domainFilter !== "all") && (
         <div className="pa-dict-results">
           {aiResult && (
             <article className="pa-word-card pa-word-card-accent">
@@ -194,7 +254,7 @@ export default function DictionarySearchTool({
                 <div>
                   <span className="pa-word-title">{aiResult.word}</span>
                   <span className="pa-meta-line" style={{ marginLeft: 8 }}>
-                    {aiResult.partOfSpeech} · {formatSourceLabel(aiResult.source)}
+                    {aiResult.partOfSpeech} · {formatSourceLabel(aiResult)}
                   </span>
                 </div>
                 <div className="pa-form-row" style={{ gap: 6 }}>
@@ -238,7 +298,9 @@ export default function DictionarySearchTool({
 
           {localResults.length === 0 && !aiResult ? (
             <p className="pg-muted" style={{ margin: 0, fontSize: 13 }}>
-              No local match for “{trimmedQuery}”. Click “Define with AI” to look it up and cache it offline, or “+ Custom meaning” to write your own.
+              {trimmedQuery
+                ? `No local match for “${trimmedQuery}”. Click “Define with AI” to look it up and cache it offline, or “+ Custom meaning” to write your own.`
+                : "No entries installed for this domain yet."}
             </p>
           ) : (
             localResults
@@ -249,12 +311,12 @@ export default function DictionarySearchTool({
                   item.meaning !== aiResult.meaning
               )
               .map((item, idx) => (
-                <article key={`${item.wordKey}-${item.source}-${idx}`} className="pa-word-card">
+                <article key={`${item.wordKey}-${item.source}-${item.packId ?? ""}-${idx}`} className="pa-word-card">
                   <div className="pa-word-head">
                     <div>
                       <span className="pa-word-title">{item.word}</span>
                       <span className="pa-meta-line" style={{ marginLeft: 8 }}>
-                        {item.partOfSpeech} · {formatSourceLabel(item.source)}
+                        {item.partOfSpeech} · {formatSourceLabel(item)}
                       </span>
                     </div>
                     <button
@@ -274,6 +336,12 @@ export default function DictionarySearchTool({
               ))
           )}
         </div>
+      )}
+
+      {packsMounted && (
+        <Suspense fallback={null}>
+          <DictionaryPanel open={packsOpen} onClose={() => setPacksOpen(false)} />
+        </Suspense>
       )}
     </section>
   );

@@ -1,0 +1,20 @@
+{"h":"anemometer","p":"noun","d":["A gauge for recording the speed and direction of wind."],"s":["wind gauge"],"t":["science","oewn"]}
+{"h":"barometer","p":"noun","d":["An instrument that measures atmospheric pressure."],"x":["A falling barometer often warns of an approaching storm."],"t":["science","oewn"]}
+{"h":"calligraphy","p":"noun","d":["Beautiful handwriting produced with a broad-tipped pen or brush."],"s":["penmanship"],"t":["arts","oewn"]}
+{"h":"dendrite","p":"noun","d":["Short fibre that conducts electrical impulses toward the cell body of a neuron."],"t":["biology","oewn"]}
+{"h":"echolocation","p":"noun","d":["Determining the location of objects by reflected sound waves."],"s":["biosonar"],"t":["biology","oewn"]}
+{"h":"fluorescence","p":"noun","d":["Light emitted during absorption of radiation of another wavelength."],"t":["physics","oewn"]}
+{"h":"geodesic","p":"noun","d":["The shortest line between two points on a mathematically defined surface."],"t":["mathematics","oewn"]}
+{"h":"heliotropism","p":"noun","d":["An orienting response of a plant or organism to sunlight."],"t":["biology","oewn"]}
+{"h":"isomorphism","p":"noun","d":["A one-to-one correspondence between the elements of two sets that preserves structure."],"t":["mathematics","oewn"]}
+{"h":"kaleidoscope","p":"noun","d":["An optical toy in a tube that produces symmetrical patterns by reflection."],"t":["optics","oewn"]}
+{"h":"luminescence","p":"noun","d":["Light not due to incandescence, emitted at low temperatures."],"t":["physics","oewn"]}
+{"h":"metamorphosis","p":"noun","d":["A marked and rapid transformation in form or structure during development."],"s":["transformation"],"t":["biology","oewn"]}
+{"h":"nomenclature","p":"noun","d":["A system of words used to name things in a particular discipline."],"s":["terminology"],"t":["language","oewn"]}
+{"h":"osmosis","p":"noun","d":["Diffusion of solvent molecules through a semipermeable membrane toward higher solute concentration."],"t":["chemistry","oewn"]}
+{"h":"photosynthesis","p":"noun","d":["Synthesis of organic compounds from carbon dioxide and water using light energy."],"t":["biology","oewn"]}
+{"h":"quadrilateral","p":"noun","d":["A four-sided polygon."],"s":["tetragon"],"t":["mathematics","oewn"]}
+{"h":"spectroscopy","p":"noun","d":["The use of spectroscopes to analyze spectra emitted or absorbed by matter."],"t":["physics","oewn"]}
+{"h":"thermodynamics","p":"noun","d":["The branch of physics concerned with heat, work, and conversions between forms of energy."],"t":["physics","oewn"]}
+{"h":"ultraviolet","p":"adjective","d":["Having wavelengths shorter than visible violet light and longer than X-rays."],"t":["physics","oewn"]}
+{"h":"viscosity","p":"noun","d":["Resistance of a fluid to shear forces and flow."],"t":["physics","oewn"]}
