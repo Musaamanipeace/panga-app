@@ -715,14 +715,8 @@ export default function HomeLinksTab({
     ];
   }
 
-  const pageTitle =
-    tab === "all"
-      ? godMode
-        ? "All links"
-        : "Links"
-      : currentFolder
-        ? currentFolder.title
-        : "Folders";
+  const pageTitle = tab === "folders" && currentFolder ? currentFolder.title : "Links";
+  const pageSubtitle = tab === "folders" && currentFolder ? "Links" : undefined;
 
   const selectMenuItem: SkeletonMenuItem | null =
     visibleSelectKeys.length > 0 || selectMode
@@ -855,6 +849,7 @@ export default function HomeLinksTab({
         onSearchChange={setSearchQuery}
         searchPlaceholder="Filter links…"
         pageTitle={pageTitle}
+        pageSubtitle={pageSubtitle}
         onPageBack={
           tab === "folders" && currentFolder
             ? () => setSelectedFolderId(currentFolder.parentFolderId ?? null)

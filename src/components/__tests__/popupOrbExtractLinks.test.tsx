@@ -335,7 +335,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     expect(latestRoute).toBe("/home?tab=Vocabulary");
   });
 
-  it("enters interactive screen picker for AppShell Menu, Settings Pencil, and OrbCustomize, plus OrbGoToSheet & GlobalSearch extract", async () => {
+  it("omits Extract link to clipboard from AppShell Menu and enters interactive screen picker for Settings Pencil and OrbCustomize, plus OrbGoToSheet & GlobalSearch extract", async () => {
     const list = await createTaskList({ title: "Sprint" });
     const task = await createTask({ listId: list.id, title: "Draft release notes" });
 
@@ -343,7 +343,7 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     document.body.appendChild(host);
     root = createRoot(host);
 
-    // 1. AppShell Menu on /settings -> pick Orb group card on screen WITHOUT navigating into it
+    // 1. AppShell Menu omits redundant Extract link to clipboard; Settings Pencil on /settings picks Orb card WITHOUT navigating into it
     await act(async () => {
       root!.render(
         <VoiceProvider>
@@ -371,9 +371,16 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     await click(host.querySelector('button[aria-label="Menu"]'));
     const menuExtractBtn = [...host.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find(
       (b) => b.textContent?.trim() === "Extract link to clipboard"
-    )!;
-    expect(menuExtractBtn).toBeDefined();
-    await click(menuExtractBtn);
+    );
+    expect(menuExtractBtn).toBeUndefined();
+    await click(host.querySelector('button[aria-label="Close menu"]'));
+
+    await click(host.querySelector('button[aria-label="Settings actions"]'));
+    const settingsExtractBtn = [
+      ...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button'),
+    ].find((b) => b.textContent?.trim() === "Extract link to clipboard")!;
+    expect(settingsExtractBtn).toBeDefined();
+    await click(settingsExtractBtn);
 
     // Clicking "Extract link to clipboard" activates screen picker mode instead of copying immediately
     expect(await listClips()).toHaveLength(0);

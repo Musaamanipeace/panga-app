@@ -787,7 +787,7 @@ app.post("/api/apps/vocab/define", rateLimit, async (req, res) => {
       config: {
         thinkingConfig: { thinkingLevel: ThinkingLevel.LOW },
         systemInstruction:
-          "You are Panga Dictionary, a sharp, up-to-date lexicographer. Account for standard English words as well as acronyms/initialisms (spell out the expansion), internet trends and slang, newly coined words or portmanteaus, and new or evolving meanings of existing words (especially when context points to a modern or domain-specific sense; mention alternate senses briefly when helpful). Return the canonical form (keeping acronym capitalization when appropriate), a clear partOfSpeech/category (e.g. noun, verb, adjective, acronym, slang, trend, neologism, phrase), a crisp meaning, 1-2 natural examples, and 2-4 synonyms or related terms.",
+          "You are Panga Dictionary, a sharp, up-to-date lexicographer. Account for standard English words as well as acronyms/initialisms (spell out the expansion), internet trends and slang, newly coined words or portmanteaus, and modern senses. Return the canonical form, a clear partOfSpeech/category (e.g. noun, verb, adjective, acronym, slang, trend, neologism, phrase), one crisp meaning, one natural example sentence, and up to four synonyms or related terms.",
         responseMimeType: "application/json",
         responseSchema: {
           type: Type.OBJECT,
@@ -802,7 +802,27 @@ app.post("/api/apps/vocab/define", rateLimit, async (req, res) => {
       },
     });
 
-    const parsed = JSON.parse((response.text ?? "{}").trim());
+    let parsed: {
+      word?: string;
+      partOfSpeech?: string;
+      meaning?: string;
+      examples?: unknown[];
+      synonyms?: unknown[];
+    };
+    try {
+      parsed = JSON.parse((response.text ?? "{}").trim());
+    } catch {
+      return res.status(502).json({
+        error: "The AI answer was incomplete. Try again, or add a custom meaning.",
+        code: "incomplete_definition",
+      });
+    }
+    if (!parsed || typeof parsed !== "object" || typeof parsed.meaning !== "string" || !parsed.meaning.trim()) {
+      return res.status(502).json({
+        error: "The AI answer was incomplete. Try again, or add a custom meaning.",
+        code: "incomplete_definition",
+      });
+    }
     res.json({
       definition: parsed,
       provider: "gemini",
@@ -810,7 +830,13 @@ app.post("/api/apps/vocab/define", rateLimit, async (req, res) => {
     });
   } catch (error: any) {
     console.error("Vocab define Gemini error:", error);
-    res.status(500).json({
+    const status =
+      typeof error?.status === "number" && error.status >= 400 && error.status < 600
+        ? error.status
+        : /429|RESOURCE_EXHAUSTED|rate limit|quota/i.test(String(error?.message ?? ""))
+          ? 429
+          : 500;
+    res.status(status).json({
       error: error?.message || "Failed to define word.",
     });
   }

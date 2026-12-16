@@ -1,5 +1,17 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-16 — Mount Session Edits Onto Incoming `PLAN_INSTANT_SYNC` Base & Full Verification
+- **Summary**:
+  - **Side-by-Side Reconciliation Over Incoming `<unpulled-ref>` (`PLAN_INSTANT_SYNC`)**: Audited overlapping files on disk (`NO_GIT` sandbox) and verified `gateway.ts`, `pangaApps.ts`, `server.ts`, `AppShell.tsx`, `ThoughtTrain.tsx`, `TabSelector.tsx`, `panga-ui.css`, `placeHistory.ts`, `vite.config.ts`, `index.html`, and `landing.css` remained intact while `HomeLinksTab.tsx`, `NotesPanel.tsx`, `HomeRemindersTab.tsx`, `HomeMediaTab.tsx`, `HomeTrackRecordTab.tsx`, `src/shortcuts.ts`, `src/__tests__/shortcuts.test.ts`, `README.md`, and `docs/agent/{PROGRESS,NEXT,USER_RULES}.md` had been overwritten by the incoming snapshot.
+  - **Re-Mounted Session Changes Without Losing `PLAN_INSTANT_SYNC` Behavior**: Restored distinct root `pageTitle` (`"Links"`, `"Notes"`, `"Reminders"`, `"Media"`, `"Track record"`) with folder `pageSubtitle` while preserving `registerOpenEditor` and `PANGA_REMOTE_APPLIED_EVENT` hooks; removed computer `keydown` shortcuts from `src/shortcuts.ts` and `src/__tests__/shortcuts.test.ts` while preserving `resolveHomeTab` `"Home"` overview routing; and merged `README.md`, `USER_RULES.md`, `DECISIONS.md`, `PROGRESS.md`, and `NEXT.md`.
+  - **Resolved Incoming `PLAN_INSTANT_SYNC` Compatibility Bugs**: Removed unused `isDefaultRing` in `src/components/orb/OrbRingEditor.tsx` (`TS6133`), restored `data-remote-id={isTyping ? undefined : id}` on ring `<button>` elements in `src/components/orb/OrbRemoteRing.tsx`, and moved `import "fake-indexeddb/auto";` first + fixed `switchWorkspaceDb()` & complete `Task` fields in `src/sync/__tests__/remoteApply.test.tsx`.
+- **Issue / PR links**: Blocked — `/app/applet` contains no `.git` directory and `gh` CLI is absent.
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (`0` errors).
+  - `npx oxlint`: passed (`0` errors, `205` warnings across `320` files).
+  - `NODE_ENV=production npm run build` (`prebuild` + `tsc -b` + `vite build`): succeeded (`dist/assets/index-t0HcJKFC.js` = `494.15 kB` `< 700 kB`, PWA precache `103` entries / `3886.54 KiB`).
+  - Full Vitest suite (`--maxWorkers=1 --testTimeout=15000 --reporter=dot`): Batch 1 (`src/ai src/auth src/components src/pages src/__tests__`): `44/44` files, `243/243` tests passed; Batch 2 (`src/data src/dict src/proofread src/pwa src/search src/speech src/sync src/theme src/utils src/voice src/wheel`): `50/50` files, `255/255` tests passed (**total `94/94` files, `498/498` tests passing, `0` failures**, verified against `find src -name '*.test.*' | wc -l` = `94`).
+
 ## 2026-12-16 — Finish `PLAN_INSTANT_SYNC.md`: overwrite fix, Home redirects, docs
 - **Summary**:
   - Audited Stages A–I against the source. A–D, H and I were largely present but undocumented. Status table added to the plan.
@@ -8,7 +20,7 @@
   - README updated.
 - **Checks run (real outcomes)**:
   - `tsc` with a temporary config without project types, before and after: the same error list (all from the missing dependencies). This is not a type check pass.
-  - **Not run**: `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build` (no `node_modules`, package installs off).
+  - **Not run** at snapshot creation time: `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build` (later executed after mount & compatibility fixes above — all passing).
 - **Issue / PR links**: none; the upload has no `.git` directory.
 
 ## 2026-12-15 — Save `PLAN_INSTANT_SYNC.md` & Link as Phase 1E in `PLAN_ASSISTANT_ORB.md`
@@ -19,6 +31,21 @@
 - **Files touched**: `docs/agent/PLAN_INSTANT_SYNC.md` (created), `docs/agent/PLAN_ASSISTANT_ORB.md`, `docs/agent/USER_RULES.md`, `docs/agent/NEXT.md`, `docs/agent/PROGRESS.md`.
 - **Checks run (real outcomes)**:
   - Read-only code inspection and grep verification across `src/sync/*`, `src/data/accountSettings.ts`, `src/pages/PangaHome.tsx`, `vite.config.ts`, and `src/components/orb/*`; no build/test run required since only `docs/agent/*.md` files changed.
+
+## 2026-12-15 — Keep Tab Titles Distinct From Filter Labels (`HomeLinksTab.tsx`, `NotesPanel.tsx`, `HomeRemindersTab.tsx`, `HomeMediaTab.tsx`, `HomeTrackRecordTab.tsx`)
+- **Summary**:
+  - Prevented filter/view pills from overriding each screen's primary `<h1>` title (`Links`, `Notes`, `Reminders`, `Media`, `Track record`) across `HomeLinksTab.tsx`, `NotesPanel.tsx`, `HomeRemindersTab.tsx`, `HomeMediaTab.tsx`, and `HomeTrackRecordTab.tsx` (moving open-folder context cleanly into `pageSubtitle` instead of replacing `pageTitle` with `"Folders"`, `"Today"`, `"Images"`, `"Overview"`, etc.).
+  - Updated `layoutRegression.test.tsx`, `HomeMediaTab.test.tsx`, and `insightsAndTrackRecordUi.test.tsx` to assert distinct tab titles (`ui-no-redundancy`).
+
+## 2026-12-15 — Reliable "Define with AI" (`docs/agent/PLAN_AI_DEFINE_FIX.md`)
+- **Summary**:
+  - Added optional `validate?: (text: string) => boolean` in `src/ai/gateway.ts` / `src/ai/chat.ts` so malformed `define` responses are rejected before caching and stale invalid entries in `panga.ai.define_cache.v1` are purged automatically.
+  - Raised `define` `maxOutputTokens` from `200` to `600`, tightened both BYOK and `/api/apps/vocab/define` prompts, added `IncompleteAiDefinitionError` (`"The AI answer was incomplete. Try again, or add a custom meaning."`, returning HTTP `502` `code: "incomplete_definition"` from `server.ts`), and updated `syncPendingVocabMeanings` / `syncPendingVocabMeaningsAcrossWorkspaces` (`pangaApps.ts`, `globalWorkspace.ts`) to continue past single-word `IncompleteAiDefinitionError` while halting on fatal rate-limit/auth/network errors (`pangaApps.test.ts` coverage).
+
+## 2026-12-15 — Remove Redundant Menu Link-to-Clipboard Option & Computer Keyboard Shortcuts
+- **Summary**:
+  - Removed the redundant `"Extract link to clipboard"` item from Header `Menu → Navigate` (`AppShell.tsx`) while preserving screen-level extraction triggers (`SectionShell`, cards, Orb, Search).
+  - Removed computer keyboard shortcut triggers and UI (`SHORTCUT_ENTRIES`, `matchShortcut`, `isEditableTarget`, `Alt+*`, `Ctrl/Cmd+K`, `Ctrl/Cmd+Z` / `Ctrl/Cmd+Shift+Z`, `Alt+Shift+M`, `?`, and the Menu **Shortcuts** popover/dialog) across `src/shortcuts.ts`, `AppShell.tsx`, `UndoRedoControls.tsx`, `GlobalSearch.tsx`, `VoiceProvider.tsx`, `VoiceSettings.tsx`, `panga-ui.css`, `README.md`, and tests (`shortcuts.test.ts`, `AppShell.test.tsx`, `screenDropdowns.test.tsx`), while keeping `Escape` overlay dismissal and `HOME_TABS` / route helpers.
 
 ## 2026-12-15 — Move Thoughts Drawer Close Button Beside Title
 - **Summary**:

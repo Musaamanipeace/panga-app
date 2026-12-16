@@ -59,10 +59,6 @@ export default function GlobalSearch({
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (isScreenLinkExtractActive()) return;
-      if (controlledOpen === undefined && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setUncontrolledOpen((o) => !o);
-      }
       if (e.key === "Escape" && open) {
         if (onOpenChange) onOpenChange(false);
         else setUncontrolledOpen(false);
@@ -204,7 +200,6 @@ export default function GlobalSearch({
           }}
         >
           <span>Search</span>
-          <kbd>Ctrl+K</kbd>
         </button>
       )}
 

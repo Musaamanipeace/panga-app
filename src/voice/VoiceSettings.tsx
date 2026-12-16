@@ -64,7 +64,7 @@ export default function VoiceSettings() {
     <section data-settings-section="voice" className="settings-section">
       <h2>Voice Input</h2>
       <p className="settings-help">
-        Click into any text box and press the mic that appears (or Alt+Shift+M) to dictate. Speech is inserted at your cursor
+        Click into any text box and press the mic that appears to dictate. Speech is inserted at your cursor
         and never replaces what you've already written.
       </p>
 

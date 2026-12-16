@@ -596,7 +596,7 @@ export default function ClipboardPanel({
           <p className="empty-state">
             {q
               ? "No matching clips."
-              : "Nothing saved yet. Tap + or press Ctrl/Cmd+V to save clipboard text."}
+              : "Nothing saved yet. Tap + to save clipboard text."}
           </p>
         ) : godMode ? (
           <div className="sk-cards-stack">
@@ -686,7 +686,7 @@ export default function ClipboardPanel({
                 setPastePanelOpen(false);
               }
             }}
-            placeholder="Or paste / type text to keep (Ctrl/Cmd+V also works anywhere on Clipboard)"
+            placeholder="Or paste / type text to keep"
             aria-label="Clipboard text"
             {...spellInput}
           />

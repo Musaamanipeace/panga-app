@@ -85,7 +85,7 @@ describe("Stage 4 Quick actions & Header Undo/Redo buttons", () => {
     });
   });
 
-  it("updates tooltips, announces politely, and handles global Ctrl+Z while ignoring text inputs", async () => {
+  it("updates tooltips, announces politely on Undo/Redo button clicks, and ignores Ctrl+Z keyboard shortcuts", async () => {
     await mountApp();
 
     await act(async () => {
@@ -99,23 +99,18 @@ describe("Stage 4 Quick actions & Header Undo/Redo buttons", () => {
     expect(undoBtn.getAttribute("title")).toBe("Undo: add task");
     expect(redoBtn.disabled).toBe(true);
 
-    // Ctrl+Z inside an input should NOT trigger app undo
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Sample input"]')!;
-    input.focus();
+    // Ctrl+Z anywhere should NOT trigger app undo now that computer shortcuts are removed
     await act(async () => {
-      input.dispatchEvent(
+      window.dispatchEvent(
         new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true })
       );
       await new Promise((r) => setTimeout(r, 30));
     });
     expect(await listAllTasks()).toHaveLength(1);
 
-    // Global Ctrl+Z outside text input triggers undo
-    input.blur();
+    // Clicking header Undo button triggers undo and announces politely
     await act(async () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true })
-      );
+      undoBtn.click();
       await new Promise((r) => setTimeout(r, 40));
     });
     expect(await listAllTasks()).toHaveLength(0);
@@ -123,17 +118,9 @@ describe("Stage 4 Quick actions & Header Undo/Redo buttons", () => {
       "Undid: add task"
     );
 
-    // Global Ctrl+Shift+Z triggers redo
+    // Clicking header Redo button triggers redo and announces politely
     await act(async () => {
-      window.dispatchEvent(
-        new KeyboardEvent("keydown", {
-          key: "z",
-          ctrlKey: true,
-          shiftKey: true,
-          bubbles: true,
-          cancelable: true,
-        })
-      );
+      redoBtn.click();
       await new Promise((r) => setTimeout(r, 40));
     });
     expect(await listAllTasks()).toHaveLength(1);

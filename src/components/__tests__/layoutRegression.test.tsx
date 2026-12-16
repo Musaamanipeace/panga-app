@@ -79,6 +79,16 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(linksTop!.compareDocumentPosition(linksTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(linksTitleRow!.querySelector(".sk-add-fab")).not.toBeNull();
     expect(linksTop!.querySelector(".sk-add-fab")).toBeNull();
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Links");
+
+    const allLinksBtn = [...host.querySelectorAll('.sk-bottom-bar [role="tab"]')].find((b) =>
+      b.textContent?.includes("All links")
+    ) as HTMLButtonElement | undefined;
+    expect(allLinksBtn).toBeDefined();
+    await act(async () => {
+      allLinksBtn!.click();
+    });
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Links");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -92,10 +102,21 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(remTop!.compareDocumentPosition(remTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(remTitleRow!.querySelector(".sk-add-fab")).not.toBeNull();
     expect(remTop!.querySelector(".sk-add-fab")).toBeNull();
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Reminders");
+
+    const overdueBtn = [...host.querySelectorAll('.sk-bottom-bar [role="tab"]')].find((b) =>
+      b.textContent?.includes("Overdue")
+    ) as HTMLButtonElement | undefined;
+    expect(overdueBtn).toBeDefined();
+    await act(async () => {
+      overdueBtn!.click();
+    });
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Reminders");
   });
 
-  it("switches NotesPanel between Notes and Folders via bottom bar and closes BottomPanel on Escape", async () => {
+  it("switches NotesPanel between Notes and Folders via bottom bar while keeping title as Notes and closes BottomPanel on Escape", async () => {
     await mountNode(<NotesPanel />);
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Notes");
     const foldersTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
       b.textContent?.includes("Folders")
     ) as HTMLButtonElement | undefined;
@@ -104,7 +125,8 @@ describe("Viewport, layout & z-index regressions", () => {
     await act(async () => {
       foldersTab!.click();
     });
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Folders");
+    expect(foldersTab!.getAttribute("aria-selected")).toBe("true");
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Notes");
 
     const notesActionsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Notes actions"]');
     expect(notesActionsBtn).not.toBeNull();

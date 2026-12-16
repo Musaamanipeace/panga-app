@@ -80,7 +80,7 @@ describe("AI Gateway", () => {
 
     expect(resolveTaskProfile([{ role: "user", content: "ephemeral" }], { task: "define" })).toMatchObject({
       task: "define",
-      maxOutputTokens: 200,
+      maxOutputTokens: 600,
       timeoutMs: 20_000,
       cacheMode: "localStorage",
     });
@@ -257,6 +257,72 @@ describe("AI Gateway", () => {
     });
     expect(c.text).toBe("concise definition");
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not cache replies failing validate and deletes invalid cached entries before re-requesting", async () => {
+    await setAIProvider("openai");
+    await setAIApiKey("openai", "sk-test");
+
+    const validateJson = (text: string) => {
+      try {
+        const parsed = JSON.parse(text) as { meaning?: string };
+        return typeof parsed.meaning === "string" && parsed.meaning.trim().length > 0;
+      } catch {
+        return false;
+      }
+    };
+
+    // E.1: Cut-off reply is NOT cached in panga.ai.define_cache.v1
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(
+        jsonResponse({ choices: [{ message: { content: '{"word":"adversary","meaning":"One that' } }] })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({
+          choices: [{ message: { content: '{"word":"adversary","meaning":"An opponent in conflict."}' } }],
+        })
+      );
+
+    const badRes = await chatCompletion([{ role: "user", content: "define adversary" }], {
+      task: "define",
+      cacheKey: "adversary::",
+      validate: validateJson,
+    });
+    expect(badRes.text).toContain("One that");
+    expect(localStorage.getItem("panga.ai.define_cache.v1")).toBeNull();
+
+    // E.2: Bad entry previously stuck in cache is deleted and replaced by a good one
+    localStorage.setItem(
+      "panga.ai.define_cache.v1",
+      JSON.stringify({
+        "define:adversary::": {
+          res: {
+            text: '{"word":"adversary","meaning":"broken',
+            provider: "openai",
+            model: "gpt-4o-mini",
+          },
+          ts: Date.now(),
+        },
+      })
+    );
+
+    const goodRes = await chatCompletion([{ role: "user", content: "define adversary" }], {
+      task: "define",
+      cacheKey: "adversary::",
+      validate: validateJson,
+    });
+    expect(goodRes.text).toContain("An opponent in conflict.");
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+
+    // Subsequent call uses the replaced valid cache entry with no extra fetch
+    const cachedGood = await chatCompletion([{ role: "user", content: "define adversary" }], {
+      task: "define",
+      cacheKey: "adversary::",
+      validate: validateJson,
+    });
+    expect(cachedGood.text).toBe(goodRes.text);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it("counts down and retries once on short minute 429", async () => {

@@ -460,35 +460,6 @@ body {
 
 /* Header popover and menu layout rules live in src/styles/panga-ui.css (single owner). */
 
-.shortcut-list {
-  list-style: none;
-  margin: 0;
-  padding: 4px 0 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.shortcut-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 8px;
-  font-size: 13px;
-  border-radius: var(--radius-sm);
-}
-
-.shortcut-row kbd {
-  border: 1px solid var(--color-border-strong);
-  border-radius: 4px;
-  padding: 2px 6px;
-  font-size: 11px;
-  background: var(--color-bg-subtle);
-  font-family: ui-monospace, monospace;
-  white-space: nowrap;
-}
-
 
 .app-main {
   flex: 1;
@@ -514,15 +485,6 @@ body {
 .global-search-trigger:hover {
   background: var(--color-hover);
   color: var(--color-text);
-}
-
-.global-search-trigger kbd {
-  border: 1px solid var(--color-border);
-  border-radius: 4px;
-  padding: 1px 6px;
-  font-size: 11px;
-  background: var(--color-surface);
-  flex-shrink: 0;
 }
 
 .search-overlay {
@@ -2354,7 +2316,6 @@ body {
 @media (max-width: 640px) {
   .pg-row { padding: 8px; }
   .app-header { gap: 6px; padding: 8px 10px; }
-  .global-search-trigger kbd { display: none; }
   .header-btn { padding: 6px 8px; font-size: 12px; }
 }
 

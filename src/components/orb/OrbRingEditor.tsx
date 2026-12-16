@@ -168,9 +168,6 @@ export default function OrbRingEditor({ embedded = false }: OrbRingEditorProps) 
   const visibleRingItems = getVisibleRingItems(prefs.remoteItems, 0);
   const visibleSet = new Set(visibleRingItems);
   const middleFocusId = visibleRingItems[getMiddleFocusIndex(visibleRingItems.length)];
-  const isDefaultRing =
-    prefs.remoteItems.length === DEFAULT_REMOTE_ITEMS.length &&
-    prefs.remoteItems.every((id, idx) => id === DEFAULT_REMOTE_ITEMS[idx]);
 
   const wrapperClass = embedded
     ? "pg-orb-ring-settings"

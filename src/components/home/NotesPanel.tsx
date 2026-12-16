@@ -1923,10 +1923,10 @@ export default function NotesPanel({
         ? "Unfiled"
         : currentFolder
           ? currentFolder.title
-          : "Folders"
-      : godMode
-        ? "All notes"
-        : "Notes";
+          : "Notes"
+      : "Notes";
+  const pageSubtitle =
+    tab === "folders" && (selectedFolderId === UNFILED || currentFolder) ? "Notes" : undefined;
 
   const selectMenuItem: SkeletonMenuItem | null =
     visibleSelectKeys.length > 0 || selectMode
@@ -2045,6 +2045,7 @@ export default function NotesPanel({
         onSearchChange={setSearchQuery}
         searchPlaceholder="Filter notes…"
         pageTitle={pageTitle}
+        pageSubtitle={pageSubtitle}
         onPageBack={
           tab === "folders" && selectedFolderId
             ? () => setSelectedFolderId(currentFolder?.parentFolderId ?? null)

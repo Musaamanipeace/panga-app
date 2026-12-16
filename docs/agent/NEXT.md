@@ -1,13 +1,18 @@
 # NEXT.md — next phase
 
-## Instant Background Sync, Always Open on Home & Editable Orb Menu (`docs/agent/PLAN_INSTANT_SYNC.md` / `PLAN_ASSISTANT_ORB.md` Phase 1E, 2026-12-15)
+## Instant Background Sync, Always Open on Home & Editable Orb Menu (`docs/agent/PLAN_INSTANT_SYNC.md` / `PLAN_ASSISTANT_ORB.md` Phase 1E, 2026-12-16)
 - [x] Saved plan to `docs/agent/PLAN_INSTANT_SYNC.md`, inserted Phase 1E cross-reference into `docs/agent/PLAN_ASSISTANT_ORB.md`, and recorded rules in `docs/agent/USER_RULES.md`.
-- [ ] **Run the checks**: `npm ci`, `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build`.
+- [x] **Run the checks & mount session edits**: `npx tsc -b`, `npx oxlint`, `NODE_ENV=production npm run build`, and full Vitest suite (`94/94` files, `498/498` tests passing after fixing `OrbRingEditor.tsx`, `OrbRemoteRing.tsx`, and `remoteApply.test.tsx`).
 - [ ] **Stage E1/E2/E4 (blocked)**: approve restore points (separate small IndexedDB database, last 3, no media blobs, size cap to confirm) and answer **Q2** (silent merge of non-overlapping changes; proposed: yes).
-- [ ] **Device checks on the Galaxy A07**: B7 long-task numbers, H.7 launch URL, I.8 ring order.
+- [ ] **Device checks on the Galaxy A07**: B7 long-task numbers, H.7 launch URL (`/home?tab=Home`), I.8 Orb ring order (`Menu → Settings → Orb` and `/customize`).
 - [ ] **Two devices**: type in a note on one while editing the same note on the other; expect **Conflict**, with both texts kept.
 - [ ] Confirm the defaults the built code follows: Q1 (apply when idle), Q3 (no server), Q5 (search keeps its target), Q6 (ring editor in both places), Q7 (no Tabs in the ring).
-- [ ] Git / PR follow-up: issue, branch, small commits, PR.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, PR.
+
+## Tab Titles Distinct From Filter Labels & Reliable "Define with AI" (`docs/agent/PLAN_AI_DEFINE_FIX.md`, 2026-12-15)
+- [x] Kept root `pageTitle` as `"Links"`, `"Notes"`, `"Reminders"`, `"Media"`, and `"Track record"` across filter views (moving open-folder subtitle into `pageSubtitle`), and implemented `gateway.ts` `define` validation + `600`-token budget + clean incomplete-reply errors + pending queue skip-on-incomplete.
+- [ ] Manual browser check: open **Links**, **Notes**, **Reminders**, **Media**, and **Track record**, switch filter pills (`Folders`, `Images`, `Today`, `Overview`, etc.), and confirm the screen `<h1>` remains the tab name; trigger **Define with AI** on a free-tier provider and verify clean meaning/incomplete error handling and `/api/apps/vocab/define`.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`).
 
 ## Resource Quick Tasks, GitHub Offline Dictionaries & Selective Sync (`docs/agent/PLAN_QUICKTASK_DICT_SYNC.md`, 2026-12-15)
 - [x] **Resource-Level Quick Task Replacement (`ResourceQuickTaskModal.tsx`, `resourceQuickTask.ts`)**: Erased standalone Quick Task sheet/header/Orb/`Alt+Q`/Settings and added `Quick task` directly on Thoughts (`ThoughtTrain` + `ThoughtStream`), Notes (card `⋯` menu + open Note editor with highlighted text support), Clipboard, Links, Lists, Media, Reminders, and Vocabulary (`ResourceQuickTaskModal` lazy-loaded; `compile_applet`, `lint_applet`, `phase4BundleSize`, and targeted Vitest green).
@@ -20,6 +25,7 @@
 - [ ] **Manual Browser & Two-Device Checklist**:
   - [ ] Resource Quick task (`360px` phone & desktop, light & dark, Large controls): trigger **Quick task** from **Thoughts** (`Thought train` & Home capture), **Notes** (card `⋯` menu + open Note editor with and without highlighted text), and other resources (**Clipboard**, **Links**, **Lists**, **Media**, **Reminders**, **Vocabulary**); test workspace/list selection, inline **+ New list…**, quiet save, and single-step **Undo**.
   - [ ] Thoughts drawer mobile check (`360px` phone with voice dictation active): open **Thoughts**, confirm the `"×"` button sits right next to `Thought train` and does not overlap the floating microphone icon (`.voice-fab`) both in normal and `Main` global workspace filter modes.
+  - [ ] App Menu check (`360px` phone & desktop): open **Menu** and confirm the Navigate group contains only **Settings** (no **Extract link to clipboard** or **Shortcuts** option, and no **Keyboard shortcuts** popover or `Ctrl+K` badge on Search), while screen action menus (`Pencil`) still extract links normally.
   - [ ] Offline Dictionaries (`360px` phone & desktop): after running the GitHub Action once, open **Vocabulary → Get offline dictionaries** and **Settings → Offline dictionaries**, install a pack, turn off network, verify Vocabulary & Assistant `define <word>` lookups, domain filter chips, `/dictionary-licences.html`, and verify JSON export excludes `PangaDictDB`.
   - [ ] Phases 5a–5b (two physical devices with real Google Drive account): Open **Choose what to sync…** from Sync Review / Settings; exclude one workspace on Device A (**Remove from this device**), edit another workspace and sync, verify Device B still receives the excluded workspace unchanged; mark a media item **Keep on Drive only** and check offline error message; list & download an export from `panga/exports/`; preview and restore an older Drive revision (Merge & Replace) and pin a revision.
 - [ ] **Phase 5c — Split Per-Workspace Drive Files (`panga/index.json` + `panga/ws/<id>.json`) (GATED)**: Do **NOT** implement until Phase 5b has been exercised across two physical devices without data loss and confirmed needed for large multi-workspace backup size/latency.

@@ -388,6 +388,7 @@ export default function OrbRemoteRing({
             type="button"
             className={`pg-orb-ring-btn clickable${isMiddle ? " pg-orb-ring-btn-focused" : ""}${isTyping ? " pg-orb-ring-btn-typing" : ""}`}
             style={{ left: pos.left, top: pos.top }}
+            data-remote-id={isTyping ? undefined : id}
             data-middle-focus={isMiddle ? "true" : "false"}
             aria-label={ariaLabel}
             onMouseDown={(e) => e.preventDefault()}

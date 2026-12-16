@@ -1,6 +1,10 @@
 import "fake-indexeddb/auto";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { gzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { accountDb } from "../accountDb";
+import { clearAccountSettings } from "../accountSettings";
 import { db, ensureSeedData, runInWorkspaceDb } from "../db";
 import { collectGlobalVocabGroups } from "../globalWorkspace";
 import { moveItemToWorkspace } from "../workspaceMove";
@@ -20,6 +24,8 @@ import {
   getGreengoProblem,
   getOfflineLexiconSize,
   getSusCase,
+  INCOMPLETE_AI_DEFINITION_MESSAGE,
+  IncompleteAiDefinitionError,
   listGreengoProblems,
   listSusCases,
   listVocabEntries,
@@ -34,23 +40,41 @@ import { DEFAULT_WORKSPACE_ID } from "../workspaceState";
 import { exportSnapshot, importSnapshot } from "../../sync/snapshot";
 import { mergeSnapshots } from "../../sync/googleDriveSync";
 import { executeAgentAction, executeReadCalls, executeUiCalls } from "../../ai/agent";
+import { clearAiStatsForTests } from "../../ai/gateway";
+import { clearResolvedModelCache } from "../../ai/providers";
+import { setAIApiKey, setAIModel, setAIProvider } from "../settings";
+import { dictDb, setInstalledPackIds } from "../../dict/PangaDictDB";
+import { sha256Hex } from "../../dict/installerCore";
+import { installPackFromManifest } from "../../dict/packs";
+import type { DictPackManifest } from "../../dict/packTypes";
 
 beforeEach(async () => {
   localStorage.clear();
+  clearAiStatsForTests();
+  clearResolvedModelCache();
+  clearAccountSettings();
   await resetGuestSession();
   await ensureSeedData();
+  if (!dictDb.isOpen()) await dictDb.open();
   await Promise.all([
     db.vocabEntries.clear(),
+    db.settings.clear(),
     accountDb.greengoProblems.clear(),
     accountDb.susCases.clear(),
     accountDb.vocabEntries.clear(),
     accountDb.dictionaryCache.clear(),
+    dictDb.entries.clear(),
+    dictDb.packs.clear(),
   ]);
+  setInstalledPackIds([]);
   Object.defineProperty(navigator, "onLine", { value: true, configurable: true, writable: true });
 });
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  clearAiStatsForTests();
+  clearResolvedModelCache();
+  clearAccountSettings();
   await switchWorkspace(DEFAULT_WORKSPACE_ID);
 });
 
@@ -443,5 +467,217 @@ describe("Panga Apps (Greengo, Sus-app, Vocabulary & Dictionary)", () => {
     expect(await listVocabEntries()).toHaveLength(0);
     expect(await listSusCases()).toHaveLength(0);
     expect(await listGreengoProblems()).toHaveLength(0);
+  });
+
+  it("never caches cut-off AI definitions, replaces bad cached entries, and keeps pending queue moving except on rate limits (E.1-E.5)", async () => {
+    await setAIProvider("openai");
+    await setAIApiKey("openai", "sk-test");
+    await setAIModel("openai", "gpt-4o-mini");
+
+    // E.1: Cut-off JSON reply fails cleanly with user-friendly message and is NOT cached
+    const cutOffSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"word":"adversary","partOfSpeech":"noun","meaning":"One who' } }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    await expect(lookupDictionary("adversary", { allowAi: true })).rejects.toSatisfy(
+      (err: unknown) =>
+        err instanceof IncompleteAiDefinitionError &&
+        err.message === INCOMPLETE_AI_DEFINITION_MESSAGE
+    );
+    expect(cutOffSpy).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem("panga.ai.define_cache.v1")).toBeNull();
+    expect(await accountDb.dictionaryCache.get("adversary")).toBeUndefined();
+
+    // E.2: A bad entry previously stored in panga.ai.define_cache.v1 is deleted and replaced by a good one
+    vi.restoreAllMocks();
+    localStorage.setItem(
+      "panga.ai.define_cache.v1",
+      JSON.stringify({
+        "define:adversary::": {
+          res: {
+            text: '{"word":"adversary","meaning":"Unterminated',
+            provider: "openai",
+            model: "gpt-4o-mini",
+          },
+          ts: Date.now(),
+        },
+      })
+    );
+    const replaceSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  word: "adversary",
+                  partOfSpeech: "noun",
+                  meaning: "One's opponent in a contest, conflict, or dispute.",
+                  examples: ["She respected her longtime adversary on the court."],
+                  synonyms: ["opponent", "rival", "foe"],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    const defined = await lookupDictionary("adversary", { forceAi: true });
+    expect(defined?.meaning).toContain("opponent");
+    expect(replaceSpy).toHaveBeenCalledTimes(1);
+    const savedCacheRaw = localStorage.getItem("panga.ai.define_cache.v1") ?? "";
+    expect(savedCacheRaw).toContain("opponent in a contest");
+    expect(savedCacheRaw).not.toContain("Unterminated");
+
+    // E.3: With three pending words and the first failing with an incomplete reply, the other two are defined
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true, writable: true });
+    const w1 = await saveVocabWord({ word: "quixoticx" });
+    const w2 = await saveVocabWord({ word: "ephemeralx" });
+    const w3 = await saveVocabWord({ word: "taciturnx" });
+    expect([w1.definitionStatus, w2.definitionStatus, w3.definitionStatus]).toEqual([
+      "pending",
+      "pending",
+      "pending",
+    ]);
+
+    vi.restoreAllMocks();
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true, writable: true });
+    const queueSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+      const body = JSON.parse(String(init?.body)) as {
+        messages: Array<{ role?: string; content: string }>;
+      };
+      const prompt =
+        body.messages.find((m) => m.role === "user")?.content ??
+        body.messages.map((m) => m.content).join("\n");
+      if (prompt.includes('"quixoticx"')) {
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '{"word":"quixoticx","meaning":"cut off' } }],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      if (prompt.includes('"ephemeralx"')) {
+        return new Response(
+          JSON.stringify({
+            choices: [
+              {
+                message: {
+                  content: JSON.stringify({
+                    word: "ephemeralx",
+                    partOfSpeech: "adjective",
+                    meaning: "Lasting for a very short time.",
+                    examples: ["Dew is ephemeralx in morning sun."],
+                    synonyms: ["fleeting", "brief"],
+                  }),
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                content: JSON.stringify({
+                  word: "taciturnx",
+                  partOfSpeech: "adjective",
+                  meaning: "Reserved or uncommunicative in speech.",
+                  examples: ["A taciturnx witness answered briefly."],
+                  synonyms: ["quiet", "reticent"],
+                }),
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    const synced = await syncPendingVocabMeanings();
+    expect(synced).toBe(2);
+    expect(queueSpy).toHaveBeenCalledTimes(3);
+
+    const allAfterQueue = await listVocabEntries();
+    const after1 = allAfterQueue.find((v) => v.id === w1.id)!;
+    const after2 = allAfterQueue.find((v) => v.id === w2.id)!;
+    const after3 = allAfterQueue.find((v) => v.id === w3.id)!;
+    expect(after1.definitionStatus).toBe("pending");
+    expect(after2.definitionStatus).toBe("ready");
+    expect(after2.meaning).toContain("short time");
+    expect(after3.definitionStatus).toBe("ready");
+    expect(after3.meaning).toContain("uncommunicative");
+
+    // E.4: A rate limit still stops the run immediately
+    Object.defineProperty(navigator, "onLine", { value: false, configurable: true, writable: true });
+    await saveVocabWord({ word: "languidx" });
+    await saveVocabWord({ word: "alacrityx" });
+    Object.defineProperty(navigator, "onLine", { value: true, configurable: true, writable: true });
+
+    vi.restoreAllMocks();
+    const rlSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ error: { message: "Requests per day (RPD) limit reached" } }), {
+        status: 429,
+        headers: { "Content-Type": "application/json", "Retry-After": "3600" },
+      })
+    );
+
+    const syncedOnRateLimit = await syncPendingVocabMeanings();
+    expect(syncedOnRateLimit).toBe(0);
+    // Only the first pending word hits fetch; remaining words are not requested after 429
+    expect(rlSpy).toHaveBeenCalledTimes(1);
+
+    // E.5: A word found in an installed pack makes no AI request
+    const fixtureLines = readFileSync(
+      path.resolve(__dirname, "../../dict/__tests__/fixtures/oewn-excerpt.ndjson"),
+      "utf8"
+    )
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+    const packText = `${fixtureLines.join("\n")}\n`;
+    const packGz = gzipSync(new TextEncoder().encode(packText));
+    const packSha = await sha256Hex(packGz);
+    const packManifest: DictPackManifest = {
+      id: "oewn-en",
+      version: "2024",
+      title: "English (Open English WordNet)",
+      domain: "language",
+      lang: "en",
+      entries: fixtureLines.length,
+      bytes: packGz.byteLength,
+      installedBytes: packText.length,
+      license: {
+        name: "CC BY 4.0",
+        url: "https://creativecommons.org/licenses/by/4.0/",
+        attribution: "Open English WordNet contributors (CC BY 4.0)",
+      },
+      baseUrl: "https://example.invalid/dict",
+      chunks: [{ file: "oewn-en/chunk-000.ndjson.gz", bytes: packGz.byteLength, sha256: packSha }],
+    };
+    await installPackFromManifest(packManifest, {
+      useWorker: false,
+      bypassWifiCheck: true,
+      fetchChunk: async () => packGz,
+    });
+
+    vi.restoreAllMocks();
+    const noAiSpy = vi.spyOn(globalThis, "fetch");
+    const packLookup = await lookupDictionary("photosynthesis", { allowAi: true });
+    expect(packLookup?.source).toBe("pack");
+    expect(packLookup?.meaning).toMatch(/carbon dioxide/i);
+    const savedFromPack = await saveVocabWord({ word: "barometer" });
+    expect(savedFromPack.definitionStatus).toBe("ready");
+    expect(noAiSpy).not.toHaveBeenCalled();
   });
 });

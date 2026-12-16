@@ -102,8 +102,8 @@ afterEach(async () => {
   root = null;
 });
 
-describe("AppShell header, menus and shortcuts", () => {
-  it("renders slim header with Sync next to Panga and Menu (moving Shortcuts into Menu) while hiding old Search/Exit/Settings/Guest chrome", async () => {
+describe("AppShell header and menus", () => {
+  it("renders slim header with Sync next to Panga and Menu while hiding old Search/Exit/Settings/Shortcuts/Guest chrome", async () => {
     await mount("/home");
     const header = host.querySelector("header.app-header")!;
     expect(header.textContent).toContain("Panga");
@@ -142,27 +142,14 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(host.querySelector(".assistant-fab")).toBeNull();
   });
 
-  it("opens Shortcuts from the Menu dropdown listing tabs, Search, Voice dictation and ?", async () => {
+  it("omits Shortcuts from the Menu dropdown and does not render a Keyboard shortcuts dialog", async () => {
     await mount("/home");
     await click(buttonByText("Menu"));
     const menu = host.querySelector('[role="menu"][aria-label="App menu"]');
     expect(menu).not.toBeNull();
     const shortcutsBtn = [...menu!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Shortcuts");
-    expect(shortcutsBtn).toBeDefined();
-    await click(shortcutsBtn);
-    const dialog = host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]');
-    expect(dialog).not.toBeNull();
-    expect(dialog!.textContent).toContain("Alt+T");
-    expect(dialog!.textContent).toContain("Alt+U");
-    expect(dialog!.textContent).toContain("Alt+L");
-    expect(dialog!.textContent).toContain("Alt+N");
-    expect(dialog!.textContent).toContain("Alt+R");
-    expect(dialog!.textContent).toContain("Alt+C");
-    expect(dialog!.textContent).not.toContain("Alt+P");
-    expect(dialog!.textContent).toContain("Ctrl/Cmd+K");
-    expect(dialog!.textContent).toContain("Alt+S");
-    expect(dialog!.textContent).toContain("Alt+Shift+M");
-    expect(dialog!.textContent).toContain("?");
+    expect(shortcutsBtn).toBeUndefined();
+    expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
   });
 
   it("opens Menu with Settings, Upload JSON, Start afresh, status and Exit to /", async () => {
@@ -171,6 +158,7 @@ describe("AppShell header, menus and shortcuts", () => {
     const menu = host.querySelector('[role="menu"][aria-label="App menu"]');
     expect(menu).not.toBeNull();
     expect(menu!.textContent).toContain("Settings");
+    expect(menu!.textContent).not.toContain("Extract link to clipboard");
     expect(menu!.textContent).toContain("Upload JSON");
     expect(menu!.textContent).toContain("Start afresh");
     expect(menu!.textContent).toMatch(/Sync: (Local only|Synced|Pending sync|Update ready|Syncing…|Sync offline|Reconnect Google Drive|Conflict|Sync error)/);
@@ -311,50 +299,37 @@ describe("AppShell header, menus and shortcuts", () => {
     expect((await db.notes.get("restored-from-menu"))?.title).toBe("Menu Restored Note");
   });
 
-  it("navigates via Alt+tab shortcuts, toggles search via Ctrl+K, toggles shortcuts via ?, and closes on Escape", async () => {
+  it("ignores computer keyboard shortcuts (Alt+tab, Ctrl+K, ?) while closing open Menu/Search overlays on Escape", async () => {
     await mount("/home");
 
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { altKey: true, code: "KeyC", key: "ç", bubbles: true }));
-    });
-    expect(latestLocation).toBe("/home?tab=Clipboard");
-
-    await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { altKey: true, code: "KeyN", key: "n", bubbles: true }));
-    });
-    expect(latestLocation).toBe("/home?tab=Notes");
-
-    await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { ctrlKey: true, code: "KeyK", key: "k", bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, code: "Slash", bubbles: true }));
     });
-    // Search is a lazy-loaded chunk, so wait for it instead of assuming it is already there.
-    await vi.waitFor(() => expect(host.querySelector(".search-overlay")).not.toBeNull(), { timeout: 5000 });
+    expect(latestLocation).toBe("/home");
+    expect(host.querySelector(".search-overlay")).toBeNull();
+    expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
 
+    // Open Menu and close it with Escape
+    await click(buttonByText("Menu"));
+    expect(host.querySelector('[role="menu"][aria-label="App menu"]')).not.toBeNull();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
+    });
+    expect(host.querySelector('[role="menu"][aria-label="App menu"]')).toBeNull();
+
+    // Open GlobalSearch via custom event and close it with Escape
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("panga-open-search"));
+    });
+    await vi.waitFor(() => expect(host.querySelector(".search-overlay")).not.toBeNull(), { timeout: 5000 });
+    await settle();
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
     });
     expect(host.querySelector(".search-overlay")).toBeNull();
-
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, code: "Slash", bubbles: true }));
-    });
-    await vi.waitFor(
-      () => expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).not.toBeNull(),
-      { timeout: 5000 }
-    );
-
-    await act(async () => {
-      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true }));
-    });
-    expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
-
-    // ? inside an input does not trigger the popover
-    const input = document.createElement("input");
-    host.appendChild(input);
-    await act(async () => {
-      input.dispatchEvent(new KeyboardEvent("keydown", { key: "?", shiftKey: true, code: "Slash", bubbles: true }));
-    });
-    expect(host.querySelector('[role="dialog"][aria-label="Keyboard shortcuts"]')).toBeNull();
   });
 
   it("makes Menu Sync status actionable and handles panga-drive-sync-request to continue syncing", async () => {

@@ -140,6 +140,7 @@ describe("Daily insights and Track record tabs UI", () => {
       },
       { timeout: 3000 }
     );
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Track record");
 
     // Switch to Completed tab via BottomNavBar and reopen the task via CardActionMenu.
     const completedTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
@@ -149,6 +150,7 @@ describe("Daily insights and Track record tabs UI", () => {
     await act(async () => {
       completedTab!.click();
     });
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Track record");
     await vi.waitFor(() => {
       expect(host.textContent).toContain("Deploy staging build");
     });

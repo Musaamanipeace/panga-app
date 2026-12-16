@@ -223,9 +223,6 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && listeningRef.current) {
         void stopDictation();
-      } else if (e.altKey && e.shiftKey && e.code === "KeyM" && (targetRef.current || listeningRef.current)) {
-        e.preventDefault();
-        toggle();
       }
     };
     const onVisibility = () => {
@@ -305,7 +302,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
           className={`voice-fab-btn${listening ? " voice-fab-btn-on" : ""}`}
           aria-pressed={listening}
           aria-label={listening ? "Stop dictation" : "Start dictation"}
-          title={listening ? "Stop dictation (Esc)" : "Dictate into this field (Alt+Shift+M)"}
+          title={listening ? "Stop dictation" : "Dictate into this field"}
           onPointerDown={prevent}
           onMouseDown={prevent}
           onClick={() => toggle()}

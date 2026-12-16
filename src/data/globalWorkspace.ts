@@ -39,7 +39,7 @@ import {
   deleteVocabEntry,
   retryVocabDefinition,
   saveVocabWord,
-  syncPendingVocabMeanings,
+  syncPendingVocabMeaningsWithState,
   updateVocabEntry,
 } from "./pangaApps";
 import { createLink, deleteLink, updateLink } from "./links";
@@ -1364,9 +1364,13 @@ export async function retryVocabDefinitionInWorkspace(
 
 export async function syncPendingVocabMeaningsAcrossWorkspaces(): Promise<number> {
   await migrateLegacyAccountVocabToMain();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
   let total = 0;
+  const failedWordKeys = new Set<string>();
   for (const ws of listActiveWorkspaces()) {
-    total += await syncPendingVocabMeanings(ws.id);
+    const res = await syncPendingVocabMeaningsWithState(ws.id, failedWordKeys);
+    total += res.updatedCount;
+    if (res.stoppedOnFatal) break;
   }
   return total;
 }

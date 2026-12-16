@@ -210,3 +210,16 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - **No schema/dependency/snapshot changes without asking**: No new dependency, no Dexie version bump, and no snapshot-format change without asking first (Stages A–E, H, I need none; Stage F is blocked until approved).
 - **Stage discipline & workflow**: Work step by step; stop and ask if stuck or a question is open; no assumptions, placeholders, or mock data; one issue per stage with branch `type/<issue#>-short-name`, small commits `type(scope): imperative summary`, PR with `Closes #N`, no `Co-authored-by`, and run `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build` before every PR.
 - **Always open on Home & editable Orb menu**: Opening Panga or picking a workspace lands on the Home overview (`/home?tab=Home`), and **Settings → Orb** edits and arranges the Orb ring menu (`remoteItems`) directly with touch-friendly Up/Down/First/Last/Remove controls.
+
+## 2026-12-15 — Remove Redundant Menu Link-to-Clipboard Option & Computer Keyboard Shortcuts
+- "in the menu there is an add link to clipboard option. remove it. it is redundant and was for an older model."
+- "im also sure peple will hardly use computer shortcuts. remove them from the project and from the menu frontend as well. the compter keyoeard shortcuts"
+
+## 2026-12-15 — Reliable "Define with AI" (`docs/agent/PLAN_AI_DEFINE_FIX.md`)
+- Implement `PLAN_AI_DEFINE_FIX`: cache only validated structured `define` JSON replies (`validate` hook in `gateway.ts`), raise `define` `maxOutputTokens` to `600`, tighten prompts, surface a clean `"The AI answer was incomplete. Try again, or add a custom meaning."` error (without retrying automatically), and advance pending vocabulary sync past single-word incomplete replies while stopping on fatal errors.
+
+## 2026-12-15 — Keep Tab Titles Distinct From Filter Labels
+- "instead of using the labe links as the title, all im seeing is a title called folders. make sure the titles dont get consfused with the filters. i f you understand please impliment" (Keep root `pageTitle` as the tab name across **Links**, **Notes**, **Reminders**, **Media**, and **Track record**, rather than replacing `pageTitle` with filter/view names).
+
+## 2026-12-15 — Mount Session Changes Onto Incoming `<unpulled-ref>` Base
+- "Treat `<unpulled-ref>` (e.g., `origin/main` or `HEAD~1`) as the new base. Keep my session changes from the current working tree/diff and mount them on top of `<unpulled-ref>` (rebase or patch-apply semantics)." Never discard local/session changes; inspect overlapping files side-by-side; preserve session edits unless incompatible; verify final state against `<unpulled-ref>`.

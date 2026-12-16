@@ -77,6 +77,7 @@ export interface ChatCompletionOptions {
   maxOutputTokens?: number;
   timeoutMs?: number;
   cacheKey?: string;
+  validate?: (text: string) => boolean;
   onCountdown?: (secondsRemaining: number) => void;
   trimContext?: (
     messages: ChatMessage[],
@@ -201,7 +202,7 @@ export function resolveTaskProfile(
       break;
     }
     case "define":
-      maxOutputTokens = 200;
+      maxOutputTokens = 600;
       timeoutMs = 20_000;
       priority = opts?.priority ?? "user";
       cacheMode = "localStorage";
@@ -366,6 +367,29 @@ function setDefineCacheEntry(cacheKey: string, res: ChatResult): void {
   writeLsJson(DEFINE_CACHE_LS_KEY, cache);
 }
 
+function deleteDefineCacheEntry(cacheKey: string): void {
+  const cache = readLsJson<Record<string, { res: ChatResult; ts: number }>>(
+    DEFINE_CACHE_LS_KEY,
+    {}
+  );
+  if (cacheKey in cache) {
+    delete cache[cacheKey];
+    writeLsJson(DEFINE_CACHE_LS_KEY, cache);
+  }
+}
+
+function safeValidate(
+  validate: ((text: string) => boolean) | undefined,
+  text: string
+): boolean {
+  if (!validate) return true;
+  try {
+    return Boolean(validate(text));
+  } catch {
+    return false;
+  }
+}
+
 function getCachedTaskResult(profile: TaskProfile, cacheKey?: string): ChatResult | null {
   if (!cacheKey || profile.cacheMode === "none") return null;
   const fullKey = `${profile.task}:${cacheKey}`;
@@ -373,6 +397,16 @@ function getCachedTaskResult(profile: TaskProfile, cacheKey?: string): ChatResul
     return getDefineCacheEntry(fullKey);
   }
   return sessionTaskCache.get(fullKey) ?? null;
+}
+
+function deleteCachedTaskResult(profile: TaskProfile, cacheKey?: string): void {
+  if (!cacheKey || profile.cacheMode === "none") return;
+  const fullKey = `${profile.task}:${cacheKey}`;
+  if (profile.cacheMode === "localStorage") {
+    deleteDefineCacheEntry(fullKey);
+    return;
+  }
+  sessionTaskCache.delete(fullKey);
 }
 
 function setCachedTaskResult(
@@ -1009,7 +1043,9 @@ async function executeWithRetries(
         profile,
         { system: curSystem, signal }
       );
-      setCachedTaskResult(profile, opts?.cacheKey, res);
+      if (safeValidate(opts?.validate, res.text)) {
+        setCachedTaskResult(profile, opts?.cacheKey, res);
+      }
       return res;
     } catch (err) {
       lastError = err;
@@ -1173,7 +1209,10 @@ export async function runGatewayChatCompletion(
   const profile = resolveTaskProfile(messages, opts);
   const cached = getCachedTaskResult(profile, opts?.cacheKey);
   if (cached) {
-    return cached;
+    if (safeValidate(opts?.validate, cached.text)) {
+      return cached;
+    }
+    deleteCachedTaskResult(profile, opts?.cacheKey);
   }
 
   const dedupeKey = hashString(

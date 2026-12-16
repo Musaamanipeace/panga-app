@@ -26,7 +26,6 @@ import { downloadSnapshot, importSnapshot, readSnapshotFile } from "../sync/snap
 import { notifyWorkspaceUpdated } from "../data/events";
 import { confirmAction, confirmChoice, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
-import { SHORTCUT_ENTRIES, homeTabRoute, matchShortcut } from "../shortcuts";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 
 const GlobalSearch = lazy(() => import("./GlobalSearch"));
@@ -45,10 +44,7 @@ import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 import { shareApp } from "../utils/shareApp";
 import ScreenLinkExtractOverlay from "./ScreenLinkExtractOverlay";
-import {
-  isScreenLinkExtractActive,
-  startScreenLinkExtraction,
-} from "../data/routeLinkExtractor";
+import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import { getUserProfile, type UserProfile } from "../data/accountSettings";
 import { getProfileInitials, isSafeAvatarDataUrl } from "../utils/profileUtils";
 import {
@@ -56,7 +52,6 @@ import {
   setQuickActionEnabled,
   useQuickActionsPrefs,
 } from "../data/quickActionsPrefs";
-import { useGlobalHistoryShortcuts } from "./UndoRedoControls";
 
 function MenuRowIcon({ children }: { children: React.ReactNode }) {
   return (
@@ -78,8 +73,7 @@ export default function AppShell() {
     focus?: boolean;
     nonce: number;
   } | null>(null);
-  const searchDetailNonceRef = useRef(0);
-  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [searchDetailNonceRef] = [useRef(0)];
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [syncChooserOpen, setSyncChooserOpen] = useState(false);
@@ -90,7 +84,6 @@ export default function AppShell() {
   const [profile, setProfile] = useState<UserProfile>(() => getUserProfile());
   const orbPrefs = useOrbPrefs();
   const quickActionsPrefs = useQuickActionsPrefs();
-  useGlobalHistoryShortcuts();
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -172,36 +165,13 @@ export default function AppShell() {
     setThoughtsOpen(true);
   }, []);
 
-  // Global keyboard shortcuts across tabs, search, and the shortcuts popover.
+  // Close header popovers on Escape.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
-        setShortcutsOpen(false);
         setQuickActionsOpen(false);
         setMenuOpen(false);
-        return;
-      }
-      const match = matchShortcut(e);
-      if (!match) return;
-      e.preventDefault();
-      if (match.type === "tab") {
-        setShortcutsOpen(false);
-        setQuickActionsOpen(false);
-        setMenuOpen(false);
-        setSearchOpen(false);
-        navigate(match.route ?? homeTabRoute(match.tabId));
-      } else if (match.type === "search") {
-        setShortcutsOpen(false);
-        setQuickActionsOpen(false);
-        setMenuOpen(false);
-        setSearchOpened(true);
-        setSearchOpen((o) => !o);
-      } else if (match.type === "shortcuts") {
-        setMenuOpen(false);
-        setQuickActionsOpen(false);
-        setSearchOpen(false);
-        setShortcutsOpen((o) => !o);
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -234,7 +204,6 @@ export default function AppShell() {
     const onCloseOverlays = (e: Event) => {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
       if (except !== "header_menu" && except !== "this_screen") setMenuOpen(false);
-      if (except !== "header_shortcuts" && except !== "this_screen") setShortcutsOpen(false);
       if (except !== "header_quick_actions" && except !== "this_screen") setQuickActionsOpen(false);
       if (except !== "thought" && except !== "this_screen") setThoughtsOpen(false);
       if (except !== "search" && except !== "this_screen") setSearchOpen(false);
@@ -262,13 +231,12 @@ export default function AppShell() {
 
   // Close popovers when clicking outside them.
   useEffect(() => {
-    if (!shortcutsOpen && !quickActionsOpen && !menuOpen) return;
+    if (!quickActionsOpen && !menuOpen) return;
     function onPointerDown(e: MouseEvent | TouchEvent) {
       if (isScreenLinkExtractActive()) return;
       const target = e.target as Node | null;
       if (isOrbUiTarget(target)) return;
       if (target && menuRef.current && !menuRef.current.contains(target)) {
-        setShortcutsOpen(false);
         setQuickActionsOpen(false);
         setMenuOpen(false);
       }
@@ -279,7 +247,7 @@ export default function AppShell() {
       document.removeEventListener("mousedown", onPointerDown);
       document.removeEventListener("touchstart", onPointerDown);
     };
-  }, [shortcutsOpen, quickActionsOpen, menuOpen]);
+  }, [quickActionsOpen, menuOpen]);
 
   const finishExit = useCallback(() => {
     setPendingExitAfterModal(false);
@@ -507,7 +475,6 @@ export default function AppShell() {
                   if (!menuOpen) {
                     window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "header_menu" } }));
                   }
-                  setShortcutsOpen(false);
                   setQuickActionsOpen(false);
                   setMenuOpen((o) => !o);
                 }}
@@ -586,40 +553,6 @@ export default function AppShell() {
                           </MenuRowIcon>
                           <span className="header-menu-label">Settings</span>
                         </Link>
-                        <button
-                          type="button"
-                          className="header-menu-item clickable"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            startScreenLinkExtraction();
-                          }}
-                        >
-                          <MenuRowIcon>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
-                              <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
-                            </svg>
-                          </MenuRowIcon>
-                          <span className="header-menu-label">Extract link to clipboard</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="header-menu-item clickable"
-                          role="menuitem"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            setShortcutsOpen(true);
-                          }}
-                        >
-                          <MenuRowIcon>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <rect x="2" y="4" width="20" height="16" rx="2" />
-                              <path d="M6 8h.01M10 8h.01M14 8h.01M18 8h.01M8 12h.01M12 12h.01M16 12h.01M7 16h10" />
-                            </svg>
-                          </MenuRowIcon>
-                          <span className="header-menu-label">Shortcuts</span>
-                        </button>
                       </div>
 
                       {/* Group 2: Data and sync */}
@@ -944,34 +877,6 @@ export default function AppShell() {
                       onClick={() => setQuickActionsOpen(false)}
                     >
                       Done
-                    </button>
-                  </div>
-                </div>
-              )}
-              {shortcutsOpen && (
-                <div className="header-popover dropdown-anim" role="dialog" aria-label="Keyboard shortcuts">
-                  <div className="panel-head-row">
-                    <span className="header-popover-title" style={{ margin: 0 }}>Keyboard shortcuts</span>
-                    <button
-                      type="button"
-                      className="modal-close-x clickable"
-                      aria-label="Close shortcuts"
-                      onClick={() => setShortcutsOpen(false)}
-                    >
-                      ×
-                    </button>
-                  </div>
-                  <ul className="shortcut-list">
-                    {SHORTCUT_ENTRIES.map((entry) => (
-                      <li key={`${entry.keys}-${entry.action}`} className="shortcut-row">
-                        <span>{entry.action}</span>
-                        <kbd>{entry.keys}</kbd>
-                      </li>
-                    ))}
-                  </ul>
-                  <div className="panel-foot-row">
-                    <button type="button" className="btn-secondary btn-small clickable" onClick={() => setShortcutsOpen(false)}>
-                      Close
                     </button>
                   </div>
                 </div>

@@ -75,6 +75,28 @@ function parseJsonPayload<T = Record<string, unknown>>(text: string): T {
   return parsed as T;
 }
 
+export const INCOMPLETE_AI_DEFINITION_MESSAGE =
+  "The AI answer was incomplete. Try again, or add a custom meaning.";
+
+export class IncompleteAiDefinitionError extends Error {
+  constructor(message = INCOMPLETE_AI_DEFINITION_MESSAGE) {
+    super(message);
+    this.name = "IncompleteAiDefinitionError";
+  }
+}
+
+class AppsEndpointError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(status: number, message: string, code?: string) {
+    super(message);
+    this.name = "AppsEndpointError";
+    this.status = status;
+    this.code = code;
+  }
+}
+
 async function postAppsEndpoint<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(path, {
     method: "POST",
@@ -87,14 +109,16 @@ async function postAppsEndpoint<T>(path: string, body: unknown): Promise<T> {
   }
   if (!res.ok) {
     let message = `AI request failed (${res.status})`;
+    let code: string | undefined;
     try {
-      const err = (await res.json()) as { error?: string };
+      const err = (await res.json()) as { error?: string; code?: string };
       if (err?.error) message = err.error;
+      if (typeof err?.code === "string") code = err.code;
     } catch {
       const txt = await res.text().catch(() => "");
       if (txt && !txt.trimStart().startsWith("<")) message = txt;
     }
-    throw new Error(message);
+    throw new AppsEndpointError(res.status, message, code);
   }
   return (await res.json()) as T;
 }
@@ -867,24 +891,51 @@ function hasInstalledDictPacksFast(): boolean {
   }
 }
 
+function parseAiDefinitionText(text: string): {
+  word?: string;
+  partOfSpeech?: string;
+  meaning: string;
+  examples: string[];
+  synonyms: string[];
+} | null {
+  try {
+    const parsed = parseJsonPayload<{
+      word?: unknown;
+      partOfSpeech?: unknown;
+      meaning?: unknown;
+      examples?: unknown[];
+      synonyms?: unknown[];
+    }>(text);
+    const meaning = typeof parsed.meaning === "string" ? parsed.meaning.trim() : "";
+    if (!meaning) return null;
+    return {
+      word: typeof parsed.word === "string" ? parsed.word.trim() : undefined,
+      partOfSpeech:
+        typeof parsed.partOfSpeech === "string" ? parsed.partOfSpeech.trim() : undefined,
+      meaning,
+      examples: Array.isArray(parsed.examples)
+        ? parsed.examples.map((e) => String(e).trim()).filter(Boolean).slice(0, 1)
+        : [],
+      synonyms: Array.isArray(parsed.synonyms)
+        ? parsed.synonyms.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
+        : [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function fetchAiDefinition(word: string, notes?: string): Promise<DefinedWordResult> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) {
     throw new Error("Offline");
   }
   const payload = { word, context: notes ?? "" };
-  let raw: {
-    word?: string;
-    partOfSpeech?: string;
-    meaning?: string;
-    examples?: string[];
-    synonyms?: string[];
-  };
 
   if (await hasConfiguredByokKey()) {
     const prompt = [
-      `Define the term, acronym, trend, coined word, or new meaning "${word}" clearly for a personal vocabulary log.`,
+      `Define "${word}" concisely for a personal vocabulary log.`,
       notes ? `Context / sense note from user: ${notes}` : "",
-      "Account for acronyms (include expansion), internet/cultural trends, newly coined words, and modern/evolving meanings of existing words.",
+      "Give one clear meaning, one natural example sentence, and up to four synonyms or related terms (include acronym expansion or modern sense if relevant).",
       "Return strict JSON ONLY matching:",
       '{ "word": string, "partOfSpeech": string, "meaning": string, "examples": [string], "synonyms": [string] }',
     ]
@@ -892,19 +943,62 @@ async function fetchAiDefinition(word: string, notes?: string): Promise<DefinedW
       .join("\n");
     const res = await chatCompletion([{ role: "user", content: prompt }], {
       system:
-        "You are Panga Dictionary, a sharp, up-to-date lexicographer. Handle standard words, acronyms, trends, slang, newly coined words, and new meanings of existing words. Output strictly valid JSON with no markdown.",
+        "You are Panga Dictionary, a crisp lexicographer. Return one meaning, one example, and up to four synonyms as strictly valid JSON with no markdown.",
       task: "define",
       cacheKey: `${word.trim().toLowerCase()}::${(notes ?? "").trim().toLowerCase()}`,
+      validate: (text) => parseAiDefinitionText(text) !== null,
     });
-    raw = parseJsonPayload(res.text);
-  } else {
-    const res = await postAppsEndpoint<{ definition: typeof raw }>("/api/apps/vocab/define", payload);
-    raw = res.definition ?? {};
+    const parsed = parseAiDefinitionText(res.text);
+    if (!parsed) {
+      throw new IncompleteAiDefinitionError();
+    }
+    return {
+      word: parsed.word || word,
+      partOfSpeech: parsed.partOfSpeech || "noun",
+      meaning: parsed.meaning,
+      examples: parsed.examples,
+      synonyms: parsed.synonyms,
+      source: "ai",
+    };
   }
 
+  let res: {
+    definition?: {
+      word?: string;
+      partOfSpeech?: string;
+      meaning?: string;
+      examples?: string[];
+      synonyms?: string[];
+    };
+  };
+  try {
+    res = await postAppsEndpoint<{
+      definition?: {
+        word?: string;
+        partOfSpeech?: string;
+        meaning?: string;
+        examples?: string[];
+        synonyms?: string[];
+      };
+    }>("/api/apps/vocab/define", payload);
+  } catch (err) {
+    if (
+      (err instanceof AppsEndpointError && err.code === "incomplete_definition") ||
+      err instanceof SyntaxError ||
+      (err instanceof Error &&
+        /unterminated string in json|unexpected end of json|unexpected token.*json|not valid json|incomplete/i.test(
+          err.message
+        ))
+    ) {
+      throw new IncompleteAiDefinitionError();
+    }
+    throw err;
+  }
+
+  const raw = res.definition ?? {};
   const meaning = typeof raw.meaning === "string" ? raw.meaning.trim() : "";
   if (!meaning) {
-    throw new Error("Could not generate a definition for this word.");
+    throw new IncompleteAiDefinitionError();
   }
 
   return {
@@ -912,10 +1006,10 @@ async function fetchAiDefinition(word: string, notes?: string): Promise<DefinedW
     partOfSpeech: (typeof raw.partOfSpeech === "string" && raw.partOfSpeech.trim()) || "noun",
     meaning,
     examples: Array.isArray(raw.examples)
-      ? raw.examples.map((e) => String(e).trim()).filter(Boolean).slice(0, 3)
+      ? raw.examples.map((e) => String(e).trim()).filter(Boolean).slice(0, 1)
       : [],
     synonyms: Array.isArray(raw.synonyms)
-      ? raw.synonyms.map((s) => String(s).trim()).filter(Boolean).slice(0, 6)
+      ? raw.synonyms.map((s) => String(s).trim()).filter(Boolean).slice(0, 4)
       : [],
     source: "ai",
   };
@@ -1318,22 +1412,50 @@ export async function retryVocabDefinition(
   return updated;
 }
 
-export async function syncPendingVocabMeanings(workspaceId?: string): Promise<number> {
+export async function syncPendingVocabMeaningsWithState(
+  workspaceId?: string,
+  failedWordKeys: Set<string> = new Set()
+): Promise<{ updatedCount: number; stoppedOnFatal: boolean }> {
   await migrateLegacyAccountVocabToMain();
-  if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
+  if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    return { updatedCount: 0, stoppedOnFatal: true };
+  }
   const targetWsId = workspaceId?.trim() || getActiveWorkspaceId();
   const allRows = await readVocabFromWorkspace(targetWsId);
   const rows = allRows.filter((v) => v.definitionStatus === "pending");
+  const attemptedIds = new Set<string>();
   let updatedCount = 0;
+  let stoppedOnFatal = false;
+
   for (const row of rows) {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      stoppedOnFatal = true;
+      break;
+    }
+    if (attemptedIds.has(row.id)) continue;
+    attemptedIds.add(row.id);
+
+    const wordKey = `${row.word.trim().toLowerCase()}::${(row.notes ?? "").trim().toLowerCase()}`;
+    if (failedWordKeys.has(wordKey)) continue;
+
     try {
       const updated = await retryVocabDefinition(row.id, { workspaceId: targetWsId });
       if (updated.definitionStatus === "ready") updatedCount++;
-    } catch {
-      // Stop early on rate/key issues rather than hammering endpoints
+    } catch (err) {
+      if (err instanceof IncompleteAiDefinitionError) {
+        failedWordKeys.add(wordKey);
+        continue;
+      }
+      // Stop on offline, rate limit, missing key, missing model, or network/server errors
+      stoppedOnFatal = true;
       break;
     }
   }
+  return { updatedCount, stoppedOnFatal };
+}
+
+export async function syncPendingVocabMeanings(workspaceId?: string): Promise<number> {
+  const { updatedCount } = await syncPendingVocabMeaningsWithState(workspaceId);
   return updatedCount;
 }
 

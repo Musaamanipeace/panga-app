@@ -444,7 +444,7 @@ export default function HomeTrackRecordTab({
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         searchPlaceholder="Filter track record…"
-        pageTitle={tab === "overview" ? "Overview" : "Completed"}
+        pageTitle="Track record"
         pageSubtitle={`${wsFilterLabel} · ${periodLabel}`}
         pageActions={pageActions}
         pencilAriaLabel="Track record options"

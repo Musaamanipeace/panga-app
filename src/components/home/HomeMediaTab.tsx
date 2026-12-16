@@ -787,14 +787,7 @@ export default function HomeMediaTab({
     );
   }
 
-  const pageTitle =
-    filter === "all"
-      ? "Media"
-      : filter === "image"
-        ? "Images"
-        : filter === "audio"
-          ? "Audio"
-          : "Text";
+  const pageTitle = "Media";
 
   const pageActions: SkeletonMenuItem[] = [
     {

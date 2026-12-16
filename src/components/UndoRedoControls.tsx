@@ -7,9 +7,7 @@ import {
   type HistoryState,
 } from "../data/history";
 import { useQuickActionsPrefs } from "../data/quickActionsPrefs";
-import { isEditableTarget } from "../shortcuts";
 
-let globalShortcutRefCount = 0;
 let globalAnnouncement = "";
 const announcementListeners = new Set<() => void>();
 
@@ -32,51 +30,10 @@ async function performRedo() {
   }
 }
 
-function handleGlobalHistoryKeydown(e: KeyboardEvent) {
-  if (e.defaultPrevented) return;
-  if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
-  if (isEditableTarget(e.target)) return;
-
-  const key = e.key.toLowerCase();
-  if (key === "z" && !e.shiftKey) {
-    const state = getHistoryState();
-    if (!state.canUndo) return;
-    e.preventDefault();
-    void performUndo();
-  } else if ((key === "z" && e.shiftKey) || (key === "y" && !e.shiftKey && e.ctrlKey && !e.metaKey)) {
-    const state = getHistoryState();
-    if (!state.canRedo) return;
-    e.preventDefault();
-    void performRedo();
-  }
-}
-
-/**
- * Registers global Ctrl/Cmd+Z (undo) and Ctrl/Cmd+Shift+Z (redo) keyboard shortcuts
- * (ignored inside editable inputs, textareas, selects, and contenteditable regions).
- * Safe to call from multiple components via reference counting.
- */
-export function useGlobalHistoryShortcuts(): void {
-  useEffect(() => {
-    if (globalShortcutRefCount === 0) {
-      window.addEventListener("keydown", handleGlobalHistoryKeydown);
-    }
-    globalShortcutRefCount++;
-    return () => {
-      globalShortcutRefCount = Math.max(0, globalShortcutRefCount - 1);
-      if (globalShortcutRefCount === 0) {
-        window.removeEventListener("keydown", handleGlobalHistoryKeydown);
-      }
-    };
-  }, []);
-}
-
 export function UndoRedoButtons() {
   const prefs = useQuickActionsPrefs();
   const [history, setHistory] = useState<HistoryState>(() => getHistoryState());
   const [announcement, setAnnouncement] = useState<string>(() => globalAnnouncement);
-
-  useGlobalHistoryShortcuts();
 
   useEffect(() => {
     setHistory(getHistoryState());

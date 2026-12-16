@@ -396,7 +396,7 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
     expect(host.querySelector(".sk-tab-menu")).toBeNull();
   });
 
-  it("keeps TabSelector, WorkspaceSwitcher, Header Menu, Header Shortcuts, CardActionMenu, BottomPanel, and MoveWorkspaceModal open when Orb This screen activates", async () => {
+  it("keeps TabSelector, WorkspaceSwitcher, Header Menu, CardActionMenu, BottomPanel, and MoveWorkspaceModal open when Orb This screen activates", async () => {
     await switchWorkspaceDb();
     let moveOpen = true;
     let bottomOpen = true;
@@ -513,19 +513,6 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
     expect(document.body.querySelector('.header-popover[aria-label="App menu"]')).not.toBeNull();
     await triggerThisScreen();
     expect(document.body.querySelector('.header-popover[aria-label="App menu"]')).not.toBeNull();
-
-    // 4) Explicitly check Keyboard shortcuts popover exemption via panga-close-overlays({ except: "this_screen" }).
-    await act(async () => {
-      const menuShortcutBtn = [...document.body.querySelectorAll('.header-popover[aria-label="App menu"] button')].find(
-        (b) => b.textContent?.trim() === "Shortcuts"
-      ) as HTMLButtonElement;
-      menuShortcutBtn.click();
-    });
-    expect(document.body.querySelector('.header-popover[aria-label="Keyboard shortcuts"]')).not.toBeNull();
-    await act(async () => {
-      window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "this_screen" } }));
-    });
-    expect(document.body.querySelector('.header-popover[aria-label="Keyboard shortcuts"]')).not.toBeNull();
   });
 
   it("renders × close safeguard buttons across dropdowns and dialogs and maps top layers in orbScreenMap", async () => {

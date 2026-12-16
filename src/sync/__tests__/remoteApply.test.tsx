@@ -1,6 +1,6 @@
+import "fake-indexeddb/auto";
 import { markLocalMutation } from "../googleDriveSync";
 import { localMutationStamp } from "../remoteApply";
-import "fake-indexeddb/auto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -234,14 +234,20 @@ describe("Stage A: isUserBusy, whenIdle, openEditorHold, and safe in-place remot
     await setSession("local-usr", "local@example.com", "local");
     const wsWork = addWorkspaceEntry("Work", { id: "ws_work" });
     setActiveWorkspaceId(wsWork.id);
-    await switchWorkspaceDb(wsWork.id);
+    await switchWorkspaceDb();
     await db.open();
     await setAIApiKey("gemini", "AIzaLocalSecretKey123");
     await withHistory("create local task", async () => {
       await db.tasks.put({
         id: "t-local-hist",
+        listId: null,
+        parentId: null,
         title: "Local task",
+        notes: "",
+        status: "active",
         completed: false,
+        dueDate: null,
+        order: 0,
         tags: [],
         createdAt: 100,
         updatedAt: 100,

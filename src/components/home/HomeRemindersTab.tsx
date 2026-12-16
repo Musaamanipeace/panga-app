@@ -1121,15 +1121,13 @@ export default function HomeRemindersTab({
     );
   }
 
-  const activeTabMeta = VIEW_TABS.find((t) => t.id === view) ?? VIEW_TABS[0];
   const pageTitle = selectedFolderObj
     ? selectedFolderObj.title
     : folderFilter === "__unfiled__"
     ? "Unfiled reminders"
-    : embedded
-    ? "Reminders"
-    : activeTabMeta.label;
-  const pageSubtitle = selectedFolderObj ? activeTabMeta.label : undefined;
+    : "Reminders";
+  const pageSubtitle =
+    selectedFolderObj || folderFilter === "__unfiled__" ? "Reminders" : undefined;
 
   const openAddPanelRef = useRef(openAddPanel);
   openAddPanelRef.current = openAddPanel;
