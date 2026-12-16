@@ -229,7 +229,7 @@ export async function globalSearch(rawQuery: string): Promise<SearchResult[]> {
           workspaceId: wsId,
           workspaceName: label,
           refToken: `[[ref:thought:${th.id}|${sanitizeSearchRefLabel(title)}]]`,
-          route: "/home",
+          route: "/home?tab=TaskFlow",
         });
       }
     }

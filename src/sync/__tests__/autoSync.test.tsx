@@ -94,7 +94,9 @@ describe("Quiet Google Drive auto-sync coordinator", () => {
   });
 
   async function mountHarness(fakeTimers = true) {
-    if (fakeTimers) vi.useFakeTimers();
+    if (fakeTimers) {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
+    }
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -151,21 +153,16 @@ describe("Quiet Google Drive auto-sync coordinator", () => {
       baseline: null,
       checkedAt: "2026-11-26T10:10:00Z",
     });
-    const pullSpy = vi.spyOn(driveSync, "pullSnapshotFromDrive").mockResolvedValue({
-      uid: "u-auto",
-      fileId: "rf-2",
-      fileName: "panga-backup.json",
-      remoteModifiedTime: "2026-11-26T10:10:00Z",
-      lastSyncedAt: "2026-11-26T10:11:00Z",
-      lastSyncedDigest: "d2",
-    });
+    const pullSpy = vi.spyOn(driveSync, "pullSnapshotFromDrive");
 
     await mountHarness();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(500);
     });
 
-    expect(pullSpy).toHaveBeenCalledTimes(1);
+    expect(pullSpy).not.toHaveBeenCalled();
+    const row = await db.tasks.get("t2");
+    expect(row?.title).toBe("Phone edit");
     expect(latestHook?.modalOpen).toBe(false);
   });
 

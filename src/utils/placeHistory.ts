@@ -1,4 +1,4 @@
-import { normalizeHomeTabId } from "../shortcuts";
+import { resolveHomeTab } from "../shortcuts";
 
 export interface PlaceEntry {
   key: string;
@@ -87,12 +87,7 @@ export function resolvePlace(pathname: string, search = "", hash = ""): PlaceEnt
 
   if (cleanPath === "/home") {
     const params = new URLSearchParams(search);
-    const rawTab = params.get("tab")?.trim() ?? "";
-    if (rawTab === "Home") {
-      return { key: "home:Home", label: "Home", url };
-    }
-    const normalized = rawTab ? normalizeHomeTabId(rawTab) : null;
-    const tab = normalized ?? "TaskFlow";
+    const tab = resolveHomeTab(params);
     return { key: `home:${tab}`, label: tab, url };
   }
   if (cleanPath === "/settings") {

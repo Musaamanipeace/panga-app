@@ -137,7 +137,7 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     id: "TaskFlow",
     label: "TaskFlow",
     description: "Tasks, lists, calendar, reminders & priority",
-    route: "/home",
+    route: "/home?tab=TaskFlow",
     targetTab: "TaskFlow",
     keywords: "tasks todos taskflow task lists",
   },

@@ -384,7 +384,7 @@ export default function AccountPanel() {
                   label="Reconnect Google Drive"
                   loading={drive.auth.signingIn || drive.checking}
                   disabled={driveBusy}
-                  onClick={() => void drive.openSyncReview()}
+                  onClick={() => void drive.syncNow()}
                 />
               ) : (
                 <>

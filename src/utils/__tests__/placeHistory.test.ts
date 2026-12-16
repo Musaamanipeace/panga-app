@@ -19,11 +19,16 @@ beforeEach(() => {
 });
 
 describe("placeHistory", () => {
-  it("normalizes /home bare URL as TaskFlow and keeps Home distinct", () => {
+  it("normalizes /home bare URL as Home and keeps item deep links on TaskFlow", () => {
     expect(resolvePlace("/home", "")).toEqual({
+      key: "home:Home",
+      label: "Home",
+      url: "/home",
+    });
+    expect(resolvePlace("/home", "?task=t1")).toEqual({
       key: "home:TaskFlow",
       label: "TaskFlow",
-      url: "/home",
+      url: "/home?task=t1",
     });
     expect(resolvePlace("/home", "?tab=TaskFlow&folder=f1")).toEqual({
       key: "home:TaskFlow",
@@ -90,7 +95,7 @@ describe("placeHistory", () => {
   it("caps the stack at 20 places and preserves stack across simulated page reload", () => {
     const places = [
       "/home?tab=Home",
-      "/home",
+      "/home?tab=TaskFlow",
       "/home?tab=Notes",
       "/home?tab=Lists",
       "/home?tab=Links",

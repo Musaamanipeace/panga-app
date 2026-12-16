@@ -33,6 +33,7 @@ export interface SyncIndicator {
 interface DriveSyncRuntime {
   syncing: boolean;
   finishingStartupBackup: boolean;
+  deferredRemoteUpdate?: boolean;
   reportStatus: DriveSyncStatus | null;
   error: string | null;
 }
@@ -40,6 +41,7 @@ interface DriveSyncRuntime {
 let runtime: DriveSyncRuntime = {
   syncing: false,
   finishingStartupBackup: false,
+  deferredRemoteUpdate: false,
   reportStatus: null,
   error: null,
 };
@@ -56,7 +58,13 @@ export function setDriveSyncRuntime(patch: Partial<DriveSyncRuntime>): void {
 }
 
 export function resetDriveSyncRuntime(): void {
-  runtime = { syncing: false, finishingStartupBackup: false, reportStatus: null, error: null };
+  runtime = {
+    syncing: false,
+    finishingStartupBackup: false,
+    deferredRemoteUpdate: false,
+    reportStatus: null,
+    error: null,
+  };
   notifySyncStatusListeners();
 }
 
@@ -135,8 +143,8 @@ export function deriveSyncIndicator(params: {
   if (auth.needsAuth) {
     return {
       state: "paused",
-      label: "Sync paused",
-      detail: "Google Drive access needs reconnection in Menu or Settings.",
+      label: "Reconnect Google Drive",
+      detail: "Google Drive access expired. Tap to reconnect and resume syncing.",
       finishingStartupBackup: false,
       waitingChanges,
       relativeSummary,
@@ -168,19 +176,21 @@ export function deriveSyncIndicator(params: {
   if (rt.reportStatus === "conflict") {
     return {
       state: "conflict",
-      label: "Sync conflict",
-      detail: "Both this device and Google Drive have changes. Open Sync Google Drive to review.",
+      label: "Conflict",
+      detail: "Both this device and Google Drive have changes. Tap to review.",
       finishingStartupBackup: false,
       waitingChanges: Math.max(1, waitingChanges),
       relativeSummary,
     };
   }
 
-  if (rt.reportStatus === "remote_ahead") {
+  if (rt.deferredRemoteUpdate || rt.reportStatus === "remote_ahead") {
     return {
       state: "pending",
-      label: "Drive update ready",
-      detail: "A newer backup is available on Google Drive.",
+      label: "Update ready",
+      detail: rt.deferredRemoteUpdate
+        ? "Waiting for a pause to apply a Google Drive update."
+        : "A newer backup is available on Google Drive.",
       finishingStartupBackup: false,
       waitingChanges,
       relativeSummary,

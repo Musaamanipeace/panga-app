@@ -30,6 +30,7 @@ import { copyToClipboard, showToast, useAsync } from "../ui";
 import { withHistory } from "../../data/history";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import {
   BottomPanel,
   BulkActionBar,
@@ -113,11 +114,18 @@ export default function ListsHome({
 
   useEffect(() => {
     const onUpdate = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["lists", "listItems"] })) {
+        void reload();
+      }
+    };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspace-switched", onUpdate);
     window.addEventListener("panga-workspaces-updated", onUpdate);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspace-switched", onUpdate);
       window.removeEventListener("panga-workspaces-updated", onUpdate);
     };

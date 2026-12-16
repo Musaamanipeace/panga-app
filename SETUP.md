@@ -24,6 +24,7 @@ Panga signs in with Google Identity Services in the browser and saves `panga-bac
 4. Under **Authorized JavaScript origins** add `http://localhost:3000` and your deployed origin (e.g. `https://your-app.vercel.app`). No redirect URIs are needed.
 5. Put the client ID in `.env` as `VITE_GOOGLE_CLIENT_ID=...` and in Vercel -> Project -> Environment Variables, then redeploy.
 Only the `drive.file` scope is used, so Panga can see only files and folders it created itself.
+Note on token renewal: browser-only Google Identity Services tokens last about 1 hour. Panga silently renews the token ~5 minutes before expiry without opening popups while you work, though Google/browser session rules occasionally require a single tap on **Reconnect Google Drive** in the header or Profile; fully invisible renewal at all times would require a backend holding OAuth refresh tokens.
 
 ## 3. Supabase (bring your own)
 

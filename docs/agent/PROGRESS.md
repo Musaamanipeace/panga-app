@@ -1,5 +1,25 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-16 — Finish `PLAN_INSTANT_SYNC.md`: overwrite fix, Home redirects, docs
+- **Summary**:
+  - Audited Stages A–I against the source. A–D, H and I were largely present but undocumented. Status table added to the plan.
+  - **Fixed**: a remote change deferred while the user was busy, or held for an open editor, could overwrite newer local edits. It is now dropped or left as a conflict (`remoteApply.ts`, `dbDeltaHelper.ts`, `db.ts`, `accountDb.ts`, `useGoogleDriveSync.ts`). Automatic checks pause while a change waits for an editor to close. Two regression tests added.
+  - **H.3**: the four remaining `Landing.tsx` redirects now go to `/home?tab=Home`.
+  - README updated.
+- **Checks run (real outcomes)**:
+  - `tsc` with a temporary config without project types, before and after: the same error list (all from the missing dependencies). This is not a type check pass.
+  - **Not run**: `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build` (no `node_modules`, package installs off).
+- **Issue / PR links**: none; the upload has no `.git` directory.
+
+## 2026-12-15 — Save `PLAN_INSTANT_SYNC.md` & Link as Phase 1E in `PLAN_ASSISTANT_ORB.md`
+- **Summary**:
+  - Read `AGENTS.md`, `docs/agent/USER_RULES.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/PLAN_ASSISTANT_ORB.md`, and verified current sync/home/Orb files (`src/sync/useGoogleDriveSync.ts`, `src/sync/googleDriveSync.ts`, `src/sync/googleAuth.ts`, `src/sync/googleDriveMedia.ts`, `src/sync/snapshot.ts`, `src/sync/syncStatus.ts`, `src/data/accountSettings.ts`, `src/pages/PangaHome.tsx`, `vite.config.ts`, `src/components/orb/OrbSettings.tsx`).
+  - Saved the full instant background sync, always-open-on-Home, and editable Orb menu plan to `docs/agent/PLAN_INSTANT_SYNC.md`, inserted Phase 1E into `docs/agent/PLAN_ASSISTANT_ORB.md`, recorded the plan's rules in `docs/agent/USER_RULES.md`, and listed open questions `Q1–Q7` plus the `Stage A2` (`restoreAccountSettings`) / `Stage E1` (Phase 1C Stage C Restore Points) prerequisites in `docs/agent/NEXT.md`. No application code was modified yet.
+- **Issue / PR links**: Blocked — `/app/applet` contains no `.git` directory and `gh` CLI is absent.
+- **Files touched**: `docs/agent/PLAN_INSTANT_SYNC.md` (created), `docs/agent/PLAN_ASSISTANT_ORB.md`, `docs/agent/USER_RULES.md`, `docs/agent/NEXT.md`, `docs/agent/PROGRESS.md`.
+- **Checks run (real outcomes)**:
+  - Read-only code inspection and grep verification across `src/sync/*`, `src/data/accountSettings.ts`, `src/pages/PangaHome.tsx`, `vite.config.ts`, and `src/components/orb/*`; no build/test run required since only `docs/agent/*.md` files changed.
+
 ## 2026-12-15 — Move Thoughts Drawer Close Button Beside Title
 - **Summary**:
   - **Thoughts Header Layout (`src/components/ThoughtTrain.tsx`, `src/index.css`)**: Moved the `"×"` close button (`button.modal-close-x[aria-label="Close"]`) out of the far top-right header action group into a `.thought-panel-title-row` flex container directly beside `<h2>Thought train</h2>` inside `.thought-panel-header-main`, while placing the optional `godMode` workspace `<select>` in `.thought-panel-header-filter` with wrapping support so the floating voice dictation microphone button (`.voice-fab`) no longer overlaps the close button on mobile devices.

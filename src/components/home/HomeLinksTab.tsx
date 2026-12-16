@@ -29,6 +29,8 @@ import {
 import { ProofreadTrigger } from "../ProofreadTrigger";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { registerOpenEditor } from "../../sync/openEditorHold";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import {
   BottomNavBar,
   AddChoicePanel,
@@ -240,19 +242,36 @@ export default function HomeLinksTab({
   };
 
   useEffect(() => {
+    if (panelMode !== "link" || !editingId) return;
+    return registerOpenEditor({
+      scope: "workspace",
+      workspaceId: editingWorkspaceId,
+      store: "links",
+      id: editingId,
+    });
+  }, [panelMode, editingId, editingWorkspaceId]);
+
+  useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["links", "linkFolders"] })) {
+        void reload();
+      }
+    };
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
       if (detail?.domain !== "links" || !detail.action) return;
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspace-switched", onUpdate);
     window.addEventListener("panga-workspaces-updated", onUpdate);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspace-switched", onUpdate);
       window.removeEventListener("panga-workspaces-updated", onUpdate);
       window.removeEventListener("panga-context-action", onContextAction);

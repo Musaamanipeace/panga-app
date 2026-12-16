@@ -24,6 +24,7 @@ import { showToast } from "../ui";
 import { SectionShell, SkeletonCard, type SkeletonMenuItem } from "../skeleton";
 import { descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 import { ModelNotFoundError } from "../../ai/providers";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 
 function formatNext10Am(nextUpdateAt: number): string {
   const target = new Date(nextUpdateAt);
@@ -90,6 +91,11 @@ export default function HomeDailyInsightsTab() {
   useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["dailyInsights", "tasks", "taskLists", "reminders"] })) {
+        void reload();
+      }
+    };
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
     const onContextAction = (e: Event) => {
@@ -99,6 +105,7 @@ export default function HomeDailyInsightsTab() {
     };
     window.addEventListener("panga-insights-updated", onUpdate);
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspace-switched", onUpdate);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
@@ -106,6 +113,7 @@ export default function HomeDailyInsightsTab() {
     return () => {
       window.removeEventListener("panga-insights-updated", onUpdate);
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspace-switched", onUpdate);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);

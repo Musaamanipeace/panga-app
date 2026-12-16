@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
-import { HOME_TABS, homeTabRoute, normalizeHomeTabId } from "../../shortcuts";
+import { HOME_TABS, homeTabRoute, resolveHomeTab } from "../../shortcuts";
 import type { OrbSide } from "./orbPrefs";
 
 interface Props {
@@ -52,13 +52,8 @@ function TabsRouterBridge({ onClose }: { onClose: () => void }) {
   const location = useLocation();
   const navigate = useNavigate();
   const params = new URLSearchParams(location.search);
-  const tabParam = params.get("tab");
   const activeHomeTab =
-    location.pathname === "/home"
-      ? tabParam === "Home"
-        ? "Home"
-        : normalizeHomeTabId(tabParam) ?? "TaskFlow"
-      : null;
+    location.pathname === "/home" ? resolveHomeTab(params) : null;
 
   return (
     <TabsList

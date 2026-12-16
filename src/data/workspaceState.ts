@@ -363,6 +363,49 @@ export function replaceWorkspaceEntries(items: WorkspaceInfo[]): void {
   writeList(items.map(normalizeEntry).filter((w): w is WorkspaceInfo => w !== null));
 }
 
+/** Merge remote workspace metadata without ever altering the active workspace or session. */
+export function mergeWorkspaceEntriesPreservingActive(remoteItems: WorkspaceInfo[]): boolean {
+  const current = readList();
+  const activeId = getActiveWorkspaceId();
+  const byId = new Map(current.map((w) => [w.id, w]));
+  let changed = false;
+
+  for (const raw of remoteItems) {
+    const norm = normalizeEntry(raw);
+    if (!norm) continue;
+    const prev = byId.get(norm.id);
+    if (!prev) {
+      byId.set(norm.id, norm);
+      changed = true;
+      continue;
+    }
+    const nextEntry: WorkspaceInfo = {
+      id: norm.id,
+      name: norm.name,
+      ...(norm.parentWorkspaceId !== undefined ? { parentWorkspaceId: norm.parentWorkspaceId } : {}),
+      // Never archive the currently active workspace underneath the user during background sync.
+      ...(norm.archived === true && norm.id !== DEFAULT_WORKSPACE_ID && norm.id !== activeId
+        ? { archived: true }
+        : prev.archived && norm.id === activeId
+          ? { archived: true }
+          : {}),
+    };
+    if (
+      prev.name !== nextEntry.name ||
+      (prev.parentWorkspaceId ?? null) !== (nextEntry.parentWorkspaceId ?? null) ||
+      Boolean(prev.archived) !== Boolean(nextEntry.archived)
+    ) {
+      byId.set(norm.id, nextEntry);
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    writeList([...byId.values()]);
+  }
+  return changed;
+}
+
 /** IndexedDB name suffix for a workspace; the default workspace keeps the legacy name. */
 export function workspaceDbSuffix(id: string = getActiveWorkspaceId()): string {
   return id === DEFAULT_WORKSPACE_ID ? "" : `__ws_${id}`;

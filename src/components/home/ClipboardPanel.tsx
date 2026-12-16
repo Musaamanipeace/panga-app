@@ -40,6 +40,8 @@ import {
 import { buildRefToken, descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
 import { openResourceQuickTask, suggestTaskTitleFromText } from "../../data/resourceQuickTask";
+import { registerOpenEditor } from "../../sync/openEditorHold";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 
 interface WorkspaceClipGroup {
   workspaceId: string;
@@ -164,8 +166,23 @@ export default function ClipboardPanel({
   };
 
   useEffect(() => {
+    if (!editTarget) return;
+    return registerOpenEditor({
+      scope: "workspace",
+      workspaceId: editTarget.workspaceId,
+      store: "resources",
+      id: editTarget.clip.id,
+    });
+  }, [editTarget]);
+
+  useEffect(() => {
     void reload();
     const h = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["resources"] })) {
+        void reload();
+      }
+    };
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
       if (detail?.domain !== "clipboard" || !detail.action) return;
@@ -173,12 +190,14 @@ export default function ClipboardPanel({
     };
     window.addEventListener("panga-clips-updated", h);
     window.addEventListener("panga-data-updated", h);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspace-switched", h);
     window.addEventListener("panga-workspaces-updated", h);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-clips-updated", h);
       window.removeEventListener("panga-data-updated", h);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspace-switched", h);
       window.removeEventListener("panga-workspaces-updated", h);
       window.removeEventListener("panga-context-action", onContextAction);

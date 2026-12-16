@@ -113,12 +113,42 @@ export function matchShortcut(e: {
   return null;
 }
 
+const HOME_DEEP_LINK_PARAMS = [
+  "task",
+  "note",
+  "link",
+  "reminder",
+  "list",
+  "folder",
+  "media",
+  "clip",
+  "vocab",
+  "id",
+  "view",
+] as const;
+
+export function resolveHomeTab(params: URLSearchParams): "Home" | HomeTabId {
+  const raw = params.get("tab")?.trim();
+  if (raw) {
+    if (raw.toLowerCase() === "home") return "Home";
+    const normalized = normalizeHomeTabId(raw);
+    if (normalized) return normalized;
+  }
+  if (HOME_DEEP_LINK_PARAMS.some((key) => Boolean(params.get(key)))) {
+    return "TaskFlow";
+  }
+  return "Home";
+}
+
 export function homeTabRoute(tabId: string): string {
   const lower = tabId.trim().toLowerCase();
+  if (lower === "home") {
+    return "/home?tab=Home";
+  }
   if (lower === "reminders") {
     return "/home?tab=TaskFlow&view=reminders";
   }
   const normalized = normalizeHomeTabId(tabId);
-  if (normalized === "TaskFlow") return "/home";
+  if (normalized === "TaskFlow") return "/home?tab=TaskFlow";
   return `/home?tab=${encodeURIComponent(normalized ?? tabId)}`;
 }

@@ -33,6 +33,8 @@ import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellChec
 import { isOrbUiTarget } from "./orb/orbUi";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import { openResourceQuickTask, suggestTaskTitleFromText } from "../data/resourceQuickTask";
+import { registerOpenEditor } from "../sync/openEditorHold";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 
 interface Props {
   open: boolean;
@@ -169,18 +171,35 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   }, [open, onClose, editingState, expandedCreate, inlineLinkPickerOpen, movingEntry]);
 
   useEffect(() => {
+    if (!editingState?.thought.id) return;
+    return registerOpenEditor({
+      scope: "workspace",
+      workspaceId: editingState.workspaceId,
+      store: "trainOfThought",
+      id: editingState.thought.id,
+    });
+  }, [editingState?.thought.id, editingState?.workspaceId]);
+
+  useEffect(() => {
     const h = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["trainOfThought"] })) {
+        void reload();
+      }
+    };
     const onCloseOverlays = (e: Event) => {
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
       if (except === "thought" || except === "this_screen") return;
       if (open) onClose();
     };
     window.addEventListener("panga-data-updated", h);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspaces-updated", h);
     window.addEventListener("panga-workspace-switched", h);
     window.addEventListener("panga-close-overlays", onCloseOverlays);
     return () => {
       window.removeEventListener("panga-data-updated", h);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspaces-updated", h);
       window.removeEventListener("panga-workspace-switched", h);
       window.removeEventListener("panga-close-overlays", onCloseOverlays);

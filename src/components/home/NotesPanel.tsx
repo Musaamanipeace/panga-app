@@ -39,6 +39,8 @@ import ReadAloudButton from "../ReadAloudButton";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
 import { ProofreadTrigger } from "../ProofreadTrigger";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
+import { registerOpenEditor } from "../../sync/openEditorHold";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import {
   stripMarkdown,
   toggleLinePrefix,
@@ -337,13 +339,30 @@ export default function NotesPanel({
   }, []);
 
   useEffect(() => {
+    if (!draft?.id) return;
+    return registerOpenEditor({
+      scope: "workspace",
+      workspaceId: draft.workspaceId ?? getActiveWorkspaceId(),
+      store: "notes",
+      id: draft.id,
+    });
+  }, [draft?.id, draft?.workspaceId]);
+
+  useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["notes", "noteFolders"] })) {
+        void reload();
+      }
+    };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspace-switched", onUpdate);
     window.addEventListener("panga-workspaces-updated", onUpdate);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspace-switched", onUpdate);
       window.removeEventListener("panga-workspaces-updated", onUpdate);
     };

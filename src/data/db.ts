@@ -24,6 +24,7 @@ import {
   clearHistory,
   withoutHistory,
 } from "./historyCore";
+import { planTableDelta, stableDeepEqual } from "./dbDeltaHelper";
 
 export type TaskStatus = "active" | "inactive" | "completed";
 export type TaskHorizon = "short" | "long";
@@ -2079,6 +2080,141 @@ export async function importWorkspaceDbState(
   try {
     await tempDb.open();
     await importConnState(tempDb, data, options);
+  } finally {
+    tempDb.close();
+  }
+}
+
+const REMOTE_DELTA_SKIP_WORKSPACE_TABLES = new Set(["settings", "drafts", "activityLog"]);
+
+export interface WorkspaceDeltaResult {
+  changedStores: string[];
+  changedIds: string[];
+  held: Array<{ store: string; id: string; op: "upsert" | "delete"; row?: any; deletedAt?: number; base?: any }>;
+}
+
+async function applyDeltaToWorkspaceConn(
+  conn: PangaDB,
+  workspaceId: string,
+  remoteData: Record<string, any[]>,
+  opts?: {
+    tombstones?: Record<string, number>;
+    isHeld?: (store: string, id: string) => boolean;
+  }
+): Promise<WorkspaceDeltaResult> {
+  const tables = WORKSPACE_EXPORT_TABLES.filter((name) => !REMOTE_DELTA_SKIP_WORKSPACE_TABLES.has(name));
+  const changedStores = new Set<string>();
+  const changedIds = new Set<string>();
+  const held: WorkspaceDeltaResult["held"] = [];
+
+  suppressChangeHooks = true;
+  try {
+    await withoutHistory(async () => {
+      await conn.transaction("rw", tables, async () => {
+        for (const name of tables) {
+          const table = (conn as any)[name] as Table<any, string> | undefined;
+          if (!table) continue;
+          const localRows = await table.toArray();
+          const remoteRows = Array.isArray(remoteData[name]) ? remoteData[name] : [];
+          const plan = planTableDelta({
+            tableName: name,
+            scope: "workspace",
+            workspaceId,
+            localRows,
+            remoteRows,
+            tombstones: opts?.tombstones,
+            isHeld: opts?.isHeld ? (id) => opts.isHeld!(name, id) : undefined,
+          });
+          if (plan.toPut.length > 0) {
+            await table.bulkPut(plan.toPut);
+          }
+          if (plan.toDelete.length > 0) {
+            await table.bulkDelete(plan.toDelete);
+          }
+          for (const h of plan.held) {
+            held.push({ store: name, ...h });
+          }
+          if (plan.changedIds.length > 0) {
+            changedStores.add(name);
+            for (const id of plan.changedIds) changedIds.add(id);
+          }
+        }
+      });
+    });
+  } finally {
+    suppressChangeHooks = false;
+  }
+
+  return {
+    changedStores: [...changedStores],
+    changedIds: [...changedIds],
+    held,
+  };
+}
+
+/**
+ * Apply remote workspace records per id in-place without clearing tables,
+ * touching device-local settings/drafts, switching active workspace, or clearing Undo history.
+ */
+export async function applyWorkspaceDbDelta(
+  workspaceId: string,
+  remoteData: Record<string, any[]>,
+  opts?: {
+    tombstones?: Record<string, number>;
+    isHeld?: (store: string, id: string) => boolean;
+  }
+): Promise<WorkspaceDeltaResult> {
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    return applyDeltaToWorkspaceConn(db, workspaceId, remoteData, opts);
+  }
+  const tempDb = new PangaDB(getWorkspaceDbName(workspaceId), workspaceId);
+  try {
+    await tempDb.open();
+    return await applyDeltaToWorkspaceConn(tempDb, workspaceId, remoteData, opts);
+  } finally {
+    tempDb.close();
+  }
+}
+
+/** Apply a single held remote record once its editor closes or blurs. */
+export async function applySingleWorkspaceRecordDelta(params: {
+  workspaceId: string;
+  store: string;
+  id: string;
+  op: "upsert" | "delete";
+  row?: any;
+  /** Local row when the update was held. If it has changed since, nothing is written. */
+  base?: any;
+}): Promise<boolean | "edited"> {
+  const { workspaceId, store, id, op, row, base } = params;
+  if (REMOTE_DELTA_SKIP_WORKSPACE_TABLES.has(store)) return false;
+  const runOnConn = async (conn: PangaDB): Promise<boolean | "edited"> => {
+    const table = (conn as any)[store] as Table<any, string> | undefined;
+    if (!table) return false;
+    if (!stableDeepEqual(await table.get(id), base)) return "edited";
+    suppressChangeHooks = true;
+    try {
+      await withoutHistory(async () => {
+        if (op === "delete") {
+          await table.delete(id);
+        } else if (row) {
+          await table.put(row);
+        }
+      });
+      return true;
+    } finally {
+      suppressChangeHooks = false;
+    }
+  };
+  if (workspaceId === getActiveWorkspaceId()) {
+    if (!db.isOpen()) await db.open();
+    return runOnConn(db);
+  }
+  const tempDb = new PangaDB(getWorkspaceDbName(workspaceId), workspaceId);
+  try {
+    await tempDb.open();
+    return await runOnConn(tempDb);
   } finally {
     tempDb.close();
   }

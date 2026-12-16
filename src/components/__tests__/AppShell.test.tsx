@@ -173,7 +173,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(menu!.textContent).toContain("Settings");
     expect(menu!.textContent).toContain("Upload JSON");
     expect(menu!.textContent).toContain("Start afresh");
-    expect(menu!.textContent).toMatch(/Sync: (Local only|Synced|Pending sync|Syncing…|Sync offline|Sync paused|Sync conflict|Sync error)/);
+    expect(menu!.textContent).toMatch(/Sync: (Local only|Synced|Pending sync|Update ready|Syncing…|Sync offline|Reconnect Google Drive|Conflict|Sync error)/);
     const exitBtn = [...menu!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Exit");
     expect(exitBtn).toBeDefined();
 
@@ -201,7 +201,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(host.textContent).toContain("Upload JSON");
 
     await click(buttonByText("Continue Local"));
-    expect(latestLocation).toBe("/home");
+    expect(latestLocation).toBe("/home?tab=Home");
     expect(canUseApp()).toBe(true);
     expect(getSessionUserId()).toBe(guestId);
   });
@@ -220,7 +220,7 @@ describe("AppShell header, menus and shortcuts", () => {
     expect(host.textContent).toContain("Continue Local");
 
     await click(buttonByText("Continue Local"));
-    expect(latestLocation).toBe("/home");
+    expect(latestLocation).toBe("/home?tab=Home");
     expect(getSessionUserId()).toBe("usr_amani_1");
     expect(isLoggedIn()).toBe(true);
     expect(isGuest()).toBe(false);
@@ -255,7 +255,7 @@ describe("AppShell header, menus and shortcuts", () => {
     await click(confirmBtn);
     await settle(120);
 
-    expect(latestLocation).toBe("/home");
+    expect(latestLocation).toBe("/home?tab=Home");
     expect(await db.notes.get("old-note")).toBeUndefined();
   });
 
@@ -303,7 +303,7 @@ describe("AppShell header, menus and shortcuts", () => {
     });
     await vi.waitFor(
       () => {
-        expect(latestLocation).toBe("/home");
+        expect(latestLocation).toBe("/home?tab=Home");
         expect(getSessionUserId()).toBe("usr_menu_restore");
       },
       { timeout: 3000 }

@@ -39,6 +39,7 @@ import {
   type ResourceQuickTaskRequest,
 } from "../data/resourceQuickTask";
 import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
+import { hasDeferredRemoteApply } from "../sync/remoteApply";
 import { startReminderScheduler } from "../data/reminders";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
@@ -96,16 +97,20 @@ export default function AppShell() {
   const navigate = useNavigate();
   const [backPlace, setBackPlace] = useState<PlaceEntry | null>(() => peekBackPlace());
   const drive = useGoogleDriveSync({ enableAutoSync: true });
-  const { syncNow } = drive;
+  const { applyDeferredUpdate, syncNow } = drive;
   const sync = useSyncIndicator();
   const handleContinueSync = useCallback(() => {
+    if (hasDeferredRemoteApply()) {
+      void applyDeferredUpdate();
+      return;
+    }
     void syncNow().then((res) => {
       if (res?.pulled) {
         notifyWorkspaceUpdated();
         setWorkspaceEpoch((n) => n + 1);
       }
     });
-  }, [syncNow]);
+  }, [applyDeferredUpdate, syncNow]);
   useEffect(() => {
     let cancelled = false;
     void migrateStash().catch(() => {});
@@ -369,7 +374,7 @@ export default function AppShell() {
       notifyWorkspaceUpdated();
       setWorkspaceEpoch((n) => n + 1);
       showToast("JSON backup restored.", "success");
-      navigate("/home");
+      navigate("/home?tab=Home");
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : "Failed to import JSON backup.", "error");
     }
@@ -402,7 +407,7 @@ export default function AppShell() {
       notifyWorkspaceUpdated();
       setWorkspaceEpoch((n) => n + 1);
       showToast("Started a fresh workspace.", "info");
-      navigate("/home");
+      navigate("/home?tab=Home");
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : "Could not start fresh workspace.", "error");
     }

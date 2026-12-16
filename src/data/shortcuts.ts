@@ -48,7 +48,7 @@ export const DEFAULT_GLOBAL_WORKSPACE_SHORTCUT: QuickShortcut = {
   kind: "workspace",
   name: "Global workspace",
   targetId: DEFAULT_WORKSPACE_ID,
-  route: "/home",
+  route: "/home?tab=Home",
   readonly: true,
   createdAt: 0,
 };
@@ -372,7 +372,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
 
   const tabs: Array<{ id: string; label: string; route: string; sub?: string }> = [
     { id: "tab:Home", label: "Home", route: "/home?tab=Home", sub: "Workspace home & sections" },
-    { id: "tab:TaskFlow", label: "TaskFlow", route: "/home" },
+    { id: "tab:TaskFlow", label: "TaskFlow", route: "/home?tab=TaskFlow" },
     { id: "tab:Calendar", label: "Calendar", route: "/home?tab=TaskFlow&view=calendar", sub: "TaskFlow view" },
     { id: "tab:Reminders", label: "Reminders", route: "/home?tab=TaskFlow&view=reminders" },
     { id: "tab:Priority", label: "Priority", route: "/home?tab=TaskFlow&view=priority", sub: "TaskFlow view" },

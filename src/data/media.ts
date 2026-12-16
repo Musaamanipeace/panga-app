@@ -13,6 +13,7 @@ import {
 } from "../sync/googleDriveMedia";
 import { registerDeferredDriveDelete, withHistory } from "./historyCore";
 import { isMediaDriveOnly } from "../sync/selection";
+import { isUserBusy } from "../sync/userIdle";
 
 export class MediaOfflineDriveOnlyError extends Error {
   constructor(
@@ -461,7 +462,9 @@ export async function uploadMediaItemToDrive(id: string, explicitToken?: string 
   if (!token) return item;
 
   try {
-    const uploaded = await uploadMediaFileToDrive(token, cachedBlob, item.fileName, item.mimeType);
+    const uploaded = await uploadMediaFileToDrive(token, cachedBlob, item.fileName, item.mimeType, {
+      resumeKey: item.id,
+    });
     const updatedAt = now();
     await db.mediaItems.update(id, {
       driveFileId: uploaded.driveFileId,
@@ -578,6 +581,67 @@ export async function uploadPendingMediaToDrive(explicitToken?: string | null): 
     }
   }
   return { uploaded, failed };
+}
+
+export function isSaveDataEnabled(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const conn = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection;
+  return Boolean(conn?.saveData);
+}
+
+let mediaLaneInFlight: Promise<{ uploaded: number; failed: number; paused: boolean }> | null = null;
+
+/**
+ * Background media upload lane (`SYNC.D1–D2`):
+ * Runs one item at a time outside the JSON sync lock, starting only when not busy,
+ * online, and not under Save-Data (`navigator.connection.saveData`).
+ */
+export function runBackgroundMediaLane(
+  explicitToken?: string | null
+): Promise<{ uploaded: number; failed: number; paused: boolean }> {
+  if (mediaLaneInFlight) return mediaLaneInFlight;
+
+  mediaLaneInFlight = (async (): Promise<{ uploaded: number; failed: number; paused: boolean }> => {
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      return { uploaded: 0, failed: 0, paused: true };
+    }
+    if (isSaveDataEnabled() || isUserBusy()) {
+      return { uploaded: 0, failed: 0, paused: true };
+    }
+    const token = explicitToken ?? (await getDriveAccessToken());
+    if (!token) {
+      return { uploaded: 0, failed: 0, paused: true };
+    }
+    if (!db.isOpen()) await db.open();
+    const pending = await db.mediaItems.filter((m) => m.uploadStatus !== "uploaded").toArray();
+    let uploaded = 0;
+    let failed = 0;
+    let paused = false;
+
+    for (const item of pending) {
+      if (typeof navigator !== "undefined" && navigator.onLine === false) {
+        paused = true;
+        break;
+      }
+      if (isSaveDataEnabled() || isUserBusy()) {
+        paused = true;
+        break;
+      }
+      const cached = await db.mediaBlobs.get(item.id);
+      if (!cached?.blob && !cached?.bytes) continue;
+      try {
+        await uploadMediaItemToDrive(item.id, token);
+        uploaded += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { uploaded, failed, paused };
+  })().finally(() => {
+    mediaLaneInFlight = null;
+  });
+
+  return mediaLaneInFlight;
 }
 
 export async function loadMediaPreviewBlob(

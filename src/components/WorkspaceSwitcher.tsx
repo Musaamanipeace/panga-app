@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useInRouterContext, useNavigate } from "react-router-dom";
 import { isOrbUiTarget } from "./orb/orbUi";
 import {
   archiveWorkspaces,
@@ -28,6 +29,7 @@ import {
   type TemplateWorkspacePreview,
 } from "../data/templateBundle";
 import { showToast } from "./ui";
+import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 
 interface TreeRow {
   workspace: WorkspaceInfo;
@@ -104,6 +106,21 @@ function isDescendantOf(candidateParentId: string, nodeId: string, items: Worksp
   return false;
 }
 
+function WorkspaceSwitcherRouterBridge({
+  navRef,
+}: {
+  navRef: React.MutableRefObject<((route: string) => void) | null>;
+}) {
+  const navigate = useNavigate();
+  useEffect(() => {
+    navRef.current = (route: string) => navigate(route);
+    return () => {
+      navRef.current = null;
+    };
+  }, [navigate, navRef]);
+  return null;
+}
+
 /** Top-level workspace bar: switcher tree with direct selection, bulk actions atop, and Add workspace. */
 export default function WorkspaceSwitcher({
   onChanged,
@@ -151,9 +168,11 @@ export default function WorkspaceSwitcher({
   const [query, setQuery] = useState("");
   const [highlight, setHighlight] = useState(0);
   const [, bump] = useState(0);
+  const inRouter = useInRouterContext();
   const wrapRef = useRef<HTMLDivElement>(null);
   const importWsInputRef = useRef<HTMLInputElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const routerNavRef = useRef<((route: string) => void) | null>(null);
 
   const allWorkspaces = listWorkspaces();
   const activeWorkspaces = allWorkspaces.filter((w) => !isWorkspaceArchived(w));
@@ -229,11 +248,15 @@ export default function WorkspaceSwitcher({
       closeAll();
     };
     window.addEventListener("panga-data-updated", refresh);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, refresh);
+    window.addEventListener("panga-workspaces-updated", refresh);
     window.addEventListener("panga-workspace-switched", refresh);
     window.addEventListener("panga-open-workspaces", onOpenWorkspaces);
     window.addEventListener("panga-close-overlays", onCloseOverlays);
     return () => {
       window.removeEventListener("panga-data-updated", refresh);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, refresh);
+      window.removeEventListener("panga-workspaces-updated", refresh);
       window.removeEventListener("panga-workspace-switched", refresh);
       window.removeEventListener("panga-open-workspaces", onOpenWorkspaces);
       window.removeEventListener("panga-close-overlays", onCloseOverlays);
@@ -266,15 +289,20 @@ export default function WorkspaceSwitcher({
   }, [switcherOpen, addOpen]);
 
   async function handleSwitch(id: string) {
+    let ok = true;
     if (id !== active.id) {
       try {
         await switchWorkspace(id);
         onChanged();
       } catch (e) {
+        ok = false;
         showToast(e instanceof Error ? e.message : "Could not switch workspace.", "error");
       }
     }
     closeAll();
+    if (ok) {
+      routerNavRef.current?.("/home?tab=Home");
+    }
   }
 
   async function handleCreateSubmit(e: React.FormEvent) {
@@ -598,6 +626,7 @@ export default function WorkspaceSwitcher({
 
   return (
     <div className={compact ? "workspace-bar-compact" : "workspace-bar"} ref={wrapRef}>
+      {inRouter && <WorkspaceSwitcherRouterBridge navRef={routerNavRef} />}
       {compact ? (
         <button
           type="button"

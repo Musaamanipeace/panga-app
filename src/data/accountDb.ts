@@ -18,6 +18,7 @@ import type {
 } from "./db";
 import { listWorkspaces, workspaceDbSuffix } from "./workspaceState";
 import { attachDexieHistoryHooks, withoutHistory } from "./historyCore";
+import { planTableDelta, stableDeepEqual } from "./dbDeltaHelper";
 
 export const REMINDERS_MIGRATED_KEY = "remindersMigrated_v1";
 export const WORKSPACE_REMINDERS_MOVED_KEY = "remindersMovedToAccount";
@@ -405,6 +406,112 @@ export async function mergeAccountDbState(data: Partial<AccountDataDump>): Promi
       }
     );
   });
+}
+
+export interface AccountDeltaResult {
+  changedStores: string[];
+  changedIds: string[];
+  held: Array<{ store: string; id: string; op: "upsert" | "delete"; row?: any; deletedAt?: number; base?: any }>;
+}
+
+const ACCOUNT_DELTA_TABLES: Array<{ name: keyof AccountDataDump; keyField: string }> = [
+  { name: "reminderFolders", keyField: "id" },
+  { name: "reminders", keyField: "id" },
+  { name: "dailyInsights", keyField: "id" },
+  { name: "greengoProblems", keyField: "id" },
+  { name: "susCases", keyField: "id" },
+  { name: "vocabEntries", keyField: "id" },
+  { name: "dictionaryCache", keyField: "wordKey" },
+  { name: "offendedEntries", keyField: "id" },
+];
+
+export async function applyAccountDbDelta(
+  data: Partial<AccountDataDump>,
+  opts?: {
+    tombstones?: Record<string, number>;
+    isHeld?: (store: string, id: string) => boolean;
+  }
+): Promise<AccountDeltaResult> {
+  if (!accountDb.isOpen()) await accountDb.open();
+  const changedStores = new Set<string>();
+  const changedIds = new Set<string>();
+  const held: AccountDeltaResult["held"] = [];
+
+  await withoutHistory(async () => {
+    await accountDb.transaction(
+      "rw",
+      [
+        accountDb.reminders,
+        accountDb.reminderFolders,
+        accountDb.dailyInsights,
+        accountDb.greengoProblems,
+        accountDb.susCases,
+        accountDb.vocabEntries,
+        accountDb.dictionaryCache,
+        accountDb.offendedEntries,
+      ],
+      async () => {
+        for (const spec of ACCOUNT_DELTA_TABLES) {
+          const table = (accountDb as any)[spec.name] as Table<any, string> | undefined;
+          if (!table) continue;
+          const localRows = await table.toArray();
+          const remoteRows = Array.isArray(data[spec.name]) ? (data[spec.name] as any[]) : [];
+          const plan = planTableDelta({
+            tableName: spec.name,
+            keyField: spec.keyField,
+            scope: "account",
+            workspaceId: null,
+            localRows,
+            remoteRows,
+            tombstones: opts?.tombstones,
+            isHeld: opts?.isHeld ? (id) => opts.isHeld!(spec.name, id) : undefined,
+          });
+          if (plan.toPut.length > 0) {
+            await table.bulkPut(plan.toPut);
+          }
+          if (plan.toDelete.length > 0) {
+            await table.bulkDelete(plan.toDelete);
+          }
+          for (const h of plan.held) {
+            held.push({ store: spec.name, ...h });
+          }
+          if (plan.changedIds.length > 0) {
+            changedStores.add(spec.name);
+            for (const id of plan.changedIds) changedIds.add(id);
+          }
+        }
+      }
+    );
+  });
+
+  return {
+    changedStores: [...changedStores],
+    changedIds: [...changedIds],
+    held,
+  };
+}
+
+export async function applySingleAccountRecordDelta(params: {
+  store: string;
+  id: string;
+  op: "upsert" | "delete";
+  row?: any;
+  /** Local row when the update was held. If it has changed since, nothing is written. */
+  base?: any;
+}): Promise<boolean | "edited"> {
+  const { store, id, op, row, base } = params;
+  if (!accountDb.isOpen()) await accountDb.open();
+  const table = (accountDb as any)[store] as Table<any, string> | undefined;
+  if (!table) return false;
+  if (!stableDeepEqual(await table.get(id), base)) return "edited";
+  await withoutHistory(async () => {
+    if (op === "delete") {
+      await table.delete(id);
+    } else if (row) {
+      await table.put(row);
+    }
+  });
+  return true;
 }
 
 export async function hasAccountData(): Promise<boolean> {

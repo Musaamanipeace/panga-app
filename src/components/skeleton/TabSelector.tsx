@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useInRouterContext, useLocation } from "react-router-dom";
-import { HOME_TABS, homeTabRoute, normalizeHomeTabId } from "../../shortcuts";
+import { HOME_TABS, homeTabRoute, resolveHomeTab } from "../../shortcuts";
 import { IconTabs } from "./SkeletonIcons";
 import { isOrbUiTarget } from "../orb/orbUi";
 import {
@@ -18,13 +18,8 @@ interface TabSelectorProps {
 function RouterTabSelector() {
   const location = useLocation();
   const searchParams = new URLSearchParams(location.search);
-  const tabParam = searchParams.get("tab");
   const activeHomeTab =
-    location.pathname === "/home"
-      ? tabParam === "Home"
-        ? "Home"
-        : normalizeHomeTabId(tabParam) ?? "TaskFlow"
-      : null;
+    location.pathname === "/home" ? resolveHomeTab(searchParams) : null;
 
   return (
     <TabSelectorView

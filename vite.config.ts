@@ -43,11 +43,11 @@ export default defineConfig({
         background_color: "#ffffff",
         display: "standalone",
         scope: "/",
-        start_url: "/home",
+        start_url: "/home?tab=Home",
         shortcuts: [
           { name: "Quick capture", short_name: "Capture", url: "/home?capture=1", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
           { name: "Clipboard", url: "/home?tab=Clipboard", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
-          { name: "Tasks", url: "/home", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
+          { name: "Tasks", url: "/home?tab=TaskFlow", icons: [{ src: "icons/icon-192.png", sizes: "192x192", type: "image/png" }] },
         ],
         icons: [
           { src: "icons/icon-192.png", sizes: "192x192", type: "image/png", purpose: "any" },

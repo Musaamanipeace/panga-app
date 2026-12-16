@@ -204,3 +204,9 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 ## 2026-12-15 — Thoughts Drawer Close Button Placement
 - "Tge exit 'x' button on the thoughts tab sgould move right next to the label thoughts since the microphone icon overlaps in on lobile devices."
+
+## 2026-12-15 — Instant Background Sync, Always Open on Home & Editable Orb Menu (`docs/agent/PLAN_INSTANT_SYNC.md`)
+- **Never interrupt typing or navigation**: Sync never opens a modal, toast with action, route change, workspace switch, focus change, or scroll jump; remote data is never applied while busy, is applied per record in place, and never replaces device-local state (active workspace, session, undo history, theme, per-device sync selection, device settings). Sync state lives in the existing status indicator (`syncStatus.ts`), not in new banners.
+- **No schema/dependency/snapshot changes without asking**: No new dependency, no Dexie version bump, and no snapshot-format change without asking first (Stages A–E, H, I need none; Stage F is blocked until approved).
+- **Stage discipline & workflow**: Work step by step; stop and ask if stuck or a question is open; no assumptions, placeholders, or mock data; one issue per stage with branch `type/<issue#>-short-name`, small commits `type(scope): imperative summary`, PR with `Closes #N`, no `Co-authored-by`, and run `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build` before every PR.
+- **Always open on Home & editable Orb menu**: Opening Panga or picking a workspace lands on the Home overview (`/home?tab=Home`), and **Settings → Orb** edits and arranges the Orb ring menu (`remoteItems`) directly with touch-friendly Up/Down/First/Last/Remove controls.

@@ -18,6 +18,7 @@ import { notifyWorkspaceUpdated } from "../../data/events";
 import { showToast } from "../ui";
 import { openWheelWindow } from "../../wheel/openWindow";
 import type { OrbSide } from "./orbPrefs";
+import { PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 
 interface Props {
   open: boolean;
@@ -131,7 +132,11 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
     void reloadTargets();
     const onData = () => void reloadTargets();
     window.addEventListener("panga-data-updated", onData);
-    return () => window.removeEventListener("panga-data-updated", onData);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onData);
+    return () => {
+      window.removeEventListener("panga-data-updated", onData);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onData);
+    };
   }, [open, addOpen, reloadTargets]);
 
   useEffect(() => {
@@ -224,8 +229,10 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
     if (s.kind === "workspace") {
       await switchWorkspace(s.targetId || DEFAULT_WORKSPACE_ID);
       notifyWorkspaceUpdated();
+      openInternalRoute("/home?tab=Home");
+      return;
     }
-    openInternalRoute(s.route ?? "/home");
+    openInternalRoute(s.route ?? "/home?tab=Home");
   }
 
   async function tryAddPastedUrl(raw: string): Promise<boolean> {

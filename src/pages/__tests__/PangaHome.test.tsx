@@ -275,4 +275,51 @@ describe("Panga home (smoke)", () => {
     await click(closeBtn);
     expect(document.body.querySelector('[role="dialog"][aria-label="What each tab does"]')).toBeNull();
   });
+
+  it("renders Home overview on bare /home, keeps /home?task=ID and /home?tab=TaskFlow on TaskFlow, and lands on /home?tab=Home when switching workspace", async () => {
+    await mount("/home");
+    await settle(100);
+    expect(host.querySelector('[aria-label="All sections"]')).not.toBeNull();
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Home");
+
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
+
+    await mount("/home?task=t_legacy_1");
+    await settle(100);
+    expect(host.querySelector('[aria-label="All sections"]')).toBeNull();
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Tasks");
+
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
+
+    await mount("/home?tab=TaskFlow");
+    await settle(100);
+    expect(host.querySelector('[aria-label="All sections"]')).toBeNull();
+    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Tasks");
+
+    await act(async () => root?.unmount());
+    host.remove();
+    root = null;
+
+    const { createWorkspace } = await import("../../data/workspaces");
+    await createWorkspace("Work Switch Target");
+
+    await mount("/home?tab=Notes");
+    await settle(120);
+    const wsTrigger = host.querySelector<HTMLButtonElement>("button.workspace-trigger");
+    expect(wsTrigger).not.toBeNull();
+    await click(wsTrigger);
+
+    const wsChoice = [...host.querySelectorAll<HTMLButtonElement>(".workspace-item")].find((b) =>
+      b.textContent?.includes("Work Switch Target")
+    );
+    expect(wsChoice).toBeDefined();
+    await click(wsChoice);
+    await settle(120);
+    expect(latestLocation).toBe("/home?tab=Home");
+    expect(host.querySelector('[aria-label="All sections"]')).not.toBeNull();
+  });
 });

@@ -45,6 +45,8 @@ import {
 } from "../MoveToWorkspaceButton";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
+import { registerOpenEditor } from "../../sync/openEditorHold";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import {
   BottomNavBar,
   BottomPanel,
@@ -311,11 +313,22 @@ export default function TaskListsHome({
 
   useEffect(() => {
     const onUpdate = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (
+        matchesRemoteApplied(ev, {
+          stores: ["tasks", "taskLists", "taskListFolders", "reminders", "reminderFolders"],
+        })
+      ) {
+        void reload();
+      }
+    };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspace-switched", onUpdate);
     window.addEventListener("panga-workspaces-updated", onUpdate);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspace-switched", onUpdate);
       window.removeEventListener("panga-workspaces-updated", onUpdate);
     };
@@ -465,6 +478,16 @@ export default function TaskListsHome({
   const [editTaskNotes, setEditTaskNotes] = useState("");
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
   const [editTaskPriority, setEditTaskPriority] = useState<TaskPriority | "">("");
+
+  useEffect(() => {
+    if (!editTaskTarget) return;
+    return registerOpenEditor({
+      scope: "workspace",
+      workspaceId: editTaskTarget.workspaceId,
+      store: "tasks",
+      id: editTaskTarget.task.id,
+    });
+  }, [editTaskTarget]);
 
   const [dueTaskTarget, setDueTaskTarget] = useState<{ workspaceId: string; task: Task } | null>(null);
   const [dueTaskDate, setDueTaskDate] = useState("");

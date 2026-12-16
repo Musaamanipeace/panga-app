@@ -33,6 +33,7 @@ import {
 import { newId } from "../../data/utils";
 import { showToast, useAsync } from "../ui";
 import Composer from "./Composer";
+import { PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import ConversationHistory from "./ConversationHistory";
 import MessageList from "./MessageList";
 import UndoSnackbar from "./UndoSnackbar";
@@ -107,10 +108,12 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     };
     refreshIndex();
     window.addEventListener("panga-data-updated", refreshIndex);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, refreshIndex);
     window.addEventListener("panga-workspace-switched", refreshIndex);
     return () => {
       cancelled = true;
       window.removeEventListener("panga-data-updated", refreshIndex);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, refreshIndex);
       window.removeEventListener("panga-workspace-switched", refreshIndex);
     };
   }, [open, messages.data]);

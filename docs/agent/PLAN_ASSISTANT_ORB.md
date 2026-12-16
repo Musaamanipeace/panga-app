@@ -12,7 +12,7 @@ Phase numbers stay as they are; this is the order to run them in. Data safety fi
 
 1. Phase 0 (recon), then Phase 1 (four assistant bugs).
 2. Phase 1C Stage A (guard Exit and Sign out), then Phase 1D (Move button for thoughts).
-3. Phase 1B (thought editor), then Phase 1C Stages B, C and D.
+3. Phase 1B (thought editor), then Phase 1C Stages B, C and D, then Phase 1E (instant non-interrupting sync in `docs/agent/PLAN_INSTANT_SYNC.md`, plus standalone Stages H and I).
 4. Phase 2 (chat sheet), Phase 3 (Orb), Phase 4 (remote), Phase 5 (context actions, big hands).
 5. Phase 6 (web search, agent actions), Phase 7 (polish).
 
@@ -168,6 +168,14 @@ What exists (verified): `moveItemToWorkspace({ kind: "thought", id, targetWorksp
 - [x] 1D.8 Docs handoff (README: thoughts can be moved between workspaces) and completion report.
 
 Acceptance: from any workspace, a saved thought can be moved to any other workspace (Main included) in at most 3 taps, nothing is lost if the move fails, and it appears in the destination, including after the next Drive sync.
+
+## Phase 1E: Instant background sync without interruption (+ Home default & editable Orb menu)
+
+Full plan saved in `docs/agent/PLAN_INSTANT_SYNC.md` (builds on Phase 1C). Covers:
+- Stages A–E (and gated Stage F): safe non-interrupting per-record remote apply (`isUserBusy()` / `whenIdle()`), cheap Drive metadata probe & idle scheduling, silent token renewal + Reconnect state, separate media upload lane, and quiet non-overlapping merge (with Phase 1C Stage C restore points prerequisite in E1).
+- Stage H (independent): always open on Home (`/home?tab=Home`) and land on Home after switching workspaces.
+- Stage I (independent): edit and arrange the Orb remote ring menu directly inside Settings → Orb via a shared `OrbRingEditor` component.
+- Open questions Q1–Q7 are tracked in `docs/agent/PLAN_INSTANT_SYNC.md` and `docs/agent/NEXT.md`.
 
 ## Phase 2: Chat sheet redesign (issue: "Assistant: bottom-sheet chat UI")
 

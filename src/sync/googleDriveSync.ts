@@ -10,7 +10,7 @@ import {
   type Snapshot,
   type SnapshotWorkspaces,
 } from "./snapshot";
-import { invalidateDriveAccessToken } from "./googleAuth";
+import { invalidateDriveAccessToken, trySilentRefreshToken } from "./googleAuth";
 import { DEFAULT_WORKSPACE_ID, DEFAULT_WORKSPACE_NAME } from "../data/workspaceState";
 import { tombstoneKey, type HistoryScope } from "../data/historyCore";
 import {
@@ -19,6 +19,8 @@ import {
   filterSnapshotForDeviceSelection,
   getSyncSelection,
 } from "./selection";
+import { waitForIdleSlice } from "./idleWork";
+import { isUserBusy } from "./userIdle";
 
 export const DRIVE_BACKUP_FILENAME = "panga-backup.json";
 /** Folder in the user's Drive that holds the backup. Created on first save. */
@@ -36,6 +38,8 @@ export interface DriveFileMeta {
   name: string;
   modifiedTime: string | null;
   size: number | null;
+  version?: string | null;
+  md5Checksum?: string | null;
 }
 
 export interface SnapshotSummary {
@@ -66,6 +70,8 @@ export interface DriveSyncBaseline {
   fileId: string;
   fileName: string;
   remoteModifiedTime: string | null;
+  remoteVersion?: string | null;
+  remoteMd5Checksum?: string | null;
   lastSyncedAt: string;
   lastSyncedDigest: string;
 }
@@ -703,7 +709,12 @@ export function mergeSnapshots(localSnap: Snapshot, remoteSnap: Snapshot): Snaps
   };
 }
 
-async function driveFetch(url: string, token: string, init?: RequestInit): Promise<Response> {
+async function driveFetch(
+  url: string,
+  token: string,
+  init?: RequestInit,
+  retryCount = 0
+): Promise<Response> {
   const res = await fetch(url, {
     ...init,
     headers: {
@@ -712,6 +723,12 @@ async function driveFetch(url: string, token: string, init?: RequestInit): Promi
     },
   });
   if (res.status === 401) {
+    if (retryCount === 0 && !isUserBusy()) {
+      const renewed = await trySilentRefreshToken({ force: true }).catch(() => null);
+      if (renewed) {
+        return driveFetch(url, renewed, init, 1);
+      }
+    }
     invalidateDriveAccessToken();
     throw new DriveAuthExpiredError();
   }
@@ -753,6 +770,76 @@ export async function ensureDriveFolder(token: string): Promise<string> {
   return created.id;
 }
 
+export function hasLocalMutationSinceBaseline(baseline: DriveSyncBaseline | null): boolean {
+  if (!baseline || !baseline.lastSyncedDigest) return true;
+  if (getPendingLocalChangesCount() > 0) return true;
+  const baselineSyncedMs = Date.parse(baseline.lastSyncedAt) || 0;
+  if (getLastLocalMutationAt() > baselineSyncedMs) return true;
+  return false;
+}
+
+export function doesRemoteMetaMatchBaseline(
+  meta: DriveFileMeta | null | undefined,
+  baseline: DriveSyncBaseline | null | undefined
+): boolean {
+  if (!meta || !baseline) return false;
+  if (meta.id !== baseline.fileId) return false;
+  if (meta.md5Checksum && baseline.remoteMd5Checksum) {
+    if (meta.md5Checksum !== baseline.remoteMd5Checksum) return false;
+    if (meta.version && baseline.remoteVersion && meta.version !== baseline.remoteVersion) return false;
+    if (meta.modifiedTime && baseline.remoteModifiedTime && meta.modifiedTime !== baseline.remoteModifiedTime) {
+      return false;
+    }
+    return true;
+  }
+  if (meta.version && baseline.remoteVersion) {
+    return meta.version === baseline.remoteVersion;
+  }
+  if (meta.modifiedTime && baseline.remoteModifiedTime) {
+    return meta.modifiedTime === baseline.remoteModifiedTime;
+  }
+  return false;
+}
+
+function emptyReportSnapshot(): Snapshot {
+  return {
+    metadata: {
+      version: SNAPSHOT_VERSION,
+      exportedAt: new Date(0).toISOString(),
+      appName: "Panga",
+      dbVersion: 0,
+    },
+    data: {},
+  };
+}
+
+export async function probeDriveBackupMeta(token: string, fileId: string): Promise<DriveFileMeta | null> {
+  const url = `${DRIVE_FILES_API}/${encodeURIComponent(fileId)}?fields=id,name,version,modifiedTime,md5Checksum,size`;
+  const res = await driveFetch(url, token);
+  if (res.status === 404) return null;
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Could not check Google Drive backup metadata (${res.status}): ${text || res.statusText}`);
+  }
+  const meta = (await res.json()) as {
+    id?: string;
+    name?: string;
+    modifiedTime?: string;
+    size?: string | number;
+    version?: string;
+    md5Checksum?: string;
+  };
+  if (!meta?.id) return null;
+  return {
+    id: meta.id,
+    name: meta.name || DRIVE_BACKUP_FILENAME,
+    modifiedTime: meta.modifiedTime ?? null,
+    size: meta.size !== undefined && meta.size !== null ? Number(meta.size) : null,
+    version: meta.version ?? null,
+    md5Checksum: meta.md5Checksum ?? null,
+  };
+}
+
 export async function findDriveBackupFile(token: string): Promise<DriveFileMeta | null> {
   const folderId = await findDriveFolder(token);
   if (!folderId) return null;
@@ -761,7 +848,7 @@ export async function findDriveBackupFile(token: string): Promise<DriveFileMeta 
     spaces: "drive",
     orderBy: "modifiedTime desc",
     pageSize: "5",
-    fields: "files(id,name,modifiedTime,size)",
+    fields: "files(id,name,modifiedTime,size,version,md5Checksum)",
   });
   const res = await driveFetch(`${DRIVE_FILES_API}?${params.toString()}`, token);
   if (!res.ok) {
@@ -769,7 +856,14 @@ export async function findDriveBackupFile(token: string): Promise<DriveFileMeta 
     throw new Error(`Could not check Google Drive (${res.status}): ${text || res.statusText}`);
   }
   const json = (await res.json()) as {
-    files?: Array<{ id: string; name: string; modifiedTime?: string; size?: string }>;
+    files?: Array<{
+      id: string;
+      name: string;
+      modifiedTime?: string;
+      size?: string;
+      version?: string;
+      md5Checksum?: string;
+    }>;
   };
   const first = json.files?.[0];
   if (!first) return null;
@@ -778,6 +872,8 @@ export async function findDriveBackupFile(token: string): Promise<DriveFileMeta 
     name: first.name,
     modifiedTime: first.modifiedTime ?? null,
     size: first.size ? Number(first.size) : null,
+    version: first.version ?? null,
+    md5Checksum: first.md5Checksum ?? null,
   };
 }
 
@@ -800,14 +896,148 @@ export async function downloadDriveBackup(token: string, fileId: string): Promis
   return snap;
 }
 
+export interface InspectDriveSyncOptions {
+  /** Skip full export and download when baseline matches probe & no local edits exist. */
+  quietFastPath?: boolean;
+  /** True only on pagehide/visibility hidden/manual clicks. */
+  bypassIdleWait?: boolean;
+}
+
 /** Read-only preflight check comparing local IndexedDB snapshot vs Google Drive backup. */
-export async function inspectDriveSync(token: string, uid?: string | null): Promise<DriveSyncReport> {
-  const [localSnapshot, remoteFile] = await Promise.all([
-    exportSnapshot(),
-    findDriveBackupFile(token),
-  ]);
-  const remoteSnapshot = remoteFile ? await downloadDriveBackup(token, remoteFile.id) : null;
+export async function inspectDriveSync(
+  token: string,
+  uid?: string | null,
+  opts?: InspectDriveSyncOptions
+): Promise<DriveSyncReport> {
   const baseline = getDriveSyncBaseline(uid);
+  const quietFastPath = opts?.quietFastPath === true;
+  const bypassIdleWait = opts?.bypassIdleWait ?? !quietFastPath;
+  const localMutated = hasLocalMutationSinceBaseline(baseline);
+
+  if (quietFastPath && baseline?.fileId && baseline.lastSyncedDigest && !localMutated) {
+    const probed = await probeDriveBackupMeta(token, baseline.fileId);
+    if (probed && doesRemoteMetaMatchBaseline(probed, baseline)) {
+      const synced: DriveSyncBaseline = {
+        ...baseline,
+        remoteModifiedTime: probed.modifiedTime,
+        ...(probed.version !== undefined ? { remoteVersion: probed.version } : {}),
+        ...(probed.md5Checksum !== undefined ? { remoteMd5Checksum: probed.md5Checksum } : {}),
+        lastSyncedAt: new Date().toISOString(),
+      };
+      saveDriveSyncBaseline(synced);
+      const empty = emptyReportSnapshot();
+      return {
+        status: "in_sync",
+        localSnapshot: empty,
+        localSummary: summarizeSnapshot(empty),
+        localDigest: baseline.lastSyncedDigest,
+        remoteFile: probed,
+        remoteSnapshot: null,
+        remoteSummary: null,
+        remoteDigest: baseline.lastSyncedDigest,
+        baseline: synced,
+        checkedAt: new Date().toISOString(),
+      };
+    }
+
+    const remoteFile = probed ?? (await findDriveBackupFile(token));
+    if (remoteFile) {
+      const remoteSnapshot = await downloadDriveBackup(token, remoteFile.id);
+      if (quietFastPath && !(await waitForIdleSlice({ bypassIdleWait }))) {
+        throw new Error("Deferred while user is busy.");
+      }
+      const remoteDigest = computeSnapshotDigest(remoteSnapshot);
+      const remoteSummary = summarizeSnapshot(remoteSnapshot);
+      if (remoteDigest === baseline.lastSyncedDigest) {
+        const synced: DriveSyncBaseline = {
+          uid: uid || "default",
+          fileId: remoteFile.id,
+          fileName: remoteFile.name,
+          remoteModifiedTime: remoteFile.modifiedTime,
+          ...(remoteFile.version !== undefined ? { remoteVersion: remoteFile.version } : {}),
+          ...(remoteFile.md5Checksum !== undefined ? { remoteMd5Checksum: remoteFile.md5Checksum } : {}),
+          lastSyncedAt: new Date().toISOString(),
+          lastSyncedDigest: baseline.lastSyncedDigest,
+        };
+        saveDriveSyncBaseline(synced);
+        const empty = emptyReportSnapshot();
+        return {
+          status: "in_sync",
+          localSnapshot: empty,
+          localSummary: summarizeSnapshot(empty),
+          localDigest: baseline.lastSyncedDigest,
+          remoteFile,
+          remoteSnapshot,
+          remoteSummary,
+          remoteDigest,
+          baseline: synced,
+          checkedAt: new Date().toISOString(),
+        };
+      }
+      const empty = emptyReportSnapshot();
+      return {
+        status: "remote_ahead",
+        localSnapshot: empty,
+        localSummary: summarizeSnapshot(empty),
+        localDigest: baseline.lastSyncedDigest,
+        remoteFile,
+        remoteSnapshot,
+        remoteSummary,
+        remoteDigest,
+        baseline,
+        checkedAt: new Date().toISOString(),
+      };
+    }
+  }
+
+  if (quietFastPath && !(await waitForIdleSlice({ bypassIdleWait }))) {
+    throw new Error("Deferred while user is busy.");
+  }
+  const localSnapshot = await exportSnapshot();
+  if (quietFastPath && !(await waitForIdleSlice({ bypassIdleWait }))) {
+    throw new Error("Deferred while user is busy.");
+  }
+
+  const remoteFile =
+    baseline?.fileId
+      ? (await probeDriveBackupMeta(token, baseline.fileId)) ?? (await findDriveBackupFile(token))
+      : await findDriveBackupFile(token);
+
+  // If remote metadata still matches baseline, skip downloading panga-backup.json entirely.
+  if (quietFastPath && remoteFile && baseline && doesRemoteMetaMatchBaseline(remoteFile, baseline)) {
+    const localDigest = computeSnapshotDigest(localSnapshot);
+    const localSummary = summarizeSnapshot(localSnapshot);
+    const localChanged = localDigest !== baseline.lastSyncedDigest;
+    const status: DriveSyncStatus = localChanged ? "local_ahead" : "in_sync";
+    if (status === "in_sync") {
+      const synced: DriveSyncBaseline = {
+        ...baseline,
+        remoteModifiedTime: remoteFile.modifiedTime,
+        ...(remoteFile.version !== undefined ? { remoteVersion: remoteFile.version } : {}),
+        ...(remoteFile.md5Checksum !== undefined ? { remoteMd5Checksum: remoteFile.md5Checksum } : {}),
+        lastSyncedAt: new Date().toISOString(),
+      };
+      saveDriveSyncBaseline(synced);
+    }
+    return {
+      status,
+      localSnapshot,
+      localSummary,
+      localDigest,
+      remoteFile,
+      remoteSnapshot: null,
+      remoteSummary: null,
+      remoteDigest: baseline.lastSyncedDigest,
+      baseline,
+      checkedAt: new Date().toISOString(),
+    };
+  }
+
+  const remoteSnapshot = remoteFile ? await downloadDriveBackup(token, remoteFile.id) : null;
+  if (quietFastPath && !(await waitForIdleSlice({ bypassIdleWait }))) {
+    throw new Error("Deferred while user is busy.");
+  }
+
   const classified = classifyDriveSync({
     localSnapshot,
     remoteFile,
@@ -821,6 +1051,8 @@ export async function inspectDriveSync(token: string, uid?: string | null): Prom
       fileId: remoteFile.id,
       fileName: remoteFile.name,
       remoteModifiedTime: remoteFile.modifiedTime,
+      ...(remoteFile.version !== undefined ? { remoteVersion: remoteFile.version } : {}),
+      ...(remoteFile.md5Checksum !== undefined ? { remoteMd5Checksum: remoteFile.md5Checksum } : {}),
       lastSyncedAt: new Date().toISOString(),
       lastSyncedDigest: classified.localDigest,
     };
@@ -875,8 +1107,13 @@ export async function pushSnapshotToDrive(
     snapshot?: Snapshot;
     expectedRemoteModifiedTime?: string | null;
     remoteSnapshot?: Snapshot | null;
+    bypassIdleWait?: boolean;
   }
 ): Promise<DriveSyncBaseline> {
+  const bypassIdleWait = options.bypassIdleWait ?? true;
+  if (!bypassIdleWait && !(await waitForIdleSlice({ bypassIdleWait: false }))) {
+    throw new Error("Deferred while user is busy.");
+  }
   const localSnapshot = options.snapshot ?? (await exportSnapshot());
   const excludedWorkspaceIds = getSyncSelection().excludedWorkspaceIds;
   let uploadSnapshot = localSnapshot;
@@ -906,6 +1143,9 @@ export async function pushSnapshotToDrive(
     uploadSnapshot = buildSelectivePushSnapshot(localSnapshot, remoteSnap, excludedWorkspaceIds);
   }
 
+  if (!bypassIdleWait && !(await waitForIdleSlice({ bypassIdleWait: false }))) {
+    throw new Error("Deferred while user is busy.");
+  }
   const contentJson = JSON.stringify(uploadSnapshot, null, 2);
   const boundary = `panga_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
@@ -916,8 +1156,8 @@ export async function pushSnapshotToDrive(
   }
 
   const url = options.fileId
-    ? `${DRIVE_UPLOAD_API}/${encodeURIComponent(options.fileId)}?uploadType=multipart&fields=id,name,modifiedTime`
-    : `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,modifiedTime`;
+    ? `${DRIVE_UPLOAD_API}/${encodeURIComponent(options.fileId)}?uploadType=multipart&fields=id,name,modifiedTime,version,md5Checksum`
+    : `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,modifiedTime,version,md5Checksum`;
 
   const res = await driveFetch(url, token, {
     method: options.fileId ? "PATCH" : "POST",
@@ -932,12 +1172,20 @@ export async function pushSnapshotToDrive(
     throw new Error(`Could not save backup to Google Drive (${res.status}): ${text || res.statusText}`);
   }
 
-  const uploaded = (await res.json()) as { id: string; name: string; modifiedTime?: string };
+  const uploaded = (await res.json()) as {
+    id: string;
+    name: string;
+    modifiedTime?: string;
+    version?: string;
+    md5Checksum?: string;
+  };
   const baseline: DriveSyncBaseline = {
     uid: options.uid || "default",
     fileId: uploaded.id,
     fileName: uploaded.name || DRIVE_BACKUP_FILENAME,
     remoteModifiedTime: uploaded.modifiedTime ?? null,
+    ...(uploaded.version !== undefined ? { remoteVersion: uploaded.version } : {}),
+    ...(uploaded.md5Checksum !== undefined ? { remoteMd5Checksum: uploaded.md5Checksum } : {}),
     lastSyncedAt: new Date().toISOString(),
     lastSyncedDigest: computeSnapshotDigest(localSnapshot),
   };
@@ -964,6 +1212,8 @@ export async function pullSnapshotFromDrive(options: {
     fileId: options.remoteFile.id,
     fileName: options.remoteFile.name,
     remoteModifiedTime: options.remoteFile.modifiedTime,
+    ...(options.remoteFile.version !== undefined ? { remoteVersion: options.remoteFile.version } : {}),
+    ...(options.remoteFile.md5Checksum !== undefined ? { remoteMd5Checksum: options.remoteFile.md5Checksum } : {}),
     lastSyncedAt: new Date().toISOString(),
     lastSyncedDigest: digest,
   };

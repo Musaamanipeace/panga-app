@@ -5,6 +5,8 @@
 // Only the (non-secret) account hint - uid, email, display name - is remembered in localStorage
 // so the UI can show "reconnect" after a reload instead of looking signed out.
 
+import { isUserBusy } from "./userIdle";
+
 export const SCOPES = [
   "openid",
   "email",
@@ -18,6 +20,7 @@ const USERINFO_URL = "https://www.googleapis.com/oauth2/v3/userinfo";
 const ACCOUNT_HINT_KEY = "panga_google_account";
 // Refresh a little before Google's real expiry so we never send a token that dies mid-request.
 const EXPIRY_SAFETY_MS = 60 * 1000;
+export const RENEW_BEFORE_EXPIRY_MS = 5 * 60 * 1000;
 
 export interface GoogleAuthUser {
   uid: string;
@@ -69,9 +72,11 @@ declare global {
 // ---- State ----
 let cachedAccessToken: string | null = null;
 let cachedTokenExpiresAt = 0;
+let cachedTokenRawExpiresAt = 0;
 let authInitialized = false;
 let gisLoadPromise: Promise<GisOAuth2> | null = null;
 let signInInFlight: Promise<{ user: GoogleAuthUser; accessToken: string }> | null = null;
+let silentRefreshInFlight: Promise<string | null> | null = null;
 
 let currentState: GoogleAuthState = {
   ready: false,
@@ -105,6 +110,14 @@ function hasLiveToken(): boolean {
 function clearToken(): void {
   cachedAccessToken = null;
   cachedTokenExpiresAt = 0;
+  cachedTokenRawExpiresAt = 0;
+}
+
+export function getTokenRenewalDelayMs(nowMs = Date.now()): number | null {
+  if (!cachedAccessToken || cachedTokenRawExpiresAt <= 0) return null;
+  const remainingRaw = cachedTokenRawExpiresAt - nowMs;
+  if (remainingRaw <= 0) return 0;
+  return Math.max(0, remainingRaw - RENEW_BEFORE_EXPIRY_MS);
 }
 
 // ---- Remembered account (not a secret; no tokens) ----
@@ -280,8 +293,10 @@ export function googleSignIn(): Promise<{ user: GoogleAuthUser; accessToken: str
 
     const accessToken = response.access_token as string;
     const lifetimeMs = (Number(response.expires_in) || 3600) * 1000;
+    const now = Date.now();
     cachedAccessToken = accessToken;
-    cachedTokenExpiresAt = Date.now() + lifetimeMs - EXPIRY_SAFETY_MS;
+    cachedTokenRawExpiresAt = now + lifetimeMs;
+    cachedTokenExpiresAt = now + lifetimeMs - EXPIRY_SAFETY_MS;
 
     const user = await fetchUserProfile(accessToken);
     writeAccountHint(user);
@@ -313,6 +328,75 @@ export function googleSignIn(): Promise<{ user: GoogleAuthUser; accessToken: str
       signInInFlight = null;
     });
   return signInInFlight;
+}
+
+export async function trySilentRefreshToken(opts?: {
+  force?: boolean;
+  allowWhileBusy?: boolean;
+}): Promise<string | null> {
+  if (!opts?.allowWhileBusy && isUserBusy()) {
+    return null;
+  }
+  if (!opts?.force && hasLiveToken()) {
+    const delay = getTokenRenewalDelayMs();
+    if (delay !== null && delay > 0) {
+      return cachedAccessToken;
+    }
+  }
+  const remembered = currentState.user ?? readAccountHint();
+  if (!remembered || !getClientId()) {
+    return null;
+  }
+  if (signInInFlight) {
+    try {
+      const res = await signInInFlight;
+      return res.accessToken;
+    } catch {
+      return null;
+    }
+  }
+  if (silentRefreshInFlight) {
+    return silentRefreshInFlight;
+  }
+
+  silentRefreshInFlight = (async (): Promise<string | null> => {
+    try {
+      const oauth2 = await loadGis();
+      const response = await requestToken(oauth2, {
+        prompt: "",
+        hint: remembered.email ?? undefined,
+      });
+      const accessToken = response.access_token as string;
+      const lifetimeMs = (Number(response.expires_in) || 3600) * 1000;
+      const now = Date.now();
+      cachedAccessToken = accessToken;
+      cachedTokenRawExpiresAt = now + lifetimeMs;
+      cachedTokenExpiresAt = now + lifetimeMs - EXPIRY_SAFETY_MS;
+
+      const user = currentState.user ?? (await fetchUserProfile(accessToken));
+      writeAccountHint(user);
+      emit({
+        ready: true,
+        user,
+        hasAccessToken: true,
+        needsAuth: false,
+        signingIn: false,
+        error: null,
+      });
+      return accessToken;
+    } catch {
+      clearToken();
+      emit({
+        hasAccessToken: false,
+        needsAuth: Boolean(currentState.user ?? remembered),
+      });
+      return null;
+    }
+  })().finally(() => {
+    silentRefreshInFlight = null;
+  });
+
+  return silentRefreshInFlight;
 }
 
 export async function getDriveAccessToken(): Promise<string | null> {

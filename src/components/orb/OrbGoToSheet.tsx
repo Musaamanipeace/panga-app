@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
-import { HOME_TABS, homeTabRoute } from "../../shortcuts";
+import { HOME_TABS, homeTabRoute, resolveHomeTab } from "../../shortcuts";
 import {
   getActiveWorkspaceId,
   listActiveWorkspaces,
@@ -88,16 +88,16 @@ function GoToRouterBridge({
   const navigate = useNavigate();
   const location = useLocation();
   const params = new URLSearchParams(location.search);
-  const activeTabParam = params.get("tab");
+  const resolvedHomeTab = location.pathname === "/home" ? resolveHomeTab(params) : null;
   const activeRoute =
     location.pathname === "/settings"
       ? "/settings"
       : location.pathname === "/customize"
         ? "/customize"
         : location.pathname === "/home"
-          ? activeTabParam
-            ? `/home?tab=${encodeURIComponent(activeTabParam)}`
-            : "/home"
+          ? resolvedHomeTab === "Home"
+            ? "/home?tab=Home"
+            : homeTabRoute(resolvedHomeTab ?? "TaskFlow")
           : location.pathname;
 
   const workspaces = listActiveWorkspaces();
@@ -153,14 +153,14 @@ function GoToContent({
   async function selectWorkspace(ws: WorkspaceInfo) {
     const active = ws.id === activeWorkspaceId;
     if (active) {
-      onNavigate(activeRoute);
+      onNavigate("/home?tab=Home");
       return;
     }
     setBusyWsId(ws.id);
     try {
       await switchWorkspace(ws.id);
       notifyWorkspaceUpdated();
-      onNavigate(activeRoute);
+      onNavigate("/home?tab=Home");
     } catch (e) {
       showToast(e instanceof Error ? e.message : "Could not switch workspace.", "error");
     } finally {
@@ -169,6 +169,7 @@ function GoToContent({
   }
 
   const trimmedQuery = query.trim();
+  const isHomeRouteActive = activeRoute === "/home" || activeRoute === "/home?tab=Home";
   const searchMatches = useMemo<FlatDestination[]>(() => {
     if (!trimmedQuery) return [];
     const tokens = trimmedQuery.toLowerCase().split(/\s+/).filter(Boolean);
@@ -178,11 +179,11 @@ function GoToContent({
         kind: "Home",
         title: "Home",
         sub: "Workspace home & tabs",
-        active: activeRoute === "/home" || activeRoute === "/home?tab=Home",
+        active: isHomeRouteActive,
         searchText: "home workspace tabs overview",
         refToken: "[[ref:tab:Home|Home]]",
         refLabel: "Home",
-        onSelect: () => onNavigate("/home"),
+        onSelect: () => onNavigate("/home?tab=Home"),
       },
       ...workspaces.map((ws) => {
         const parentTrail = buildParentBreadcrumb(ws, wsById);
@@ -405,10 +406,10 @@ function GoToContent({
                 <div className="pg-orb-tree-row">
                   <button
                     type="button"
-                    className={`pg-orb-sheet-row clickable${activeRoute === "/home" ? " pg-orb-sheet-row-active" : ""}`}
+                    className={`pg-orb-sheet-row clickable${isHomeRouteActive ? " pg-orb-sheet-row-active" : ""}`}
                     style={{ flex: 1, minWidth: 0 }}
-                    aria-current={activeRoute === "/home" ? "page" : undefined}
-                    onClick={() => onNavigate("/home")}
+                    aria-current={isHomeRouteActive ? "page" : undefined}
+                    onClick={() => onNavigate("/home?tab=Home")}
                   >
                     <span className="pg-orb-sheet-row-title">Home</span>
                     <span className="pg-orb-sheet-row-sub">Workspace home &amp; tabs</span>
@@ -677,7 +678,7 @@ export default function OrbGoToSheet({ open, side, onClose, onBack }: Props) {
           />
         ) : (
           <GoToContent
-            activeRoute="/home"
+            activeRoute="/home?tab=Home"
             workspaces={listActiveWorkspaces()}
             activeWorkspaceId={getActiveWorkspaceId()}
             query={query}

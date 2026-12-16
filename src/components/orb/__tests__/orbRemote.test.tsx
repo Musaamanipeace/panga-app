@@ -6,8 +6,15 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Orb from "../Orb";
 import OrbSettings from "../OrbSettings";
 import OrbCustomize from "../../../pages/OrbCustomize";
-import { computeRingArcPositions, computeRingControlAnchors } from "../OrbRemoteRing";
-import { getOrbPrefs, updateOrbPrefs } from "../orbPrefs";
+import { computeRingArcPositions, computeRingControlAnchors, getMiddleFocusIndex, getVisibleRingItems } from "../OrbRemoteRing";
+import {
+  ALL_REMOTE_ITEM_IDS,
+  DEFAULT_REMOTE_ITEMS,
+  ORB_PREFS_STORAGE_KEY,
+  getOrbPrefs,
+  updateOrbPrefs,
+  type OrbRemoteItemId,
+} from "../orbPrefs";
 import { ConfirmDialogHost, ToastContainer } from "../../ui";
 import { addShortcut } from "../../../data/shortcuts";
 import { resetGuestSession } from "../../../auth/session";
@@ -392,6 +399,32 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
 
     const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
 
+    // On bare /home, Go to marks Home active (not TaskFlow)
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Go to section or workspace"]')!.click();
+    });
+    const bareHomeGoDialog = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Go to section or workspace"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const homeActiveRow = [...bareHomeGoDialog.querySelectorAll("button.pg-orb-sheet-row")].find(
+      (b) => b.querySelector(".pg-orb-sheet-row-title")?.textContent?.trim() === "Home",
+    );
+    expect(homeActiveRow?.getAttribute("aria-current")).toBe("page");
+    expect(homeActiveRow?.classList.contains("pg-orb-sheet-row-active")).toBe(true);
+    const taskFlowInactiveRow = [...bareHomeGoDialog.querySelectorAll("button.pg-orb-sheet-row")].find(
+      (b) => b.querySelector(".pg-orb-sheet-row-title")?.textContent?.trim() === "TaskFlow",
+    );
+    expect(taskFlowInactiveRow?.getAttribute("aria-current")).toBeNull();
+    await act(async () => {
+      bareHomeGoDialog.click();
+    });
+
     // Open Quick links
     await act(async () => {
       orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
@@ -503,10 +536,31 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
     await act(async () => {
       taskFlowResult.click();
     });
-    expect(currentRoute).toBe("/home");
+    expect(currentRoute).toBe("/home?tab=TaskFlow");
+
+    // Re-open Go to while back on bare /home -> Home is marked active, and picking a workspace lands on /home?tab=Home
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    await act(async () => {
+      document.body.querySelector<HTMLButtonElement>('button[aria-label="Go to section or workspace"]')!.click();
+    });
+    const goDialog2 = await vi.waitFor(() => {
+      const el = document.body.querySelector<HTMLElement>('[role="dialog"][aria-label="Go to section or workspace"]');
+      expect(el).not.toBeNull();
+      return el!;
+    });
+    const workBetaBtn = [...goDialog2.querySelectorAll("button")].find((b) => b.textContent?.includes("Work Beta"))!;
+    await act(async () => {
+      workBetaBtn.click();
+    });
+    await vi.waitFor(() => {
+      expect(currentRoute).toBe("/home?tab=Home");
+    });
   });
 
-  it("supports long-press push-to-talk, Forward/Back selection without mutating saved order, green Execute, and Settings vs Customize Orb separation", async () => {
+  it("supports long-press push-to-talk, Forward/Back selection without mutating saved order, green Execute, and shared OrbRingEditor across Settings and Customize Orb", async () => {
     const startVoice = vi.fn();
     const stopVoice = vi.fn();
     window.addEventListener("panga-voice-start", startVoice);
@@ -527,29 +581,34 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
       );
     });
 
-    // Settings stays focused on basic toggles and does NOT render inline ring ordering
+    // Settings embeds the shared OrbRingEditor under static bar tools and points Customize button to typing tools
     const settingsSection = host.querySelector('[data-settings-section="orb"]')!;
-    expect(settingsSection.textContent).not.toContain("Orb remote items");
-    expect(settingsSection.textContent).toContain("Customize Orb ring");
+    const settingsRingEditor = settingsSection.querySelector('[data-testid="orb-ring-editor"]')!;
+    expect(settingsRingEditor).not.toBeNull();
+    expect(settingsSection.textContent).toContain("Orb ring menu");
+    expect(settingsSection.textContent).toContain("Customize Orb typing tools");
+    const customizeLink = settingsSection.querySelector<HTMLAnchorElement>('a[href="/customize#typing"]');
+    expect(customizeLink).not.toBeNull();
     expect(host.textContent).not.toContain("Page 2 (");
     // Dictate was removed from the ring pool cleanly
     expect(host.querySelector('button[aria-label="Remove Dictate"]')).toBeNull();
     expect(host.querySelector('button[aria-label="Add Dictate"]')).toBeNull();
 
-    // Customize Orb owns unified ring ordering via keyboard handle ArrowDown & Add/Remove
-    const chatDragHandle = host.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat"]')!;
+    // Reordering inside OrbCustomize updates shared prefs and Settings immediately
+    const customizeSection = host.querySelector('.page')!;
+    const chatDragHandle = customizeSection.querySelector<HTMLButtonElement>('button[aria-label="Drag Chat"]')!;
     await act(async () => {
       chatDragHandle.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
     });
     expect(getOrbPrefs().remoteItems[1]).toBe("chat");
 
-    // Remove and re-add Settings from unified Customize Orb pool
+    // Remove and re-add Settings from shared pool
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('button[aria-label="Remove Settings"]')!.click();
+      settingsRingEditor.querySelector<HTMLButtonElement>('button[aria-label="Remove Settings"]')!.click();
     });
     expect(getOrbPrefs().remoteItems).not.toContain("settings");
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('button[aria-label="Add Settings"]')!.click();
+      settingsRingEditor.querySelector<HTMLButtonElement>('button[aria-label="Add Settings"]')!.click();
     });
     expect(getOrbPrefs().remoteItems).toContain("settings");
 
@@ -612,6 +671,117 @@ describe("Phase 4 Orb Remote Ring, Quick links, Go to & Push-to-talk", () => {
 
     window.removeEventListener("panga-voice-start", startVoice);
     window.removeEventListener("panga-voice-stop", stopVoice);
+  });
+
+  it("edits Orb ring menu directly in Settings (Up/Down/First/Last, ring vs overflow labels, Remove guard, Reset, and live Orb reflection)", async () => {
+    expect((ALL_REMOTE_ITEM_IDS as readonly string[]).includes("tabs")).toBe(false);
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter>
+          <OrbSettings />
+          <Orb />
+          <ToastContainer />
+          <ConfirmDialogHost />
+        </MemoryRouter>
+      );
+    });
+
+    const ringEditor = host.querySelector<HTMLElement>('[data-testid="orb-ring-editor"]')!;
+    expect(ringEditor).not.toBeNull();
+
+    // Slot visibility & middle focus match real getVisibleRingItems / getMiddleFocusIndex
+    const verifyRingLabels = () => {
+      const items = getOrbPrefs().remoteItems;
+      const visible = getVisibleRingItems(items, 0);
+      const middleId = visible[getMiddleFocusIndex(visible.length)];
+      const slots = [...ringEditor.querySelectorAll<HTMLElement>("[data-drop-slot]")];
+      expect(slots.map((el) => el.dataset.dropSlot)).toEqual(items);
+      for (const slot of slots) {
+        const id = slot.dataset.dropSlot as OrbRemoteItemId;
+        if (visible.includes(id)) {
+          expect(slot.dataset.ringLocation).toBe("visible");
+          expect(slot.textContent).toContain("On the ring");
+        } else {
+          expect(slot.dataset.ringLocation).toBe("overflow");
+          expect(slot.textContent).toContain("Reached with Forward / Back");
+        }
+        if (id === middleId) {
+          expect(slot.textContent).toContain("Middle focus");
+        } else {
+          expect(slot.textContent).not.toContain("Middle focus");
+        }
+      }
+    };
+    verifyRingLabels();
+
+    // Up / Down / Move to first / Move to last change remoteItems order & persist under ORB_PREFS_STORAGE_KEY
+    await act(async () => {
+      ringEditor.querySelector<HTMLButtonElement>('button[aria-label="Move Settings to first"]')!.click();
+    });
+    expect(getOrbPrefs().remoteItems[0]).toBe("settings");
+    verifyRingLabels();
+
+    await act(async () => {
+      ringEditor.querySelector<HTMLButtonElement>('button[aria-label="Move Settings down"]')!.click();
+    });
+    expect(getOrbPrefs().remoteItems[1]).toBe("settings");
+
+    await act(async () => {
+      ringEditor.querySelector<HTMLButtonElement>('button[aria-label="Move Settings up"]')!.click();
+    });
+    expect(getOrbPrefs().remoteItems[0]).toBe("settings");
+
+    await act(async () => {
+      ringEditor.querySelector<HTMLButtonElement>('button[aria-label="Move Settings to last"]')!.click();
+    });
+    const curItems = getOrbPrefs().remoteItems;
+    expect(curItems[curItems.length - 1]).toBe("settings");
+    verifyRingLabels();
+
+    const stored = JSON.parse(localStorage.getItem(ORB_PREFS_STORAGE_KEY)!);
+    expect(stored.remoteItems).toEqual(curItems);
+
+    // Move Paste to first and open Orb -> ring reflects exact Settings order immediately
+    await act(async () => {
+      ringEditor.querySelector<HTMLButtonElement>('button[aria-label="Move Paste to first"]')!.click();
+    });
+    const orb = document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb"]')!;
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+    const expectedVisible = getVisibleRingItems(getOrbPrefs().remoteItems, 0);
+    const renderedRingBtns = [...document.body.querySelectorAll<HTMLButtonElement>('[aria-label="Orb remote"] .pg-orb-ring-btn')];
+    expect(renderedRingBtns.map((b) => b.dataset.remoteId)).toEqual(expectedVisible);
+    // Close ring before removing down to 1 item
+    await act(async () => {
+      orb.dispatchEvent(createPointerEvent("pointerdown", { clientX: 340, clientY: 500 }));
+      orb.dispatchEvent(createPointerEvent("pointerup", { clientX: 340, clientY: 500 }));
+    });
+
+    // Remove down to 1 item -> Remove button disabled on last remaining item
+    while (getOrbPrefs().remoteItems.length > 1) {
+      const removeBtn = ringEditor.querySelector<HTMLButtonElement>('button[aria-label^="Remove "]')!;
+      await act(async () => {
+        removeBtn.click();
+      });
+    }
+    expect(getOrbPrefs().remoteItems).toHaveLength(1);
+    const lastRemoveBtn = ringEditor.querySelector<HTMLButtonElement>('button[aria-label^="Remove "]')!;
+    expect(lastRemoveBtn.disabled).toBe(true);
+    verifyRingLabels();
+
+    // Reset ring defaults restores DEFAULT_REMOTE_ITEMS
+    const resetBtn = [...ringEditor.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Reset ring defaults")!;
+    await act(async () => {
+      resetBtn.click();
+    });
+    expect(getOrbPrefs().remoteItems).toEqual(DEFAULT_REMOTE_ITEMS);
+    verifyRingLabels();
   });
 
   it("provides Back button to return to Orb remote ring on This screen, Go to, and Quick links while Close × closes all, and closes other collapsibles on tool switch", async () => {

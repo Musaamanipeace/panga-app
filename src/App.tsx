@@ -99,7 +99,7 @@ function App() {
             <Route path="/settings" element={<Settings />} />
             <Route path="/profile" element={<Profile />} />
           </Route>
-          <Route path="*" element={<Navigate to={canUseApp() ? "/home" : "/"} replace />} />
+          <Route path="*" element={<Navigate to={canUseApp() ? "/home?tab=Home" : "/"} replace />} />
         </Routes>
       </Suspense>
       <ToastContainer />

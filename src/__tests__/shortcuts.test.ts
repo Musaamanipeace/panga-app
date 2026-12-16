@@ -4,7 +4,8 @@ import { resetGuestSession } from "../auth/session";
 import { addClip, clearClips } from "../data/clips";
 import { listAvailableShortcutTargets, matchesShortcutFilter } from "../data/shortcuts";
 import { globalSearch } from "../search/search";
-import { HOME_TABS, homeTabRoute, matchShortcut, normalizeHomeTabId, SHORTCUT_ENTRIES } from "../shortcuts";
+import { readFileSync } from "node:fs";
+import { HOME_TABS, homeTabRoute, matchShortcut, normalizeHomeTabId, resolveHomeTab, SHORTCUT_ENTRIES } from "../shortcuts";
 
 function ev(overrides: Partial<Parameters<typeof matchShortcut>[0]>) {
   return {
@@ -54,8 +55,9 @@ describe("shortcuts registry", () => {
       tabId: "TaskFlow",
       route: "/home?tab=TaskFlow&view=reminders",
     });
-    expect(homeTabRoute("TaskFlow")).toBe("/home");
-    expect(homeTabRoute("Task lists")).toBe("/home");
+    expect(homeTabRoute("Home")).toBe("/home?tab=Home");
+    expect(homeTabRoute("TaskFlow")).toBe("/home?tab=TaskFlow");
+    expect(homeTabRoute("Task lists")).toBe("/home?tab=TaskFlow");
     expect(homeTabRoute("Reminders")).toBe("/home?tab=TaskFlow&view=reminders");
     expect(homeTabRoute("Lists")).toBe("/home?tab=Lists");
     expect(homeTabRoute("Links")).toBe("/home?tab=Links");
@@ -63,6 +65,20 @@ describe("shortcuts registry", () => {
     expect(normalizeHomeTabId("Task lists")).toBe("TaskFlow");
     expect(normalizeHomeTabId("Reminders")).toBe("TaskFlow");
     expect(normalizeHomeTabId("Lists")).toBe("Lists");
+  });
+
+  it("resolves bare /home to Home overview while keeping item deep links on TaskFlow and sets PWA start_url to Home", () => {
+    expect(resolveHomeTab(new URLSearchParams(""))).toBe("Home");
+    expect(resolveHomeTab(new URLSearchParams("capture=1"))).toBe("Home");
+    expect(resolveHomeTab(new URLSearchParams("tab=Home"))).toBe("Home");
+    expect(resolveHomeTab(new URLSearchParams("tab=TaskFlow"))).toBe("TaskFlow");
+    expect(resolveHomeTab(new URLSearchParams("tab=Notes&note=n1"))).toBe("Notes");
+    for (const key of ["task", "note", "link", "reminder", "list", "folder", "media", "clip", "vocab", "id", "view"]) {
+      expect(resolveHomeTab(new URLSearchParams(`${key}=123`))).toBe("TaskFlow");
+    }
+
+    const viteConfigText = readFileSync("vite.config.ts", "utf8");
+    expect(viteConfigText).toMatch(/start_url:\s*"\/home\?tab=Home"/);
   });
 
   it("matches Ctrl/Cmd+K and Alt+S for search", () => {

@@ -18,6 +18,7 @@ import {
 } from "../../data/workspaceState";
 import VocabDictionaryPanel from "../apps/VocabDictionaryPanel";
 import { SectionShell, type SkeletonMenuItem } from "../skeleton";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 
 interface Props {
   initialVocabId?: string | null;
@@ -56,13 +57,20 @@ export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
   useEffect(() => {
     void reload();
     const onUpdated = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["vocabEntries", "dictionaryCache"] })) {
+        void reload();
+      }
+    };
     window.addEventListener(PANGA_APPS_UPDATED_EVENT, onUpdated);
     window.addEventListener("panga-data-updated", onUpdated);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-workspace-switched", onUpdated);
     window.addEventListener("panga-workspaces-updated", onUpdated);
     return () => {
       window.removeEventListener(PANGA_APPS_UPDATED_EVENT, onUpdated);
       window.removeEventListener("panga-data-updated", onUpdated);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-workspace-switched", onUpdated);
       window.removeEventListener("panga-workspaces-updated", onUpdated);
     };

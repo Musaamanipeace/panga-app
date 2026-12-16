@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
-import { normalizeHomeTabId } from "../../shortcuts";
+import { resolveHomeTab as resolveNormalizedHomeTab } from "../../shortcuts";
 import type { OrbSide } from "./orbPrefs";
 import {
   getEffectiveOverlayState,
@@ -39,7 +39,7 @@ function resolveHomeTab(pathname: string, search: string): { tab: string | null;
   const lowerTab = tabParam?.trim().toLowerCase() ?? "";
   const isLegacyRem = lowerTab === "reminders";
   return {
-    tab: normalizeHomeTabId(tabParam) ?? "TaskFlow",
+    tab: resolveNormalizedHomeTab(params),
     view: isLegacyRem && !viewParam ? "reminders" : viewParam,
   };
 }

@@ -24,7 +24,7 @@ export default function Landing() {
 
   useEffect(() => {
     if (canUseApp()) {
-      void navigate("/home");
+      void navigate("/home?tab=Home");
     }
   }, [navigate]);
 
@@ -32,7 +32,7 @@ export default function Landing() {
     if (!canUseApp()) {
       await resumeLocalSession();
     }
-    navigate("/home");
+    navigate("/home?tab=Home");
   }, [navigate]);
 
   async function handleGoogleDriveAuth() {
@@ -63,7 +63,7 @@ export default function Landing() {
         const snapshot = await readSnapshotFile(file);
         await importSnapshot(snapshot);
         setSuccessNotice("Backup restored. Opening workspace...");
-        setTimeout(() => navigate("/home"), 400);
+        setTimeout(() => navigate("/home?tab=Home"), 400);
       } catch (e: unknown) {
         setError(e instanceof Error ? e.message : "Failed to import JSON. Check the file format.");
       } finally {
@@ -98,7 +98,7 @@ export default function Landing() {
     try {
       await clearAllLocalData();
       await resetGuestSession();
-      navigate("/home");
+      navigate("/home?tab=Home");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Could not start fresh workspace.");
     } finally {
@@ -111,7 +111,7 @@ export default function Landing() {
     setLoading(true);
     try {
       await resumeLocalSession();
-      navigate("/home");
+      navigate("/home?tab=Home");
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : "Could not open local workspace.");
     } finally {

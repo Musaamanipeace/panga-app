@@ -23,6 +23,7 @@ import {
   extractAttr,
   sanitizeRefLabel,
 } from "../../data/routeLinkExtractor";
+import { PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 
 function shortcutExtractAttrs(s: QuickShortcut): Record<string, string> {
   if (s.kind === "tab" || s.kind === "app") {
@@ -94,9 +95,11 @@ export default function ShortcutsBar() {
     };
     window.addEventListener("panga-shortcuts-updated", onShortcuts);
     window.addEventListener("panga-data-updated", onWorkspace);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onWorkspace);
     return () => {
       window.removeEventListener("panga-shortcuts-updated", onShortcuts);
       window.removeEventListener("panga-data-updated", onWorkspace);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onWorkspace);
     };
   }, [pickerOpen, reloadShortcuts, reloadTargets]);
 

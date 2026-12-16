@@ -13,7 +13,7 @@ export default function Profile() {
         pageTitle="Profile"
         pageSubtitle="Your local identity, backups, and Google Drive sync"
         pageBackLabel="Back to Home"
-        onPageBack={() => navigate("/home")}
+        onPageBack={() => navigate("/home?tab=Home")}
       >
         <AccountPanel />
       </SectionShell>

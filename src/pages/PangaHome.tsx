@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import ShortcutsBar from "../components/home/ShortcutsBar";
 import TaskListsHome from "../components/home/TaskListsHome";
-import { HOME_TABS, homeTabRoute, normalizeHomeTabId, type HomeTabId } from "../shortcuts";
+import { HOME_TABS, homeTabRoute, resolveHomeTab, type HomeTabId } from "../shortcuts";
 import TabGuideModal, { type TabGuideItem } from "../components/TabGuideModal";
 import {
   dismissReadAloudNotice,
@@ -68,8 +68,9 @@ export default function PangaHome() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const raw = params.get("tab");
-  const isHomeOverview = raw === "Home";
-  const tab: HomeTabId = normalizeHomeTabId(raw) ?? "TaskFlow";
+  const resolvedTab = resolveHomeTab(params);
+  const isHomeOverview = resolvedTab === "Home";
+  const tab: HomeTabId = isHomeOverview ? "TaskFlow" : resolvedTab;
   const isLegacyReminders = raw?.trim().toLowerCase() === "reminders";
 
   const folderId = params.get("folder") ?? null;

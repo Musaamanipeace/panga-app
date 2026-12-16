@@ -6,10 +6,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   getDriveAccessToken,
   getGoogleAuthState,
+  getTokenRenewalDelayMs,
   googleSignIn,
   googleSignOut,
   initGoogleAuth,
   subscribeGoogleAuth,
+  trySilentRefreshToken,
   type GoogleAuthState,
 } from "./googleAuth";
 import {
@@ -25,7 +27,7 @@ import {
   type DriveSyncReport,
 } from "./googleDriveSync";
 import { getDriveAutoSyncEnabled } from "../data/accountSettings";
-import { uploadPendingMediaToDrive } from "../data/media";
+import { runBackgroundMediaLane } from "../data/media";
 import { confirmAction, confirmChoice, showToast } from "../components/ui";
 import { downloadSnapshot } from "./snapshot";
 import {
@@ -34,9 +36,64 @@ import {
   resetDriveSyncRuntime,
   setDriveSyncRuntime,
 } from "./syncStatus";
+import {
+  applyOrDeferRemoteSnapshot,
+  flushDeferredRemoteApply,
+  hasDeferredRemoteApply,
+  localMutationStamp,
+} from "./remoteApply";
+import { listPendingRemote } from "./openEditorHold";
+import { isUserBusy, whenIdle } from "./userIdle";
 
 const AUTO_SYNC_DEBOUNCE_MS = 2200;
+export const POLL_BASE_MS = 25_000;
+export const POLL_MAX_MS = 120_000;
+export const POLL_JITTER_MS = 3_000;
+export const AUTO_SYNC_MAX_WAIT_MS = 18_000;
 export const DEFAULT_SYNC_BEFORE_LEAVE_TIMEOUT_MS = 10_000;
+
+export function computeNextPollIntervalMs(
+  unchangedStreak: number,
+  jitterRatio = Math.random()
+): number {
+  const exp = Math.min(4, Math.max(0, Math.floor(unchangedStreak)));
+  const base = Math.min(POLL_MAX_MS, POLL_BASE_MS * Math.pow(2, exp));
+  const clampedRatio = Math.max(0, Math.min(1, jitterRatio));
+  const jitterOffset = (clampedRatio * 2 - 1) * POLL_JITTER_MS;
+  return Math.max(5_000, Math.min(POLL_MAX_MS, Math.round(base + jitterOffset)));
+}
+
+function startDevLongTaskObserver(): (() => void) | null {
+  if (!import.meta.env.DEV) return null;
+  if (typeof PerformanceObserver === "undefined") return null;
+  try {
+    const supported = PerformanceObserver.supportedEntryTypes;
+    if (!Array.isArray(supported) || !supported.includes("longtask")) return null;
+    const tasks: Array<{ name: string; duration: number; startTime: number }> = [];
+    const observer = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        tasks.push({
+          name: entry.name,
+          duration: Math.round(entry.duration),
+          startTime: Math.round(entry.startTime),
+        });
+      }
+    });
+    observer.observe({ entryTypes: ["longtask"] });
+    return () => {
+      observer.disconnect();
+      if (tasks.length > 0 && typeof console !== "undefined") {
+        console.info("[panga-sync][longtask]", {
+          count: tasks.length,
+          maxMs: Math.max(...tasks.map((t) => t.duration)),
+          tasks,
+        });
+      }
+    };
+  } catch {
+    return null;
+  }
+}
 
 export type SyncBeforeLeaveOutcome =
   | "done"
@@ -46,7 +103,7 @@ export type SyncBeforeLeaveOutcome =
   | "error"
   | "timeout";
 
-let sharedAutoSyncInFlight: Promise<void> | null = null;
+let sharedAutoSyncInFlight: Promise<"unchanged" | "changed" | "skipped"> | null = null;
 let sharedAutoSyncPendingAgain = false;
 
 async function executeSyncBeforeLeaveCore(): Promise<{
@@ -78,7 +135,6 @@ async function executeSyncBeforeLeaveCore(): Promise<{
       await sharedAutoSyncInFlight.catch(() => {});
     }
 
-    await uploadPendingMediaToDrive(token).catch(() => {});
     const rep = await inspectDriveSync(token, auth.user.uid);
 
     if (rep.status === "no_remote" || rep.status === "local_ahead") {
@@ -246,10 +302,12 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
   }, []);
 
   const ensureTokenInteractive = useCallback(async (): Promise<{ token: string; uid: string; email: string | null } | null> => {
-    const existingToken = await getDriveAccessToken();
-    const curUser = getGoogleAuthState().user;
-    if (existingToken && curUser) {
-      return { token: existingToken, uid: curUser.uid, email: curUser.email };
+    const authState = getGoogleAuthState();
+    if (!authState.needsAuth && authState.hasAccessToken) {
+      const existingToken = await getDriveAccessToken();
+      if (existingToken && authState.user) {
+        return { token: existingToken, uid: authState.user.uid, email: authState.user.email };
+      }
     }
     const res = await googleSignIn();
     return { token: res.accessToken, uid: res.user.uid, email: res.user.email };
@@ -285,8 +343,8 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
         setError(msg);
         setDriveSyncRuntime({ syncing: false, error: msg });
         if (err instanceof DriveAuthExpiredError) {
-          showToast(msg, "error");
-        } else if (opts?.interactive || opts?.openReview) {
+          if (!isUserBusy()) showToast(msg, "error");
+        } else if ((opts?.interactive || opts?.openReview) && !isUserBusy()) {
           showToast(msg, "error");
         }
         return null;
@@ -298,82 +356,135 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     []
   );
 
-  const runQuietAutoSync = useCallback(async () => {
-    if (!getDriveAutoSyncEnabled()) return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    if (modalOpenRef.current || busyRef.current) return;
+  const runQuietAutoSync = useCallback(
+    async (opts?: {
+      bypassIdleWait?: boolean;
+      reason?: string;
+    }): Promise<"unchanged" | "changed" | "skipped"> => {
+      if (!getDriveAutoSyncEnabled()) return "skipped";
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return "skipped";
+      if (modalOpenRef.current || busyRef.current) return "skipped";
+      const bypassIdleWait = Boolean(opts?.bypassIdleWait);
+      if (!bypassIdleWait && isUserBusy()) return "skipped";
+      // A remote change is waiting for an editor to close; checking now would report a false conflict.
+      if (!bypassIdleWait && listPendingRemote().length > 0) return "skipped";
 
-    const token = await getDriveAccessToken();
-    const uid = getGoogleAuthState().user?.uid ?? null;
-    if (!token || !uid) return;
+      const curAuth = getGoogleAuthState();
+      const uid = curAuth.user?.uid ?? null;
+      if (!uid) return "skipped";
 
-    if (sharedAutoSyncInFlight) {
-      sharedAutoSyncPendingAgain = true;
-      return sharedAutoSyncInFlight;
-    }
+      let token = await getDriveAccessToken();
+      if (!token && !curAuth.needsAuth && !bypassIdleWait) {
+        token = await trySilentRefreshToken();
+      }
+      if (!token) return "skipped";
 
-    const execute = async () => {
-      setDriveSyncRuntime({ syncing: true, error: null });
-      try {
-        // Upload any cached local media blobs first so exported snapshots include their Drive routes.
-        await uploadPendingMediaToDrive(token).catch(() => {});
+      if (sharedAutoSyncInFlight) {
+        sharedAutoSyncPendingAgain = true;
+        return sharedAutoSyncInFlight;
+      }
 
-        const rep = await inspectDriveSync(token, uid);
-        setReport(rep);
-        setBaseline(getDriveSyncBaseline(uid));
-
-        if (rep.status === "no_remote" || rep.status === "local_ahead") {
-          const next = await pushSnapshotToDrive(token, {
-            uid,
-            fileId: rep.remoteFile?.id ?? null,
-            snapshot: rep.localSnapshot,
-            ...(rep.remoteFile?.modifiedTime ? { expectedRemoteModifiedTime: rep.remoteFile.modifiedTime } : {}),
-            ...(rep.remoteSnapshot ? { remoteSnapshot: rep.remoteSnapshot } : {}),
+      const execute = async (): Promise<"unchanged" | "changed" | "skipped"> => {
+        const stopLongTaskLog = startDevLongTaskObserver();
+        setDriveSyncRuntime({ syncing: true, error: null });
+        try {
+          const localStamp = localMutationStamp();
+          const rep = await inspectDriveSync(token, uid, {
+            quietFastPath: true,
+            bypassIdleWait,
           });
-          setBaseline(next);
-          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "in_sync", error: null });
-          notifySyncStateUpdated();
-        } else if (rep.status === "remote_ahead" && rep.remoteFile && rep.remoteSnapshot) {
-          const next = await pullSnapshotFromDrive({
-            uid,
-            remoteFile: rep.remoteFile,
-            remoteSnapshot: rep.remoteSnapshot,
-          });
-          setBaseline(next);
-          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "in_sync", error: null });
-          notifySyncStateUpdated();
-        } else if (rep.status === "conflict") {
-          // Record conflict without popping up a modal while typing; Home & Orb surface it cleanly.
-          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "conflict", error: null });
-          notifySyncStateUpdated();
-        } else {
+          setReport(rep);
+          setBaseline(getDriveSyncBaseline(uid));
+
+          if (rep.status === "no_remote" || rep.status === "local_ahead") {
+            const next = await pushSnapshotToDrive(token, {
+              uid,
+              fileId: rep.remoteFile?.id ?? null,
+              snapshot: rep.localSnapshot,
+              ...(rep.remoteFile?.modifiedTime ? { expectedRemoteModifiedTime: rep.remoteFile.modifiedTime } : {}),
+              ...(rep.remoteSnapshot ? { remoteSnapshot: rep.remoteSnapshot } : {}),
+              bypassIdleWait,
+            });
+            setBaseline(next);
+            setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "in_sync", error: null });
+            notifySyncStateUpdated();
+            return "changed";
+          }
+          if (rep.status === "remote_ahead" && rep.remoteFile && rep.remoteSnapshot) {
+            const applied = await applyOrDeferRemoteSnapshot(rep.remoteSnapshot, {
+              preserveDeviceState: true,
+              uid,
+              remoteFile: rep.remoteFile,
+              localStamp,
+            });
+            if (applied.result?.stale) {
+              // Edited while downloading: compare both sides again.
+              sharedAutoSyncPendingAgain = true;
+              setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false });
+            } else if (applied.result && applied.result.heldCount > 0) {
+              setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false });
+              notifySyncStateUpdated();
+            } else if (!applied.deferred) {
+              if (applied.result?.baseline) {
+                setBaseline(applied.result.baseline);
+              } else {
+                setBaseline(getDriveSyncBaseline(uid));
+              }
+              setDriveSyncRuntime({
+                syncing: false,
+                finishingStartupBackup: false,
+                deferredRemoteUpdate: false,
+                reportStatus: "in_sync",
+                error: null,
+              });
+              notifySyncStateUpdated();
+            } else {
+              setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false });
+            }
+            return "changed";
+          }
+          if (rep.status === "conflict") {
+            // Record conflict without popping up a modal while typing; Home & Orb surface it cleanly.
+            setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: "conflict", error: null });
+            notifySyncStateUpdated();
+            return "changed";
+          }
           setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, reportStatus: rep.status, error: null });
+          return "unchanged";
+        } catch (err: unknown) {
+          if (err instanceof DriveAuthExpiredError) {
+            setError(err.message);
+            setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, error: null });
+          } else {
+            setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false });
+          }
+          // Keep background errors non-intrusive; next edit or reconnect retries cleanly.
+          return "skipped";
+        } finally {
+          stopLongTaskLog?.();
         }
-      } catch (err: unknown) {
-        if (err instanceof DriveAuthExpiredError) {
-          setError(err.message);
-          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false, error: err.message });
-        } else {
-          setDriveSyncRuntime({ syncing: false, finishingStartupBackup: false });
-        }
-        // Keep background errors non-intrusive; next edit or reconnect retries cleanly.
-      }
-    };
+      };
 
-    sharedAutoSyncInFlight = execute().finally(() => {
-      sharedAutoSyncInFlight = null;
-      if (sharedAutoSyncPendingAgain) {
-        sharedAutoSyncPendingAgain = false;
-        void runQuietAutoSync();
-      }
-    });
-    return sharedAutoSyncInFlight;
-  }, []);
+      sharedAutoSyncInFlight = execute().finally(() => {
+        sharedAutoSyncInFlight = null;
+        if (sharedAutoSyncPendingAgain) {
+          sharedAutoSyncPendingAgain = false;
+          void runQuietAutoSync({ bypassIdleWait });
+        }
+      });
+      return sharedAutoSyncInFlight;
+    },
+    []
+  );
 
   // Quiet background auto-sync coordinator (active in AppShell).
   useEffect(() => {
     if (!enableAutoSync) return;
+    let disposed = false;
     let debounceTimer: number | undefined;
+    let maxWaitTimer: number | undefined;
+    let pollTimer: number | undefined;
+    let unchangedStreak = 0;
 
     function clearPendingTimer() {
       if (debounceTimer !== undefined) {
@@ -382,54 +493,210 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       }
     }
 
-    function scheduleSync(delayMs = AUTO_SYNC_DEBOUNCE_MS) {
+    function clearMaxWaitTimer() {
+      if (maxWaitTimer !== undefined) {
+        window.clearTimeout(maxWaitTimer);
+        maxWaitTimer = undefined;
+      }
+    }
+
+    function clearPollTimer() {
+      if (pollTimer !== undefined) {
+        window.clearTimeout(pollTimer);
+        pollTimer = undefined;
+      }
+    }
+
+    function canPollNow(): boolean {
+      if (disposed) return false;
+      if (!getDriveAutoSyncEnabled()) return false;
+      const curAuth = getGoogleAuthState();
+      if (!curAuth.user || !curAuth.hasAccessToken || curAuth.needsAuth) return false;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return false;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return false;
+      return true;
+    }
+
+    function scheduleNextPoll() {
+      clearPollTimer();
+      if (!canPollNow()) return;
+      const delayMs = computeNextPollIntervalMs(unchangedStreak);
+      pollTimer = window.setTimeout(() => {
+        pollTimer = undefined;
+        if (!canPollNow()) return;
+        if (isUserBusy()) {
+          scheduleNextPoll();
+          return;
+        }
+        void runQuietAutoSync({ reason: "poll" }).then((outcome) => {
+          if (outcome === "changed") {
+            unchangedStreak = 0;
+          } else if (outcome === "unchanged") {
+            unchangedStreak += 1;
+          }
+          scheduleNextPoll();
+        });
+      }, delayMs);
+    }
+
+    function executeScheduledRun(reason: string) {
+      clearMaxWaitTimer();
+      const runNow = () => {
+        if (disposed) return;
+        void runQuietAutoSync({ reason }).then((outcome) => {
+          if (outcome === "changed") {
+            unchangedStreak = 0;
+          } else if (outcome === "unchanged") {
+            unchangedStreak += 1;
+          }
+          scheduleNextPoll();
+        });
+      };
+      if (isUserBusy()) {
+        void whenIdle().then(() => runNow());
+      } else {
+        runNow();
+      }
+    }
+
+    function scheduleSync(delayMs = AUTO_SYNC_DEBOUNCE_MS, reason = "debounce") {
       if (!getDriveAutoSyncEnabled()) return;
       clearPendingTimer();
       debounceTimer = window.setTimeout(() => {
         debounceTimer = undefined;
-        void runQuietAutoSync();
+        executeScheduledRun(reason);
       }, delayMs);
     }
 
     function onLocalMutated() {
       markLocalMutation();
       notifySyncStatusListeners();
-      scheduleSync(AUTO_SYNC_DEBOUNCE_MS);
+      unchangedStreak = 0;
+      scheduleSync(AUTO_SYNC_DEBOUNCE_MS, "local");
+      if (maxWaitTimer === undefined && getDriveAutoSyncEnabled()) {
+        maxWaitTimer = window.setTimeout(() => {
+          maxWaitTimer = undefined;
+          if (!getDriveAutoSyncEnabled() || disposed) return;
+          const flushAtNextPause = () => {
+            if (disposed || !getDriveAutoSyncEnabled()) return;
+            clearPendingTimer();
+            void runQuietAutoSync({ reason: "maxWait" }).then((outcome) => {
+              if (outcome === "changed") unchangedStreak = 0;
+              scheduleNextPoll();
+            });
+          };
+          if (isUserBusy()) {
+            void whenIdle().then(() => flushAtNextPause());
+          } else {
+            flushAtNextPause();
+          }
+        }, AUTO_SYNC_MAX_WAIT_MS);
+      }
     }
 
     function onOnline() {
-      scheduleSync(400);
+      unchangedStreak = 0;
+      scheduleSync(400, "online");
+      scheduleNextPoll();
+    }
+
+    function onOffline() {
+      clearPollTimer();
     }
 
     function flushIfDirty() {
       if (!getDriveAutoSyncEnabled()) return;
       if (getSyncReadiness().status !== "dirty") return;
       clearPendingTimer();
-      void runQuietAutoSync();
+      clearMaxWaitTimer();
+      void runQuietAutoSync({ bypassIdleWait: true, reason: "leave" });
     }
 
     function onVisibilityChange() {
       if (document.visibilityState === "hidden") {
+        clearPollTimer();
         flushIfDirty();
+      } else {
+        unchangedStreak = 0;
+        scheduleSync(250, "visible");
+        scheduleNextPoll();
       }
     }
 
+    function onFocus() {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      unchangedStreak = 0;
+      scheduleSync(250, "focus");
+    }
+
     function onPageHide() {
+      clearPollTimer();
       flushIfDirty();
     }
 
+    scheduleNextPoll();
     window.addEventListener("panga-local-mutated", onLocalMutated);
     window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVisibilityChange);
     window.addEventListener("pagehide", onPageHide);
     return () => {
+      disposed = true;
       clearPendingTimer();
+      clearMaxWaitTimer();
+      clearPollTimer();
       window.removeEventListener("panga-local-mutated", onLocalMutated);
       window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("focus", onFocus);
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("pagehide", onPageHide);
     };
-  }, [enableAutoSync, runQuietAutoSync]);
+  }, [enableAutoSync, auth.user?.uid, auth.hasAccessToken, auth.needsAuth, runQuietAutoSync]);
+
+  // Proactive Google access-token renewal ~5 minutes before expiry (never while busy).
+  useEffect(() => {
+    if (!enableAutoSync) return;
+    if (!auth.user || !auth.hasAccessToken || auth.needsAuth) return;
+    let disposed = false;
+    let renewTimer: number | undefined;
+
+    function scheduleRenewal() {
+      if (disposed) return;
+      if (renewTimer !== undefined) {
+        window.clearTimeout(renewTimer);
+        renewTimer = undefined;
+      }
+      const delayMs = getTokenRenewalDelayMs();
+      if (delayMs === null) return;
+      renewTimer = window.setTimeout(() => {
+        renewTimer = undefined;
+        if (disposed) return;
+        const runRefresh = () => {
+          if (disposed) return;
+          void trySilentRefreshToken({ force: true }).then((nextToken) => {
+            if (!disposed && nextToken) {
+              scheduleRenewal();
+            }
+          });
+        };
+        if (isUserBusy()) {
+          void whenIdle().then(() => runRefresh());
+        } else {
+          runRefresh();
+        }
+      }, delayMs);
+    }
+
+    scheduleRenewal();
+    return () => {
+      disposed = true;
+      if (renewTimer !== undefined) {
+        window.clearTimeout(renewTimer);
+      }
+    };
+  }, [enableAutoSync, auth.user?.uid, auth.hasAccessToken, auth.needsAuth]);
 
   // Trigger startup backup immediately if dirty, otherwise gentle initial check when token is ready.
   useEffect(() => {
@@ -438,16 +705,55 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     const readiness = getSyncReadiness();
     if (readiness.status === "dirty" && getDriveAutoSyncEnabled()) {
       setDriveSyncRuntime({ finishingStartupBackup: true });
-      void runQuietAutoSync().finally(() => {
+      void runQuietAutoSync({ reason: "startup" }).finally(() => {
         setDriveSyncRuntime({ finishingStartupBackup: false });
       });
       return;
     }
     const t = window.setTimeout(() => {
-      void runQuietAutoSync();
+      void runQuietAutoSync({ reason: "startup" });
     }, 350);
     return () => window.clearTimeout(t);
   }, [enableAutoSync, auth.user, auth.hasAccessToken, runQuietAutoSync]);
+
+  // Independent background media upload lane (`SYNC.D1-D2`): never blocks JSON sync or waits on sync lock.
+  useEffect(() => {
+    if (!enableAutoSync) return;
+    if (!auth.user || !auth.hasAccessToken || auth.needsAuth) return;
+    if (!getDriveAutoSyncEnabled()) return;
+    let disposed = false;
+    let timer: number | undefined;
+
+    function scheduleMediaLane(delayMs = 1500) {
+      if (disposed || !getDriveAutoSyncEnabled()) return;
+      if (timer !== undefined) window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        if (disposed || !getDriveAutoSyncEnabled()) return;
+        const kick = () => {
+          if (disposed || !getDriveAutoSyncEnabled()) return;
+          void runBackgroundMediaLane();
+        };
+        if (isUserBusy()) {
+          void whenIdle().then(() => kick());
+        } else {
+          kick();
+        }
+      }, delayMs);
+    }
+
+    const onOnline = () => scheduleMediaLane(500);
+    const onMutated = () => scheduleMediaLane(3000);
+    scheduleMediaLane(1500);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("panga-local-mutated", onMutated);
+    return () => {
+      disposed = true;
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("panga-local-mutated", onMutated);
+    };
+  }, [enableAutoSync, auth.user?.uid, auth.hasAccessToken, auth.needsAuth]);
 
   const handleSignInOnly = useCallback(async () => {
     setError(null);
@@ -468,6 +774,39 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     return refreshInspection({ interactive: true, openReview: true });
   }, [refreshInspection]);
 
+  const applyDeferredUpdate = useCallback(async (): Promise<boolean> => {
+    if (!hasDeferredRemoteApply()) return false;
+    setError(null);
+    setDriveSyncRuntime({ syncing: true, error: null });
+    try {
+      const res = await flushDeferredRemoteApply();
+      if (res?.stale || (res && res.heldCount > 0)) {
+        setDriveSyncRuntime({ syncing: false });
+        if (res.stale) void runQuietAutoSync({ reason: "stale" });
+        return false;
+      }
+      if (res?.baseline) {
+        setBaseline(res.baseline);
+      } else {
+        setBaseline(getDriveSyncBaseline(getGoogleAuthState().user?.uid));
+      }
+      setDriveSyncRuntime({
+        syncing: false,
+        deferredRemoteUpdate: false,
+        reportStatus: "in_sync",
+        error: null,
+      });
+      notifySyncStateUpdated();
+      return true;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Could not apply Google Drive update.";
+      setError(msg);
+      setDriveSyncRuntime({ syncing: false, error: msg });
+      showToast(msg, "error");
+      return false;
+    }
+  }, [runQuietAutoSync]);
+
   const syncNow = useCallback(async (): Promise<SyncNowResult | null> => {
     if (typeof navigator !== "undefined" && navigator.onLine === false) {
       showToast("Offline — changes stay on this device and will sync once reconnected.", "info");
@@ -487,7 +826,10 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       if (!session) return null;
       const { token, uid } = session;
 
-      await uploadPendingMediaToDrive(token).catch(() => {});
+      // Kick off media lane in background without holding or delaying JSON sync.
+      if (getDriveAutoSyncEnabled()) {
+        void runBackgroundMediaLane(token);
+      }
 
       const rep = await inspectDriveSync(token, uid);
       setReport(rep);
@@ -795,6 +1137,7 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
     handleSignInOnly,
     refreshInspection,
     runQuietAutoSync,
+    applyDeferredUpdate,
     syncNow,
     syncBeforeLeave: hookSyncBeforeLeave,
     openSyncReview,

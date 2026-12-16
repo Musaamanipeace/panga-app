@@ -32,6 +32,7 @@ import ReferenceText from "../ReferenceText";
 import { MoveMultipleWorkspacesModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
 import { copyToClipboard, showToast } from "../ui";
 import { withHistory } from "../../data/history";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import {
   BottomNavBar,
   BottomPanel,
@@ -148,17 +149,24 @@ export default function HomeTrackRecordTab({
   useEffect(() => {
     void reload();
     const onUpdate = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["tasks", "taskLists", "reminders", "dailyInsights"] })) {
+        void reload();
+      }
+    };
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
       if (detail?.domain !== "track_record" || !detail.action) return;
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-insights-updated", onUpdate);
     window.addEventListener("panga-workspace-switched", onUpdate);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-insights-updated", onUpdate);
       window.removeEventListener("panga-workspace-switched", onUpdate);
       window.removeEventListener("panga-context-action", onContextAction);

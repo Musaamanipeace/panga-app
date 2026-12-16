@@ -14,6 +14,7 @@ import {
 } from "./orbPrefs";
 import { STATIC_TOOL_DEFS } from "./remoteItems";
 import { OrbToolIcon } from "./OrbRemoteRing";
+import OrbRingEditor from "./OrbRingEditor";
 import { confirmAction, showToast } from "../ui";
 
 const SIZES: Array<{ id: OrbSize; label: string }> = [
@@ -256,6 +257,8 @@ export default function OrbSettings() {
           </div>
         </div>
 
+        <OrbRingEditor embedded />
+
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
           <button
             type="button"
@@ -268,12 +271,12 @@ export default function OrbSettings() {
             Reset position
           </button>
           {inRouter ? (
-            <Link to="/customize" className="btn-primary btn-small clickable" style={{ textDecoration: "none" }}>
-              Customize Orb ring &amp; typing tools
+            <Link to="/customize#typing" className="btn-primary btn-small clickable" style={{ textDecoration: "none" }}>
+              Customize Orb typing tools
             </Link>
           ) : (
-            <a href="/customize" className="btn-primary btn-small clickable" style={{ textDecoration: "none" }}>
-              Customize Orb ring &amp; typing tools
+            <a href="/customize#typing" className="btn-primary btn-small clickable" style={{ textDecoration: "none" }}>
+              Customize Orb typing tools
             </a>
           )}
         </div>

@@ -41,6 +41,8 @@ import {
 } from "../../components/ui";
 import { withHistory } from "../../data/history";
 import { importCalendarFiles } from "../../data/icsImport";
+import { registerOpenEditor } from "../../sync/openEditorHold";
+import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import {
   buildRefToken,
   descriptorForHomeTabRoute,
@@ -392,17 +394,33 @@ export default function HomeRemindersTab({
   };
 
   useEffect(() => {
+    if (!editingId) return;
+    return registerOpenEditor({
+      scope: "account",
+      store: "reminders",
+      id: editingId,
+    });
+  }, [editingId]);
+
+  useEffect(() => {
     void startReminderScheduler();
     const onUpdate = () => void reload();
+    const onRemoteApplied = (ev: Event) => {
+      if (matchesRemoteApplied(ev, { stores: ["reminders", "reminderFolders"] })) {
+        void reload();
+      }
+    };
     const onContextAction = (e: Event) => {
       const detail = (e as CustomEvent<{ domain?: string; action?: string }>).detail;
       if (detail?.domain !== "reminders" || !detail.action) return;
       contextActionRef.current(detail.action);
     };
     window.addEventListener("panga-data-updated", onUpdate);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
     window.addEventListener("panga-context-action", onContextAction);
     return () => {
       window.removeEventListener("panga-data-updated", onUpdate);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, onRemoteApplied);
       window.removeEventListener("panga-context-action", onContextAction);
     };
   }, [reload]);

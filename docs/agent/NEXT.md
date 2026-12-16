@@ -1,5 +1,14 @@
 # NEXT.md — next phase
 
+## Instant Background Sync, Always Open on Home & Editable Orb Menu (`docs/agent/PLAN_INSTANT_SYNC.md` / `PLAN_ASSISTANT_ORB.md` Phase 1E, 2026-12-15)
+- [x] Saved plan to `docs/agent/PLAN_INSTANT_SYNC.md`, inserted Phase 1E cross-reference into `docs/agent/PLAN_ASSISTANT_ORB.md`, and recorded rules in `docs/agent/USER_RULES.md`.
+- [ ] **Run the checks**: `npm ci`, `npx tsc -b`, `npx vitest run`, `npx oxlint`, `npm run build`.
+- [ ] **Stage E1/E2/E4 (blocked)**: approve restore points (separate small IndexedDB database, last 3, no media blobs, size cap to confirm) and answer **Q2** (silent merge of non-overlapping changes; proposed: yes).
+- [ ] **Device checks on the Galaxy A07**: B7 long-task numbers, H.7 launch URL, I.8 ring order.
+- [ ] **Two devices**: type in a note on one while editing the same note on the other; expect **Conflict**, with both texts kept.
+- [ ] Confirm the defaults the built code follows: Q1 (apply when idle), Q3 (no server), Q5 (search keeps its target), Q6 (ring editor in both places), Q7 (no Tabs in the ring).
+- [ ] Git / PR follow-up: issue, branch, small commits, PR.
+
 ## Resource Quick Tasks, GitHub Offline Dictionaries & Selective Sync (`docs/agent/PLAN_QUICKTASK_DICT_SYNC.md`, 2026-12-15)
 - [x] **Resource-Level Quick Task Replacement (`ResourceQuickTaskModal.tsx`, `resourceQuickTask.ts`)**: Erased standalone Quick Task sheet/header/Orb/`Alt+Q`/Settings and added `Quick task` directly on Thoughts (`ThoughtTrain` + `ThoughtStream`), Notes (card `⋯` menu + open Note editor with highlighted text support), Clipboard, Links, Lists, Media, Reminders, and Vocabulary (`ResourceQuickTaskModal` lazy-loaded; `compile_applet`, `lint_applet`, `phase4BundleSize`, and targeted Vitest green).
 - [x] **Offline Dictionaries — GitHub Turnkey Flow (`PangaDictDB`, Worker Installer, UI, `/dictionary-licences.html`, `.github/workflows/build-dict-packs.yml`, `tools/dict-build/`)**: Switched default catalog to `https://raw.githubusercontent.com/Musaamanipeace/panga-app/dict-packs` with zero env keys or Hugging Face setup required.
