@@ -152,6 +152,7 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(".assistant-sheet-backdrop { z-index: 64; }");
     expect(pangaCss).toContain(".move-workspace-backdrop,\n.ref-picker-backdrop {\n  z-index: 158;\n}");
     expect(pangaCss).toContain(".sk-bottom-bar");
+    expect(pangaCss).not.toContain("box-shadow: inset 0 2px 0 #c2410c");
     expect(pangaCss).toContain(".sk-add-fab");
     expect(pangaCss).toContain(".sk-section-row .workspace-bar-compact {\n  position: static;\n}");
     expect(pangaCss).toContain("left: 0;\n  right: 0;\n  margin-inline: auto;");

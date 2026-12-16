@@ -163,7 +163,7 @@ function TabSelectorView({
 }
 
 /**
- * Top-left "Tabs" selector: tap "Tabs" (or the tabs icon to its right) and the
+ * Top-left "Tabs" selector: tap the tabs icon or "Tabs" label and the
  * list of tab routes drops down over the screen content.
  */
 export default function TabSelector(_props: TabSelectorProps) {
