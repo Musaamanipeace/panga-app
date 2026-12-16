@@ -421,4 +421,82 @@ const origVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewpo
     expect(document.body.querySelectorAll(".voice-fab")).toHaveLength(0);
     expect(document.body.querySelectorAll(".pg-orb-voice-pill")).toHaveLength(1);
   });
+
+  it("renders Grammar & Spelling in expanded ThoughtEditorSheet (create & edit), handles Escape, and applies fixes with Undo", async () => {
+    await addThought("Check teh spelling");
+    await mountThoughtTrain(vi.fn(), true);
+
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Edit thought"]')!.click();
+    });
+
+    const headerActions = host!.querySelector(".thought-editor-header-actions")!;
+    const proofreadBtn = [...headerActions.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.includes("Grammar & Spelling"),
+    );
+    expect(proofreadBtn).toBeDefined();
+    expect(proofreadBtn!.disabled).toBe(false);
+
+    // Open Grammar & Spelling modal and ensure Escape closes only the modal (keeping ThoughtEditorSheet open)
+    await act(async () => {
+      proofreadBtn!.click();
+    });
+    await settle(60);
+    expect(document.body.querySelector('.proofread-modal-backdrop[aria-label="Grammar & Spelling"]')).not.toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(document.body.querySelector('[aria-label="Grammar & Spelling"]')).toBeNull();
+    expect(host!.querySelector('textarea[aria-label="Edit thought text"]')).not.toBeNull();
+
+    // Re-open Grammar & Spelling, run offline spelling fix, and apply back to ThoughtEditorSheet
+    await act(async () => {
+      proofreadBtn!.click();
+    });
+    await settle(60);
+    const modal = document.body.querySelector('[role="dialog"][aria-label="Grammar & Spelling"]')!;
+    const fixBtn = [...modal.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.includes("Fix spelling (Offline)"),
+    );
+    expect(fixBtn).toBeDefined();
+    await act(async () => {
+      fixBtn!.click();
+    });
+    await settle(40);
+    const applyBtn = [...modal.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Use text",
+    );
+    expect(applyBtn).toBeDefined();
+    await act(async () => {
+      applyBtn!.click();
+    });
+    await settle(40);
+
+    const textarea = host!.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    expect(textarea.value).toBe("Check the spelling");
+
+    // Orb Typing Assistant Undo reverts the applied Grammar & Spelling edit
+    await act(async () => {
+      applyComposeAction("undo");
+    });
+    expect(textarea.value).toBe("Check teh spelling");
+
+    // Close edit and verify expanded create mode also exposes Grammar & Spelling
+    await act(async () => {
+      const closeBtn = [...headerActions.querySelectorAll<HTMLButtonElement>("button")].find(
+        (b) => b.textContent?.trim() === "Close",
+      )!;
+      closeBtn.click();
+    });
+    await act(async () => {
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Expand thought editor"]')!.click();
+    });
+    const createSheet = host!.querySelector('section[aria-label="New thought"]')!;
+    const createProofreadBtn = [...createSheet.querySelectorAll<HTMLButtonElement>(".thought-editor-header-actions button")].find(
+      (b) => b.textContent?.includes("Grammar & Spelling"),
+    );
+    expect(createProofreadBtn).toBeDefined();
+    expect(createProofreadBtn!.disabled).toBe(true);
+  });
 });

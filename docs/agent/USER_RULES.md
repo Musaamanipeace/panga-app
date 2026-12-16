@@ -223,3 +223,6 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 ## 2026-12-15 — Mount Session Changes Onto Incoming `<unpulled-ref>` Base
 - "Treat `<unpulled-ref>` (e.g., `origin/main` or `HEAD~1`) as the new base. Keep my session changes from the current working tree/diff and mount them on top of `<unpulled-ref>` (rebase or patch-apply semantics)." Never discard local/session changes; inspect overlapping files side-by-side; preserve session edits unless incompatible; verify final state against `<unpulled-ref>`.
+
+## 2026-12-16 — Centered Workspace Title, "Workspaces" Dropdown Label & Expanded Thought Grammar & Spelling
+- "There's a tabs label. There's a pencil icon to the far right of it; I'd like the workspace name as a title in the middle of that space. And for the workspace selector dropdown, just call it 'Workspaces,' as the actual name of the workspace is to be displayed as that title which I'm referring to, and the expanded thought tab does not show the grammar and spelling button."

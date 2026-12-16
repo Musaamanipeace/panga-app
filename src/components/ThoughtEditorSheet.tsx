@@ -13,6 +13,7 @@ import {
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import ResourceLinkPickerModal from "./ResourceLinkPickerModal";
+import { ProofreadTrigger } from "./ProofreadTrigger";
 
 const FONT_SIZE_KEY = "panga_thought_editor_font_size";
 const DEFAULT_FONT_SIZE = 18;
@@ -157,6 +158,7 @@ export default function ThoughtEditorSheet({
   const [scrollOffset, setScrollOffset] = useState(0);
   const [voiceListening, setVoiceListening] = useState(false);
   const [viewportStyle, setViewportStyle] = useState<{ height?: string; top?: string } | null>(null);
+  const [proofreadOpen, setProofreadOpen] = useState(false);
   const [linkPickerOpen, setLinkPickerOpen] = useState(false);
   const [linkSelection, setLinkSelection] = useState<{
     start: number;
@@ -178,6 +180,7 @@ export default function ThoughtEditorSheet({
       pendingInitialCaretRef.current = null;
       expectedTextRef.current = null;
       setLinkPickerOpen(false);
+      setProofreadOpen(false);
       return;
     }
     if (initializedSessionRef.current === sessionKey) {
@@ -434,7 +437,7 @@ export default function ThoughtEditorSheet({
 
   // Escape cancels edit without closing the parent drawer.
   useEffect(() => {
-    if (!open || linkPickerOpen) return;
+    if (!open || linkPickerOpen || proofreadOpen) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (isScreenLinkExtractActive()) return;
@@ -445,7 +448,7 @@ export default function ThoughtEditorSheet({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [open, linkPickerOpen, handleCancel]);
+  }, [open, linkPickerOpen, proofreadOpen, handleCancel]);
 
   if (!hasTarget) return null;
 
@@ -524,6 +527,27 @@ export default function ThoughtEditorSheet({
             >
               A+
             </button>
+            <ProofreadTrigger
+              value={draft}
+              disabled={saving || !draft.trim()}
+              onOpenChange={setProofreadOpen}
+              onApply={(next) => {
+                const nextCaret = next.length;
+                const el = textareaRef.current;
+                if (el) {
+                  recordComposeSnapshot(el, next, nextCaret);
+                  if (document.activeElement === el) {
+                    try {
+                      el.setSelectionRange(nextCaret, nextCaret);
+                    } catch {
+                      /* ignore unsupported selection */
+                    }
+                  }
+                  scheduleCaretHighlight(el, nextCaret);
+                }
+                applyDraftChange(next, nextCaret);
+              }}
+            />
             <button
               type="button"
               className="btn-secondary btn-small clickable"

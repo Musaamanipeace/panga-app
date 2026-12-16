@@ -5,7 +5,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { resetGuestSession } from "../../auth/session";
 import { ensureSeedData, db, switchWorkspaceDb } from "../../data/db";
-import { createWorkspace, deleteWorkspace } from "../../data/workspaces";
+import { createWorkspace, deleteWorkspace, switchWorkspace } from "../../data/workspaces";
 import { createTaskList } from "../../data/taskLists";
 import { archiveTask, createTask, listAllTasks, toggleTaskCompleted } from "../../data/tasks";
 import { createReminder } from "../../data/reminders";
@@ -15,6 +15,7 @@ import { globalSearch } from "../../search/search";
 import { exportSnapshot, importSnapshot } from "../../sync/snapshot";
 import { executeAgentAction } from "../../ai/agent";
 import TaskListsHome from "../home/TaskListsHome";
+import { SectionShell } from "../skeleton";
 import SkeletonCard from "../skeleton/SkeletonCard";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 
@@ -430,5 +431,47 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(mediaIdx).toBeGreaterThan(bodyIdx);
     expect(trailingIdx).toBeGreaterThan(mediaIdx);
     expect(children[mediaIdx].querySelector('[data-testid="card-media-slot"]')).not.toBeNull();
+  });
+
+  it('displays "Workspaces" on the compact workspace dropdown and centers the active workspace name between the tab title and pencil icon', async () => {
+    const clientWs = await createWorkspace("Client Alpha");
+    try {
+      await switchWorkspace(clientWs.id);
+      await mountTasks();
+
+      const wsTrigger = host.querySelector<HTMLButtonElement>(".sk-section-ws button.workspace-trigger")!;
+      expect(wsTrigger).not.toBeNull();
+      expect(wsTrigger.textContent?.trim()).toBe("Workspaces");
+
+      const titleRow = host.querySelector(".sk-page-title-row")!;
+      const titleLeft = titleRow.querySelector(".sk-page-title-left")!;
+      const wsTitle = titleRow.querySelector<HTMLElement>(".sk-page-title-workspace")!;
+      const pencilBtn = titleRow.querySelector<HTMLButtonElement>("button.sk-pencil-btn")!;
+      expect(wsTitle).not.toBeNull();
+      expect(wsTitle.textContent).toBe("Client Alpha");
+      // Workspace title sits strictly between .sk-page-title-left and .sk-pencil-btn
+      expect(titleLeft.compareDocumentPosition(wsTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(wsTitle.compareDocumentPosition(pencilBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      await act(async () => {
+        await switchWorkspace("main");
+      });
+      await settle();
+      expect(wsTitle.textContent).toBe("Main (Global)");
+
+      await act(async () => {
+        root!.render(
+          <MemoryRouter initialEntries={["/settings"]}>
+            <SectionShell sectionName="Settings" showWorkspaceSwitcher={false} pageTitle="Settings">
+              <p>body</p>
+            </SectionShell>
+          </MemoryRouter>
+        );
+      });
+      expect(host.querySelector(".sk-page-title-workspace")).toBeNull();
+    } finally {
+      await switchWorkspace("main");
+      await deleteWorkspace(clientWs.id);
+    }
   });
 });

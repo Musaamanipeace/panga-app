@@ -631,7 +631,8 @@ export default function WorkspaceSwitcher({
         <button
           type="button"
           className="workspace-trigger workspace-trigger-compact clickable"
-          aria-label={`Workspace: ${formatWorkspaceLabel(active, allWorkspaces)}`}
+          aria-label={`Workspaces (current: ${formatWorkspaceLabel(active, allWorkspaces)})`}
+          title="Workspaces"
           aria-haspopup="menu"
           aria-expanded={switcherOpen}
           onClick={() => {
@@ -643,7 +644,7 @@ export default function WorkspaceSwitcher({
           }}
         >
           <span className="workspace-trigger-label">
-            <strong>{formatWorkspaceLabel(active, allWorkspaces)}</strong>
+            <strong>Workspaces</strong>
           </span>
           <span className={`workspace-caret${switcherOpen ? " workspace-caret-open" : ""}`} aria-hidden="true" />
         </button>

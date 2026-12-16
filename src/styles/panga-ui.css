@@ -3799,6 +3799,9 @@ button.header-menu-profile-slot:hover {
 .ref-picker-backdrop {
   z-index: 158;
 }
+.proofread-modal-backdrop {
+  z-index: 158;
+}
 .move-workspace-modal {
   background: var(--color-surface);
   color: var(--color-text);
@@ -4969,6 +4972,9 @@ button.header-menu-profile-slot:hover {
   text-overflow: ellipsis;
   border-radius: var(--radius-sm);
 }
+.sk-header-back-btn + .sk-header-section-link {
+  margin-left: 0;
+}
 .pg-logo-badge {
   display: inline-flex;
   align-items: center;
@@ -5388,7 +5394,7 @@ button.header-menu-profile-slot:hover {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 1;
+  flex: 0 1 auto;
 }
 .sk-page-title-text {
   min-width: 0;
@@ -5407,6 +5413,27 @@ button.header-menu-profile-slot:hover {
   line-height: 1.25;
   color: var(--color-text);
   word-break: break-word;
+}
+.sk-page-title-workspace {
+  flex: 1 1 0%;
+  min-width: 0;
+  text-align: center;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--color-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding-inline: 4px;
+}
+@media (max-width: 480px) {
+  .sk-page-title-workspace {
+    font-size: 13.5px;
+  }
+}
+:root[data-large-controls="true"] .sk-page-title-workspace {
+  font-size: 16px;
 }
 .sk-page-subtitle {
   margin: 2px 0 0;

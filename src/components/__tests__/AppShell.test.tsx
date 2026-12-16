@@ -594,4 +594,24 @@ describe("AppShell header and menus", () => {
     await settle();
     expect(host.querySelector(".sk-header-back-btn")).toBeNull();
   });
+
+  it("returns directly from Links to Notes when clicking the header Back button", async () => {
+    await setGuestMode();
+    await mount("/home?tab=Notes");
+    expect(host.querySelector(".sk-header-back-btn")).toBeNull();
+
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent("panga-navigate", { detail: { to: "/home?tab=Links" } }));
+    });
+    await settle();
+    expect(latestLocation).toBe("/home?tab=Links");
+
+    const backBtn = host.querySelector<HTMLButtonElement>("button.sk-header-back-btn");
+    expect(backBtn).not.toBeNull();
+    expect(backBtn!.getAttribute("aria-label")).toBe("Back to Notes");
+
+    await click(backBtn);
+    expect(latestLocation).toBe("/home?tab=Notes");
+    expect(host.querySelector(".sk-header-back-btn")).toBeNull();
+  });
 });

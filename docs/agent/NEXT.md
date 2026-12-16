@@ -1,5 +1,18 @@
 # NEXT.md — next phase
 
+## Centered Workspace Title, "Workspaces" Selector & Expanded Thought Grammar & Spelling (2026-12-16)
+- [x] Implemented centered `.sk-page-title-workspace` inside `.sk-page-title-row`, renamed compact `<WorkspaceSwitcher compact />` to `"Workspaces"`, added `<ProofreadTrigger />` (`Grammar & Spelling`) inside `ThoughtEditorSheet` above `.thought-editor-backdrop` (`z-index: 158`), and verified full build (`npx tsc -b`, `npx oxlint`, `npm run build`, and `94/94` Vitest files / `501/501` tests passing).
+- [ ] Manual browser check (`360px` mobile & desktop, light/dark, Large controls on/off):
+  - [ ] Confirm `"Tabs"` + `"Workspaces"` sit cleanly in `.sk-section-row`, and `.sk-page-title-workspace` centers between the tab label (`Notes`, `Links`, `TaskFlow`, etc.) and `Pencil` without overflowing long nested workspace names (`Parent / Child`).
+  - [ ] Confirm **Settings**, **Profile**, and **Wheel Typer** omit the centered workspace title and `"Workspaces"` dropdown cleanly.
+  - [ ] Open **Thoughts** → **Expand** (or tap a thought to **Edit**), tap **Grammar & Spelling**, confirm the modal opens cleanly above the Thought Editor (including keyboard/Escape handling and applying fixes back into the editor).
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and PR.
+
+## Header Back Button & CLI Push Follow-up (2026-12-16)
+- [x] Verified header Back button (`placeHistory.ts`, `AppShell.tsx`), removed `.sk-header-section-link` `-6px` overlap when `.sk-header-back-btn` is visible (`src/styles/panga-ui.css`), and added an explicit `Notes → Links → Back → Notes` test (`AppShell.test.tsx`).
+- [ ] Manual browser check: open **Notes**, switch to **Links** via **Tabs**, confirm `<` appears left of **Panga** with `"Back to Notes"`, and click it to jump straight back to **Notes** (also check `360px` width).
+- [ ] **CLI push blocked / failing**: share the exact `git push` error output from your terminal so we can diagnose it (sandbox lacks `.git` / `gh`).
+
 ## Instant Background Sync, Always Open on Home & Editable Orb Menu (`docs/agent/PLAN_INSTANT_SYNC.md` / `PLAN_ASSISTANT_ORB.md` Phase 1E, 2026-12-16)
 - [x] Saved plan to `docs/agent/PLAN_INSTANT_SYNC.md`, inserted Phase 1E cross-reference into `docs/agent/PLAN_ASSISTANT_ORB.md`, and recorded rules in `docs/agent/USER_RULES.md`.
 - [x] **Run the checks & mount session edits**: `npx tsc -b`, `npx oxlint`, `NODE_ENV=production npm run build`, and full Vitest suite (`94/94` files, `498/498` tests passing after fixing `OrbRingEditor.tsx`, `OrbRemoteRing.tsx`, and `remoteApply.test.tsx`).

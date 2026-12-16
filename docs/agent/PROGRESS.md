@@ -1,5 +1,28 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-16 — Centered Workspace Title, "Workspaces" Selector Label & Expanded Thought Grammar & Spelling
+- **Summary**:
+  - **Centered Workspace Title & `"Workspaces"` Compact Selector (`src/components/skeleton/SectionShell.tsx`, `src/components/WorkspaceSwitcher.tsx`, `src/styles/panga-ui.css`)**: Updated compact `<WorkspaceSwitcher compact />` inside `SectionShell` to display `"Workspaces"` (`ui-no-redundancy`, keeping `"Workspaces (current: <name>)"` for accessibility and leaving standalone `compact={false}` unchanged) while rendering the live active workspace name (`formatWorkspaceLabel(...)`, e.g., `"Main (Global)"`) inside `.sk-page-title-row` centered between `.sk-page-title-left` and `button.sk-pencil-btn` whenever `showWorkspaceSwitcher` is true (`div.sk-page-title-workspace`).
+  - **Grammar & Spelling in Expanded Thought Editor (`src/components/ThoughtEditorSheet.tsx`, `src/components/ProofreadTrigger.tsx`, `src/styles/panga-ui.css`)**: Exposed `<ProofreadTrigger />` (`Grammar & Spelling`) inside `.thought-editor-header-actions` for both edit and expanded create modes, raised `.proofread-modal-backdrop` to `z-index: 158` above `.thought-editor-backdrop` (`120`) and `.sk-bottom-panel-backdrop` (`140`), guarded capture-phase `Escape` so pressing Escape closes only the Grammar & Spelling dialog, and recorded compose Undo/Redo snapshots (`recordComposeSnapshot`) when applying fixes.
+  - **Regression Tests & Docs (`src/components/__tests__/pangaUiSkeleton.test.tsx`, `src/components/__tests__/thoughtEditor.test.tsx`, `src/components/__tests__/layoutRegression.test.tsx`, `README.md`, `docs/agent/*`)**: Added tests for compact `"Workspaces"` trigger label, centered `.sk-page-title-workspace` placement and live switch updates, `showWorkspaceSwitcher={false}` omission, CSS z-index/layout rules, and `ThoughtEditorSheet` Grammar & Spelling modal opening, Escape handling, offline fix apply, and Orb Undo in both edit and create modes.
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent.
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (`0` errors).
+  - `npx oxlint`: passed (`0` errors, `206` warnings across `320` files).
+  - `NODE_ENV=production npm run build` (`prebuild` + `tsc -b` + `vite build`): succeeded (`dist/assets/index-Do1jXZMU.js` = `494.15 kB` `< 700 kB`, PWA precache `103` entries / `3888.01 KiB`).
+  - Targeted Vitest (`12` files: `thoughtEditor.test.tsx`, `thoughtEditAndMobile.test.tsx`, `pangaUiSkeleton.test.tsx`, `layoutRegression.test.tsx`, `screenDropdowns.test.tsx`, `AppShell.test.tsx`, `PangaHome.test.tsx`, `PangaApps.test.tsx`, `newFeaturesUi.test.tsx`, `globalGodWorkspace.test.tsx`, `workspaceShare.test.tsx`, `templateBundle.test.tsx`): `12/12` files, `86/86` tests passed.
+  - Full Vitest suite (`--maxWorkers=1 --testTimeout=15000 --reporter=dot`, `94` test files from `find src -name '*.test.*'`): Batch 1 (`47` files, `264` tests), Batch 2a (`23` files, `112` tests), Batch 2b (`24` files, `125` tests) — total **`94/94` files, `501/501` tests passing, `0` failures**.
+
+## 2026-12-16 — Header Back Button Spacing Fix & Notes → Links Verification
+- **Summary**:
+  - Verified `src/utils/placeHistory.ts` and `src/components/AppShell.tsx` track tab/page navigation (such as Notes → Links → Back → Notes) and render `button.sk-header-back-btn` (`<IconBack />`) directly left of the `Panga` home link.
+  - **Fixed CSS overlap (`src/styles/panga-ui.css`)**: Added `.sk-header-back-btn + .sk-header-section-link { margin-left: 0; }` so `.sk-header-section-link`'s default `-6px` left margin no longer pulls the `Panga` link over the Back button when a previous place is on the stack.
+  - **Test (`src/components/__tests__/AppShell.test.tsx`)**: Added an explicit `Notes -> Links -> Back -> Notes` test case confirming `button.sk-header-back-btn` shows `"Back to Notes"` and returns directly to `/home?tab=Notes`.
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent.
+- **Checks run (real outcomes)**:
+  - `npx tsc -b`: passed (`0` errors).
+  - Targeted Vitest (`AppShell.test.tsx`, `placeHistory.test.ts`, `layoutRegression.test.tsx`): `3/3` files, `24/24` tests passed.
+
 ## 2026-12-16 — Mount Session Edits Onto Incoming `PLAN_INSTANT_SYNC` Base & Full Verification
 - **Summary**:
   - **Side-by-Side Reconciliation Over Incoming `<unpulled-ref>` (`PLAN_INSTANT_SYNC`)**: Audited overlapping files on disk (`NO_GIT` sandbox) and verified `gateway.ts`, `pangaApps.ts`, `server.ts`, `AppShell.tsx`, `ThoughtTrain.tsx`, `TabSelector.tsx`, `panga-ui.css`, `placeHistory.ts`, `vite.config.ts`, `index.html`, and `landing.css` remained intact while `HomeLinksTab.tsx`, `NotesPanel.tsx`, `HomeRemindersTab.tsx`, `HomeMediaTab.tsx`, `HomeTrackRecordTab.tsx`, `src/shortcuts.ts`, `src/__tests__/shortcuts.test.ts`, `README.md`, and `docs/agent/{PROGRESS,NEXT,USER_RULES}.md` had been overwritten by the incoming snapshot.

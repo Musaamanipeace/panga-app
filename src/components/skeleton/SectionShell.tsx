@@ -7,6 +7,8 @@ import ScreenLinkExtractOverlay from "../ScreenLinkExtractOverlay";
 import { startScreenLinkExtraction } from "../../data/routeLinkExtractor";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { UndoRedoButtons } from "../UndoRedoControls";
+import { formatWorkspaceLabel, getActiveWorkspace, listWorkspaces } from "../../data/workspaces";
+import { PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 
 export interface SectionAddAction {
   ariaLabel: string;
@@ -62,11 +64,26 @@ export default function SectionShell({
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [searchMode, setSearchMode] = useState(false);
   const [pencilOpen, setPencilOpen] = useState(false);
+  const [, bumpWorkspace] = useState(0);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const pencilBtnRef = useRef<HTMLButtonElement>(null);
 
   const canSearch = typeof onSearchChange === "function";
   const query = searchQuery ?? "";
+
+  useEffect(() => {
+    const refresh = () => bumpWorkspace((n) => n + 1);
+    window.addEventListener("panga-data-updated", refresh);
+    window.addEventListener(PANGA_REMOTE_APPLIED_EVENT, refresh);
+    window.addEventListener("panga-workspaces-updated", refresh);
+    window.addEventListener("panga-workspace-switched", refresh);
+    return () => {
+      window.removeEventListener("panga-data-updated", refresh);
+      window.removeEventListener(PANGA_REMOTE_APPLIED_EVENT, refresh);
+      window.removeEventListener("panga-workspaces-updated", refresh);
+      window.removeEventListener("panga-workspace-switched", refresh);
+    };
+  }, []);
 
   useEffect(() => {
     if (!searchMode) return;
@@ -111,6 +128,9 @@ export default function SectionShell({
   const hasPencilMenu = Boolean(resolvedPageActions && resolvedPageActions.length > 0);
   const showPencil = hasPencilMenu || typeof onPencilClick === "function";
   const effectiveBottomBar = Boolean(viewBar) || hasBottomBar;
+  const workspaceTitle = showWorkspaceSwitcher
+    ? formatWorkspaceLabel(getActiveWorkspace(), listWorkspaces())
+    : null;
 
   return (
     <div
@@ -219,6 +239,16 @@ export default function SectionShell({
               {pageSubtitle && <p className="sk-page-subtitle">{pageSubtitle}</p>}
             </div>
           </div>
+
+          {workspaceTitle && (
+            <div
+              className="sk-page-title-workspace"
+              data-testid="section-workspace-title"
+              title={workspaceTitle}
+            >
+              {workspaceTitle}
+            </div>
+          )}
 
           {showPencil && (
             <button
