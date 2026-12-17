@@ -410,6 +410,7 @@ body {
   width: min(340px, 100%);
   max-height: min(70vh, 460px);
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 8px;
   border: 1px solid var(--color-border-strong);
   border-radius: 14px;
@@ -3802,6 +3803,15 @@ button.header-menu-profile-slot:hover {
 .proofread-modal-backdrop {
   z-index: 158;
 }
+.modal-backdrop,
+.move-workspace-backdrop,
+.ref-picker-backdrop,
+.sk-bottom-panel-backdrop,
+.thought-panel-overlay,
+.confirm-backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 .move-workspace-modal {
   background: var(--color-surface);
   color: var(--color-text);
@@ -3814,18 +3824,33 @@ button.header-menu-profile-slot:hover {
   display: flex;
   flex-direction: column;
   gap: 10px;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.move-workspace-modal > .panel-head-row,
+.move-workspace-modal > .panel-foot-row {
+  flex-shrink: 0;
 }
 .move-workspace-sub {
   margin: 0;
   font-size: 13px;
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
+  flex-shrink: 0;
 }
 .move-workspace-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+.move-workspace-list > * {
+  flex-shrink: 0;
 }
 .move-workspace-option {
   width: 100%;
@@ -3833,6 +3858,7 @@ button.header-menu-profile-slot:hover {
   padding: 10px 12px;
   text-align: left;
   justify-content: flex-start;
+  flex-shrink: 0;
 }
 
 /* ---- Hypertext resource link picker modal ---- */
@@ -3848,6 +3874,7 @@ button.header-menu-profile-slot:hover {
   flex-direction: column;
   gap: 10px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   min-height: 0;
 }
 .ref-picker-mode-row {
@@ -3875,6 +3902,7 @@ button.header-menu-profile-slot:hover {
   gap: 6px;
   max-height: 240px;
   overflow-y: auto;
+  overscroll-behavior: contain;
   padding: 2px;
 }
 .ref-picker-row {
@@ -5813,12 +5841,17 @@ button.sk-card-body:focus-visible {
   display: flex;
   align-items: flex-end;
   justify-content: center;
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
 .sk-bottom-panel {
   width: 100%;
   max-width: 720px;
   max-height: 82dvh;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  overscroll-behavior: contain;
   background: var(--color-surface);
   border-top: 1px solid var(--color-border-strong);
   border-radius: 16px 16px 0 0;
@@ -5831,6 +5864,7 @@ button.sk-card-body:focus-visible {
   justify-content: space-between;
   gap: 10px;
   margin-bottom: 10px;
+  flex-shrink: 0;
 }
 .sk-bottom-panel-title {
   margin: 0;
@@ -5842,6 +5876,15 @@ button.sk-card-body:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+}
+.sk-bottom-panel-body > * {
+  flex-shrink: 0;
 }
 
 .sk-group-header {

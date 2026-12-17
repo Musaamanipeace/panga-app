@@ -226,3 +226,9 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 ## 2026-12-16 — Centered Workspace Title, "Workspaces" Dropdown Label & Expanded Thought Grammar & Spelling
 - "There's a tabs label. There's a pencil icon to the far right of it; I'd like the workspace name as a title in the middle of that space. And for the workspace selector dropdown, just call it 'Workspaces,' as the actual name of the workspace is to be displayed as that title which I'm referring to, and the expanded thought tab does not show the grammar and spelling button."
+
+## 2026-12-16 — Move-to-Workspace Dialogs Scroll Internally Without Scrolling Layers Underneath
+- "The move function that allows me to move items to workspaces does not scroll. Atleast in the thoughts tab it does not. It scrills the lyer underneath that screen. Fix everywhere even outside thoughts tb"
+
+## 2026-12-16 — No Post-Move Pop-Up After Moving a File's Workspace
+- "There is a pop up that occurs jjst after moving a files workspace. I dont need it"

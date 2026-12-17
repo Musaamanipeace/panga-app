@@ -2154,6 +2154,8 @@ body {
   z-index: 80;
   display: flex;
   justify-content: flex-end;
+  overflow: hidden;
+  overscroll-behavior: contain;
   animation: fadeIn 0.2s ease;
 }
 .thought-panel {
@@ -2201,7 +2203,11 @@ body {
 }
 .thought-panel .thought-list {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
   max-height: none;
 }
 .drawer-form {

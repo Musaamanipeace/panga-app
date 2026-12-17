@@ -18,9 +18,10 @@ import { createReminder, listReminders, stopReminderScheduler } from "../../data
 import { createTaskList } from "../../data/taskLists";
 import { addSubtask, createTask, listAllTasks, toggleTaskCompleted } from "../../data/tasks";
 import { moveItemsToWorkspace } from "../../data/workspaceMove";
+import { undo } from "../../data/history";
 import { createWorkspace, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
-import { MoveMultipleWorkspacesModal } from "../MoveToWorkspaceButton";
+import { MoveMultipleWorkspacesModal, MoveWorkspaceModal } from "../MoveToWorkspaceButton";
 import ClipboardPanel from "../home/ClipboardPanel";
 import HomeLinksTab from "../home/HomeLinksTab";
 import HomeMediaTab from "../home/HomeMediaTab";
@@ -177,12 +178,41 @@ describe("Multi-select across TaskFlow, Reminders, and all management tabs", () 
     const workOption = findButtonByText(document.body, "Work", false);
     await click(workOption);
     expect(onMoved).toHaveBeenCalledWith(wsB.id, 1);
-    expect(document.body.textContent).toContain("Moved 1 item to Work (1 skipped)");
+    expect(document.body.querySelector(".toast")).toBeNull();
+    expect(document.body.textContent).not.toContain("Moved 1 item to Work");
 
-    const undoBtn = findButtonByText(document.body, "Undo");
-    await click(undoBtn);
+    await act(async () => {
+      await undo();
+    });
     await switchWorkspace(DEFAULT_WORKSPACE_ID);
     expect((await listAllNotes()).some((n) => n.id === noteMain.id)).toBe(true);
+
+    // Single-file MoveWorkspaceModal (media) also completes without a post-move pop-up toast
+    const media = await createMediaFromFile(new File(["hello"], "clip.txt", { type: "text/plain" }));
+    await act(async () => root?.unmount());
+    host?.remove();
+    const onSingleMoved = vi.fn();
+    await mount(
+      <MoveWorkspaceModal
+        open
+        kind="media"
+        id={media.id}
+        itemLabel="clip.txt"
+        sourceWorkspaceId={DEFAULT_WORKSPACE_ID}
+        onMoved={onSingleMoved}
+        onClose={() => {}}
+      />
+    );
+    await click(findButtonByText(document.body, "Work", false));
+    expect(onSingleMoved).toHaveBeenCalledWith(wsB.id);
+    expect(document.body.querySelector(".toast")).toBeNull();
+    await switchWorkspace(wsB.id);
+    expect((await listMediaItems()).some((m) => m.id === media.id)).toBe(true);
+    await act(async () => {
+      await undo();
+    });
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+    expect((await listMediaItems()).some((m) => m.id === media.id)).toBe(true);
   });
 
   it("TaskListsHome: bulk sets priority, archives & restores tasks, and deletes with subtask dedup directly in Tasks view", async () => {

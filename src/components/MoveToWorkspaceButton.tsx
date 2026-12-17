@@ -13,6 +13,8 @@ import {
   type WorkspaceInfo,
 } from "../data/workspaceState";
 import { showToast } from "./ui";
+import { withHistory } from "../data/history";
+import { useModalScrollLock } from "../utils/modalScrollLock";
 
 interface MoveWorkspaceModalProps {
   open: boolean;
@@ -41,13 +43,19 @@ export function MoveWorkspaceModal({
 }: MoveWorkspaceModalProps) {
   const [busy, setBusy] = useState(false);
 
+  useModalScrollLock(open);
+
   useEffect(() => {
     if (!open || busy) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open, busy, onClose]);
 
   if (!open) return null;
@@ -59,36 +67,22 @@ export function MoveWorkspaceModal({
   async function moveTo(target: WorkspaceInfo) {
     if (busy) return;
     setBusy(true);
-    const targetLabel = formatWorkspaceLabel(target, workspaces);
     try {
-      const moved = await moveItemToWorkspace({
-        kind,
-        id,
-        targetWorkspaceId: target.id,
-        sourceWorkspaceId: resolvedSourceId,
-        targetListId,
-      });
+      const moved = await withHistory(`move ${kind} to workspace`, () =>
+        moveItemToWorkspace({
+          kind,
+          id,
+          targetWorkspaceId: target.id,
+          sourceWorkspaceId: resolvedSourceId,
+          targetListId,
+        })
+      );
       if (!moved) {
         showToast("Could not move item to workspace.", "error");
         return;
       }
       onClose();
       await onMoved?.(target.id);
-      showToast(`Moved to ${targetLabel}`, "success", 6000, {
-        label: "Undo",
-        onClick: async () => {
-          const restored = await moveItemToWorkspace({
-            kind,
-            id,
-            targetWorkspaceId: resolvedSourceId,
-            sourceWorkspaceId: target.id,
-          });
-          if (restored) {
-            await onMoved?.(resolvedSourceId);
-            showToast("Move undone.", "info");
-          }
-        },
-      });
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not move item.", "error");
     } finally {
@@ -100,6 +94,7 @@ export function MoveWorkspaceModal({
     <div
       className="modal-backdrop move-workspace-backdrop"
       onClick={(e) => {
+        e.stopPropagation();
         if (isOrbUiTarget(e.target)) return;
         if (!busy) onClose();
       }}
@@ -187,13 +182,19 @@ export function MoveMultipleWorkspacesModal({
 }: MoveMultipleWorkspacesModalProps) {
   const [busy, setBusy] = useState(false);
 
+  useModalScrollLock(open);
+
   useEffect(() => {
     if (!open || busy) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [open, busy, onClose]);
 
   if (!open) return null;
@@ -217,11 +218,13 @@ export function MoveMultipleWorkspacesModal({
     setBusy(true);
     const targetLabel = formatWorkspaceLabel(target, workspaces);
     try {
-      const result = await moveItemsToWorkspace({
-        kind,
-        items: normalized,
-        targetWorkspaceId: target.id,
-      });
+      const result = await withHistory(`move ${itemTypeLabel} to workspace`, () =>
+        moveItemsToWorkspace({
+          kind,
+          items: normalized,
+          targetWorkspaceId: target.id,
+        })
+      );
       if (result.moved.length === 0) {
         showToast(`All selected ${itemTypeLabel} are already in ${targetLabel}.`, "info");
         onClose();
@@ -229,27 +232,6 @@ export function MoveMultipleWorkspacesModal({
       }
       onClose();
       await onMoved?.(target.id, result.moved.length);
-      const countText = `${result.moved.length} ${result.moved.length === 1 ? "item" : itemTypeLabel}`;
-      const skippedText = result.skipped > 0 ? ` (${result.skipped} skipped)` : "";
-      showToast(`Moved ${countText} to ${targetLabel}${skippedText}`, "success", 6000, {
-        label: "Undo",
-        onClick: async () => {
-          let undone = 0;
-          for (const movedItem of [...result.moved].reverse()) {
-            const restored = await moveItemToWorkspace({
-              kind,
-              id: movedItem.id,
-              targetWorkspaceId: movedItem.sourceWorkspaceId,
-              sourceWorkspaceId: target.id,
-            });
-            if (restored) undone += 1;
-          }
-          if (undone > 0) {
-            await onMoved?.(activeWsId, undone);
-            showToast(`Restored ${undone} moved ${undone === 1 ? "item" : "items"}.`, "info");
-          }
-        },
-      });
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not move selected items.", "error");
     } finally {
@@ -261,6 +243,7 @@ export function MoveMultipleWorkspacesModal({
     <div
       className="modal-backdrop move-workspace-backdrop"
       onClick={(e) => {
+        e.stopPropagation();
         if (isOrbUiTarget(e.target)) return;
         if (!busy) onClose();
       }}

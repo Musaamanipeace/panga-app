@@ -55,7 +55,7 @@ async function withWorkspaceDb<T>(workspaceId: string, fn: (conn: PangaDB) => Pr
     if (!db.isOpen()) await db.open();
     return fn(db);
   }
-  const conn = new PangaDB(getWorkspaceDbName(workspaceId));
+  const conn = new PangaDB(getWorkspaceDbName(workspaceId), workspaceId);
   try {
     await conn.open();
     return await fn(conn);

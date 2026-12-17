@@ -13,6 +13,7 @@ import {
 } from "../../data/workspaceState";
 import { createWorkspace, deleteWorkspace } from "../../data/workspaces";
 import { moveItemToWorkspace } from "../../data/workspaceMove";
+import { undo } from "../../data/history";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 import ThoughtTrain from "../ThoughtTrain";
 
@@ -138,14 +139,11 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
     );
     expect(mutatedSpy).toHaveBeenCalled();
 
-    // Snackbar shows Moved to Work + Undo
-    const snackbar = host!.querySelector('[role="status"]');
-    expect(snackbar?.textContent).toContain("Moved to Work");
-    const undoBtn = Array.from(snackbar!.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Undo"
-    ) as HTMLButtonElement;
+    // No post-move pop-up snackbar or toast is shown; unified Undo reverses the move cleanly
+    expect(host!.querySelector('[role="status"]')).toBeNull();
+    expect(host!.querySelector(".toast")).toBeNull();
     await act(async () => {
-      undoBtn.click();
+      await undo();
     });
 
     await vi.waitFor(
@@ -300,4 +298,72 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
     expect(remaining[0].id).toBe(th.id);
     expect(callCount).toBeGreaterThanOrEqual(0);
   });
+
+  it("renders ThoughtTrain move picker in a scrollable .move-workspace-modal overlay, locks background scroll, and closes without closing ThoughtTrain", async () => {
+    for (let i = 1; i <= 14; i++) {
+      await createWorkspace(`Workspace ${i}`);
+    }
+    setActiveWorkspaceId(DEFAULT_WORKSPACE_ID);
+    await switchWorkspaceDb();
+    await db.open();
+    await addThought("Scrollable move thought");
+    const onClose = vi.fn();
+
+    mount(
+      <>
+        <ThoughtTrain open={true} onClose={onClose} />
+        <ConfirmDialogHost />
+      </>
+    );
+
+    const moveBtn = await vi.waitFor(
+      () => {
+        const btn = host!.querySelector('button[aria-label="Move thought"]') as HTMLButtonElement | null;
+        expect(btn).not.toBeNull();
+        return btn!;
+      },
+      { timeout: 3000 }
+    );
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    act(() => {
+      moveBtn.click();
+    });
+
+    const picker = host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]');
+    expect(picker).not.toBeNull();
+    expect(picker!.classList.contains("move-workspace-modal")).toBe(true);
+    expect(picker!.closest(".thought-panel")).toBeNull();
+    const listEl = picker!.querySelector(".move-workspace-list");
+    expect(listEl).not.toBeNull();
+    expect(listEl!.querySelectorAll("button.move-workspace-option").length).toBe(14);
+
+    // Clicking backdrop closes only the move picker, not ThoughtTrain
+    const moveBackdrop = picker!.parentElement as HTMLElement;
+    expect(moveBackdrop.classList.contains("move-workspace-backdrop")).toBe(true);
+    act(() => {
+      moveBackdrop.click();
+    });
+    expect(host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Reopen and verify Escape closes only the move picker, not ThoughtTrain
+    act(() => {
+      moveBtn.click();
+    });
+    expect(host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]')).not.toBeNull();
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]')).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Unmounting ThoughtTrain restores document scroll styles
+    await act(async () => root!.unmount());
+    root = null;
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
+  });
 });
+

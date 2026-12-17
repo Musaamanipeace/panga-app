@@ -35,6 +35,7 @@ import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import { openResourceQuickTask, suggestTaskTitleFromText } from "../data/resourceQuickTask";
 import { registerOpenEditor } from "../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
+import { useModalScrollLock } from "../utils/modalScrollLock";
 
 interface Props {
   open: boolean;
@@ -65,14 +66,9 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() => getActiveWorkspaceId());
   const [movingEntry, setMovingEntry] = useState<GlobalThoughtEntry | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
-  const [movedUndo, setMovedUndo] = useState<{
-    thoughtId: string;
-    sourceWorkspaceId: string;
-    targetWorkspaceId: string;
-    targetLabel: string;
-  } | null>(null);
-  const undoTimerRef = useRef<number | null>(null);
   const draftInputRef = useRef<HTMLTextAreaElement>(null);
+
+  useModalScrollLock(open);
 
   const refreshWorkspaces = useCallback(() => {
     setAllWorkspaces(listActiveWorkspaces());
@@ -144,23 +140,19 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     setEditingState(null);
     setExpandedCreate(false);
     setInlineLinkPickerOpen(false);
+    setMovingEntry(null);
     return () => setOverlayOpen("thoughtTrain", false);
   }, [open, reload, openDraftLinkPicker]);
-
-  useEffect(() => {
-    return () => {
-      if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
-    };
-  }, []);
 
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
       if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
+        if (document.querySelector(".confirm-backdrop")) return;
         if (editingState || expandedCreate || inlineLinkPickerOpen) return;
         if (movingEntry) {
-          setMovingEntry(null);
+          if (!moveBusy) setMovingEntry(null);
           return;
         }
         onClose();
@@ -168,7 +160,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose, editingState, expandedCreate, inlineLinkPickerOpen, movingEntry]);
+  }, [open, onClose, editingState, expandedCreate, inlineLinkPickerOpen, movingEntry, moveBusy]);
 
   useEffect(() => {
     if (!editingState?.thought.id) return;
@@ -302,26 +294,11 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     ? allWorkspaces.filter((w) => w.id !== movingEntry.workspaceId)
     : otherWorkspacesForActive;
 
-  function showMovedSnackbar(info: {
-    thoughtId: string;
-    sourceWorkspaceId: string;
-    targetWorkspaceId: string;
-    targetLabel: string;
-  }) {
-    if (undoTimerRef.current !== null) window.clearTimeout(undoTimerRef.current);
-    setMovedUndo(info);
-    undoTimerRef.current = window.setTimeout(() => {
-      setMovedUndo(null);
-      undoTimerRef.current = null;
-    }, 8000);
-  }
-
   async function handleMoveToWorkspace(target: WorkspaceInfo) {
     if (!movingEntry || moveBusy) return;
     const movingThought = movingEntry.thought;
     const sourceId = movingEntry.workspaceId;
     const hasLink = Boolean(movingThought.taskId || movingThought.noteId);
-    const targetLabel = formatWorkspaceLabel(target, allWorkspaces);
     if (hasLink) {
       const linkKind =
         movingThought.taskId && movingThought.noteId
@@ -342,52 +319,23 @@ export default function ThoughtTrain({ open, onClose }: Props) {
 
     setMoveBusy(true);
     try {
-      const moved = await moveItemToWorkspace({
-        kind: "thought",
-        id: movingThought.id,
-        targetWorkspaceId: target.id,
-        sourceWorkspaceId: sourceId,
-        clearThoughtLinks: hasLink,
-      });
+      const moved = await withHistory("move thought to workspace", () =>
+        moveItemToWorkspace({
+          kind: "thought",
+          id: movingThought.id,
+          targetWorkspaceId: target.id,
+          sourceWorkspaceId: sourceId,
+          clearThoughtLinks: hasLink,
+        })
+      );
       if (!moved) {
         showToast("Could not move thought.", "error");
         return;
       }
-      const thoughtId = movingThought.id;
       setMovingEntry(null);
       await reload();
-      showMovedSnackbar({
-        thoughtId,
-        sourceWorkspaceId: sourceId,
-        targetWorkspaceId: target.id,
-        targetLabel,
-      });
     } catch (err: unknown) {
       showToast(err instanceof Error ? err.message : "Could not move thought.", "error");
-    } finally {
-      setMoveBusy(false);
-    }
-  }
-
-  async function handleUndoMove() {
-    if (!movedUndo || moveBusy) return;
-    const pending = movedUndo;
-    if (undoTimerRef.current !== null) {
-      window.clearTimeout(undoTimerRef.current);
-      undoTimerRef.current = null;
-    }
-    setMovedUndo(null);
-    setMoveBusy(true);
-    try {
-      await moveItemToWorkspace({
-        kind: "thought",
-        id: pending.thoughtId,
-        targetWorkspaceId: pending.sourceWorkspaceId,
-        sourceWorkspaceId: pending.targetWorkspaceId,
-      });
-      await reload();
-    } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not undo move.", "error");
     } finally {
       setMoveBusy(false);
     }
@@ -626,20 +574,33 @@ export default function ThoughtTrain({ open, onClose }: Props) {
           }}
         />
 
-        {movingEntry && (
+        <div className="panel-foot-row">
+          <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+            Close
+          </button>
+        </div>
+      </aside>
+
+      {movingEntry && (
+        <div
+          className="modal-backdrop move-workspace-backdrop"
+          onClick={(e) => {
+            e.stopPropagation();
+            if (isScreenLinkExtractActive()) return;
+            if (isOrbUiTarget(e.target)) return;
+            if (!moveBusy) setMovingEntry(null);
+          }}
+          role="presentation"
+        >
           <div
+            className="modal-card move-workspace-modal"
             role="dialog"
+            aria-modal="true"
             aria-label="Move thought to workspace"
-            style={{
-              border: "1px solid var(--color-border)",
-              borderRadius: 12,
-              padding: 12,
-              marginTop: 8,
-              background: "var(--color-surface, #fff)",
-            }}
+            onClick={(e) => e.stopPropagation()}
           >
             <div className="panel-head-row" style={{ marginBottom: 8 }}>
-              <strong style={{ fontSize: 14 }}>Move to workspace</strong>
+              <h3 style={{ margin: 0, fontSize: 15 }}>Move to workspace</h3>
               <button
                 type="button"
                 className="modal-close-x clickable"
@@ -650,68 +611,45 @@ export default function ThoughtTrain({ open, onClose }: Props) {
                 ×
               </button>
             </div>
-            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-              {moveDestinations.map((w) => (
-                <button
-                  key={w.id}
-                  type="button"
-                  className="btn-secondary clickable"
-                  disabled={moveBusy}
-                  style={{
-                    minHeight: 44,
-                    textAlign: "left",
-                    justifyContent: "flex-start",
-                    padding: "10px 12px",
-                  }}
-                  onClick={() => void handleMoveToWorkspace(w)}
-                >
-                  {formatWorkspaceLabel(w, allWorkspaces)}
-                </button>
-              ))}
+            {movingEntry.thought.text.trim() && (
+              <p className="move-workspace-sub">
+                Choose destination for &ldquo;
+                {movingEntry.thought.text.trim().slice(0, 48)}
+                {movingEntry.thought.text.trim().length > 48 ? "…" : ""}&rdquo;
+              </p>
+            )}
+            <div className="move-workspace-list">
+              {moveDestinations.length === 0 ? (
+                <p className="tl-empty">
+                  Create another workspace first to move thoughts across workspaces.
+                </p>
+              ) : (
+                moveDestinations.map((w) => (
+                  <button
+                    key={w.id}
+                    type="button"
+                    className="btn-secondary clickable move-workspace-option"
+                    disabled={moveBusy}
+                    onClick={() => void handleMoveToWorkspace(w)}
+                  >
+                    {formatWorkspaceLabel(w, allWorkspaces)}
+                  </button>
+                ))
+              )}
             </div>
-          </div>
-        )}
-
-        {movedUndo && (
-          <div
-            role="status"
-            className="assistant-undo-snackbar"
-            style={{ marginTop: 8 }}
-          >
-            <span>Moved to {movedUndo.targetLabel}</span>
-            <span style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <div className="panel-foot-row">
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
                 disabled={moveBusy}
-                onClick={() => void handleUndoMove()}
+                onClick={() => setMovingEntry(null)}
               >
-                Undo
+                Close
               </button>
-              <button
-                type="button"
-                className="modal-close-x clickable"
-                aria-label="Dismiss move notice"
-                onClick={() => {
-                  if (undoTimerRef.current !== null) {
-                    window.clearTimeout(undoTimerRef.current);
-                    undoTimerRef.current = null;
-                  }
-                  setMovedUndo(null);
-                }}
-              >
-                ×
-              </button>
-            </span>
+            </div>
           </div>
-        )}
-
-        <div className="panel-foot-row">
-          <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
-            Close
-          </button>
         </div>
-      </aside>
+      )}
     </div>
   );
 }

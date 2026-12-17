@@ -1,5 +1,17 @@
 # NEXT.md — next phase
 
+## Post-Move Pop-Up Removal (2026-12-16)
+- [x] Removed post-move `"Moved to ... [Undo]"` toasts from `MoveWorkspaceModal` / `MoveMultipleWorkspacesModal` (`src/components/MoveToWorkspaceButton.tsx`) and the post-move `assistant-undo-snackbar` from `ThoughtTrain.tsx`, wired cross-workspace `withHistory(...)` + `new PangaDB(getWorkspaceDbName(workspaceId), workspaceId)` (`src/data/workspaceMove.ts`), updated `thoughtMove.test.tsx` and `multiSelect.test.tsx`, and verified `npx tsc -b`, `npx oxlint`, `NODE_ENV=production npm run build`, and `94/94` Vitest files (`503/503` tests).
+- [ ] Manual browser check: move a Media file, a Note (single + bulk Select), and a Thought to another workspace and confirm no post-move pop-up toast/snackbar appears while header Undo still reverses the move cleanly.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and PR.
+
+## Move-to-Workspace Scroll & Background Lock (2026-12-16)
+- [x] Fixed `ThoughtTrain` move-to-workspace picker (`ThoughtTrain.tsx`), `MoveWorkspaceModal` / `MoveMultipleWorkspacesModal` (`MoveToWorkspaceButton.tsx`), `BottomPanel` (`AddFabAndPanel.tsx`), and modal/list CSS (`panga-ui.css`, `index.css`, `modalScrollLock.ts`), verified with `94/94` Vitest files (`503/503` tests), `npx tsc -b`, `npx oxlint`, and `NODE_ENV=production npm run build`.
+- [ ] Manual browser check (`360px` Android Chrome/PWA & desktop, >10 workspaces):
+  - [ ] Open **Thoughts** → **Move**, scroll through the workspace list, swipe past top/bottom and on the modal backdrop/header, and confirm only the workspace list scrolls while `.thought-list` and the underlying screen stay still (also verify Escape & backdrop tap close only Move).
+  - [ ] Open **Move** across **TaskFlow**, **Lists**, **Links**, **Notes**, **Reminders**, **Clipboard**, **Media**, **Vocabulary**, and **Track record** (single + bulk multi-select), including nested `BottomPanel` → **Move to another workspace…** in Notes & Links, and confirm smooth scrolling with zero background scroll bleed.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and PR.
+
 ## Centered Workspace Title, "Workspaces" Selector & Expanded Thought Grammar & Spelling (2026-12-16)
 - [x] Implemented centered `.sk-page-title-workspace` inside `.sk-page-title-row`, renamed compact `<WorkspaceSwitcher compact />` to `"Workspaces"`, added `<ProofreadTrigger />` (`Grammar & Spelling`) inside `ThoughtEditorSheet` above `.thought-editor-backdrop` (`z-index: 158`), and verified full build (`npx tsc -b`, `npx oxlint`, `npm run build`, and `94/94` Vitest files / `501/501` tests passing).
 - [ ] Manual browser check (`360px` mobile & desktop, light/dark, Large controls on/off):

@@ -9,6 +9,9 @@ import AssistantPanel from "../AssistantPanel";
 import HomeLinksTab from "../home/HomeLinksTab";
 import HomeRemindersTab from "../home/HomeRemindersTab";
 import NotesPanel from "../home/NotesPanel";
+import { MoveWorkspaceModal } from "../MoveToWorkspaceButton";
+import { BottomPanel } from "../skeleton";
+import { getModalScrollLockCountForTests } from "../../utils/modalScrollLock";
 import { resetGuestSession } from "../../auth/session";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -184,7 +187,55 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(":root[data-large-controls=\"true\"] .app-header:not(.sk-header)");
     expect(pangaCss).toContain(":root[data-remote-only=\"true\"] .sk-section-has-bar > .sk-section-row");
     expect(pangaCss).toContain(".thought-editor-header-actions .btn-small");
+    expect(pangaCss).toContain(".move-workspace-list {\n  display: flex;\n  flex-direction: column;\n  gap: 6px;\n  flex: 1 1 auto;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;");
+    expect(pangaCss).toContain(".move-workspace-option {\n  width: 100%;\n  min-height: 44px;\n  padding: 10px 12px;\n  text-align: left;\n  justify-content: flex-start;\n  flex-shrink: 0;\n}");
+    expect(pangaCss).toContain(".sk-bottom-panel-body {\n  display: flex;\n  flex-direction: column;\n  gap: 12px;\n  flex: 1 1 auto;\n  min-height: 0;\n  overflow-y: auto;\n  overscroll-behavior: contain;");
     expect(indexCss).toContain('[data-tip-edge="left"]::after');
     expect(indexCss).toContain(":not(.shortcuts-tile-remove)");
+    expect(indexCss).toContain("overscroll-behavior: contain;");
+  });
+
+  it("ref-counts background scroll lock across nested BottomPanel + MoveWorkspaceModal and keeps BottomPanel open when Move closes", async () => {
+    let bottomOpen = true;
+    let moveOpen = true;
+    const renderPair = async () => {
+      await act(async () => {
+        root!.render(
+          <MemoryRouter>
+            <BottomPanel open={bottomOpen} title="Move note" onClose={() => { bottomOpen = false; }}>
+              <button type="button">Folder A</button>
+            </BottomPanel>
+            <MoveWorkspaceModal open={moveOpen} kind="note" id="n1" itemLabel="Demo" onClose={() => { moveOpen = false; }} />
+          </MemoryRouter>
+        );
+      });
+      await settle(20);
+    };
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await renderPair();
+
+    expect(getModalScrollLockCountForTests()).toBe(2);
+    expect(document.documentElement.style.overflow).toBe("hidden");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // Pressing Escape while MoveWorkspaceModal sits over BottomPanel closes only MoveWorkspaceModal.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(moveOpen).toBe(false);
+    expect(bottomOpen).toBe(true);
+    await renderPair();
+    expect(getModalScrollLockCountForTests()).toBe(1);
+    expect(document.body.style.overflow).toBe("hidden");
+
+    // Closing BottomPanel releases the final scroll lock and restores normal scrolling.
+    bottomOpen = false;
+    await renderPair();
+    expect(getModalScrollLockCountForTests()).toBe(0);
+    expect(document.documentElement.style.overflow).toBe("");
+    expect(document.body.style.overflow).toBe("");
   });
 });

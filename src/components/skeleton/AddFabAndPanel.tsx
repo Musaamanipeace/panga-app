@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { isOrbUiTarget } from "../orb/orbUi";
 import { IconClose, IconPlus } from "./SkeletonIcons";
 import { isScreenLinkExtractActive, sanitizeRefLabel } from "../../data/routeLinkExtractor";
+import { useModalScrollLock } from "../../utils/modalScrollLock";
 
 export function AddFab({
   ariaLabel,
@@ -52,6 +53,8 @@ export function BottomPanel({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+
+  useModalScrollLock(open);
 
   useEffect(() => {
     if (!open) return;
