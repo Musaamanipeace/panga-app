@@ -18,6 +18,9 @@ import {
   descriptorForSettingsSection,
   useRouteReference,
 } from "../data/routeLinkExtractor";
+import { collectHomeTabCounts, type HomeTabCounts } from "../data/homeTabCounts";
+import { PANGA_APPS_UPDATED_EVENT } from "../data/events";
+import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 
 const HomeLinksTab = lazy(() => import("../components/home/HomeLinksTab"));
 const NotesPanel = lazy(() => import("../components/home/NotesPanel"));
@@ -94,6 +97,7 @@ export default function PangaHome() {
   const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
   const [tabGuideOpen, setTabGuideOpen] = useState(false);
   const [homeQuery, setHomeQuery] = useState("");
+  const [tabCounts, setTabCounts] = useState<HomeTabCounts | null>(null);
   const sync = useSyncIndicator();
 
   useRouteReference(
@@ -139,6 +143,34 @@ export default function PangaHome() {
     dismissReadAloudNotice();
     setVoiceNotice(null);
   }
+
+  useEffect(() => {
+    if (!isHomeOverview) return;
+    let cancelled = false;
+    const refreshCounts = () => {
+      void collectHomeTabCounts()
+        .then((counts) => {
+          if (!cancelled) setTabCounts(counts);
+        })
+        .catch(() => {});
+    };
+    refreshCounts();
+    const events = [
+      "panga-data-updated",
+      "panga-local-mutated",
+      "panga-workspace-switched",
+      "panga-workspaces-updated",
+      "panga-insights-updated",
+      "panga-clips-updated",
+      PANGA_APPS_UPDATED_EVENT,
+      PANGA_REMOTE_APPLIED_EVENT,
+    ];
+    for (const ev of events) window.addEventListener(ev, refreshCounts);
+    return () => {
+      cancelled = true;
+      for (const ev of events) window.removeEventListener(ev, refreshCounts);
+    };
+  }, [isHomeOverview]);
 
   const browseParam = viewParam === "browse" || params.get("browse") === "1";
   const filteredDestinations = HOME_DESTINATIONS.filter((d) => {
@@ -251,10 +283,29 @@ export default function PangaHome() {
                 dest.id === "settings"
                   ? descriptorForSettingsSection(null)
                   : descriptorForHomeTabRoute(dest.id);
+              const count =
+                dest.id === "settings"
+                  ? undefined
+                  : tabCounts?.[dest.id as HomeTabId];
               return (
                 <SkeletonCard
                   key={dest.id}
-                  title={dest.label}
+                  testId={`home-tab-card-${dest.id}`}
+                  title={
+                    typeof count === "number" ? (
+                      <span className="sk-home-card-head">
+                        <span className="sk-home-card-label">{dest.label}</span>
+                        <span
+                          className={`sk-home-card-count${count === 0 ? " sk-home-card-count-zero" : ""}`}
+                          aria-label={`${count} saved ${count === 1 ? "item" : "items"}`}
+                        >
+                          {count}
+                        </span>
+                      </span>
+                    ) : (
+                      dest.label
+                    )
+                  }
                   subtitle={dest.description}
                   onPress={() => navigate(dest.route)}
                   extractToken={desc.token}

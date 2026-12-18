@@ -1,5 +1,17 @@
 # NEXT.md — next phase
 
+## Home Tab Saved-Item Counts, Menu Sync Consolidation & Global Nunito Font (2026-12-18)
+- [x] Added live saved-item counts per Home overview card (`src/data/homeTabCounts.ts`, `src/pages/PangaHome.tsx`, `src/styles/panga-ui.css`), consolidated Menu → **Data and sync** to one `Sync`/`Synced` button + auth/JSON/afresh (`src/components/AppShell.tsx`), and switched global typography to self-hosted `@fontsource/nunito` (`main.tsx`, `index.css`, `landing.css`, `panga-ui.css`, `vite.config.ts`), updating `README.md` and verifying `94/94` Vitest files (`505/505` tests), `npx tsc -b`, `npx oxlint`, and `NODE_ENV=production npm run build`.
+- [ ] Manual browser check (`360px` phone & desktop, light & dark themes):
+  - [ ] Open Home (`/home?tab=Home`) and confirm each saved-items card (`TaskFlow`, `Notes`, `Lists`, `Links`, `Clipboard`, `Media`, `Vocabulary`, `Daily insights`, `Track record`) displays its numeric count cleanly on the top right and updates after creating/deleting items, while `Wheel Typer` and `Settings` remain clean without counts.
+  - [ ] Open **Menu → Data and sync** both signed in (synced and pending/offline) and signed out; confirm there is only one `Sync`/`Synced` button (`Synced` with `"Last backed up ..."` on its own sub-line when up to date, `Sync` + status when not synced), followed cleanly by `Sign in/out of Google`, `Upload JSON`, and `Start afresh`.
+  - [ ] Confirm Nunito renders across Home, Notes, inputs/buttons, Landing, and offline PWA mode.
+- [ ] **Open questions — Default Orb Presets & Scrollable `Hide Orb` (awaiting user clarification before editing)**:
+  1. Which default presets (both the 3-slot static bar tools and the scrollable Orb ring actions) should come active by default?
+  2. Should `Hide Orb` also sit inside the scrollable Orb ring alongside quick links/actions, or replace one of the existing ring slots (and at what position)?
+  3. When `Hide Orb` hides the Orb, should `"Go to Menu → Orb to turn the Orb back on"` appear as a persistent in-app banner or a longer toast/snackbar?
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and PR.
+
 ## Post-Move Pop-Up Removal (2026-12-16)
 - [x] Removed post-move `"Moved to ... [Undo]"` toasts from `MoveWorkspaceModal` / `MoveMultipleWorkspacesModal` (`src/components/MoveToWorkspaceButton.tsx`) and the post-move `assistant-undo-snackbar` from `ThoughtTrain.tsx`, wired cross-workspace `withHistory(...)` + `new PangaDB(getWorkspaceDbName(workspaceId), workspaceId)` (`src/data/workspaceMove.ts`), updated `thoughtMove.test.tsx` and `multiSelect.test.tsx`, and verified `npx tsc -b`, `npx oxlint`, `NODE_ENV=production npm run build`, and `94/94` Vitest files (`503/503` tests).
 - [ ] Manual browser check: move a Media file, a Note (single + bulk Select), and a Thought to another workspace and confirm no post-move pop-up toast/snackbar appears while header Undo still reverses the move cleanly.

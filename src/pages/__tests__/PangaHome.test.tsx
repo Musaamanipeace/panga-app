@@ -322,4 +322,65 @@ describe("Panga home (smoke)", () => {
     expect(latestLocation).toBe("/home?tab=Home");
     expect(host.querySelector('[aria-label="All sections"]')).not.toBeNull();
   });
+
+  it("shows the number of saved items per tab on the Home overview and updates when items change", async () => {
+    const { clearAllLocalData } = await import("../../data/db");
+    const { createTask } = await import("../../data/tasks");
+    const { createNote } = await import("../../data/notes");
+    const { createLink } = await import("../../data/links");
+    const { createSavedList } = await import("../../data/lists");
+    const { addClip } = await import("../../data/clips");
+    const { saveVocabWord } = await import("../../data/pangaApps");
+
+    await clearAllLocalData();
+    await createTask({ listId: null, title: "Active task" });
+    await db.tasks.add({
+      id: "done-task-1",
+      listId: null,
+      parentId: null,
+      title: "Completed task",
+      notes: "",
+      status: "completed",
+      completed: true,
+      dueDate: null,
+      order: 1,
+      tags: [],
+      completedAt: Date.now(),
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      syncStatus: "synced",
+    });
+    await createNote({ folderId: null, title: "First note", body: "Hello" });
+    await createLink({ folderId: null, title: "Example", url: "https://example.com" });
+    await createSavedList({ title: "Groceries" });
+    await addClip("Clipped snippet");
+    await saveVocabWord({ word: "lucid", meaning: "clear" });
+
+    await mount("/home?tab=Home");
+
+    const countOf = (tabId: string) =>
+      host.querySelector(`[data-testid="home-tab-card-${tabId}"] .sk-home-card-count`)?.textContent?.trim();
+
+    await vi.waitFor(() => {
+      expect(countOf("TaskFlow")).toBe("2");
+      expect(countOf("Notes")).toBe("1");
+      expect(countOf("Lists")).toBe("1");
+      expect(countOf("Links")).toBe("1");
+      expect(countOf("Clipboard")).toBe("1");
+      expect(countOf("Media")).toBe("0");
+      expect(countOf("Vocabulary")).toBe("1");
+      expect(countOf("Daily insights")).toBe("0");
+      expect(countOf("Track record")).toBe("1");
+    });
+
+    expect(countOf("Wheel Typer")).toBeUndefined();
+    expect(countOf("settings")).toBeUndefined();
+
+    await act(async () => {
+      await createNote({ folderId: null, title: "Second note", body: "World" });
+    });
+    await vi.waitFor(() => {
+      expect(countOf("Notes")).toBe("2");
+    });
+  });
 });

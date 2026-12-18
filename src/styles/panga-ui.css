@@ -956,7 +956,7 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  font-family: "Roboto", "Inter", system-ui, -apple-system, sans-serif;
+  font-family: var(--font-sans, "Nunito", system-ui, -apple-system, sans-serif);
   font-size: 14px;
   font-weight: 500;
   height: 40px;
@@ -5923,6 +5923,36 @@ button.sk-card-body:focus-visible {
   .sk-home-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+.sk-home-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+.sk-home-card-label {
+  min-width: 0;
+}
+.sk-home-card-count {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  padding: 1px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+}
+.sk-home-card-count-zero {
+  color: var(--color-text-muted);
+  font-weight: 600;
 }
 
 .sk-cal-strip {

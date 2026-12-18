@@ -496,9 +496,6 @@ export default function AppShell() {
                   ? profile.avatarDataUrl
                   : "";
                 const initials = getProfileInitials(profileName);
-                const driveSummary = drive.auth.user
-                  ? `${drive.auth.user.email || drive.auth.user.displayName || "Signed in"}${drive.auth.needsAuth ? " (reconnect)" : ""}`
-                  : "Signed out";
 
                 return (
                   <div className="header-popover dropdown-anim" role="menu" aria-label="App menu">
@@ -564,11 +561,19 @@ export default function AppShell() {
                           className="header-menu-item clickable"
                           role="menuitem"
                           aria-live="polite"
-                          title={`${sync.detail} Click to continue syncing.`}
+                          title={
+                            sync.state === "conflict" || drive.auth.needsAuth
+                              ? `${sync.detail} Click to review sync.`
+                              : `${sync.detail} Click to sync now.`
+                          }
                           disabled={sync.state === "syncing"}
                           onClick={() => {
                             setMenuOpen(false);
-                            handleContinueSync();
+                            if (sync.state === "conflict" || drive.auth.needsAuth) {
+                              void drive.openSyncReview();
+                            } else {
+                              handleContinueSync();
+                            }
                           }}
                         >
                           <MenuRowIcon>
@@ -578,29 +583,31 @@ export default function AppShell() {
                               <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
                             </svg>
                           </MenuRowIcon>
-                          <span className="header-menu-label">
-                            Sync<span className="sr-only">: </span>
-                            {drive.auth.user && sync.relativeSummary && (
-                              <span className="header-menu-sublabel">{sync.relativeSummary}</span>
+                          <span className="header-menu-body">
+                            <span className="header-menu-main">
+                              <span className="header-menu-label">
+                                {sync.state === "synced" ? (
+                                  "Synced"
+                                ) : (
+                                  <>
+                                    Sync<span className="sr-only">: </span>
+                                  </>
+                                )}
+                              </span>
+                              {sync.state !== "synced" && (
+                                <span className="header-menu-value">{sync.label}</span>
+                              )}
+                            </span>
+                            {drive.auth.user && (sync.relativeSummary || sync.state === "synced") && (
+                              <>
+                                <span className="sr-only"> — </span>
+                                <span className="header-menu-sub">
+                                  {sync.relativeSummary || "Up to date"}
+                                </span>
+                              </>
                             )}
                           </span>
-                          <span className="header-menu-value">{sync.label}</span>
                         </button>
-                        <div
-                          className="header-menu-status"
-                          title={drive.auth.user?.email ?? undefined}
-                          aria-live="polite"
-                        >
-                          <MenuRowIcon>
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                              <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" />
-                            </svg>
-                          </MenuRowIcon>
-                          <span className="header-menu-label">
-                            Google Drive<span className="sr-only">: </span>
-                          </span>
-                          <span className="header-menu-value">{driveSummary}</span>
-                        </div>
                         {!drive.auth.user ? (
                           <button
                             type="button"
@@ -621,45 +628,24 @@ export default function AppShell() {
                             <span className="header-menu-label">Sign in with Google</span>
                           </button>
                         ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="header-menu-item clickable"
-                              role="menuitem"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                void drive.openSyncReview();
-                              }}
-                            >
-                              <MenuRowIcon>
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                  <polyline points="23 4 23 10 17 10" />
-                                  <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-                                </svg>
-                              </MenuRowIcon>
-                              <span className="header-menu-label">
-                                {drive.auth.needsAuth ? "Reconnect Google Drive" : "Sync Google Drive"}
-                              </span>
-                            </button>
-                            <button
-                              type="button"
-                              className="header-menu-item clickable"
-                              role="menuitem"
-                              onClick={() => {
-                                setMenuOpen(false);
-                                void drive.handleSignOut();
-                              }}
-                            >
-                              <MenuRowIcon>
-                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                                  <polyline points="16 17 21 12 16 7" />
-                                  <line x1="21" y1="12" x2="9" y2="12" />
-                                </svg>
-                              </MenuRowIcon>
-                              <span className="header-menu-label">Sign out of Google</span>
-                            </button>
-                          </>
+                          <button
+                            type="button"
+                            className="header-menu-item clickable"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void drive.handleSignOut();
+                            }}
+                          >
+                            <MenuRowIcon>
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                                <polyline points="16 17 21 12 16 7" />
+                                <line x1="21" y1="12" x2="9" y2="12" />
+                              </svg>
+                            </MenuRowIcon>
+                            <span className="header-menu-label">Sign out of Google</span>
+                          </button>
                         )}
                         <button
                           type="button"

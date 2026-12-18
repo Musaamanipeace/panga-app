@@ -56,7 +56,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,ico}"],
+        globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
         // The speech runtime (WebAssembly) is ~40 MB. Never precache it at
         // install time; it is cached the first time voice input is used.
         globIgnores: ["ort/**", "assets/aistudio/**", "extensions/**"],

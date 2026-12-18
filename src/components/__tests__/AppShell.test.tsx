@@ -372,6 +372,57 @@ describe("AppShell header and menus", () => {
     });
   });
 
+  it("renders a single consolidated Sync/Synced button in Menu Data and sync without duplicate Google Drive rows", async () => {
+    driveSync.saveDriveSyncBaseline({
+      uid: "u-menu-sync",
+      fileId: "file-menu-sync",
+      fileName: "panga-backup.json",
+      remoteModifiedTime: "2026-12-01T08:00:00Z",
+      lastSyncedAt: new Date(Date.now() - 180_000).toISOString(),
+      lastSyncedDigest: "abc_menu_sync",
+    });
+    vi.spyOn(googleAuth, "initGoogleAuth").mockImplementation(() => () => {});
+    vi.spyOn(googleAuth, "subscribeGoogleAuth").mockImplementation(() => () => {});
+    vi.spyOn(googleAuth, "getGoogleAuthState").mockReturnValue({
+      ready: true,
+      user: { uid: "u-menu-sync", email: "user@example.com", displayName: "User" },
+      hasAccessToken: true,
+      needsAuth: false,
+      signingIn: false,
+      error: null,
+    });
+    vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue("menu-token");
+
+    await mount("/home");
+    await click(buttonByText("Menu"));
+
+    const dataSyncGroup = host.querySelector<HTMLElement>(
+      '[role="menu"][aria-label="App menu"] [role="group"][aria-label="Data and sync"]'
+    )!;
+    expect(dataSyncGroup).not.toBeNull();
+    const items = [...dataSyncGroup.querySelectorAll<HTMLButtonElement>("button")];
+    expect(items).toHaveLength(4);
+    expect(dataSyncGroup.querySelector(".header-menu-status")).toBeNull();
+    expect(dataSyncGroup.textContent).not.toContain("Sync Google Drive");
+    expect(dataSyncGroup.textContent).not.toContain("Google Drive:");
+
+    expect(items[0].querySelector(".header-menu-label")?.textContent).toBe("Synced");
+    expect(items[0].querySelector(".header-menu-value")).toBeNull();
+    expect(items[0].querySelector(".header-menu-sub")?.textContent).toMatch(/^Last backed up \d+ min ago$/);
+    expect(items[1].textContent?.trim()).toBe("Sign out of Google");
+    expect(items[2].textContent?.trim()).toBe("Upload JSON");
+    expect(items[3].textContent?.trim()).toBe("Start afresh");
+
+    // When local changes are pending, the same single button switches to "Sync" + status
+    await act(async () => {
+      localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
+      window.dispatchEvent(new Event("panga-local-mutated"));
+    });
+    expect(items[0].querySelector(".header-menu-label")?.textContent).toBe("Sync: ");
+    expect(items[0].querySelector(".header-menu-value")?.textContent).toBe("Pending sync");
+    expect(items[0].querySelector(".header-menu-sub")?.textContent).toMatch(/^Last backed up \d+ min ago, 1 change waiting$/);
+  });
+
   it("renders the actionable Sync button next to Panga in the header with live state transitions and click-to-sync", async () => {
     driveSync.saveDriveSyncBaseline({
       uid: "u-sync-hdr",

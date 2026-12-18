@@ -193,6 +193,20 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(indexCss).toContain('[data-tip-edge="left"]::after');
     expect(indexCss).toContain(":not(.shortcuts-tile-remove)");
     expect(indexCss).toContain("overscroll-behavior: contain;");
+    expect(indexCss).toContain('--font-sans: "Nunito"');
+    expect(indexCss).toContain("font-family: var(--font-sans);");
+    expect(indexCss).toContain("button,\ninput,\nselect,\ntextarea {\n  font-family: inherit;\n}");
+    expect(indexCss).not.toContain('"Inter"');
+
+    const landingCss = fs.readFileSync(path.resolve("src/styles/landing.css"), "utf8");
+    expect(landingCss).toContain('"Nunito"');
+    expect(landingCss).not.toContain('"Inter"');
+    expect(pangaCss).toContain('"Nunito"');
+    expect(pangaCss).not.toContain('"Inter"');
+
+    const mainTsx = fs.readFileSync(path.resolve("src/main.tsx"), "utf8");
+    expect(mainTsx).toContain("@fontsource/nunito/400.css");
+    expect(mainTsx).toContain("@fontsource/nunito/700.css");
   });
 
   it("ref-counts background scroll lock across nested BottomPanel + MoveWorkspaceModal and keeps BottomPanel open when Move closes", async () => {

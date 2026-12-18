@@ -252,7 +252,8 @@ describe("Google Drive UI presence on Landing, Settings, and Menu", () => {
 
     const menu = host!.querySelector('[role="menu"][aria-label="App menu"]');
     expect(menu).not.toBeNull();
-    expect(menu!.textContent).toContain("Google Drive: Signed out");
+    expect(menu!.textContent).toContain("Sync: Local only");
     expect(menu!.textContent).toContain("Sign in with Google");
+    expect(menu!.textContent).not.toContain("Google Drive: Signed out");
   });
 });

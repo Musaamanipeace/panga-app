@@ -80,5 +80,12 @@ describe("Stage 1 Menu structure & Stage 2 Quiet saves", () => {
     );
     expect(groups).toEqual(["Navigate", "Data and sync", "App", "Account"]);
     expect(menu.querySelectorAll('[role="separator"]').length).toBeGreaterThanOrEqual(3);
+
+    const dataSyncGroup = menu.querySelector('[role="group"][aria-label="Data and sync"]')!;
+    const dataSyncButtons = [...dataSyncGroup.querySelectorAll("button")].map(
+      (b) => b.querySelector(".header-menu-label")?.textContent?.trim() ?? b.textContent?.trim()
+    );
+    expect(dataSyncButtons).toEqual(["Sync:", "Sign in with Google", "Upload JSON", "Start afresh"]);
+    expect(dataSyncGroup.querySelector(".header-menu-status")).toBeNull();
   });
 });
