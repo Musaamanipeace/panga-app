@@ -2,6 +2,9 @@
 
 Decisions made + why (short): what, why, and alternatives rejected.
 
+## 2026-12-19 — Owner Decision Q10: `profiles.bio` Max Length = 400 Characters
+- **Confirmed `400` characters** (matching `supabase/sql/01-schema.sql` line 9 and Section 8 D3 of `PLAN_MASTER_2026-12.md`). No change needed to `01-schema.sql`. Stage F profile UI should allow up to 400 characters.
+
 ## 2026-12-19 — Scrolling Tab & Workspace Selectors + 30-Day Soft Delete
 - **Keep Workspace Metadata in `localStorage` With `deletedAt?: number` (No Dexie Bump)**: Because workspaces live in `panga_workspaces_${userId ?? "guest"}` (`src/data/workspaceState.ts`) rather than a Dexie table, soft-delete retention (`deletedAt?: number`) and 40-char active-only unique naming required no Dexie schema version bump. Surviving children of soft-deleted workspaces are reparented to the nearest surviving ancestor so nested workspaces are not orphaned. Alternative rejected: moving workspace metadata into `AccountDB` during this scoped UI follow-up.
 - **30-Day Recently Deleted Default & Dual Protection (`Global` + Last Active)**: Defaulted soft-deleted workspace retention to `30` days (`DELETED_WORKSPACE_RETENTION_DAYS = 30`) with startup purge in `AppShell.tsx`. Protected both `DEFAULT_WORKSPACE_ID` (`"Global"`) and the last remaining active workspace from Archive/Delete with a clear inline explanation notice in the dialog. Alternative rejected: allowing deletion of `Global` or auto-recreating a blank workspace after deleting the last one.

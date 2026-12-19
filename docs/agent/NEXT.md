@@ -23,8 +23,8 @@
      - [x] Section 4 (storage buckets): `avatars` (`public=true`, `102400`, `webp`/`jpeg`/`png`) and `public-bundles` (`public=false`, `5242880`, `json`) verified.
      - [ ] Sections 1–3 (anon checks + User A / User B RLS isolation, reports, `delete_my_account()` permission check).
 - [ ] **Open owner decisions**:
-  - **Q9 (`server.ts` & `Dockerfile`)**: Confirm whether to keep `server.ts` (currently used by dev/start/PWA and `/api/*` routes) and whether to remove `Dockerfile` + CI `image:` job.
-  - **Q10 (`profiles.bio` max length)**: Confirm `400` characters (currently in `01-schema.sql`, matching D3) vs `200` graphemes (mentioned in Section 13) before applying SQL.
+  - **Q9 (`server.ts` & `Dockerfile`)**: Awaiting owner approval of recommendation — keep `server.ts` (powers dev, `npm start`, and `/api/*` routes for AI/voice/insights/vocab) and remove `Dockerfile` + CI `image:` job (since Vercel deploys static `dist/` from GitHub and container images are unused).
+  - [x] **Q10 (`profiles.bio` max length)**: Confirmed **`400` characters** by owner (matches `supabase/sql/01-schema.sql` line 9; no SQL edit needed).
 - [ ] **Stages E–I (blocked on Stage D live Supabase setup & `03-rls-checks.sql` output)**:
   - **Stage E**: Supabase Auth migration & dual-write/one-shot local-to-cloud sync.
   - **Stage F**: Public workspace publishing (`public-bundles` storage + `public_workspaces`).
