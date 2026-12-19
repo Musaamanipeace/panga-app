@@ -1,5 +1,12 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-19 — Fix CI Test Failure in `screenDropdowns.test.tsx` (Missing `"People"` Tab)
+- **Root cause**: `src/components/__tests__/screenDropdowns.test.tsx` still expected the pre-Stage-G tab list without `"People"`, causing the only CI failure (`526/527` passed).
+- **Fix**: Added `"People"` to the expected jump-list array in `src/components/__tests__/screenDropdowns.test.tsx`.
+- **Checks run (real outcomes)**:
+  - Full Vitest run (prior to 1-line fix): `98/100` files (`525/527` passed); only `screenDropdowns.test.tsx` (fixed) and `phase4BundleSize.test.tsx` (stale dev build in `dist/` left by `compile_applet`).
+  - `NODE_ENV=production npm run build && npx vitest run src/components/__tests__/screenDropdowns.test.tsx src/components/__tests__/phase4BundleSize.test.tsx --maxWorkers=1`: exited `0` (**`2/2` files, `10/10` tests passed**).
+
 ## 2026-12-19 — Stage F (Profiles) & Stage G (People Tab) Implemented (`src/cloud/*`)
 - **Owner confirmed `03-rls-checks.sql` passed** (anon read counts all `0`; restricted RPC returned expected error).
 - **Stage F — Profiles & Published Workspaces (`src/cloud/CloudProfileSection.tsx`, `src/components/AccountPanel.tsx`, `src/cloud/peopleApi.ts`)**:

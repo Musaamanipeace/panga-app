@@ -119,6 +119,7 @@ describe("Top-left Tabs selector", () => {
       "Wheel Typer",
       "Daily insights",
       "Track record",
+      "People",
     ]);
     expect(dialog.querySelector('a[aria-current="page"]')?.textContent).toBe("Notes");
 
