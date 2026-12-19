@@ -6,6 +6,7 @@
 
 ## Scrolling Tab & Workspace Selectors (2026-12-19)
 - [x] Replaced Back/Next steppers with horizontally scrollable chip rows (`ScrollSelector.tsx`) and centered modal dialogs (`ManageDialog.tsx`) for Tabs (jump list) and Workspaces (inline Rename, Archive, Delete → 30-day Recently deleted, Restore, Delete forever, New workspace, trailing `+` chip, no search box), verified with `check:stack`, `tsc -b`, `NODE_ENV=production npm run build` (`492.54 kB`), `compile_applet`, `lint_applet` (`0` errors), and `98/98` Vitest files (`515/515` tests).
+- [x] Fixed mobile clipping bug where legacy `@media (max-width: 480px) { .sk-tab-wrap { max-width: 44%; } }` cut off the **Tabs** scroll row in the middle of the screen; both **Tabs** and **Workspaces** scroll tracks now span full edge-to-edge width (`layoutRegression`, `scrollAndDialog`, `screenDropdowns`: 3/3 files, 16/16 tests; `compile_applet` + `lint_applet` 0 errors).
 - [ ] Phone check (`360px` Android Chrome/PWA, light/dark, reduced motion on/off):
   - [ ] Scroll Tabs and Workspaces horizontally; confirm active chip centers smoothly (instant with reduced motion), no wrap-around, and chips are easy to tap (≥44px tall).
   - [ ] Tap active Tab chip to open the jump list; tap active Workspace chip or `+` chip to open the Workspaces dialog; test closing via `×`, backdrop tap, `Escape`, and phone Back button.
@@ -18,7 +19,9 @@
   1. Create Supabase project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel and local `.env`, and add `SUPABASE_URL` / `SUPABASE_ANON_KEY` GitHub Actions secrets for `.github/workflows/keepalive.yml`.
   2. Configure Supabase Auth (Google OAuth + Email/password + Redirect URLs + password reset).
   3. Run `supabase/sql/01-schema.sql`, then `supabase/sql/02-rls.sql`.
-  4. Run `supabase/sql/03-rls-checks.sql` and paste back the results to confirm RLS/owner isolation, block checks, rate limits, and storage caps.
+  4. Run `supabase/sql/03-rls-checks.sql` and paste back the results to confirm RLS/owner isolation, block checks, rate limits, and storage caps:
+     - [x] Section 4 (storage buckets): `avatars` (`public=true`, `102400`, `webp`/`jpeg`/`png`) and `public-bundles` (`public=false`, `5242880`, `json`) verified.
+     - [ ] Sections 1–3 (anon checks + User A / User B RLS isolation, reports, `delete_my_account()` permission check).
 - [ ] **Open owner decisions**:
   - **Q9 (`server.ts` & `Dockerfile`)**: Confirm whether to keep `server.ts` (currently used by dev/start/PWA and `/api/*` routes) and whether to remove `Dockerfile` + CI `image:` job.
   - **Q10 (`profiles.bio` max length)**: Confirm `400` characters (currently in `01-schema.sql`, matching D3) vs `200` graphemes (mentioned in Section 13) before applying SQL.

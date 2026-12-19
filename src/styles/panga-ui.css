@@ -5210,9 +5210,6 @@ button.header-menu-profile-slot:hover {
     gap: 4px;
     padding: 0 10px;
   }
-  .sk-tab-wrap {
-    max-width: 44%;
-  }
   .sk-tab-trigger {
     gap: 5px;
     padding-inline: 6px;
@@ -7599,9 +7596,14 @@ button.sk-card-body:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 6px 8px;
+  padding: 6px 0;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
+}
+.sk-stacked-steppers > .sk-tab-wrap {
+  width: 100%;
+  max-width: 100%;
+  flex: 1 1 auto;
 }
 .sk-stepper-row {
   position: relative;
@@ -7609,17 +7611,23 @@ button.sk-card-body:focus-visible {
   align-items: center;
   justify-content: flex-start;
   min-width: 0;
+  width: 100%;
 }
 .sk-ws-stepper-row {
-  gap: 6px;
+  gap: 0;
 }
 .sk-ws-stepper-row .workspace-bar-compact {
   flex: 1 1 auto;
   min-width: 0;
 }
+.sk-ws-stepper-row .sk-history-actions {
+  padding-left: 6px;
+  padding-right: 8px;
+}
 .sk-undo-inline-only {
   display: flex;
   justify-content: flex-end;
+  padding-inline: 8px;
 }
 
 /* ---- Scrolling chip selector rows (Tabs & Workspaces) ---------------- */
@@ -7638,7 +7646,7 @@ button.sk-card-body:focus-visible {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  padding: 2px 4px;
+  padding: 2px 10px;
 }
 .sk-scroll-track::-webkit-scrollbar {
   display: none;

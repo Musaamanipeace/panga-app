@@ -186,6 +186,8 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).not.toContain("box-shadow: inset 0 2px 0 #c2410c");
     expect(pangaCss).toContain(".sk-add-fab");
     expect(pangaCss).toContain(".sk-scroll-selector {");
+    expect(pangaCss).toContain(".sk-stacked-steppers > .sk-tab-wrap {");
+    expect(pangaCss).not.toContain("max-width: 44%;");
     expect(pangaCss).toContain(".sk-manage-dialog {");
     expect(pangaCss).not.toContain(".workspace-bar-compact .workspace-menu");
     expect(pangaCss).toContain(":root[data-large-controls=\"true\"] .app-header:not(.sk-header)");

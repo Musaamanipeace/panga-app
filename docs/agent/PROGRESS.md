@@ -1,5 +1,19 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-19 — Fix Mobile Scroll Row Clipping on Tabs & Workspaces (`src/styles/panga-ui.css`)
+- **Root cause**: Legacy `@media (max-width: 480px) { .sk-tab-wrap { max-width: 44%; } }` (left over from the old side-by-side header row) clipped the **Tabs** scroll track in the middle of phone screens, cutting off `"Links"`. `.sk-stacked-steppers` also had `padding: 6px 8px` and `.sk-ws-stepper-row` had `gap: 6px`, inset slightly from screen edges even when Undo/Redo was hidden.
+- **Fix**: Removed the stale `max-width: 44%` rule on `.sk-tab-wrap`, added explicit `width: 100%; max-width: 100%; flex: 1 1 auto;` on `.sk-stacked-steppers > .sk-tab-wrap`, set `.sk-stacked-steppers { padding: 6px 0; }`, `.sk-ws-stepper-row { gap: 0; }` (adding side padding directly to `.sk-ws-stepper-row .sk-history-actions` when visible), and moved horizontal edge breathing room to `.sk-scroll-track { padding: 2px 10px; }`. Added a regression assertion in `layoutRegression.test.tsx`.
+- **Checks run (real outcomes)**:
+  - `npx vitest run --maxWorkers=1 src/components/__tests__/layoutRegression.test.tsx src/components/skeleton/__tests__/scrollAndDialog.test.tsx src/components/__tests__/screenDropdowns.test.tsx`: exited `0` (**3/3 files, 16/16 tests passed**).
+  - `compile_applet`: succeeded (`Build succeeded - the applet is compiled`).
+  - `lint_applet` (`oxlint`): passed (`0` errors, `217` warnings across `330` files).
+
+## 2026-12-19 — Stage D Check: Supabase Storage Buckets Verified (`03-rls-checks.sql` Section 4)
+- **Result pasted by owner**:
+  - `avatars`: `public = true`, `file_size_limit = 102400`, `allowed_mime_types = ["image/webp","image/jpeg","image/png"]` — matches `02-rls.sql`.
+  - `public-bundles`: `public = false`, `file_size_limit = 5242880`, `allowed_mime_types = ["application/json"]` — matches `02-rls.sql`.
+- **Still needed before Stage E**: Sections 1–3 of `03-rls-checks.sql` (anon reads, User A/B owner isolation, reports insert/read, `delete_my_account()` denied for anon), Auth config/env vars confirmation, and owner answers to Q9 & Q10.
+
 ## 2026-12-19 — Regenerate `package-lock.json` for `@supabase/supabase-js` (Vercel `npm ci` Sync Fix)
 - **Summary**:
   - Vercel deployment of commit `e6f6643` failed at `ONNXRUNTIME_NODE_INSTALL=skip npm ci` with `EUSAGE` because `package-lock.json` was missing `@supabase/supabase-js@2.120.1` and its transitive dependencies (`@supabase/auth-js`, `@supabase/functions-js`, `@supabase/postgrest-js`, `@supabase/realtime-js`, `@supabase/storage-js`, `@supabase/phoenix@0.4.5`, `iceberg-js@0.8.1`, `tslib@2.8.1`).
