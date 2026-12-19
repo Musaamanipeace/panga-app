@@ -109,6 +109,7 @@ export const SYNCABLE_ACCOUNT_SETTING_EXACT_KEYS = new Set([
   "reminderSoundEnabled",
   "assistantAutonomy",
   "driveAutoSyncEnabled",
+  "savedPublicPosts",
   "theme",
 ]);
 

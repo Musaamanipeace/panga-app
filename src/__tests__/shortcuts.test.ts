@@ -20,6 +20,7 @@ describe("home tabs & routes registry", () => {
       "Wheel Typer",
       "Daily insights",
       "Track record",
+      "People",
     ]);
 
     expect(homeTabRoute("Home")).toBe("/home?tab=Home");

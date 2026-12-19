@@ -13,24 +13,21 @@
   - [ ] Test inline Rename (empty / >40 chars / duplicate / Esc), Archive → Restore, Delete → confirmation counts → Recently deleted → Restore and Delete forever, and confirm `Global` / last active workspace show a short explanation instead of deleting.
 - [ ] Confirm **30-day** Recently deleted retention default (and note that Share, Share as template, Import workspace/template, search, bulk-select, and Move-to-parent controls were omitted from the simplified Workspace dialog while data modules remain intact).
 
-## Master Plan Stages D (Live Checks), E (Implemented) & F–I (`docs/agent/PLAN_MASTER_2026-12.md`, 2026-12-19)
-- [x] **Stages A, B (B1–B3), C, Stage D repo artifacts, and Q9 Docker removal completed** (`Dockerfile`, `docker-compose.yml`, `.dockerignore`, and CI `image:` job deleted; `server.ts` kept for dev/start/`/api/*`).
-- [x] **Stage E (Supabase Autosync) implemented and verified** (`src/cloud/syncTypes.ts`, `syncStorage.ts`, `syncDataAdapter.ts`, `syncEngine.ts`, `useCloudSync.ts`, `CloudFirstSignInModal.tsx`, `CloudConflictModal.tsx`, `CloudAccountCard.tsx`, `historyCore.ts`, `AccountPanel.tsx`, `AppShell.tsx`, `cloudSync.test.ts` **7/7** passed; `compile_applet` succeeded; `lint_applet` `0` errors / `217` warnings across `339` files; `NODE_ENV=production npm run build` entry `493.45 kB` `< 700 kB`).
-- [ ] **Remaining live / repo checks (Owner action)**:
-  1. **Security (urgent)**: Rotate the Google OAuth client secret in Google Cloud Console and update Supabase Auth → Providers → Google (the attached JSON was an OAuth `client_secret` file, not `03-rls-checks.sql` output; the copy saved under `public/assets/aistudio/` has been deleted).
+## Master Plan Stages A–G (Implemented) & H–I (`docs/agent/PLAN_MASTER_2026-12.md`, 2026-12-19)
+- [x] **Stages A, B (B1–B3), C, D (schema, RLS & owner-confirmed checks passed), E (autosync), F (profiles & published management), G (People tab, publishing, viewer, Save, comments & reports), and Q9 Docker removal completed**.
+  - Verified: `check:stack` (`336` files, `0` warnings), `tsc -b` (`0` errors), `oxlint` (`0` errors), `NODE_ENV=production npm run build` (`494.01 kB` `< 700 kB`), and `6/6` targeted Vitest files (`22/22` tests passed).
+- [ ] **Remaining live / owner checks**:
+  1. **Security (urgent)**: Rotate the Google OAuth client secret in Google Cloud Console and update Supabase Auth → Providers → Google (previous attachment was an OAuth credentials file; the workspace copy was deleted).
   2. Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` secrets in GitHub → Settings → Secrets and variables → Actions for `.github/workflows/keepalive.yml`.
-  3. Run and paste back Sections 1–3 of `supabase/sql/03-rls-checks.sql` (anon checks + User A / User B RLS isolation, reports, `delete_my_account()` permission check). Section 4 (storage buckets) is already verified.
-  4. Run a two-device Stage E live trial (sign in with Google & email/password, test first-sign-in 3-way prompt, offline edits + reconnect, dual-device conflict resolution keeping both copies, sign-out wipe, and verify AI keys stay local and Drive is untouched).
-  5. [x] Deleted `firebase-applet-config.json` from repo root (`npm run check:stack`: OK, `327` src files, `0` warnings).
-  6. Approve or decline promoting `Dockerfile` into `BANNED_FILES` inside `scripts/check-stack.mjs` (left untouched pending approval per `AGENTS.md`).
+  3. Push updated `package-lock.json` and latest code to `main` so Vercel builds cleanly on commit after `e6f6643`.
+  4. Two-device live trial across Stage E (autosync + offline + conflict + sign-out wipe), Stage F (profile photo/bio + unpublish + delete account), and Stage G (User A publishes → User B discovers, searches, comments, saves, reports; verify no secrets or media).
+  5. Approve or decline promoting `Dockerfile` into `BANNED_FILES` inside `scripts/check-stack.mjs`.
 - [ ] **Open owner decisions**:
-  - [x] **Q9 (`server.ts` & `Dockerfile`)**: Approved by owner — deleted `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and CI `image:` job; kept `server.ts`.
-  - [x] **Q10 (`profiles.bio` max length)**: Confirmed **`400` characters** by owner (matches `supabase/sql/01-schema.sql` line 9; no SQL edit needed).
-- [ ] **Stages F–I (pending live checks above)**:
-  - **Stage F**: Public workspace publishing (`public-bundles` storage + `public_workspaces`).
-  - **Stage G**: `People` tab, profiles, search, follow/block, comments, reports.
-  - **Stage H**: Keyboard/accessibility polish & Wheel Typer integration checks.
-  - **Stage I**: Final release QA & cleanup.
+  - [x] **Q9 (`server.ts` & `Dockerfile`)**: Approved by owner — Docker deleted, `server.ts` kept.
+  - [x] **Q10 (`profiles.bio` max length)**: Confirmed **`400` characters** by owner.
+- [ ] **Next stages**:
+  - **Stage H**: In-app Panga keyboard (English + Kiswahili, swipe typing, suggestion strip, no autocorrect, lazy-loaded, Galaxy A07 check).
+  - **Stage I**: Drive non-media trim (for owner approval after two-device trial), `privacy.html`, `README.md`, `SETUP.md`, `.env.example` cleanup.
 - [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh` CLI).
 
 ## Fix Vercel `npm ci` Lockfile Sync & Node Version Warning (2026-12-18)

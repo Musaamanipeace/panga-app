@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   DEFAULT_WORKSPACE_ID,
@@ -26,6 +26,18 @@ import { showToast } from "./ui";
 import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 import ScrollSelector, { type ScrollSelectorItem } from "./skeleton/ScrollSelector";
 import ManageDialog from "./skeleton/ManageDialog";
+
+const PublishWorkspaceModal = lazy(() => import("../cloud/PublishWorkspaceModal"));
+
+function IconPublishSmall() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8" />
+      <polyline points="16 6 12 2 8 6" />
+      <line x1="12" y1="2" x2="12" y2="15" />
+    </svg>
+  );
+}
 
 function IconPencilSmall() {
   return (
@@ -137,6 +149,7 @@ export default function WorkspaceSwitcher({
   const [deleteTargetCounts, setDeleteTargetCounts] = useState<string>("Loading items…");
   const [deleteForeverTarget, setDeleteForeverTarget] = useState<WorkspaceInfo | null>(null);
   const [deleteForeverCounts, setDeleteForeverCounts] = useState<string>("Loading items…");
+  const [publishTarget, setPublishTarget] = useState<WorkspaceInfo | null>(null);
   const [busy, setBusy] = useState(false);
 
   const [, bump] = useState(0);
@@ -593,6 +606,18 @@ export default function WorkspaceSwitcher({
                     <button
                       type="button"
                       className="sk-plain-icon-btn sk-ws-icon-btn clickable"
+                      aria-label={`Publish ${displayLabel} to People`}
+                      title={`Publish ${displayLabel} to People`}
+                      onClick={() => {
+                        setDialogOpen(false);
+                        setPublishTarget(ws);
+                      }}
+                    >
+                      <IconPublishSmall />
+                    </button>
+                    <button
+                      type="button"
+                      className="sk-plain-icon-btn sk-ws-icon-btn clickable"
                       aria-label={`Rename ${displayLabel}`}
                       title={`Rename ${displayLabel}`}
                       onClick={() => startRename(ws)}
@@ -862,6 +887,17 @@ export default function WorkspaceSwitcher({
           </div>
         </div>
       </ManageDialog>
+
+      {publishTarget && (
+        <Suspense fallback={null}>
+          <PublishWorkspaceModal
+            open={Boolean(publishTarget)}
+            workspaceId={publishTarget.id}
+            workspaceName={formatWorkspaceLabel(publishTarget, allWorkspaces)}
+            onClose={() => setPublishTarget(null)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

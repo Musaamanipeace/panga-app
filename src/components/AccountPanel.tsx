@@ -31,6 +31,7 @@ import CloudAccountCard from "../cloud/CloudAccountCard";
 
 const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
 const SyncChooserSheet = lazy(() => import("./SyncChooserSheet"));
+const CloudProfileSection = lazy(() => import("../cloud/CloudProfileSection"));
 
 const DRIVE_STATUS_TEXT: Record<string, string> = {
   no_remote: "No Drive backup file yet",
@@ -336,6 +337,9 @@ export default function AccountPanel() {
       )}
 
       <CloudAccountCard />
+      <Suspense fallback={null}>
+        <CloudProfileSection />
+      </Suspense>
 
       <div className="drive-sync-section">
         <h3 style={{ margin: 0, fontSize: 16 }}>Google Drive media &amp; backup</h3>

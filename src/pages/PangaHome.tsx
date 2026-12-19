@@ -31,6 +31,7 @@ const HomeVocabularyTab = lazy(() => import("../components/home/HomeVocabularyTa
 const HomeWheelTyperTab = lazy(() => import("../components/home/HomeWheelTyperTab"));
 const HomeDailyInsightsTab = lazy(() => import("../components/home/HomeDailyInsightsTab"));
 const HomeTrackRecordTab = lazy(() => import("../components/home/HomeTrackRecordTab"));
+const PeopleTab = lazy(() => import("../cloud/PeopleTab"));
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
@@ -43,6 +44,7 @@ const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   "Wheel Typer": "Type with a mouse wheel and save as Thought, Note, or Clip.",
   "Daily insights": "Daily activity briefings across workspaces.",
   "Track record": "Completion trends and finished task history.",
+  People: "Discover people, browse public workspaces, save copies, and comment.",
 };
 
 interface HomeDestination {
@@ -361,6 +363,7 @@ export default function PangaHome() {
             {tab === "Wheel Typer" && <HomeWheelTyperTab />}
             {tab === "Daily insights" && <HomeDailyInsightsTab />}
             {tab === "Track record" && <HomeTrackRecordTab initialView={viewParam} />}
+            {tab === "People" && <PeopleTab />}
           </Suspense>
         </div>
       )}

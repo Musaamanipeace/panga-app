@@ -257,3 +257,31 @@ export function setUserProfile(
   return next;
 }
 
+const SAVED_PUBLIC_POSTS_KEY = "savedPublicPosts";
+
+export function getSavedPublicPostIds(): string[] {
+  const raw = getAccountSetting<unknown>(SAVED_PUBLIC_POSTS_KEY);
+  return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
+}
+
+export function isPublicPostSaved(postId: string): boolean {
+  return getSavedPublicPostIds().includes(postId);
+}
+
+export function setPublicPostSaved(postId: string, saved: boolean): string[] {
+  const current = getSavedPublicPostIds();
+  const has = current.includes(postId);
+  const next = saved ? (has ? current : [...current, postId]) : current.filter((id) => id !== postId);
+  setAccountSetting(SAVED_PUBLIC_POSTS_KEY, next);
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("panga-settings-updated"));
+    window.dispatchEvent(new Event("panga-saved-posts-updated"));
+  }
+  return next;
+}
+
+export function toggleSavedPublicPost(postId: string): boolean {
+  const nextSaved = !isPublicPostSaved(postId);
+  setPublicPostSaved(postId, nextSaved);
+  return nextSaved;
+}

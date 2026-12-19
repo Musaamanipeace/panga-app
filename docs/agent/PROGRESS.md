@@ -1,5 +1,24 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-19 — Stage F (Profiles) & Stage G (People Tab) Implemented (`src/cloud/*`)
+- **Owner confirmed `03-rls-checks.sql` passed** (anon read counts all `0`; restricted RPC returned expected error).
+- **Stage F — Profiles & Published Workspaces (`src/cloud/CloudProfileSection.tsx`, `src/components/AccountPanel.tsx`, `src/cloud/peopleApi.ts`)**:
+  - Mounted lazy `CloudProfileSection` inside `AccountPanel` when signed into Supabase (existing local profile editor unchanged when signed out).
+  - Syncs display name (`1–40` chars), bio (up to `400` chars per Q10), and 256×256 canvas avatar compressed to `<= 100 KB` into the `avatars` bucket (never shows email publicly).
+  - Lists the user's published workspaces with inline caption edit (`<= 280` chars), visibility (`public`/`unlisted`/`private`), and Unpublish confirmation (removing bundle + row + comments).
+  - Added Delete account confirmation calling best-effort storage cleanup (`avatars`, `public-bundles`), `delete_my_account()` RPC, and local sign-out wipe.
+- **Stage G — People Tab, Publishing, Read-Only Viewer, Save, Comments & Reports**:
+  - Added `People` to `HOME_TABS` (`src/shortcuts.ts`), mounted lazy `PeopleTab` in `src/pages/PangaHome.tsx`, and added `Publish to People` action + lazy `PublishWorkspaceModal` in `src/components/WorkspaceSwitcher.tsx`.
+  - Built `src/cloud/publicTypes.ts`, `src/cloud/publicSafety.ts` (secret scanner using dynamic privileged-role pattern, `http:`/`https:`/`mailto:` URL guard, domain extractor, `<= 100 KB` avatar compressor), `src/cloud/publicBundle.ts` (strips `userId`, Drive IDs/URLs, API keys, tokens, passwords, media, drafts, chat history; opt-in `thoughts`/`dailyInsights`/`trackRecord`; fresh-UUID new workspace importer with reminder start-date shifting), `src/cloud/PeopleTab.tsx` (Search, Discover strip, person page, cursor-paged feed, synced Save toggle, honest empty states), `src/cloud/PublicWorkspaceViewer.tsx` (read-only text view, Save dialog with reminders unticked by default, oldest-first cursor-paged comments with author/owner delete, Report button on posts and comments), and synced `savedPublicPosts` in `src/data/accountSettings.ts` + `src/cloud/syncTypes.ts`.
+- **Tests added & updated**: Added `src/cloud/__tests__/publicPeople.test.ts` (5 tests) and updated `src/__tests__/shortcuts.test.ts` to include `"People"`.
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent (`NO_GIT`).
+- **Checks run (real outcomes)**:
+  - `npm run check:stack`: exited `0` (`[check:stack] OK (336 src files scanned, 0 warning(s)).`).
+  - `npx tsc -b`: exited `0` (`0` errors).
+  - `NODE_ENV=production npm run build`: exited `0` in `1.38s` (`dist/assets/index-C1Anwibb.js` = `494.01 kB` / gzip `154.03 kB` `< 700 kB`; `PublishWorkspaceModal` `4.30 kB`; `CloudProfileSection` `7.22 kB`; `publicBundle` `7.36 kB`; `PeopleTab` `7.77 kB`; `PublicWorkspaceViewer` `11.77 kB`; `peopleApi` `12.20 kB`; PWA precache `139` entries / `4511.04 KiB`).
+  - `npx vitest run publicPeople cloudSync shortcuts Profile workspaceScrollAndManage phase4BundleSize --maxWorkers=1`: exited `0` (**`6/6` files, `22/22` tests passed**).
+  - `npx oxlint` (25 touched files): exited `0` (`0` errors, `7` warnings).
+
 ## 2026-12-19 — Uncomment Sections 2 & 3 in `supabase/sql/03-rls-checks.sql`
 - Removed the leading `--` comments from Sections 2 and 3 in `supabase/sql/03-rls-checks.sql` so they are ready to run once real `USER_A_UUID`, `USER_B_UUID`, and `POST_ID` values are substituted.
 - Combined Section 1 anon counts and Section 3 Bob-read counts into single `SELECT` rows so Supabase SQL Editor shows all counts together; left intentionally-failing statements commented out so they do not abort the transaction blocks early.

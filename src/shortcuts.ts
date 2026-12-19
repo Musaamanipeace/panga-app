@@ -16,6 +16,7 @@ export const HOME_TABS: readonly HomeTabDef[] = [
   { id: "Wheel Typer", description: "Wheel Typer" },
   { id: "Daily insights", description: "Daily insights" },
   { id: "Track record", description: "Track record" },
+  { id: "People", description: "People" },
 ];
 
 export type HomeTabId = (typeof HOME_TABS)[number]["id"];
