@@ -65,7 +65,7 @@ export async function signInWithGoogleCloud(redirectTo?: string) {
   return client.auth.signInWithOAuth({
     provider: "google",
     options: {
-      redirectTo: redirectTo ?? (typeof window !== "undefined" ? `${window.location.origin}/profile` : undefined),
+      redirectTo: redirectTo ?? (typeof window !== "undefined" ? `${window.location.origin}/` : undefined),
     },
   });
 }
@@ -81,7 +81,7 @@ export async function signUpWithEmailCloud(email: string, password: string, redi
     email: email.trim(),
     password,
     options: {
-      emailRedirectTo: redirectTo ?? (typeof window !== "undefined" ? `${window.location.origin}/profile` : undefined),
+      emailRedirectTo: redirectTo ?? (typeof window !== "undefined" ? `${window.location.origin}/` : undefined),
     },
   });
 }
@@ -89,7 +89,7 @@ export async function signUpWithEmailCloud(email: string, password: string, redi
 export async function requestPasswordResetCloud(email: string, redirectTo?: string) {
   const client = requireSupabaseClient();
   return client.auth.resetPasswordForEmail(email.trim(), {
-    redirectTo: redirectTo ?? (typeof window !== "undefined" ? `${window.location.origin}/profile` : undefined),
+    redirectTo: redirectTo ?? (typeof window !== "undefined" ? `${window.location.origin}/` : undefined),
   });
 }
 

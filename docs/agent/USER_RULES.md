@@ -251,3 +251,10 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 
 ## 2026-12-19 — Owner Directive: Delete Docker (Q9) & Complete Stage E
 - "Ive deployed and set everythinv on vercel supabase and google cloud. I believe there is a stage E thats not complete. Delete the docker. All steps done exept gitub actions settings"
+
+## 2026-12-20 — One Account (Supabase Google), Drive for Media Only & Orange Tab/Workspace Names (`docs/agent/PLAN_AUTH_LANDING.md`)
+- The **account** is Supabase Auth with Google (what "sign in" and "sign up" mean in Panga); signing in must never call `switchUserAccount()` or change which local DB is open.
+- **Google Drive is for media only** — not an account and not a sign-in.
+- **Local use stays available** without any account (Download JSON, Upload JSON, Start afresh stay).
+- Signing in gives **autosync** across devices; AI API keys never leave the device.
+- Use the orange accent (`--color-accent-warm`) on the **tab names in the scroller** and on the **workspace names** only.

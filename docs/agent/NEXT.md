@@ -1,5 +1,28 @@
 # NEXT.md — next phase
 
+## Stage H — Built-In Mobile Panga Keyboard (`docs/agent/PLAN_MASTER_2026-12.md` §15, 2026-12-20)
+- [x] Implemented `src/keyboard/*` (`keyboardPrefs.ts`, `keyboardInputMode.ts`, `keyboardLayout.ts`, `swipe.ts`, `KeyboardSettings.tsx`, `PangaKeyboard.tsx`, `keyboard.test.tsx`), `interactive-widget=resizes-content` in `index.html`, `Settings → Keyboard` toggle, `AppShell.tsx` lazy mount, `Orb.tsx` `#panga-kb-orb-slot` docked Type bar + single Mic portal, and `--panga-kb-height` docking styles in `src/styles/panga-ui.css`.
+- [ ] **Real-device check (Galaxy A07 — Chrome & installed PWA)**:
+  - [ ] Confirm eligible text fields keep the phone's native keyboard closed when **Panga keyboard** is enabled, while email/password sign-in fields still open the native keyboard for password managers.
+  - [ ] Confirm tapping **Settings → Keyboard → Phone keyboard** restores the native keyboard, and tapping the `⌨` switch-to-phone key switches the active field without immediately reopening Panga keyboard.
+  - [ ] Confirm Space drag cursor, Shift double-tap Caps Lock, `123`/`#+=` symbols, EN/SW suggestions (zero autocorrect), swipe typing trail + top-3 swaps, optional Backspace swipe-left word delete, and docked Orb Type bar + Mic never cover the focused field.
+- [ ] Stage I cleanup (Drive non-media trim pending approval after two-device trial, `privacy.html`, `README.md`, `SETUP.md`, `.env.example`).
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh` CLI).
+
+## One Account (Supabase Google), Drive Media Only & Orange Tab/Workspace Accent (`docs/agent/PLAN_AUTH_LANDING.md`, 2026-12-20)
+- [x] Implemented Stages 1–7 (`Landing.tsx`, `CloudEmailAuthForm.tsx`, `CloudAccountCard.tsx`, `client.ts`, `syncEngine.ts`, `AppShell.tsx`, `AccountPanel.tsx`, `Profile.tsx`, `appRoutes.ts`, `Settings.tsx`, `theme.ts`, `AppearanceSettings.tsx`, `panga-ui.css`, `landing.css`, `README.md`, `SETUP.md`, `public/privacy.html`, `docs/agent/*`).
+- [x] Closed older open questions about whether Google Drive button belongs on Landing (removed — Drive is media only) and missing Log In on Landing (replaced with Supabase **Continue with Google**).
+- [ ] **Open owner decisions (`PLAN_AUTH_LANDING.md` section 3)**:
+  1. **3.1 Email and password**: Currently kept under `"Other ways to sign in"` disclosure on Landing (shared `CloudEmailAuthForm.tsx`, matching `PLAN_MASTER_2026-12.md`). Confirm whether to keep or drop email/password.
+  2. **3.2 Drive JSON backup**: Currently collapsed inside `<details>Optional Drive JSON backup</details>` in `AccountPanel.tsx`. Confirm whether to keep it as an optional second backup or retire it from the UI (keeping Download/Upload JSON and Drive media).
+  3. **3.3 Entering Home after sign-in**: Confirm that opening the local workspace via `resumeLocalSession()` on OAuth return (while sign-in itself never calls `switchUserAccount()`) is the desired flow.
+- [ ] **Manual checks (phone & desktop, light & dark themes)**:
+  - [ ] Fresh browser: Landing shows **Continue Local** and **Continue with Google** (plus collapsed **Other ways to sign in**); OAuth return enters Home and offers the first-sync 3-way choice; pressing `Menu → Exit` while signed in shows `"Signed in as <email>"` + **Open Panga** + **Sign out** without looping back into Home.
+  - [ ] Local-only use works with no account; Download/Upload JSON restores; `Menu → Media` connects/disconnects Google Drive (`drive.file`) without any `"Sign in"` or `"account"` wording.
+  - [ ] Stage 5 two-device live autosync trial: edit on device A and verify it appears on device B without manual refresh, test offline queue and two-device conflict modal, and verify sign-out pending-changes warning.
+  - [ ] Orange accent (`--color-accent-warm`): confirm tab names in scroller and workspace names render clearly in light (`#c2410c`) and dark (`#fb923c`) themes (noting light-mode hover `#ebe8fb` contrast is `4.31:1`, while page is `4.71:1` and surface is `5.18:1`), and test editing the token in **Settings → Appearance & Color Schemes**.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh` CLI).
+
 ## Regenerate `package-lock.json` for `@supabase/supabase-js` (2026-12-19)
 - [x] Regenerated `package-lock.json` (`352.2K`, `lockfileVersion: 3`, `671` resolved/integrity entries including `@supabase/supabase-js@2.120.1` and all transitive deps) and verified with `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund` (exited `0`).
 - [ ] Commit and push `package-lock.json` to `main` (blocked in sandbox without `.git` or `gh`), then redeploy on Vercel.

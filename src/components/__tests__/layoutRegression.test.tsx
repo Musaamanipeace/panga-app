@@ -12,6 +12,7 @@ import NotesPanel from "../home/NotesPanel";
 import { MoveWorkspaceModal } from "../MoveToWorkspaceButton";
 import { BottomPanel } from "../skeleton";
 import { getModalScrollLockCountForTests } from "../../utils/modalScrollLock";
+import { contrastRatio, DEFAULT_THEME_PALETTES } from "../../theme/theme";
 import { resetGuestSession } from "../../auth/session";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
@@ -213,6 +214,21 @@ describe("Viewport, layout & z-index regressions", () => {
     const mainTsx = fs.readFileSync(path.resolve("src/main.tsx"), "utf8");
     expect(mainTsx).toContain("@fontsource/nunito/400.css");
     expect(mainTsx).toContain("@fontsource/nunito/700.css");
+
+    // Stage 6: warm orange accent token on tab names & workspace names only, passing >= 4.5:1 contrast.
+    expect(pangaCss).toContain("--color-accent-warm: #c2410c;");
+    expect(pangaCss).toContain("--color-accent-warm: #fb923c;");
+    expect(pangaCss).toContain(".workspace-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-accent-warm); }");
+    expect(pangaCss).toMatch(/\.sk-scroll-chip-label\s*\{[^}]*color:\s*var\(--color-accent-warm\);[^}]*font-weight:\s*400;/);
+    expect(pangaCss).toMatch(/\.sk-scroll-chip-active\s+\.sk-scroll-chip-label[\s\S]*?color:\s*var\(--color-accent-warm\);[\s\S]*?font-weight:\s*800;/);
+    expect(pangaCss).toMatch(/\.sk-ws-name-btn\s*\{[^}]*color:\s*var\(--color-accent-warm\);/);
+    expect(pangaCss).toMatch(/\.sk-ws-name-text\s*\{[^}]*color:\s*var\(--color-accent-warm\);/);
+    expect(pangaCss).toMatch(/\.sk-scroll-chip-active\s*\{[^}]*color-mix\(in srgb, var\(--color-accent-primary\)/);
+
+    expect(contrastRatio(DEFAULT_THEME_PALETTES.light["--color-accent-warm"], DEFAULT_THEME_PALETTES.light["--color-page"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(DEFAULT_THEME_PALETTES.light["--color-accent-warm"], DEFAULT_THEME_PALETTES.light["--color-surface"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(DEFAULT_THEME_PALETTES.dark["--color-accent-warm"], DEFAULT_THEME_PALETTES.dark["--color-page"])).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(DEFAULT_THEME_PALETTES.dark["--color-accent-warm"], DEFAULT_THEME_PALETTES.dark["--color-surface"])).toBeGreaterThanOrEqual(4.5);
   });
 
   it("ref-counts background scroll lock across nested BottomPanel + MoveWorkspaceModal and keeps BottomPanel open when Move closes", async () => {

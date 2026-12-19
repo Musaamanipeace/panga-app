@@ -37,6 +37,7 @@ export type SettingsGroupId =
   | "orb"
   | "appearance"
   | "writing"
+  | "keyboard"
   | "dictionaries"
   | "account"
   | "notifications"
@@ -77,6 +78,12 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
     keywords: "spellcheck autocorrect typing input swahili language",
   },
   {
+    id: "keyboard",
+    label: "Keyboard",
+    description: "Toggle Panga's built-in mobile keyboard, swipe typing, and language",
+    keywords: "keyboard panga mobile phone native inputmode swipe typing kiswahili english backspace vibration",
+  },
+  {
     id: "dictionaries",
     label: "Offline dictionaries",
     description: "Download and manage offline word & subject packs on this device",
@@ -84,9 +91,9 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
   },
   {
     id: "account",
-    label: "JSON account & backup",
-    description: "Username, Download/Upload JSON backup, and Google Drive sync",
-    keywords: "username export import upload download json backup google drive sync",
+    label: "Account, sync & backup",
+    description: "Panga account autosync, username, Download/Upload JSON backup, and Google Drive media",
+    keywords: "account sign in google supabase username export import upload download json backup drive media sync",
   },
   {
     id: "notifications",

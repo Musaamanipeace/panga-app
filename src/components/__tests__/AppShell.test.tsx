@@ -8,7 +8,8 @@ import Landing from "../../pages/Landing";
 import { ConfirmDialogHost, ToastContainer } from "../ui";
 import { db } from "../../data/db";
 import * as googleAuth from "../../sync/googleAuth";
-import * as driveSync from "../../sync/googleDriveSync";
+import * as useCloudSync from "../../cloud/useCloudSync";
+import * as cloudClient from "../../cloud/client";
 import { resetDriveSyncRuntime } from "../../sync/syncStatus";
 import { clearPlaceHistory } from "../../utils/placeHistory";
 import { createWorkspace, switchWorkspace } from "../../data/workspaces";
@@ -331,60 +332,96 @@ describe("AppShell header and menus", () => {
     expect(host.querySelector(".search-overlay")).toBeNull();
   });
 
-  it("makes Menu Sync status actionable and handles panga-drive-sync-request to continue syncing", async () => {
-    const signInSpy = vi.spyOn(googleAuth, "googleSignIn").mockResolvedValue({
-      user: { uid: "u-shell", email: "shell@example.com", displayName: "Shell" },
-      accessToken: "shell-token",
-    });
-    vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue(null);
-    const inspectSpy = vi.spyOn(driveSync, "inspectDriveSync").mockResolvedValue({
-      status: "in_sync",
-      remoteFile: { id: "rf-shell", name: "panga-backup.json", modifiedTime: "2026-12-01T08:00:00Z", size: 100 },
-      localSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 16 }, data: {} },
-      localSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
-      localDigest: "d-shell",
-      remoteSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 16 }, data: {} },
-      remoteSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
-      remoteDigest: "d-shell",
-      baseline: null,
-      checkedAt: "2026-12-01T08:00:00Z",
+  it("makes Menu Sync & Header sync dot read cloud sync state, triggers cloudSyncActions.syncNow, and warns before Sign out with waiting changes", async () => {
+    vi.spyOn(cloudClient, "isCloudConfigured").mockReturnValue(true);
+    const syncNowSpy = vi
+      .spyOn(useCloudSync.cloudSyncActions, "syncNow")
+      .mockResolvedValue({ pushed: true, pulled: true });
+    const signOutSpy = vi.spyOn(useCloudSync.cloudSyncActions, "signOutAndClear").mockResolvedValue();
+    vi.spyOn(useCloudSync, "useCloudSyncSnapshot").mockReturnValue({
+      configured: true,
+      user: { id: "u-cloud-1", email: "amani@example.com", displayName: "Amani" },
+      authReady: true,
+      phase: "pending",
+      label: "Pending sync",
+      detail: "2 changes waiting to upload.",
+      online: true,
+      pendingCount: 2,
+      deferredCount: 0,
+      oversizedSkipped: 0,
+      lastSyncedAt: new Date(Date.now() - 180_000).toISOString(),
+      error: null,
+      conflicts: [],
+      firstSignInPrompt: null,
+      busy: false,
     });
 
     await mount("/home");
+    const syncBtn = host.querySelector<HTMLButtonElement>(
+      "header.app-header .sk-header-brand button.sk-header-sync-dot"
+    )!;
+    expect(syncBtn.getAttribute("aria-label")).toBe("Sync: Pending sync");
+    expect(syncBtn.querySelector(".pg-status-dot")!.getAttribute("data-sync")).toBe("pending");
+
+    await click(syncBtn);
+    expect(syncNowSpy).toHaveBeenCalledTimes(1);
+
     await click(buttonByText("Menu"));
-    const menuSyncBtn = [...host.querySelectorAll('[role="menu"] button')].find((b) =>
-      b.textContent?.trim().startsWith("Sync:")
+    const menu = host.querySelector('[role="menu"][aria-label="App menu"]')!;
+    const dataSyncGroup = menu.querySelector<HTMLElement>('[role="group"][aria-label="Data and sync"]')!;
+    const items = [...dataSyncGroup.querySelectorAll<HTMLButtonElement>("button")];
+    expect(items).toHaveLength(3);
+    expect(items[0].querySelector(".header-menu-label")?.textContent).toBe("Sync: ");
+    expect(items[0].querySelector(".header-menu-value")?.textContent).toBe("Pending sync");
+    expect(items[1].textContent?.trim()).toBe("Upload JSON");
+    expect(items[2].textContent?.trim()).toBe("Start afresh");
+
+    const accountGroup = menu.querySelector<HTMLElement>('[role="group"][aria-label="Account"]')!;
+    expect(accountGroup.textContent).toContain("amani@example.com");
+    expect(accountGroup.textContent).toContain("Pending sync");
+    expect(accountGroup.querySelector(".pg-exit-badge")?.textContent?.trim()).toBe("2");
+
+    const signOutBtn = [...accountGroup.querySelectorAll("button")].find((b) =>
+      b.textContent?.trim() === "Sign out"
     );
-    expect(menuSyncBtn).toBeDefined();
+    expect(signOutBtn).toBeDefined();
+    await click(signOutBtn);
 
-    await click(menuSyncBtn);
-    await vi.waitFor(() => {
-      expect(signInSpy).toHaveBeenCalledTimes(1);
-      expect(inspectSpy).toHaveBeenCalledTimes(1);
-    });
+    const dialog = host.querySelector('[role="dialog"][aria-label="Sign out with waiting changes?"]');
+    expect(dialog).not.toBeNull();
+    expect(signOutSpy).not.toHaveBeenCalled();
 
-    await act(async () => {
-      window.dispatchEvent(new Event("panga-drive-sync-request"));
-    });
-    await vi.waitFor(() => {
-      expect(inspectSpy).toHaveBeenCalledTimes(2);
-    });
+    const confirmBtn = [...dialog!.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Sign out"
+    );
+    await click(confirmBtn);
+    expect(signOutSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("renders a single consolidated Sync/Synced button in Menu Data and sync without duplicate Google Drive rows", async () => {
-    driveSync.saveDriveSyncBaseline({
-      uid: "u-menu-sync",
-      fileId: "file-menu-sync",
-      fileName: "panga-backup.json",
-      remoteModifiedTime: "2026-12-01T08:00:00Z",
+  it("renders a single Synced row when cloud sync is up to date and Disconnect Google Drive under Media when Drive is connected", async () => {
+    vi.spyOn(cloudClient, "isCloudConfigured").mockReturnValue(true);
+    vi.spyOn(useCloudSync, "useCloudSyncSnapshot").mockReturnValue({
+      configured: true,
+      user: { id: "u-cloud-2", email: "amani@example.com", displayName: "Amani" },
+      authReady: true,
+      phase: "synced",
+      label: "Synced",
+      detail: "Up to date",
+      online: true,
+      pendingCount: 0,
+      deferredCount: 0,
+      oversizedSkipped: 0,
       lastSyncedAt: new Date(Date.now() - 180_000).toISOString(),
-      lastSyncedDigest: "abc_menu_sync",
+      error: null,
+      conflicts: [],
+      firstSignInPrompt: null,
+      busy: false,
     });
     vi.spyOn(googleAuth, "initGoogleAuth").mockImplementation(() => () => {});
     vi.spyOn(googleAuth, "subscribeGoogleAuth").mockImplementation(() => () => {});
     vi.spyOn(googleAuth, "getGoogleAuthState").mockReturnValue({
       ready: true,
-      user: { uid: "u-menu-sync", email: "user@example.com", displayName: "User" },
+      user: { uid: "u-drive-1", email: "drive@example.com", displayName: "Drive" },
       hasAccessToken: true,
       needsAuth: false,
       signingIn: false,
@@ -393,99 +430,20 @@ describe("AppShell header and menus", () => {
     vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue("menu-token");
 
     await mount("/home");
-    await click(buttonByText("Menu"));
-
-    const dataSyncGroup = host.querySelector<HTMLElement>(
-      '[role="menu"][aria-label="App menu"] [role="group"][aria-label="Data and sync"]'
-    )!;
-    expect(dataSyncGroup).not.toBeNull();
-    const items = [...dataSyncGroup.querySelectorAll<HTMLButtonElement>("button")];
-    expect(items).toHaveLength(4);
-    expect(dataSyncGroup.querySelector(".header-menu-status")).toBeNull();
-    expect(dataSyncGroup.textContent).not.toContain("Sync Google Drive");
-    expect(dataSyncGroup.textContent).not.toContain("Google Drive:");
-
-    expect(items[0].querySelector(".header-menu-label")?.textContent).toBe("Synced");
-    expect(items[0].querySelector(".header-menu-value")).toBeNull();
-    expect(items[0].querySelector(".header-menu-sub")?.textContent).toMatch(/^Last backed up \d+ min ago$/);
-    expect(items[1].textContent?.trim()).toBe("Sign out of Google");
-    expect(items[2].textContent?.trim()).toBe("Upload JSON");
-    expect(items[3].textContent?.trim()).toBe("Start afresh");
-
-    // When local changes are pending, the same single button switches to "Sync" + status
-    await act(async () => {
-      localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
-      window.dispatchEvent(new Event("panga-local-mutated"));
-    });
-    expect(items[0].querySelector(".header-menu-label")?.textContent).toBe("Sync: ");
-    expect(items[0].querySelector(".header-menu-value")?.textContent).toBe("Pending sync");
-    expect(items[0].querySelector(".header-menu-sub")?.textContent).toMatch(/^Last backed up \d+ min ago, 1 change waiting$/);
-  });
-
-  it("renders the actionable Sync button next to Panga in the header with live state transitions and click-to-sync", async () => {
-    driveSync.saveDriveSyncBaseline({
-      uid: "u-sync-hdr",
-      fileId: "file-hdr",
-      fileName: "panga-backup.json",
-      remoteModifiedTime: "2026-12-01T08:00:00Z",
-      lastSyncedAt: new Date(Date.now() + 60_000).toISOString(),
-      lastSyncedDigest: "abc_hdr",
-    });
-    vi.spyOn(googleAuth, "getGoogleAuthState").mockReturnValue({
-      ready: true,
-      user: { uid: "u-sync-hdr", email: "user@example.com", displayName: "User" },
-      hasAccessToken: true,
-      needsAuth: false,
-      signingIn: false,
-      error: null,
-    });
-    vi.spyOn(googleAuth, "getDriveAccessToken").mockResolvedValue("hdr-token");
-    const inspectSpy = vi.spyOn(driveSync, "inspectDriveSync").mockResolvedValue({
-      status: "in_sync",
-      remoteFile: { id: "file-hdr", name: "panga-backup.json", modifiedTime: "2026-12-01T08:00:00Z", size: 100 },
-      localSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 17 }, data: {} },
-      localSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
-      localDigest: "d-hdr",
-      remoteSnapshot: { metadata: { version: "1.0", exportedAt: "2026-12-01T08:00:00Z", appName: "Panga", dbVersion: 17 }, data: {} },
-      remoteSummary: { exportedAt: "2026-12-01T08:00:00Z", latestRecordAt: 1, workspaces: 1, tasks: 0, taskLists: 0, notes: 0, links: 0, reminders: 0, clips: 0, thoughts: 0, media: 0 },
-      remoteDigest: "d-hdr",
-      baseline: null,
-      checkedAt: "2026-12-01T08:00:00Z",
-    });
-
-    await mount("/home");
-    const syncBtn = host.querySelector<HTMLButtonElement>(
-      "header.app-header .sk-header-brand button.sk-header-sync-dot"
-    )!;
-    expect(syncBtn).not.toBeNull();
-    const dot = syncBtn.querySelector(".pg-status-dot")!;
-    expect(syncBtn.getAttribute("aria-label")).toContain("Synced");
+    const dot = host.querySelector("header.app-header .pg-status-dot")!;
     expect(dot.getAttribute("data-sync")).toBe("synced");
 
-    await act(async () => {
-      localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
-      window.dispatchEvent(new Event("panga-local-mutated"));
-    });
-    expect(syncBtn.getAttribute("aria-label")).toContain("Pending sync");
-    expect(dot.getAttribute("data-sync")).toBe("pending");
+    await click(buttonByText("Menu"));
+    const menu = host.querySelector('[role="menu"][aria-label="App menu"]')!;
+    const dataSyncGroup = menu.querySelector<HTMLElement>('[role="group"][aria-label="Data and sync"]')!;
+    const syncRow = dataSyncGroup.querySelectorAll<HTMLButtonElement>("button")[0];
+    expect(syncRow.querySelector(".header-menu-label")?.textContent).toBe("Synced");
+    expect(syncRow.querySelector(".header-menu-value")).toBeNull();
+    expect(syncRow.querySelector(".header-menu-sub")?.textContent).toMatch(/^Last synced /);
 
-    const onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
-    await act(async () => {
-      window.dispatchEvent(new Event("offline"));
-    });
-    expect(syncBtn.getAttribute("aria-label")).toContain("Sync offline");
-    expect(dot.getAttribute("data-sync")).toBe("offline");
-
-    onlineSpy.mockReturnValue(true);
-    await act(async () => {
-      window.dispatchEvent(new Event("online"));
-    });
-    expect(syncBtn.getAttribute("aria-label")).toContain("Pending sync");
-
-    await click(syncBtn);
-    await vi.waitFor(() => {
-      expect(inspectSpy).toHaveBeenCalledTimes(1);
-    });
+    const mediaGroup = menu.querySelector<HTMLElement>('[role="group"][aria-label="Media"]')!;
+    expect(mediaGroup.textContent).toContain("Disconnect Google Drive");
+    expect(mediaGroup.textContent).not.toMatch(/sign out|account/i);
   });
 
   it("opens ThoughtTrain when clicking the header Thoughts button, closes it, and reopens it", async () => {

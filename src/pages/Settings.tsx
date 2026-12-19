@@ -37,6 +37,7 @@ import { showToast } from "../components/ui";
 import NotificationSetup from "../components/settings/NotificationSetup";
 import OrbSettings from "../components/orb/OrbSettings";
 import AppearanceSettings from "../components/settings/AppearanceSettings";
+import KeyboardSettings from "../keyboard/KeyboardSettings";
 import { useSpellCheckEnabled } from "../data/useSpellCheck";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
 import { SETTINGS_GROUPS, type SettingsGroupId } from "../data/appRoutes";
@@ -161,7 +162,7 @@ export default function Settings() {
     }
     if (action === "jump_drive") {
       selectGroup("account");
-      showToast("Opened JSON account & Drive sync", "info");
+      showToast("Opened Account, sync & Drive media", "info");
       return;
     }
     if (action === "jump_voice") {
@@ -646,6 +647,8 @@ export default function Settings() {
         return <AppearanceSettings />;
       case "writing":
         return <WritingSettingsSection />;
+      case "keyboard":
+        return <KeyboardSettings />;
       case "dictionaries":
         return (
           <section

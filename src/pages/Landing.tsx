@@ -1,29 +1,59 @@
-import { lazy, Suspense, useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import InstallButton from "../components/InstallButton";
 import GoogleSignInButton from "../components/GoogleSignInButton";
-
-const DriveSyncReviewModal = lazy(() => import("../components/DriveSyncReviewModal"));
-const SyncChooserSheet = lazy(() => import("../components/SyncChooserSheet"));
 import { useNavigate } from "react-router-dom";
 import { canUseApp, resetGuestSession, resumeLocalSession } from "../auth/session";
 import { clearAllLocalData } from "../data/db";
 import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
-import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { guardUnsyncedOverwrite } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness } from "../sync/syncStatus";
-import { confirmAction, showToast } from "../components/ui";
+import { confirmAction } from "../components/ui";
 import PangaLogo from "../components/PangaLogo";
 import { shareApp } from "../utils/shareApp";
+import { isCloudConfigured, signInWithGoogleCloud } from "../cloud/client";
+import { cloudSyncActions, useCloudSyncLifecycle, useCloudSyncSnapshot } from "../cloud/useCloudSync";
+import CloudEmailAuthForm from "../cloud/CloudEmailAuthForm";
 import "../styles/landing.css";
+
+const OAUTH_RETURN_KEY = "panga_oauth_return_pending";
+
+function hasOAuthReturnParams(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    const search = new URLSearchParams(window.location.search);
+    if (search.has("code") || search.has("access_token")) return true;
+    const hash = window.location.hash.replace(/^#/, "");
+    const hashParams = new URLSearchParams(hash);
+    return hashParams.has("access_token") || hashParams.has("refresh_token");
+  } catch {
+    return false;
+  }
+}
 
 export default function Landing() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
+  const [googleBusy, setGoogleBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
-  const [chooserOpen, setChooserOpen] = useState(false);
-  const [chooserMounted, setChooserMounted] = useState(false);
+  const [otherWaysOpen, setOtherWaysOpen] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const drive = useGoogleDriveSync();
+  const enteredFromOAuthRef = useRef(false);
+  const initialOAuthReturnRef = useRef<boolean>(false);
+
+  if (!initialOAuthReturnRef.current && typeof window !== "undefined") {
+    let pending = false;
+    try {
+      pending = sessionStorage.getItem(OAUTH_RETURN_KEY) === "1" || hasOAuthReturnParams();
+    } catch {
+      pending = hasOAuthReturnParams();
+    }
+    initialOAuthReturnRef.current = pending;
+  }
+
+  useCloudSyncLifecycle();
+  const cloud = useCloudSyncSnapshot();
+  const cloudConfigured = isCloudConfigured();
 
   useEffect(() => {
     if (canUseApp()) {
@@ -31,24 +61,92 @@ export default function Landing() {
     }
   }, [navigate]);
 
-  const enterAppAfterDrive = useCallback(async () => {
-    if (!canUseApp()) {
-      await resumeLocalSession();
+  const enterApp = useCallback(async () => {
+    setError(null);
+    setLoading(true);
+    try {
+      if (!canUseApp()) {
+        await resumeLocalSession();
+      }
+      navigate("/home?tab=Home");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Could not open workspace.");
+    } finally {
+      setLoading(false);
     }
-    navigate("/home?tab=Home");
   }, [navigate]);
 
-  async function handleGoogleDriveAuth() {
+  // When returning from Supabase Google OAuth to "/", detect the signed-in user and enter Home
+  // without calling switchUserAccount(); sign-in itself never alters which local DB is open.
+  useEffect(() => {
+    if (!cloud.user || enteredFromOAuthRef.current) return;
+    if (!initialOAuthReturnRef.current) return;
+    enteredFromOAuthRef.current = true;
+    try {
+      sessionStorage.removeItem(OAUTH_RETURN_KEY);
+    } catch {
+      // ignore storage errors
+    }
+    void enterApp();
+  }, [cloud.user, enterApp]);
+
+  async function handleGoogleCloudSignIn() {
     setError(null);
     setSuccessNotice(null);
-    const rep = await drive.refreshInspection({ interactive: true, openReview: false });
-    if (!rep) return;
-    if (rep.status === "in_sync") {
-      showToast("Google Drive backup matches your local workspace.", "success");
-      await enterAppAfterDrive();
+    if (!cloudConfigured) {
+      setError("Account sign-in is not configured in this build yet.");
       return;
     }
-    drive.setModalOpen(true);
+    setGoogleBusy(true);
+    try {
+      try {
+        sessionStorage.setItem(OAUTH_RETURN_KEY, "1");
+      } catch {
+        // ignore storage errors
+      }
+      const redirectTo = `${window.location.origin}/`;
+      const { error: authErr } = await signInWithGoogleCloud(redirectTo);
+      if (authErr) {
+        try {
+          sessionStorage.removeItem(OAUTH_RETURN_KEY);
+        } catch {
+          // ignore
+        }
+        setError(authErr.message);
+      }
+    } catch (e: unknown) {
+      try {
+        sessionStorage.removeItem(OAUTH_RETURN_KEY);
+      } catch {
+        // ignore
+      }
+      setError(e instanceof Error ? e.message : "Google sign-in failed.");
+    } finally {
+      setGoogleBusy(false);
+    }
+  }
+
+  async function handleCloudSignOut() {
+    setError(null);
+    if (cloud.pendingCount > 0) {
+      const ok = await confirmAction({
+        title: "Sign out with waiting changes?",
+        message: `${cloud.pendingCount} change${cloud.pendingCount === 1 ? "" : "s"} haven't synced to your account yet. Signing out clears this device's sync queue and local data.`,
+        confirmLabel: "Sign out",
+        cancelLabel: "Cancel",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    setLoading(true);
+    try {
+      await cloudSyncActions.signOutAndClear();
+      setSuccessNotice("Signed out.");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : "Could not sign out.");
+    } finally {
+      setLoading(false);
+    }
   }
 
   const handleJsonImport = useCallback(
@@ -109,19 +207,6 @@ export default function Landing() {
     }
   }
 
-  async function handleContinueLocal() {
-    setError(null);
-    setLoading(true);
-    try {
-      await resumeLocalSession();
-      navigate("/home?tab=Home");
-    } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Could not open local workspace.");
-    } finally {
-      setLoading(false);
-    }
-  }
-
   function onDrop(e: React.DragEvent) {
     e.preventDefault();
     const f = e.dataTransfer.files?.[0];
@@ -132,7 +217,7 @@ export default function Landing() {
     }
   }
 
-  const isBusy = loading || drive.auth.signingIn || drive.checking || drive.busy;
+  const isBusy = loading || googleBusy || cloud.busy;
 
   return (
     <div className="lp">
@@ -169,31 +254,83 @@ export default function Landing() {
             <p className="lp-sub">
               Panga is your ultra-fast offline-first workspace. Task lists with subtasks, instant undo &amp; redo,
               quick copy-paste, local profiles, mobile navigation assist, Vocabulary, and Wheel Typer — built to stay
-              local or back up to Google Drive.
+              local or sync across devices with your account, while Google Drive holds media files.
             </p>
 
-            <div className="lp-cta">
-              <button
-                type="button"
-                className="lp-btn lp-btn-primary"
-                disabled={isBusy}
-                onClick={() => void handleContinueLocal()}
-              >
-                {loading ? "Opening..." : "Continue Local"}
-              </button>
-              <div className="lp-google">
-                <GoogleSignInButton
-                  label={drive.auth.user && !drive.auth.needsAuth ? "Sync & open with Google Drive" : "Sign in with Google Drive"}
-                  loading={drive.auth.signingIn || drive.checking}
-                  disabled={isBusy}
-                  onClick={() => void handleGoogleDriveAuth()}
-                />
+            {cloud.user ? (
+              <div className="lp-signed-in" data-testid="landing-signed-in">
+                <p className="lp-signed-in-label">
+                  Signed in as <strong>{cloud.user.email || cloud.user.displayName || "Panga account"}</strong>
+                </p>
+                <div className="lp-cta">
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-primary"
+                    disabled={isBusy}
+                    onClick={() => void enterApp()}
+                  >
+                    {loading ? "Opening..." : "Open Panga"}
+                  </button>
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-ghost"
+                    disabled={isBusy}
+                    onClick={() => void handleCloudSignOut()}
+                  >
+                    Sign out
+                  </button>
+                  <InstallButton variant="large" />
+                </div>
               </div>
-              <InstallButton variant="large" />
-            </div>
-            <p className="lp-trust">100% Offline-First • Your data stays on your device • No account required</p>
+            ) : (
+              <>
+                <div className="lp-cta">
+                  <button
+                    type="button"
+                    className="lp-btn lp-btn-primary"
+                    disabled={isBusy}
+                    onClick={() => void enterApp()}
+                  >
+                    {loading ? "Opening..." : "Continue Local"}
+                  </button>
+                  <div className="lp-google">
+                    <GoogleSignInButton
+                      label="Continue with Google"
+                      loading={googleBusy}
+                      disabled={isBusy}
+                      onClick={() => void handleGoogleCloudSignIn()}
+                    />
+                  </div>
+                  <InstallButton variant="large" />
+                </div>
 
-            {(error || drive.error) && <p className="otp-error lp-msg">{error || drive.error}</p>}
+                {cloudConfigured && (
+                  <div className="lp-other-signin">
+                    <button
+                      type="button"
+                      className="lp-link"
+                      aria-expanded={otherWaysOpen}
+                      onClick={() => setOtherWaysOpen((o) => !o)}
+                    >
+                      Other ways to sign in
+                    </button>
+                    {otherWaysOpen && (
+                      <div className="lp-other-signin-panel">
+                        <CloudEmailAuthForm
+                          variant="landing"
+                          redirectTo={`${window.location.origin}/`}
+                          onSignedIn={() => void enterApp()}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+              </>
+            )}
+
+            <p className="lp-trust">Works fully on this device. Sign in only to sync across devices and share.</p>
+
+            {error && <p className="otp-error lp-msg">{error}</p>}
             {successNotice && <p className="otp-success lp-msg">{successNotice}</p>}
           </section>
 
@@ -260,7 +397,7 @@ export default function Landing() {
             <article className="lp-card" id="lp-mobile-sync">
               <IconSync />
               <h2>Mobile Sync</h2>
-              <p>Back up to Google Drive or move a JSON snapshot between your devices.</p>
+              <p>Sign in to sync your workspaces across devices automatically. Connect Google Drive in Settings for media files, or move a JSON snapshot anytime.</p>
             </article>
             <article className="lp-card" id="lp-tools">
               <IconPuzzle />
@@ -310,15 +447,6 @@ export default function Landing() {
                   />
                 </div>
               </div>
-              {drive.auth.user && (
-                <div className="lp-more-item">
-                  <h3>Google Drive</h3>
-                  <p>Signed in as {drive.auth.user.email || drive.auth.user.displayName || "Google account"}.</p>
-                  <button type="button" className="lp-btn lp-btn-ghost" disabled={isBusy} onClick={() => void drive.handleSignOut()}>
-                    Sign out of Google
-                  </button>
-                </div>
-              )}
             </div>
           </section>
         </main>
@@ -333,49 +461,6 @@ export default function Landing() {
           </a>
         </footer>
       </div>
-
-      {drive.modalOpen && (
-        <Suspense fallback={null}>
-          <DriveSyncReviewModal
-            open={drive.modalOpen}
-            report={drive.report}
-            busy={drive.busy}
-            accountEmail={drive.auth.user?.email}
-            leaveActionLabel={drive.leaveActionLabel}
-            onLeaveAnyway={drive.onLeaveAnyway}
-            onMerge={() => {
-              void drive.handleMerge().then((ok) => {
-                if (ok) void enterAppAfterDrive();
-              });
-            }}
-            onPushLocal={() => {
-              void drive.handlePushLocal().then((ok) => {
-                if (ok) void enterAppAfterDrive();
-              });
-            }}
-            onPullRemote={() => {
-              void drive.handlePullRemote().then((ok) => {
-                if (ok) void enterAppAfterDrive();
-              });
-            }}
-            onOpenChooser={() => {
-              drive.setModalOpen(false);
-              setChooserMounted(true);
-              setChooserOpen(true);
-            }}
-            onClose={() => drive.setModalOpen(false)}
-          />
-        </Suspense>
-      )}
-      {chooserMounted && (
-        <Suspense fallback={null}>
-          <SyncChooserSheet
-            open={chooserOpen}
-            report={drive.report}
-            onClose={() => setChooserOpen(false)}
-          />
-        </Suspense>
-      )}
     </div>
   );
 }

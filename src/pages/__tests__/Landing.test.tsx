@@ -1,36 +1,56 @@
 import "fake-indexeddb/auto";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import Landing from "../Landing";
 import { ConfirmDialogHost, ToastContainer } from "../../components/ui";
-import { resetGuestSession } from "../../auth/session";
+import { canUseApp, clearSession } from "../../auth/session";
+import * as cloudClient from "../../cloud/client";
+import * as googleAuth from "../../sync/googleAuth";
+import { cloudSyncEngine } from "../../cloud/syncEngine";
 
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 let root: Root | null = null;
 let host: HTMLElement;
+let latestLocation = "";
+
+function HomeTracker() {
+  const loc = useLocation();
+  latestLocation = `${loc.pathname}${loc.search}`;
+  return <div data-testid="home-route">{latestLocation}</div>;
+}
 
 beforeEach(async () => {
   localStorage.clear();
-  await resetGuestSession();
+  sessionStorage.clear();
+  latestLocation = "";
+  window.history.replaceState({}, "", "/");
+  clearSession();
 });
 
 afterEach(async () => {
+  vi.restoreAllMocks();
+  await cloudSyncEngine.handleAuthUserChange(null);
+  sessionStorage.clear();
+  window.history.replaceState({}, "", "/");
   await act(async () => root?.unmount());
   host?.remove();
   root = null;
 });
 
-async function mountLanding() {
+async function mountLanding(initial = "/") {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      <MemoryRouter initialEntries={["/"]}>
-        <Landing />
+      <MemoryRouter initialEntries={[initial]}>
+        <Routes>
+          <Route path="/" element={<Landing />} />
+          <Route path="/home" element={<HomeTracker />} />
+        </Routes>
         <ToastContainer />
         <ConfirmDialogHost />
       </MemoryRouter>
@@ -39,7 +59,7 @@ async function mountLanding() {
 }
 
 describe("Landing page", () => {
-  it("shows the Panga brand, one headline, the offline-first badge and the hero actions", async () => {
+  it("shows Continue Local, Continue with Google (no Drive sign-in or Drive card), and updated trust line", async () => {
     await mountLanding();
 
     expect(host.querySelector(".lp-brand-name")?.textContent).toBe("Panga");
@@ -52,9 +72,78 @@ describe("Landing page", () => {
 
     const buttons = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
     expect(buttons).toContain("Continue Local");
-    expect(host.querySelector('button[aria-label="Sign in with Google Drive"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Continue with Google"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Sign in with Google Drive"]')).toBeNull();
+    expect(host.querySelector(".lp-more")?.textContent).not.toContain("Google Drive");
     expect(buttons).toContain("Start afresh");
     expect(host.textContent).toContain("Drop a .json file here or click to Upload JSON");
+    expect(host.querySelector(".lp-trust")?.textContent).toBe(
+      "Works fully on this device. Sign in only to sync across devices and share.",
+    );
+  });
+
+  it("calls Supabase signInWithGoogleCloud (redirecting to /) and never Drive googleSignIn when clicking Continue with Google", async () => {
+    vi.spyOn(cloudClient, "isCloudConfigured").mockReturnValue(true);
+    const cloudSignInSpy = vi
+      .spyOn(cloudClient, "signInWithGoogleCloud")
+      .mockResolvedValue({ data: { provider: "google", url: "" }, error: null } as any);
+    const driveSignInSpy = vi.spyOn(googleAuth, "googleSignIn");
+
+    await mountLanding();
+    const googleBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Continue with Google"]')!;
+    await act(async () => {
+      googleBtn.click();
+    });
+
+    expect(cloudSignInSpy).toHaveBeenCalledTimes(1);
+    expect(cloudSignInSpy).toHaveBeenCalledWith(`${window.location.origin}/`);
+    expect(driveSignInSpy).not.toHaveBeenCalled();
+
+    // Optional email/password disclosure opens the shared form.
+    const otherWaysBtn = [...host.querySelectorAll("button")].find(
+      (b) => b.textContent?.trim() === "Other ways to sign in",
+    )!;
+    expect(otherWaysBtn).toBeDefined();
+    await act(async () => {
+      otherWaysBtn.click();
+    });
+    expect(host.querySelector('[data-testid="cloud-email-auth-form"]')).not.toBeNull();
+  });
+
+  it("enters Home automatically when returning from OAuth with a signed-in Supabase user", async () => {
+    sessionStorage.setItem("panga_oauth_return_pending", "1");
+    await mountLanding("/");
+
+    await act(async () => {
+      await cloudSyncEngine.handleAuthUserChange({
+        id: "supa-oauth-1",
+        email: "amani@example.com",
+        displayName: "Amani",
+      });
+    });
+
+    await vi.waitFor(() => {
+      expect(latestLocation).toBe("/home?tab=Home");
+      expect(canUseApp()).toBe(true);
+    });
+  });
+
+  it("shows Signed in as <email>, Open Panga, and Sign out when a Supabase user already exists on Landing", async () => {
+    await act(async () => {
+      await cloudSyncEngine.handleAuthUserChange({
+        id: "supa-existing-1",
+        email: "amani@example.com",
+        displayName: "Amani",
+      });
+    });
+
+    await mountLanding("/");
+    expect(host.querySelector('[data-testid="landing-signed-in"]')).not.toBeNull();
+    expect(host.textContent).toContain("Signed in as amani@example.com");
+    const buttons = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(buttons).toContain("Open Panga");
+    expect(buttons).toContain("Sign out");
+    expect(host.querySelector('button[aria-label="Continue with Google"]')).toBeNull();
   });
 
   it("lists the feature sections in the nav and has no pricing anywhere", async () => {

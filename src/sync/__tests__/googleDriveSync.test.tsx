@@ -199,8 +199,8 @@ describe("Google Drive sync classification & conflict merge", () => {
   });
 });
 
-describe("Google Drive UI presence on Landing, Settings, and Menu", () => {
-  it("renders Google Drive Sign in with Google card on Landing", async () => {
+describe("Google Drive media-only UI presence on Landing, Settings, and Menu", () => {
+  it("shows Supabase Continue with Google on Landing without any Drive sign-in card", async () => {
     await renderNode(
       <MemoryRouter initialEntries={["/"]}>
         <Routes>
@@ -211,13 +211,13 @@ describe("Google Drive UI presence on Landing, Settings, and Menu", () => {
       </MemoryRouter>
     );
     expect(host!.textContent).toContain("Continue Local");
-    expect(host!.textContent).toContain("Google Drive");
-    expect(host!.textContent).toContain("Sign in with Google");
+    expect(host!.textContent).toContain("Continue with Google");
+    expect(host!.textContent).not.toContain("Sign in with Google Drive");
     expect(host!.textContent).toContain("Start afresh");
     expect(host!.textContent).toContain("Upload JSON");
   });
 
-  it("renders Google Drive sync section in Settings AccountPanel", async () => {
+  it("renders Google Drive (media storage) section without Sign in or account wording in Settings AccountPanel", async () => {
     await renderNode(
       <>
         <AccountPanel />
@@ -225,12 +225,15 @@ describe("Google Drive UI presence on Landing, Settings, and Menu", () => {
         <ConfirmDialogHost />
       </>
     );
-    expect(host!.textContent).toContain("JSON account & backup");
-    expect(host!.textContent).toContain("Google Drive sync");
-    expect(host!.textContent).toContain("Sign in with Google");
+    expect(host!.textContent).toContain("JSON backup");
+    const driveSection = host!.querySelector('[data-testid="drive-media-section"]');
+    expect(driveSection).not.toBeNull();
+    expect(driveSection!.textContent).toContain("Google Drive (media storage)");
+    expect(driveSection!.textContent).toContain("Connect Google Drive (media)");
+    expect(driveSection!.textContent).not.toMatch(/sign in|account/i);
   });
 
-  it("renders Google Drive Signed out status and Sign in with Google action inside AppShell Menu", async () => {
+  it("renders Drive connect under Media and Supabase Sign in with Google under Account inside AppShell Menu", async () => {
     localStorage.setItem("panga_guest", "1");
     await renderNode(
       <MemoryRouter initialEntries={["/home"]}>
@@ -252,8 +255,15 @@ describe("Google Drive UI presence on Landing, Settings, and Menu", () => {
 
     const menu = host!.querySelector('[role="menu"][aria-label="App menu"]');
     expect(menu).not.toBeNull();
+    const mediaGroup = menu!.querySelector('[role="group"][aria-label="Media"]');
+    expect(mediaGroup).not.toBeNull();
+    expect(mediaGroup!.textContent).toContain("Connect Google Drive (media)");
+    expect(mediaGroup!.textContent).not.toMatch(/sign in|account/i);
+
+    const accountGroup = menu!.querySelector('[role="group"][aria-label="Account"]');
+    expect(accountGroup).not.toBeNull();
+    expect(accountGroup!.textContent).toContain("Sign in with Google");
     expect(menu!.textContent).toContain("Sync: Local only");
-    expect(menu!.textContent).toContain("Sign in with Google");
     expect(menu!.textContent).not.toContain("Google Drive: Signed out");
   });
 });

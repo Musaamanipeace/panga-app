@@ -240,6 +240,7 @@ export class CloudSyncEngine {
   private dexieUnsub: (() => void) | null = null;
   private windowListenersBound = false;
   private started = false;
+  private startCount = 0;
   private flushInFlight: Promise<boolean> | null = null;
   private pullInFlight: Promise<boolean> | null = null;
   private idleAbort: AbortController | null = null;
@@ -318,6 +319,7 @@ export class CloudSyncEngine {
 
   /** Starts watching Supabase auth, Dexie mutations, network, focus, and visibility. */
   start(): void {
+    this.startCount++;
     if (this.started) return;
     this.started = true;
     this.deviceId = getOrCreateCloudDeviceId();
@@ -355,7 +357,8 @@ export class CloudSyncEngine {
   }
 
   stop(): void {
-    if (!this.started) return;
+    if (this.startCount > 0) this.startCount--;
+    if (!this.started || this.startCount > 0) return;
     this.started = false;
     this.clearPushTimer();
     this.teardownChannel();

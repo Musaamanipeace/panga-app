@@ -28,6 +28,7 @@ import { notifyWorkspaceUpdated } from "../data/events";
 import { confirmAction, confirmChoice, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
+import { getSyncReadiness } from "../sync/syncStatus";
 
 const GlobalSearch = lazy(() => import("./GlobalSearch"));
 const ThoughtTrain = lazy(() => import("./ThoughtTrain"));
@@ -36,6 +37,10 @@ const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
 const SyncChooserSheet = lazy(() => import("./SyncChooserSheet"));
 const CloudFirstSignInModal = lazy(() => import("../cloud/CloudFirstSignInModal"));
 const CloudConflictModal = lazy(() => import("../cloud/CloudConflictModal"));
+const PangaKeyboard = lazy(() => import("../keyboard/PangaKeyboard"));
+import { startKeyboardInputModeManager } from "../keyboard/keyboardInputMode";
+import { useKeyboardPrefs } from "../keyboard/keyboardPrefs";
+import { isCloudConfigured, signInWithGoogleCloud } from "../cloud/client";
 import {
   cloudSyncActions,
   useCloudSyncLifecycle,
@@ -45,8 +50,6 @@ import {
   RESOURCE_QUICK_TASK_EVENT,
   type ResourceQuickTaskRequest,
 } from "../data/resourceQuickTask";
-import { getSyncReadiness, useSyncIndicator } from "../sync/syncStatus";
-import { hasDeferredRemoteApply } from "../sync/remoteApply";
 import { startReminderScheduler } from "../data/reminders";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
@@ -93,33 +96,66 @@ export default function AppShell() {
   const [historyState, setHistoryState] = useState<HistoryState>(() => getHistoryState());
   const orbPrefs = useOrbPrefs();
   const quickActionsPrefs = useQuickActionsPrefs();
+  const { enabled: pangaKeyboardEnabled } = useKeyboardPrefs();
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
   const navigate = useNavigate();
   const [backPlace, setBackPlace] = useState<PlaceEntry | null>(() => peekBackPlace());
   const drive = useGoogleDriveSync({ enableAutoSync: true });
-  const { applyDeferredUpdate, syncNow } = drive;
-  const driveSyncIndicator = useSyncIndicator();
   useCloudSyncLifecycle();
   const cloud = useCloudSyncSnapshot();
   const [cloudConflictsOpen, setCloudConflictsOpen] = useState(false);
   const [cloudFirstSyncDismissed, setCloudFirstSyncDismissed] = useState(false);
   const isCloudSignedIn = Boolean(cloud.user);
-  const cloudDotState = cloud.phase === "idle" ? "synced" : cloud.phase;
+  const cloudConfigured = isCloudConfigured();
+  const cloudDotState = cloud.phase === "idle" || cloud.phase === "local" ? "local" : cloud.phase;
   const sync = isCloudSignedIn
     ? {
         state: cloudDotState,
         label: cloud.label,
         detail: cloud.detail,
         waitingChanges: cloud.pendingCount,
-        relativeSummary: !drive.auth.user
-          ? "Media stays on this device"
-          : cloud.lastSyncedAt
-            ? `Synced ${new Date(cloud.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-            : "",
+        relativeSummary: cloud.lastSyncedAt
+          ? `Last synced ${new Date(cloud.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+          : "",
       }
-    : driveSyncIndicator;
+    : {
+        state: "local" as const,
+        label: "Local only",
+        detail: cloudConfigured
+          ? "Saved on this device only. Sign in to sync across devices."
+          : "Saved on this device only. Cloud sync is not configured.",
+        waitingChanges: 0,
+        relativeSummary: "",
+      };
+  const handleAccountSignIn = useCallback(async () => {
+    if (!cloudConfigured) {
+      showToast("Account sign-in is not configured in this build yet.", "info");
+      return;
+    }
+    try {
+      const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
+      const { error } = await signInWithGoogleCloud(redirectTo);
+      if (error) showToast(error.message, "error");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Google sign-in failed.", "error");
+    }
+  }, [cloudConfigured]);
+  const handleAccountSignOut = useCallback(async () => {
+    if (cloud.pendingCount > 0) {
+      const ok = await confirmAction({
+        title: "Sign out with waiting changes?",
+        message: `${cloud.pendingCount} change${cloud.pendingCount === 1 ? "" : "s"} haven't synced to your account yet. Signing out clears this device's sync queue and local data.`,
+        confirmLabel: "Sign out",
+        cancelLabel: "Cancel",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    await cloudSyncActions.signOutAndClear();
+    showToast("Signed out.", "info");
+  }, [cloud.pendingCount]);
   const handleContinueSync = useCallback(() => {
     if (cloud.user) {
       if (cloud.firstSignInPrompt) {
@@ -133,17 +169,17 @@ export default function AppShell() {
       void cloudSyncActions.syncNow();
       return;
     }
-    if (hasDeferredRemoteApply()) {
-      void applyDeferredUpdate();
-      return;
-    }
-    void syncNow().then((res) => {
-      if (res?.pulled) {
-        notifyWorkspaceUpdated();
-        setWorkspaceEpoch((n) => n + 1);
-      }
-    });
-  }, [applyDeferredUpdate, syncNow, cloud.user, cloud.firstSignInPrompt, cloud.conflicts.length]);
+    showToast(
+      cloudConfigured
+        ? "Sign in from Menu → Account to sync across devices."
+        : "Saved on this device only. Cloud sync is not configured.",
+      "info",
+    );
+  }, [cloud.user, cloud.firstSignInPrompt, cloud.conflicts.length, cloudConfigured]);
+  useEffect(() => {
+    return startKeyboardInputModeManager();
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
     void migrateStash().catch(() => {});
@@ -470,13 +506,7 @@ export default function AppShell() {
               title={`Sync: ${sync.label} — ${sync.detail}`}
               disabled={sync.state === "syncing"}
               onClick={() => {
-                if (isCloudSignedIn) {
-                  handleContinueSync();
-                } else if (sync.state === "conflict") {
-                  void drive.openSyncReview();
-                } else {
-                  handleContinueSync();
-                }
+                handleContinueSync();
               }}
             >
               <span className="pg-status-dot" data-sync={sync.state} aria-hidden="true" />
@@ -532,12 +562,12 @@ export default function AppShell() {
               {menuOpen && (() => {
                 const profileName =
                   profile.displayName.trim() ||
-                  drive.auth.user?.displayName ||
-                  drive.auth.user?.email ||
+                  cloud.user?.displayName ||
+                  cloud.user?.email ||
                   "Local Profile";
                 const profileSub =
                   profile.bio.trim() ||
-                  drive.auth.user?.email ||
+                  cloud.user?.email ||
                   "Edit name, photo & bio";
                 const avatarSafe = isSafeAvatarDataUrl(profile.avatarDataUrl)
                   ? profile.avatarDataUrl
@@ -664,20 +694,12 @@ export default function AppShell() {
                           title={
                             isCloudSignedIn
                               ? `${sync.detail}`
-                              : sync.state === "conflict" || drive.auth.needsAuth
-                                ? `${sync.detail} Click to review sync.`
-                                : `${sync.detail} Click to sync now.`
+                              : sync.detail
                           }
                           disabled={sync.state === "syncing"}
                           onClick={() => {
                             setMenuOpen(false);
-                            if (isCloudSignedIn) {
-                              handleContinueSync();
-                            } else if (sync.state === "conflict" || drive.auth.needsAuth) {
-                              void drive.openSyncReview();
-                            } else {
-                              handleContinueSync();
-                            }
+                            handleContinueSync();
                           }}
                         >
                           <MenuRowIcon>
@@ -702,7 +724,7 @@ export default function AppShell() {
                                 <span className="header-menu-value">{sync.label}</span>
                               )}
                             </span>
-                            {(drive.auth.user || isCloudSignedIn) && (sync.relativeSummary || sync.state === "synced") && (
+                            {isCloudSignedIn && (sync.relativeSummary || sync.state === "synced") && (
                               <>
                                 <span className="sr-only"> — </span>
                                 <span className="header-menu-sub">
@@ -712,45 +734,6 @@ export default function AppShell() {
                             )}
                           </span>
                         </button>
-                        {!drive.auth.user ? (
-                          <button
-                            type="button"
-                            className="header-menu-item clickable"
-                            role="menuitem"
-                            onClick={() => {
-                              setMenuOpen(false);
-                              void drive.openSyncReview();
-                            }}
-                          >
-                            <MenuRowIcon>
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
-                                <polyline points="10 17 15 12 10 7" />
-                                <line x1="15" y1="12" x2="3" y2="12" />
-                              </svg>
-                            </MenuRowIcon>
-                            <span className="header-menu-label">Sign in with Google</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="header-menu-item clickable"
-                            role="menuitem"
-                            onClick={() => {
-                              setMenuOpen(false);
-                              void drive.handleSignOut();
-                            }}
-                          >
-                            <MenuRowIcon>
-                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                                <polyline points="16 17 21 12 16 7" />
-                                <line x1="21" y1="12" x2="9" y2="12" />
-                              </svg>
-                            </MenuRowIcon>
-                            <span className="header-menu-label">Sign out of Google</span>
-                          </button>
-                        )}
                         <button
                           type="button"
                           className="header-menu-item clickable"
@@ -784,6 +767,72 @@ export default function AppShell() {
                           </MenuRowIcon>
                           <span className="header-menu-label">Start afresh</span>
                         </button>
+                      </div>
+
+                      {/* Group 2b: Media (Google Drive media storage only) */}
+                      <div className="header-menu-divider" role="separator" />
+                      <div className="header-menu-group" role="group" aria-label="Media">
+                        <div className="header-menu-group-label">Media</div>
+                        {!drive.auth.user ? (
+                          <button
+                            type="button"
+                            className="header-menu-item clickable"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void drive.handleSignInOnly();
+                            }}
+                          >
+                            <MenuRowIcon>
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+                                <circle cx="8.5" cy="8.5" r="1.5" />
+                                <polyline points="21 15 16 10 5 21" />
+                              </svg>
+                            </MenuRowIcon>
+                            <span className="header-menu-label">Connect Google Drive (media)</span>
+                          </button>
+                        ) : (
+                          <>
+                            {drive.auth.needsAuth && (
+                              <button
+                                type="button"
+                                className="header-menu-item clickable"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenuOpen(false);
+                                  void drive.handleSignInOnly();
+                                }}
+                              >
+                                <MenuRowIcon>
+                                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                    <polyline points="23 4 23 10 17 10" />
+                                    <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
+                                  </svg>
+                                </MenuRowIcon>
+                                <span className="header-menu-label">Reconnect Google Drive (media)</span>
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="header-menu-item clickable"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                void drive.handleSignOut();
+                              }}
+                            >
+                              <MenuRowIcon>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                                  <polyline points="16 17 21 12 16 7" />
+                                  <line x1="21" y1="12" x2="9" y2="12" />
+                                </svg>
+                              </MenuRowIcon>
+                              <span className="header-menu-label">Disconnect Google Drive</span>
+                            </button>
+                          </>
+                        )}
                       </div>
 
                       {/* Group 3: App */}
@@ -885,6 +934,54 @@ export default function AppShell() {
                       <div className="header-menu-divider" role="separator" />
                       <div className="header-menu-group" role="group" aria-label="Account">
                         <div className="header-menu-group-label">Account</div>
+                        {!isCloudSignedIn ? (
+                          <button
+                            type="button"
+                            className="header-menu-item clickable"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenuOpen(false);
+                              void handleAccountSignIn();
+                            }}
+                          >
+                            <MenuRowIcon>
+                              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4" />
+                                <polyline points="10 17 15 12 10 7" />
+                                <line x1="15" y1="12" x2="3" y2="12" />
+                              </svg>
+                            </MenuRowIcon>
+                            <span className="header-menu-label">Sign in with Google</span>
+                          </button>
+                        ) : (
+                          <>
+                            <div className="header-menu-status" data-testid="menu-account-status">
+                              <span className="header-menu-label">
+                                {cloud.user?.email || cloud.user?.displayName || "Signed in"}
+                              </span>
+                              <span className="header-menu-value">{cloud.label}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="header-menu-item clickable"
+                              role="menuitem"
+                              disabled={cloud.busy}
+                              onClick={() => {
+                                setMenuOpen(false);
+                                void handleAccountSignOut();
+                              }}
+                            >
+                              <MenuRowIcon>
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                                  <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                                  <polyline points="16 17 21 12 16 7" />
+                                  <line x1="21" y1="12" x2="9" y2="12" />
+                                </svg>
+                              </MenuRowIcon>
+                              <span className="header-menu-label">Sign out</span>
+                            </button>
+                          </>
+                        )}
                         <button
                           type="button"
                           className="header-menu-item header-menu-danger clickable"
@@ -1002,6 +1099,11 @@ export default function AppShell() {
       </main>
       <AssistantPanel suppressFab />
       <Orb />
+      {pangaKeyboardEnabled && (
+        <Suspense fallback={null}>
+          <PangaKeyboard />
+        </Suspense>
+      )}
       {thoughtsOpened && (
         <Suspense fallback={null}>
           <ThoughtTrain open={thoughtsOpen} onClose={() => setThoughtsOpen(false)} />

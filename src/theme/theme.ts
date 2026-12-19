@@ -19,6 +19,7 @@ export type ThemeTokenKey =
   | "--color-danger-soft"
   | "--color-accent-primary"
   | "--color-accent-primary-hover"
+  | "--color-accent-warm"
   | "--color-logo"
   | "--color-orb-start"
   | "--color-orb-mid"
@@ -46,6 +47,7 @@ export const THEME_TOKEN_DEFS: ThemeTokenMeta[] = [
   { key: "--color-border-strong", label: "Strong border", group: "Borders" },
   { key: "--color-accent-primary", label: "Primary accent", group: "Accents & Buttons" },
   { key: "--color-accent-primary-hover", label: "Primary accent hover", group: "Accents & Buttons" },
+  { key: "--color-accent-warm", label: "Tab & workspace name accent", group: "Accents & Buttons" },
   { key: "--color-logo", label: "Panga logo", group: "Brand & Orb" },
   { key: "--color-orb-start", label: "Orb highlight", group: "Brand & Orb" },
   { key: "--color-orb-mid", label: "Orb body", group: "Brand & Orb" },
@@ -67,6 +69,7 @@ export const DEFAULT_THEME_PALETTES: Record<ThemeId, ThemeTokenMap> = {
     "--color-danger-soft": "#fee2e2",
     "--color-accent-primary": "#5b21b6",
     "--color-accent-primary-hover": "#4c1d95",
+    "--color-accent-warm": "#c2410c",
     "--color-logo": "#15803d",
     "--color-orb-start": "#7c3aed",
     "--color-orb-mid": "#5b21b6",
@@ -86,6 +89,7 @@ export const DEFAULT_THEME_PALETTES: Record<ThemeId, ThemeTokenMap> = {
     "--color-danger-soft": "#3b1230",
     "--color-accent-primary": "#7c2ee6",
     "--color-accent-primary-hover": "#6a1fd0",
+    "--color-accent-warm": "#fb923c",
     "--color-logo": "#4ade80",
     "--color-orb-start": "#8b5cf6",
     "--color-orb-mid": "#6d28d9",

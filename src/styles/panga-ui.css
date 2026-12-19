@@ -22,6 +22,7 @@
   --color-chrome: rgba(255, 255, 255, 0.97);
   --color-accent-primary: #5b21b6;
   --color-accent-primary-hover: #4c1d95;
+  --color-accent-warm: #c2410c;
   --color-on-accent: #ffffff;
   --color-logo: #15803d;
   --color-orb-start: #7c3aed;
@@ -74,6 +75,7 @@
   --color-chrome: rgba(8, 7, 32, 0.97);
   --color-accent-primary: #7c2ee6;
   --color-accent-primary-hover: #6a1fd0;
+  --color-accent-warm: #fb923c;
   --color-on-accent: #ffffff;
   --color-logo: #4ade80;
   --color-orb-start: #8b5cf6;
@@ -386,7 +388,7 @@ body {
   text-align: left;
   cursor: pointer;
 }
-.workspace-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.workspace-trigger-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-accent-warm); }
 .workspace-caret {
   flex: none;
   width: 8px;
@@ -7676,6 +7678,9 @@ button.sk-card-body:focus-visible {
   background: var(--color-hover);
   color: var(--color-text);
 }
+.sk-scroll-chip:hover .sk-scroll-chip-label {
+  color: var(--color-accent-warm);
+}
 .sk-scroll-chip:focus-visible {
   outline: 2px solid var(--color-accent-primary);
   outline-offset: 2px;
@@ -7696,6 +7701,13 @@ button.sk-card-body:focus-visible {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--color-accent-warm);
+  font-weight: 400;
+}
+.sk-scroll-chip-active .sk-scroll-chip-label,
+.sk-scroll-chip-active:hover .sk-scroll-chip-label {
+  color: var(--color-accent-warm);
+  font-weight: 800;
 }
 .sk-scroll-chip-add {
   min-width: 44px;
@@ -7839,14 +7851,14 @@ button.sk-card-body:focus-visible {
   padding: 0 4px;
   border: none;
   background: transparent;
-  color: var(--color-text);
+  color: var(--color-accent-warm);
   font-size: 14px;
   font-weight: 700;
   text-align: left;
   cursor: pointer;
 }
 .sk-ws-row-active .sk-ws-name-btn {
-  color: var(--color-accent-primary);
+  color: var(--color-accent-warm);
 }
 .sk-ws-name-text {
   display: block;
@@ -7855,6 +7867,7 @@ button.sk-card-body:focus-visible {
   white-space: nowrap;
   font-size: 14px;
   font-weight: 700;
+  color: var(--color-accent-warm);
 }
 .sk-ws-row-actions {
   display: inline-flex;
@@ -8121,3 +8134,195 @@ button.sk-card-body:focus-visible {
   white-space: nowrap;
 }
 
+/* ---- Stage H: Docked in-app Panga keyboard ---- */
+:root {
+  --panga-kb-height: 0px;
+}
+
+:root[data-panga-kb-open="true"] .app-shell {
+  padding-bottom: var(--panga-kb-height, 0px);
+}
+
+:root[data-panga-kb-open="true"] .sk-bottom-panel-backdrop,
+:root[data-panga-kb-open="true"] .thought-panel-overlay,
+:root[data-panga-kb-open="true"] .thought-editor-backdrop,
+:root[data-panga-kb-open="true"] .assistant-sheet-backdrop,
+:root[data-panga-kb-open="true"] .search-overlay,
+:root[data-panga-kb-open="true"] .modal-backdrop,
+:root[data-panga-kb-open="true"] .move-workspace-backdrop {
+  bottom: var(--panga-kb-height, 0px);
+  padding-bottom: 8px;
+}
+
+:root[data-panga-kb-open="true"] .sk-bottom-panel,
+:root[data-panga-kb-open="true"] .assistant-sheet {
+  max-height: calc(100dvh - var(--panga-kb-height, 0px) - 24px);
+}
+
+.panga-kb {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 165;
+  background: var(--color-bg-subtle);
+  border-top: 1px solid var(--color-border-strong);
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.22);
+  padding: 4px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+.panga-kb-orb-slot:empty {
+  display: none;
+}
+
+.panga-kb-orb-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding: 2px 2px 4px;
+  scrollbar-width: none;
+}
+
+.panga-kb-orb-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.panga-kb-orb-mic {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.panga-kb-suggestions {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  min-height: 36px;
+}
+
+.panga-kb-suggestion {
+  min-height: 36px;
+  padding: 0 8px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.panga-kb-suggestion-empty {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.panga-kb-alpha-wrap,
+.panga-kb-symbols-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  touch-action: none;
+}
+
+.panga-kb-swipe-trail {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 3;
+}
+
+.panga-kb-swipe-trail polyline {
+  fill: none;
+  stroke: var(--color-accent-primary);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.6;
+}
+
+.panga-kb-row {
+  display: grid;
+  gap: 4px;
+}
+
+.panga-kb-row-10 {
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+}
+
+.panga-kb-row-9 {
+  grid-template-columns: repeat(9, minmax(0, 1fr));
+  padding-inline: 5%;
+}
+
+.panga-kb-row-shift-row {
+  grid-template-columns: 1.35fr repeat(7, minmax(0, 1fr)) 1.35fr;
+}
+
+.panga-kb-row-bottom {
+  grid-template-columns: 1.15fr 0.9fr minmax(0, 2.7fr) 0.75fr 1.15fr 0.9fr 0.85fr;
+}
+
+.panga-kb-key {
+  min-height: 44px;
+  min-width: 0;
+  padding: 0 2px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 16px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.panga-kb-key:active {
+  background: var(--color-hover);
+  transform: scale(0.96);
+}
+
+.panga-kb-key-fn {
+  background: var(--color-tint);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.panga-kb-key-active {
+  background: var(--color-accent-primary);
+  color: var(--color-on-accent);
+  border-color: var(--color-accent-primary);
+}
+
+.panga-kb-key-enter {
+  background: var(--color-accent-primary);
+  color: var(--color-on-accent);
+  border-color: var(--color-accent-primary);
+  font-size: 17px;
+}
+
+.panga-kb-key-space {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-muted);
+}
+
+.panga-kb-key-icon {
+  font-size: 16px;
+}

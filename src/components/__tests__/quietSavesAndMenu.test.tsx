@@ -78,14 +78,26 @@ describe("Stage 1 Menu structure & Stage 2 Quiet saves", () => {
     const groups = [...menu.querySelectorAll('[role="group"]')].map((g) =>
       g.getAttribute("aria-label")
     );
-    expect(groups).toEqual(["Quick actions", "Navigate", "Data and sync", "App", "Account"]);
-    expect(menu.querySelectorAll('[role="separator"]').length).toBeGreaterThanOrEqual(4);
+    expect(groups).toEqual(["Quick actions", "Navigate", "Data and sync", "Media", "App", "Account"]);
+    expect(menu.querySelectorAll('[role="separator"]').length).toBeGreaterThanOrEqual(5);
 
     const dataSyncGroup = menu.querySelector('[role="group"][aria-label="Data and sync"]')!;
     const dataSyncButtons = [...dataSyncGroup.querySelectorAll("button")].map(
       (b) => b.querySelector(".header-menu-label")?.textContent?.trim() ?? b.textContent?.trim()
     );
-    expect(dataSyncButtons).toEqual(["Sync:", "Sign in with Google", "Upload JSON", "Start afresh"]);
+    expect(dataSyncButtons).toEqual(["Sync:", "Upload JSON", "Start afresh"]);
     expect(dataSyncGroup.querySelector(".header-menu-status")).toBeNull();
+
+    const mediaGroup = menu.querySelector('[role="group"][aria-label="Media"]')!;
+    const mediaButtons = [...mediaGroup.querySelectorAll("button")].map(
+      (b) => b.querySelector(".header-menu-label")?.textContent?.trim() ?? b.textContent?.trim()
+    );
+    expect(mediaButtons).toEqual(["Connect Google Drive (media)"]);
+
+    const accountGroup = menu.querySelector('[role="group"][aria-label="Account"]')!;
+    const accountButtons = [...accountGroup.querySelectorAll("button")].map(
+      (b) => b.querySelector(".header-menu-label")?.textContent?.trim() ?? b.textContent?.trim()
+    );
+    expect(accountButtons).toEqual(["Sign in with Google", "Exit"]);
   });
 });

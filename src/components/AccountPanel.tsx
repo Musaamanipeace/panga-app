@@ -26,7 +26,6 @@ import {
   MAX_DISPLAY_NAME_GRAPHEMES,
   processProfileAvatar,
 } from "../utils/profileUtils";
-import GoogleSignInButton from "./GoogleSignInButton";
 import CloudAccountCard from "../cloud/CloudAccountCard";
 
 const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
@@ -188,7 +187,7 @@ export default function AccountPanel() {
       <div className="profile-editor-block">
         <h2 style={{ margin: "0 0 6px", fontSize: 18 }}>Profile</h2>
         <p style={{ margin: "0 0 14px", fontSize: 13, color: "var(--color-text-muted)" }}>
-          Saved on this device and carried in your JSON backups and Google Drive sync.
+          Saved on this device and carried in your account sync and JSON backups.
         </p>
 
         <div className="profile-avatar-row">
@@ -288,9 +287,9 @@ export default function AccountPanel() {
 
       <hr className="profile-section-divider" />
 
-      <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>JSON account &amp; backup</h2>
+      <h2 style={{ margin: "0 0 8px", fontSize: 18 }}>JSON backup</h2>
       <p style={{ margin: "0 0 12px", fontSize: 13, color: "var(--color-text-muted)" }}>
-        Save your JSON backup regularly or sync it to Google Drive — browser storage can be cleared at any time.
+        Save or restore a local JSON snapshot anytime — browser storage can be cleared.
       </p>
 
       <form onSubmit={(e) => void handleSaveUsername(e)} style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap", marginBottom: 16 }}>
@@ -341,67 +340,82 @@ export default function AccountPanel() {
         <CloudProfileSection />
       </Suspense>
 
-      <div className="drive-sync-section">
-        <h3 style={{ margin: 0, fontSize: 16 }}>Google Drive media &amp; backup</h3>
+      <div className="drive-sync-section" data-testid="drive-media-section">
+        <h3 style={{ margin: 0, fontSize: 16 }}>Google Drive (media storage)</h3>
         {!drive.auth.user ? (
           <>
             <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
-              Signed out. Sign in with Google to save, restore, and safely merge your Panga JSON backup on Google Drive.
+              Connect Google Drive to store and preview image, audio, and text files from your Media tab. Only files Panga creates are accessible (<code>drive.file</code>).
             </p>
             <div>
-              <GoogleSignInButton
-                loading={drive.auth.signingIn || drive.checking}
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
                 disabled={driveBusy}
-                onClick={() => void drive.openSyncReview()}
-              />
+                onClick={() => void drive.handleSignInOnly()}
+              >
+                {drive.auth.signingIn || drive.checking ? "Connecting…" : "Connect Google Drive (media)"}
+              </button>
             </div>
           </>
         ) : (
           <>
             <div style={{ fontSize: 13, color: "var(--color-text)" }}>
-              Signed in as <strong>{drive.auth.user.email || drive.auth.user.displayName || "Google account"}</strong>
+              Connected to <strong>{drive.auth.user.email || drive.auth.user.displayName || "Google Drive"}</strong>
             </div>
             <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
               {drive.auth.needsAuth
-                ? "Google Drive access needs re-confirmation after reload."
-                : drive.report
-                  ? DRIVE_STATUS_TEXT[drive.report.status]
-                  : sync.relativeSummary}
+                ? "Media storage permission needs re-confirmation after reload."
+                : "Used for files uploaded in the Media tab."}
             </div>
-            {drive.report && (
-              <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
-                {sync.relativeSummary}
-              </div>
-            )}
-            <label className="rem-checkbox-label" style={{ fontSize: 13 }}>
-              <input
-                type="checkbox"
-                checked={autoSync}
-                onChange={(e) => {
-                  const next = e.target.checked;
-                  setAutoSync(next);
-                  setDriveAutoSyncEnabled(next);
-                }}
-              />
-              <span>Auto-sync quietly after edits (prompt only on conflicts)</span>
-            </label>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-              {drive.auth.needsAuth ? (
-                <GoogleSignInButton
-                  label="Reconnect Google Drive"
-                  loading={drive.auth.signingIn || drive.checking}
+              {drive.auth.needsAuth && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
                   disabled={driveBusy}
-                  onClick={() => void drive.syncNow()}
-                />
-              ) : (
-                <>
+                  onClick={() => void drive.handleSignInOnly()}
+                >
+                  {drive.auth.signingIn || drive.checking ? "Connecting…" : "Reconnect Google Drive (media)"}
+                </button>
+              )}
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                disabled={driveBusy}
+                onClick={() => void drive.handleSignOut()}
+              >
+                Disconnect Google Drive
+              </button>
+            </div>
+            <details style={{ marginTop: 6 }}>
+              <summary style={{ cursor: "pointer", fontSize: 12, color: "var(--color-text-muted)" }}>
+                Optional Drive JSON backup
+              </summary>
+              <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 8 }}>
+                <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+                  {drive.report ? DRIVE_STATUS_TEXT[drive.report.status] : sync.relativeSummary}
+                </div>
+                <label className="rem-checkbox-label" style={{ fontSize: 13 }}>
+                  <input
+                    type="checkbox"
+                    checked={autoSync}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setAutoSync(next);
+                      setDriveAutoSyncEnabled(next);
+                    }}
+                  />
+                  <span>Auto-back up JSON quietly after edits (prompt only on conflicts)</span>
+                </label>
+                <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
                   <button
                     type="button"
-                    className="btn-primary btn-small clickable"
+                    className="btn-secondary btn-small clickable"
                     disabled={driveBusy}
                     onClick={() => void drive.openSyncReview()}
                   >
-                    {drive.checking ? "Checking..." : "Sync & review Drive"}
+                    {drive.checking ? "Checking..." : "Review Drive backup"}
                   </button>
                   <button
                     type="button"
@@ -423,28 +437,20 @@ export default function AccountPanel() {
                   >
                     Choose what to sync…
                   </button>
-                </>
-              )}
-              {(drive.baseline?.fileId || drive.report?.remoteFile) && !drive.auth.needsAuth && (
-                <button
-                  type="button"
-                  className="btn-secondary btn-small clickable"
-                  disabled={driveBusy}
-                  onClick={() => void drive.handleDeleteRemoteBackup()}
-                  style={{ color: "var(--color-accent-issue)" }}
-                >
-                  Delete Drive backup
-                </button>
-              )}
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                disabled={driveBusy}
-                onClick={() => void drive.handleSignOut()}
-              >
-                Sign out
-              </button>
-            </div>
+                  {(drive.baseline?.fileId || drive.report?.remoteFile) && !drive.auth.needsAuth && (
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      disabled={driveBusy}
+                      onClick={() => void drive.handleDeleteRemoteBackup()}
+                      style={{ color: "var(--color-accent-issue)" }}
+                    >
+                      Delete Drive backup
+                    </button>
+                  )}
+                </div>
+              </div>
+            </details>
           </>
         )}
 

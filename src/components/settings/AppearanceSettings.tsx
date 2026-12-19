@@ -102,6 +102,14 @@ export default function AppearanceSettings() {
     () => contrastRatio(accentFg, palette["--color-accent-primary"]),
     [accentFg, palette],
   );
+  const warmAccentContrast = useMemo(
+    () =>
+      Math.min(
+        contrastRatio(palette["--color-accent-warm"], palette["--color-page"]),
+        contrastRatio(palette["--color-accent-warm"], palette["--color-surface"]),
+      ),
+    [palette],
+  );
   const hasCustomOverrides = Boolean(customStore[activeSlot] && Object.keys(customStore[activeSlot]!).length > 0);
 
   return (
@@ -151,6 +159,10 @@ export default function AppearanceSettings() {
         <span>
           Button label contrast: <strong>{accentContrast.toFixed(1)}:1</strong>
           {accentContrast < 4.5 ? " (Low contrast warning: below 4.5:1)" : " (Readable)"}
+        </span>
+        <span>
+          Tab &amp; workspace accent contrast: <strong>{warmAccentContrast.toFixed(1)}:1</strong>
+          {warmAccentContrast < 4.5 ? " (Low contrast warning: below 4.5:1)" : " (Readable)"}
         </span>
       </div>
 

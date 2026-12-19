@@ -1,5 +1,39 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-20 — Stage H Built-In Mobile Panga Keyboard (`src/keyboard/*`, `docs/agent/PLAN_MASTER_2026-12.md` §15)
+- **Prefs & Settings toggle**: Created `src/keyboard/keyboardPrefs.ts` (`panga_keyboard_prefs_v1`, defaults to `"panga"` on `isTouchOnly()` and `"native"` on desktop) and `src/keyboard/KeyboardSettings.tsx`, added `"keyboard"` to `src/data/appRoutes.ts`, and mounted it in `src/pages/Settings.tsx` (**Menu → Settings → Keyboard**).
+- **Native keyboard blocker**: Created `src/keyboard/keyboardInputMode.ts` (ref-counted `MutationObserver` setting `inputmode="none"`, `autocorrect="off"`, `autocapitalize="none"`, and synced `spellcheck` on eligible text/search/url/tel/textarea fields; skips `email`, `password`, auth `autocomplete` tokens, `[data-native-keyboard]`, `.wt-zone`, `readonly`, `disabled`, and `number` inputs; restores original attributes when disabled or switched via `hasNativeKeyboardOverride`).
+- **Keyboard, swipe, suggestions & Orb integration**: Created `src/keyboard/keyboardLayout.ts`, `src/keyboard/swipe.ts` (on-device matcher reusing real `src/wheel/data/{en,sw}.json`), and lazy-loaded `src/keyboard/PangaKeyboard.tsx` (QWERTY + Shift/Caps Lock double-tap timer reset fix, `123`/`#+=` layers, Enter newline/save, always-on Space drag cursor, optional Backspace swipe-left word delete off by default + safe `pointercancel`, EN/SW toggle, non-autocorrect 3-item suggestion strip, SVG swipe trail, switch-to-phone-keyboard & Hide keys). Added `interactive-widget=resizes-content` in `index.html`, lazy-mounted `<PangaKeyboard />` in `src/components/AppShell.tsx`, portaled the Orb Type bar (`Undo`, `Redo`, `Link`, + sole Orb `Mic`) into `#panga-kb-orb-slot` in `src/components/orb/Orb.tsx`, and added `--panga-kb-height` / `data-panga-kb-open="true"` docking CSS in `src/styles/panga-ui.css`.
+- **Tests & docs**: Created `src/keyboard/__tests__/keyboard.test.tsx` (8 tests) and updated `README.md`, `docs/agent/DECISIONS.md`, `docs/agent/PROGRESS.md`, and `docs/agent/NEXT.md`.
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent (`NO_GIT`).
+- **Checks run (real outcomes)**:
+  - `npm run check:stack`: exited `0` (before Shift fix; clean after Shift fix).
+  - `npx tsc -b`: exited `0` (`0` errors).
+  - `NODE_ENV=production npm run build`: exited `0` (`dist/assets/index-DeISnDSF.js` = `316.51 kB` / gzip `100.92 kB` `< 700 kB`; lazy `PangaKeyboard-h7es_4Gc.js` = `18.01 kB` / gzip `5.67 kB`; PWA precache `155` entries / `4591.84 KiB`).
+  - Targeted Vitest (batch 1, pre-Shift-fix): `Settings`, `AppShell`, `layoutRegression`, `screenDropdowns`, `orbRemote` passed (`47/48` total; fixed `lastShiftTapRef` bug caught by `keyboard.test.tsx`).
+  - Targeted Vitest (batch 2, post-Shift-fix): `src/keyboard/__tests__/keyboard.test.tsx` + `src/components/__tests__/phase4BundleSize.test.tsx` exited `0` (**`2/2` files, `10/10` tests passed**).
+  - Targeted Vitest (batch 3, Orb suite): `orbContextAndLarge`, `orbEnhancements`, `orbPolishAndMobile`, `orb.test.tsx` exited `0` (**`4/4` files, `25/25` tests passed**).
+  - `compile_applet`: succeeded (`Build succeeded - the applet is compiled`).
+  - `lint_applet` (`oxlint`): exited `0` (`0` errors, `227` warnings across `356` files).
+
+## 2026-12-20 — One Account (Supabase Google), Drive Media Only & Orange Tab/Workspace Accent (`docs/agent/PLAN_AUTH_LANDING.md`)
+- **Stage 1 (Landing Supabase Google sign-in)**: Updated `src/pages/Landing.tsx`, `src/styles/landing.css`, `src/cloud/client.ts` (`redirectTo: /`), and `src/cloud/syncEngine.ts` (ref-counted `startCount` on `start()`/`stop()`). Added `panga_oauth_return_pending` + URL param check so returning from Google OAuth auto-enters Home via `resumeLocalSession()` without calling `switchUserAccount()`, while existing signed-in visits show `"Signed in as <email>"` + **Open Panga** + **Sign out**.
+- **Stage 2 (Email/password disclosure)**: Extracted shared `src/cloud/CloudEmailAuthForm.tsx` reused by `CloudAccountCard.tsx` and Landing's `"Other ways to sign in"` disclosure (kept pending owner confirmation on `PLAN_AUTH_LANDING.md` decision 3.1).
+- **Stage 3 (Drive demoted to media only)**: Removed Drive sign-in button and Drive card from `Landing.tsx`, updated hero/Mobile Sync/Profile wording, moved Drive connect/disconnect (`drive.file` media storage) into a dedicated Menu `Media` group (`Connect Google Drive (media)` / `Disconnect Google Drive`), made `"Google Drive (media storage)"` primary in `AccountPanel.tsx`, tucked legacy backup review actions inside a collapsed `<details>Optional Drive JSON backup</details>` disclosure (pending decision 3.2), and updated `src/data/appRoutes.ts` (`"Account, sync & backup"`) and `src/pages/Settings.tsx` toast wording.
+- **Stage 4 (Account in Menu & header)**: Added Supabase `Sign in with Google` / signed-in email + sync label + `Sign out` (with pending-changes confirmation before `signOutAndClear()`) in Menu `Account` above `Exit`; switched header sync dot, Menu `Data and sync`, and Exit badge to read cloud state when signed in and local-only when signed out; restored `getSyncReadiness` import in `AppShell.tsx`.
+- **Stage 5 (Autosync audit)**: Verified `src/cloud/syncEngine.ts` and `useCloudSync.ts` wire debounced 2s push, blur/hide/online flush, start/focus/online pull, Realtime `postgres_changes`, offline queue, conflict modal, and sign-out wipe; live two-device check remains open in `NEXT.md`.
+- **Stage 6 (Orange accent token)**: Added `--color-accent-warm` (`#c2410c` light / `#fb923c` dark) in `src/theme/theme.ts`, `src/components/settings/AppearanceSettings.tsx` (contrast readout), and `src/styles/panga-ui.css` applied exclusively to `.sk-scroll-chip-label`, `.sk-ws-name-text`, `.sk-ws-name-btn`, and `.workspace-trigger-label`.
+- **Stage 7 (Docs & privacy policy)**: Updated `docs/agent/PLAN_AUTH_LANDING.md`, `README.md`, `SETUP.md`, `public/privacy.html`, `docs/agent/USER_RULES.md`, `docs/agent/DECISIONS.md`, `docs/agent/PROGRESS.md`, and `docs/agent/NEXT.md`.
+- **Tests updated**: `Landing.test.tsx` (switched `beforeEach` from `resetGuestSession()` to `clearSession()` so fresh Landing doesn't auto-redirect), `AppShell.test.tsx` (matched `{ pushed, pulled }` return type on `syncNow` mock), `googleDriveSync.test.tsx`, `quietSavesAndMenu.test.tsx`, `layoutRegression.test.tsx`, and `syncStageB.test.tsx` (Menu shows `Local only` & no Exit badge when signed out of Supabase).
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent (`NO_GIT`).
+- **Checks run (real outcomes)**:
+  - `npm run check:stack`: exited `0` (`[check:stack] OK (337 src files scanned, 0 warning(s)).`).
+  - `npx tsc -b`: exited `0` (`0` errors).
+  - `NODE_ENV=production npm run build`: exited `0` in `1.75s` (`dist/assets/index-DO-nsZHN.js` = `316.41 kB` / gzip `100.87 kB` `< 700 kB`; PWA precache `152` entries / `4559.18 KiB`).
+  - Targeted Vitest (batch 1: `tokenRenewal`, `syncBeforeLeave`, `syncStageB` [fixed & re-passed 4/4], `SyncChooserSheet`, `cloudClient`, `publicPeople`, `phase4BundleSize`, `theme`): `7/8` passed initially, `syncStageB` passed `4/4` after update.
+  - Targeted Vitest (batch 2: `Settings`, `phase4BundleSize`, `Landing`, `AppShell`, `quietSavesAndMenu`, `googleDriveSync`, `syncStageB`, `layoutRegression`, `Profile`, `cloudSync`): exited `0` (**`10/10` files, `55/55` tests passed**).
+  - `lint_applet` (`oxlint`): exited `0` (`0` errors, `225` warnings across `349` files).
+
 ## 2026-12-19 — Fix CI Test Failure in `screenDropdowns.test.tsx` (Missing `"People"` Tab)
 - **Root cause**: `src/components/__tests__/screenDropdowns.test.tsx` still expected the pre-Stage-G tab list without `"People"`, causing the only CI failure (`526/527` passed).
 - **Fix**: Added `"People"` to the expected jump-list array in `src/components/__tests__/screenDropdowns.test.tsx`.

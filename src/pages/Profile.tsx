@@ -11,7 +11,7 @@ export default function Profile() {
         sectionName="Profile"
         showWorkspaceSwitcher={false}
         pageTitle="Profile"
-        pageSubtitle="Your local identity, backups, and Google Drive sync"
+        pageSubtitle="Your profile, account sync, JSON backups, and Drive media"
         pageBackLabel="Back to Home"
         onPageBack={() => navigate("/home?tab=Home")}
       >

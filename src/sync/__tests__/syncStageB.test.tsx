@@ -263,7 +263,7 @@ describe("Phase 1C Stage B: sync sooner, startup finish, honest summary", () => 
     expect(reviewCard?.textContent).toContain("Sync needs review");
   });
 
-  it("shows relative backup summary and Exit waiting count badge in Menu", async () => {
+  it("shows Local only and no Exit badge in Menu when signed out of Supabase (Drive is media only)", async () => {
     driveSync.saveDriveSyncBaseline({
       uid: "u-stageb",
       fileId: "f1",
@@ -282,8 +282,10 @@ describe("Phase 1C Stage B: sync sooner, startup finish, honest summary", () => 
     });
 
     const menu = host!.querySelector('[role="menu"][aria-label="App menu"]')!;
-    expect(menu.textContent).toMatch(/Last backed up .* ago, 1 change waiting/);
-    const badge = menu.querySelector(".pg-exit-badge");
-    expect(badge?.textContent).toBe("1");
+    expect(menu.textContent).toContain("Local only");
+    expect(menu.querySelector(".pg-exit-badge")).toBeNull();
+    expect(menu.querySelector('[role="group"][aria-label="Media"]')?.textContent).toContain(
+      "Disconnect Google Drive",
+    );
   });
 });

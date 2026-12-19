@@ -5,26 +5,19 @@
 import { lazy, Suspense, useState } from "react";
 import {
   isCloudConfigured,
-  requestPasswordResetCloud,
-  signInWithEmailCloud,
   signInWithGoogleCloud,
-  signUpWithEmailCloud,
 } from "./client";
 import { cloudSyncActions, useCloudSyncSnapshot } from "./useCloudSync";
 import { getGoogleAuthState } from "../sync/googleAuth";
+import CloudEmailAuthForm from "./CloudEmailAuthForm";
+import { confirmAction } from "../components/ui";
 
 const CloudFirstSignInModal = lazy(() => import("./CloudFirstSignInModal"));
 const CloudConflictModal = lazy(() => import("./CloudConflictModal"));
 
-type AuthMode = "signin" | "signup" | "reset";
-
 export default function CloudAccountCard() {
   const cloud = useCloudSyncSnapshot();
-  const [mode, setMode] = useState<AuthMode>("signin");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
-  const [authMsg, setAuthMsg] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [conflictsOpen, setConflictsOpen] = useState(false);
   const [firstSyncOpen, setFirstSyncOpen] = useState(false);
@@ -35,9 +28,9 @@ export default function CloudAccountCard() {
   async function handleGoogle() {
     setAuthBusy(true);
     setAuthError(null);
-    setAuthMsg(null);
     try {
-      const { error } = await signInWithGoogleCloud();
+      const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
+      const { error } = await signInWithGoogleCloud(redirectTo);
       if (error) setAuthError(error.message);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : "Google sign-in failed.");
@@ -46,41 +39,23 @@ export default function CloudAccountCard() {
     }
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    setAuthBusy(true);
-    setAuthError(null);
-    setAuthMsg(null);
-    try {
-      if (mode === "signin") {
-        const { error } = await signInWithEmailCloud(email, password);
-        if (error) setAuthError(error.message);
-      } else if (mode === "signup") {
-        const { error } = await signUpWithEmailCloud(email, password);
-        if (error) {
-          setAuthError(error.message);
-        } else {
-          setAuthMsg("Check your email to confirm your account, then sign in.");
-          setMode("signin");
-        }
-      } else {
-        const { error } = await requestPasswordResetCloud(email);
-        if (error) {
-          setAuthError(error.message);
-        } else {
-          setAuthMsg("Password reset link sent if an account exists for that email.");
-        }
-      }
-    } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Could not complete request.");
-    } finally {
-      setAuthBusy(false);
+  async function handleSignOut() {
+    if (cloud.pendingCount > 0) {
+      const ok = await confirmAction({
+        title: "Sign out with waiting changes?",
+        message: `${cloud.pendingCount} change${cloud.pendingCount === 1 ? "" : "s"} haven't synced to your account yet. Signing out clears this device's sync queue and local data.`,
+        confirmLabel: "Sign out",
+        cancelLabel: "Cancel",
+        danger: true,
+      });
+      if (!ok) return;
     }
+    await cloudSyncActions.signOutAndClear();
   }
 
   return (
     <div className="drive-sync-section" data-testid="cloud-account-card">
-      <h3 style={{ margin: 0, fontSize: 16 }}>Cloud sync account</h3>
+      <h3 style={{ margin: 0, fontSize: 16 }}>Panga account &amp; sync</h3>
 
       {!configured ? (
         <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
@@ -104,53 +79,9 @@ export default function CloudAccountCard() {
             </button>
           </div>
 
-          <form onSubmit={(e) => void handleSubmit(e)} className="profile-form" style={{ marginTop: 6 }}>
-            <label className="profile-field">
-              <span>Email</span>
-              <input
-                type="email"
-                required
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                autoComplete="email"
-                inputMode="email"
-              />
-            </label>
-            {mode !== "reset" && (
-              <label className="profile-field">
-                <span>Password</span>
-                <input
-                  type="password"
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Password"
-                  autoComplete={mode === "signup" ? "new-password" : "current-password"}
-                />
-              </label>
-            )}
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
-              <button type="submit" className="btn-secondary btn-small clickable" disabled={authBusy}>
-                {mode === "signin" ? "Sign in" : mode === "signup" ? "Create account" : "Send reset link"}
-              </button>
-              {mode === "signin" ? (
-                <>
-                  <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMode("signup")}>
-                    Need an account?
-                  </button>
-                  <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMode("reset")}>
-                    Forgot password?
-                  </button>
-                </>
-              ) : (
-                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setMode("signin")}>
-                  Back to sign in
-                </button>
-              )}
-            </div>
-          </form>
+          <CloudEmailAuthForm
+            redirectTo={typeof window !== "undefined" ? `${window.location.origin}/` : undefined}
+          />
         </>
       ) : (
         <>
@@ -162,7 +93,7 @@ export default function CloudAccountCard() {
           </div>
           {!driveConnected && (
             <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
-              Media stays on this device until you connect Google Drive below.
+              Media stays on this device until you connect Google Drive (media) below.
             </div>
           )}
           <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
@@ -198,7 +129,7 @@ export default function CloudAccountCard() {
               type="button"
               className="btn-secondary btn-small clickable"
               disabled={cloud.busy}
-              onClick={() => void cloudSyncActions.signOutAndClear()}
+              onClick={() => void handleSignOut()}
             >
               Sign out &amp; clear device
             </button>
@@ -206,9 +137,6 @@ export default function CloudAccountCard() {
         </>
       )}
 
-      {authMsg && (
-        <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>{authMsg}</p>
-      )}
       {authError && (
         <p style={{ margin: 0, fontSize: 13, color: "var(--color-accent-issue)" }} role="alert">
           {authError}

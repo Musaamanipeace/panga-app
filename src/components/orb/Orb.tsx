@@ -8,6 +8,11 @@ import { copyToClipboard, showToast } from "../ui";
 import { isDictatable } from "../../voice/eligibility";
 import { isScreenLinkExtractActive } from "../../data/routeLinkExtractor";
 import {
+  KEYBOARD_STATE_EVENT,
+  getKeyboardDockState,
+  type KeyboardDockState,
+} from "../../keyboard/keyboardInputMode";
+import {
   COMPOSE_TARGET_EVENT,
   GLOBAL_LINK_PICKER_EVENT,
   TYPING_ASSISTANT_EVENT,
@@ -149,10 +154,15 @@ function measureOrbVerticalBounds(
   }
 
   const vv = typeof window !== "undefined" ? window.visualViewport : null;
-  const keyboardOpen = Boolean(vv && vv.height < viewportH - 100);
-  if (vv && keyboardOpen) {
+  const nativeKeyboardOpen = Boolean(vv && vv.height < viewportH - 100);
+  if (vv && nativeKeyboardOpen) {
     maxBottom = Math.min(maxBottom, Math.floor(vv.offsetTop + vv.height) - 10);
   }
+  const pangaKb = getKeyboardDockState();
+  if (pangaKb.open && pangaKb.height > 0) {
+    maxBottom = Math.min(maxBottom, Math.floor(viewportH - pangaKb.height) - 10);
+  }
+  const keyboardOpen = nativeKeyboardOpen || pangaKb.open;
 
   if (maxBottom <= minTop + 48) {
     maxBottom = Math.max(minTop + 56, viewportH - 12);
@@ -296,6 +306,7 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
   const [typingOpen, setTypingOpen] = useState<boolean>(() => isTypingAssistantOpen());
   const [typingFocusIndex, setTypingFocusIndex] = useState(0);
   const [blockingRects, setBlockingRects] = useState<PanelRect[]>([]);
+  const [pangaKb, setPangaKb] = useState<KeyboardDockState>(() => getKeyboardDockState());
 
   const [voiceState, setVoiceState] = useState<VoiceStatusDetail>({
     listening: false,
@@ -531,6 +542,10 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
       }
     };
 
+    const onKeyboardState = (e: Event) => {
+      const detail = (e as CustomEvent<KeyboardDockState>).detail;
+      setPangaKb(detail ?? getKeyboardDockState());
+    };
     window.addEventListener("panga-voice-state", onVoice);
     window.addEventListener("panga-assistant-status", onAssistant);
     window.addEventListener("panga-reminder-alert", onReminderAlert);
@@ -541,12 +556,14 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
     window.addEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
     window.addEventListener(TYPING_ASSISTANT_EVENT, onTypingState);
     window.addEventListener(GLOBAL_LINK_PICKER_EVENT, onGlobalLinkPicker);
+    window.addEventListener(KEYBOARD_STATE_EVENT, onKeyboardState);
     document.addEventListener("focusin", onFocusIn);
     const currentCompose = getComposeTarget();
     if (currentCompose && currentCompose.el.isConnected) {
       setComposeTarget(currentCompose);
     }
     setTypingOpen(isTypingAssistantOpen());
+    setPangaKb(getKeyboardDockState());
     return () => {
       window.removeEventListener("panga-voice-state", onVoice);
       window.removeEventListener("panga-assistant-status", onAssistant);
@@ -558,6 +575,7 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
       window.removeEventListener(COMPOSE_TARGET_EVENT, onComposeTarget);
       window.removeEventListener(TYPING_ASSISTANT_EVENT, onTypingState);
       window.removeEventListener(GLOBAL_LINK_PICKER_EVENT, onGlobalLinkPicker);
+      window.removeEventListener(KEYBOARD_STATE_EVENT, onKeyboardState);
       document.removeEventListener("focusin", onFocusIn);
     };
   }, []);
@@ -758,7 +776,7 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
   const bounds = useMemo(
     () => measureOrbVerticalBounds(viewport.w, viewport.h),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [viewport.w, viewport.h, viewport.vvHeight, viewport.vvOffsetTop],
+    [viewport.w, viewport.h, viewport.vvHeight, viewport.vvOffsetTop, pangaKb.open, pangaKb.height],
   );
   const keyboardOpen = bounds.keyboardOpen;
 
@@ -1196,12 +1214,17 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
   const activeCompose = composeTarget && composeTarget.el.isConnected ? composeTarget : null;
   const ringViewportH = Math.min(viewport.h, bounds.maxBottom + 12);
 
-  const showMicAbove =
-    !keyboardOpen &&
-    (voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose))));
+  const pangaKbSlot =
+    pangaKb.open && typeof document !== "undefined"
+      ? document.getElementById("panga-kb-orb-slot")
+      : null;
+  const dockTypeBarInKb = Boolean(pangaKbSlot && pangaKb.open && (activeCompose || pangaKb.target));
+  const micEligible =
+    voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose || pangaKb.target)));
+  const showMicAbove = !keyboardOpen && !dockTypeBarInKb && micEligible;
   const showTypingBar =
-    !ringOpen && activeSheet === null && !highlightActive && typingOpen && Boolean(activeCompose);
-  const showKeyboardTrigger = Boolean(activeCompose);
+    !dockTypeBarInKb && !ringOpen && activeSheet === null && !highlightActive && typingOpen && Boolean(activeCompose);
+  const showKeyboardTrigger = Boolean(activeCompose) && !dockTypeBarInKb;
   const showStaticTools = !dragging && prefs.staticTools.length > 0;
   const showComposeBar =
     !ringOpen &&
@@ -2002,6 +2025,82 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
             onClose={() => setWheelTargetEl(null)}
           />
         </Suspense>
+      )}
+      {dockTypeBarInKb && pangaKbSlot && createPortal(
+        <div
+          className="panga-kb-orb-bar"
+          data-orb-ui
+          data-voice-ui
+          role="toolbar"
+          aria-label="Orb typing bar"
+        >
+          <button
+            type="button"
+            data-orb-ui
+            data-voice-ui
+            className="pg-orb-tool-pill clickable"
+            aria-label="Undo"
+            title="Undo"
+            onMouseDown={preventFocusLoss}
+            onPointerDown={preventFocusLoss}
+            onClick={() => applyComposeAction("undo")}
+          >
+            Undo
+          </button>
+          <button
+            type="button"
+            data-orb-ui
+            data-voice-ui
+            className="pg-orb-tool-pill clickable"
+            aria-label="Redo"
+            title="Redo"
+            onMouseDown={preventFocusLoss}
+            onPointerDown={preventFocusLoss}
+            onClick={() => applyComposeAction("redo")}
+          >
+            Redo
+          </button>
+          <button
+            type="button"
+            data-orb-ui
+            data-voice-ui
+            className="pg-orb-tool-pill clickable"
+            aria-label="Add link"
+            title="Add link"
+            onMouseDown={preventFocusLoss}
+            onPointerDown={preventFocusLoss}
+            onClick={() => applyComposeAction("add_link")}
+          >
+            Link
+          </button>
+          {micEligible && (
+            <button
+              type="button"
+              data-voice-ui
+              data-orb-ui
+              className={`pg-orb-voice-pill panga-kb-orb-mic clickable${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`}
+              aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
+              aria-pressed={voiceState.listening}
+              onMouseDown={preventFocusLoss}
+              onPointerDown={preventFocusLoss}
+              onClick={() =>
+                window.dispatchEvent(
+                  new CustomEvent("panga-voice-toggle", {
+                    detail: { target: activeCompose?.el ?? pangaKb.target ?? undefined },
+                  }),
+                )
+              }
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 11a7 7 0 0 0 14 0" />
+                <line x1="12" y1="18" x2="12" y2="22" />
+              </svg>
+              <span>{voiceState.listening ? voiceState.label || "Listening…" : "Mic"}</span>
+            </button>
+          )}
+        </div>,
+        pangaKbSlot,
       )}
     </div>
   );
