@@ -10,7 +10,12 @@ import { getSyncReadiness } from "../sync/syncStatus";
 import { confirmAction } from "../components/ui";
 import PangaLogo from "../components/PangaLogo";
 import { shareApp } from "../utils/shareApp";
-import { isCloudConfigured, signInWithGoogleCloud } from "../cloud/client";
+import {
+  getCloudConfigProblem,
+  getCloudConfigProblemMessage,
+  isCloudConfigured,
+  signInWithGoogleCloud,
+} from "../cloud/client";
 import { cloudSyncActions, useCloudSyncLifecycle, useCloudSyncSnapshot } from "../cloud/useCloudSync";
 import CloudEmailAuthForm from "../cloud/CloudEmailAuthForm";
 import "../styles/landing.css";
@@ -94,7 +99,10 @@ export default function Landing() {
     setError(null);
     setSuccessNotice(null);
     if (!cloudConfigured) {
-      setError("Account sign-in is not configured in this build yet.");
+      setError(
+        getCloudConfigProblemMessage(getCloudConfigProblem()) ??
+          "Account sign-in is not configured in this build yet.",
+      );
       return;
     }
     setGoogleBusy(true);

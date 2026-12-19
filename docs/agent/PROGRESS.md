@@ -1,5 +1,12 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-20 — Show Which Supabase Variable Is Missing (`src/cloud/client.ts`)
+- Added `CloudConfigProblem`, `getCloudConfigProblem(): "missing-url" | "invalid-url" | "missing-key" | null`, and `getCloudConfigProblemMessage()` in `src/cloud/client.ts` (never displaying or logging env values). Delegated `isCloudConfigured()` to `getCloudConfigProblem() === null`.
+- Wired both `src/pages/Landing.tsx` and `src/components/AppShell.tsx` to display `"Account sign-in is not configured: VITE_SUPABASE_URL is missing"` / `"VITE_SUPABASE_URL is not a valid https address"` / `"VITE_SUPABASE_ANON_KEY is missing"`.
+- Expanded `src/cloud/__tests__/cloudClient.test.ts` (5 tests covering unset env, `missing-url`, `invalid-url`, `missing-key`, valid config, and non-exposure of values).
+- **Checks run (real outcomes)**: `npm run check:stack`, `npx tsc -b`, `compile_applet`, `lint_applet` (`0` errors, `227` warnings), and `vitest run cloudClient Landing AppShell` (**`3/3` files, `27/27` tests passed**).
+- **Blocked**: Issue/branch/commit/PR flow (`no Co-authored-by`) cannot run in this sandbox (no `.git` or `gh` CLI).
+
 ## 2026-12-20 — Regenerate `package-lock.json` for Vercel `npm ci` (`@supabase/*` + `@fontsource/nunito`)
 - **Cause**: `package-lock.json` in this workspace was out of sync again, missing `@fontsource/nunito@5.3.1` and `@supabase/supabase-js@2.120.1` (+ transitive `@supabase/*`, `@supabase/phoenix@0.4.5`, `iceberg-js@0.8.1`).
 - **Fix**: Regenerated `package-lock.json` from a clean temp directory containing only `package.json` (`lockfileVersion: 3`, `671` total / `671` `resolved` / `671` `integrity`, no `engines` block).

@@ -21,8 +21,32 @@ function isAllowedSupabaseUrl(raw: string): boolean {
   }
 }
 
+export type CloudConfigProblem = "missing-url" | "invalid-url" | "missing-key";
+
+export function getCloudConfigProblem(): CloudConfigProblem | null {
+  if (!SUPABASE_URL) return "missing-url";
+  if (!isAllowedSupabaseUrl(SUPABASE_URL)) return "invalid-url";
+  if (!SUPABASE_ANON_KEY) return "missing-key";
+  return null;
+}
+
+export function getCloudConfigProblemMessage(
+  problem: CloudConfigProblem | null = getCloudConfigProblem(),
+): string | null {
+  if (problem === "missing-url") {
+    return "Account sign-in is not configured: VITE_SUPABASE_URL is missing";
+  }
+  if (problem === "invalid-url") {
+    return "Account sign-in is not configured: VITE_SUPABASE_URL is not a valid https address";
+  }
+  if (problem === "missing-key") {
+    return "Account sign-in is not configured: VITE_SUPABASE_ANON_KEY is missing";
+  }
+  return null;
+}
+
 export function isCloudConfigured(): boolean {
-  return isAllowedSupabaseUrl(SUPABASE_URL) && SUPABASE_ANON_KEY.length > 0;
+  return getCloudConfigProblem() === null;
 }
 
 let cachedClient: SupabaseClient | null = null;

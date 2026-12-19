@@ -40,7 +40,12 @@ const CloudConflictModal = lazy(() => import("../cloud/CloudConflictModal"));
 const PangaKeyboard = lazy(() => import("../keyboard/PangaKeyboard"));
 import { startKeyboardInputModeManager } from "../keyboard/keyboardInputMode";
 import { useKeyboardPrefs } from "../keyboard/keyboardPrefs";
-import { isCloudConfigured, signInWithGoogleCloud } from "../cloud/client";
+import {
+  getCloudConfigProblem,
+  getCloudConfigProblemMessage,
+  isCloudConfigured,
+  signInWithGoogleCloud,
+} from "../cloud/client";
 import {
   cloudSyncActions,
   useCloudSyncLifecycle,
@@ -131,7 +136,11 @@ export default function AppShell() {
       };
   const handleAccountSignIn = useCallback(async () => {
     if (!cloudConfigured) {
-      showToast("Account sign-in is not configured in this build yet.", "info");
+      showToast(
+        getCloudConfigProblemMessage(getCloudConfigProblem()) ??
+          "Account sign-in is not configured in this build yet.",
+        "info",
+      );
       return;
     }
     try {
