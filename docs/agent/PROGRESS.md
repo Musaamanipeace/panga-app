@@ -1,5 +1,12 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-20 — Regenerate `package-lock.json` for Vercel `npm ci` (`@supabase/*` + `@fontsource/nunito`)
+- **Cause**: `package-lock.json` in this workspace was out of sync again, missing `@fontsource/nunito@5.3.1` and `@supabase/supabase-js@2.120.1` (+ transitive `@supabase/*`, `@supabase/phoenix@0.4.5`, `iceberg-js@0.8.1`).
+- **Fix**: Regenerated `package-lock.json` from a clean temp directory containing only `package.json` (`lockfileVersion: 3`, `671` total / `671` `resolved` / `671` `integrity`, no `engines` block).
+- **Checks run (real outcomes)**:
+  - `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund`: exited `0` (all required packages resolved with integrity).
+- **Blocked**: Pushing `package-lock.json` to `github.com/Musaamanipeace/panga-app` (`main`) cannot run in this sandbox (no `.git` or `gh` CLI).
+
 ## 2026-12-20 — Replace Panga Logo & App Icons Everywhere
 - **Assets**: Replaced `public/icons/icon-192.png` (exact `192x192` RGBA, `28,438B`), `public/icons/icon-512.png` (`512x512` Lanczos RGBA, `124,993B`), `public/icons/icon-512-maskable.png` (`512x512` opaque RGB on `#6332bd→#3a147a` gradient with `80%` safe zone, `104,284B`), `public/apple-touch-icon.png` (`180x180` opaque RGB on matching gradient, `25,187B`), and `public/favicon.svg` (`38K` embedded PNG wrapper) from the uploaded logo (`public/assets/aistudio/icon-192_fa4681b4.png`). Deleted legacy `719 KB` `public/assets/panga-logo.svg` and rebuilt Chrome/Firefox Wheel Typer extension ZIPs (`node scripts/build-wheel-extension.mjs`).
 - **Component & styles**: Updated `src/components/PangaLogo.tsx` to load `/icons/icon-192.png` directly (removing the old `IconMachete` fallback) and cleared the old cream-peach crest backgrounds/borders/padding in `src/styles/panga-ui.css` (`.pg-logo-badge`, `.sk-header-logo`, `.landing .landing-mark-icon`) and `src/styles/landing.css` (`.lp-brand-icon`).
