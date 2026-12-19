@@ -1,5 +1,15 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-19 — Regenerate `package-lock.json` for `@supabase/supabase-js` (Vercel `npm ci` Sync Fix)
+- **Summary**:
+  - Vercel deployment of commit `e6f6643` failed at `ONNXRUNTIME_NODE_INSTALL=skip npm ci` with `EUSAGE` because `package-lock.json` was missing `@supabase/supabase-js@2.120.1` and its transitive dependencies (`@supabase/auth-js`, `@supabase/functions-js`, `@supabase/postgrest-js`, `@supabase/realtime-js`, `@supabase/storage-js`, `@supabase/phoenix@0.4.5`, `iceberg-js@0.8.1`, `tslib@2.8.1`).
+  - Regenerated `package-lock.json` (`352.2K`, `lockfileVersion: 3`, `671` resolved / `671` integrity entries, no root `engines` block) from a clean temp directory containing only `package.json` (matching the existing `DECISIONS.md` pattern for Bun-managed `node_modules`).
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent (`NO_GIT`).
+- **Checks run (real outcomes)**:
+  - `ONNXRUNTIME_NODE_INSTALL=skip npm --prefix /tmp/panga-lock-gen install --package-lock-only --no-audit --no-fund`: exited `0`.
+  - `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund`: exited `0`.
+  - Lockfile verification script: all 9 Supabase/transitive packages present with exact versions, `resolved=true`, and `integrity=true`.
+
 ## 2026-12-19 — Scrolling Tab & Workspace Selectors + Centered Management Dialog (`TabSelector`, `WorkspaceSwitcher`, `ScrollSelector`, `ManageDialog`)
 - **Summary**:
   - Removed `src/components/skeleton/StepperNav.tsx`, Back/Next stepper arrows, and `"Tab X of N"` / `"Workspace X of N"` captions.

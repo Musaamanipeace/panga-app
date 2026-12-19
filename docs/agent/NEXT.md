@@ -1,5 +1,9 @@
 # NEXT.md — next phase
 
+## Regenerate `package-lock.json` for `@supabase/supabase-js` (2026-12-19)
+- [x] Regenerated `package-lock.json` (`352.2K`, `lockfileVersion: 3`, `671` resolved/integrity entries including `@supabase/supabase-js@2.120.1` and all transitive deps) and verified with `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund` (exited `0`).
+- [ ] Commit and push `package-lock.json` to `main` (blocked in sandbox without `.git` or `gh`), then redeploy on Vercel.
+
 ## Scrolling Tab & Workspace Selectors (2026-12-19)
 - [x] Replaced Back/Next steppers with horizontally scrollable chip rows (`ScrollSelector.tsx`) and centered modal dialogs (`ManageDialog.tsx`) for Tabs (jump list) and Workspaces (inline Rename, Archive, Delete → 30-day Recently deleted, Restore, Delete forever, New workspace, trailing `+` chip, no search box), verified with `check:stack`, `tsc -b`, `NODE_ENV=production npm run build` (`492.54 kB`), `compile_applet`, `lint_applet` (`0` errors), and `98/98` Vitest files (`515/515` tests).
 - [ ] Phone check (`360px` Android Chrome/PWA, light/dark, reduced motion on/off):
