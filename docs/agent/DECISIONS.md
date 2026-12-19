@@ -2,6 +2,14 @@
 
 Decisions made + why (short): what, why, and alternatives rejected.
 
+## 2026-12-19 — Owner Decision Q9: Delete Docker & Keep `server.ts`
+- **Delete `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and CI `image:` Job; Keep `server.ts`**: Production deploys statically to Vercel from GitHub while `server.ts` powers dev, `npm start`, and `/api/*` endpoints. Left `scripts/check-stack.mjs` unchanged until the owner approves adding `Dockerfile` to `BANNED_FILES`. Alternative rejected: deleting `server.ts` (would break local dev and `/api/*` routes) or modifying `scripts/check-stack.mjs` without approval.
+
+## 2026-12-19 — Stage E Supabase Autosync Architecture (`src/cloud/*`, `src/data/historyCore.ts`)
+- **Independent `withoutCloudSync()` Channel & `isCloudSyncSuppressed()` Guards**: Emitted Dexie cloud mutation notifications independently of `isHistorySuppressed()` so Undo/Redo still syncs to Supabase, while wrapping remote pulls in `withoutCloudSync()` and checking `isCloudSyncSuppressed()` before enqueuing account settings/workspace snapshots to prevent echo loops. Alternative rejected: coupling cloud mutations to undo history suppression (would silently drop Undo/Redo changes from sync).
+- **Monotonic `authGeneration` Counter in `CloudSyncEngine`**: Bumped `authGeneration` on `handleAuthUserChange` and `signOutAndClear` and checked it before applying the asynchronous `getSession()` result in `start()`, eliminating a race where a stale `null` session overwrote a newer sign-in. Alternative rejected: awaiting `getSession()` before registering auth listeners (risks missing early sign-in events).
+- **Lazy Modals & Zero Impact When Signed Out of Supabase**: Loaded `CloudFirstSignInModal` and `CloudConflictModal` lazily and switched `AppShell`'s sync dot and Menu `Data and sync` row to cloud state only when `cloud.user !== null`, keeping entry chunk `493.45 kB` (`< 700 kB`) and preserving all existing guest/Google Drive behavior. Alternative rejected: eagerly bundling Supabase sync modals or overriding Drive status labels for signed-out users.
+
 ## 2026-12-19 — Owner Decision Q10: `profiles.bio` Max Length = 400 Characters
 - **Confirmed `400` characters** (matching `supabase/sql/01-schema.sql` line 9 and Section 8 D3 of `PLAN_MASTER_2026-12.md`). No change needed to `01-schema.sql`. Stage F profile UI should allow up to 400 characters.
 

@@ -34,6 +34,24 @@ export const TRACKED_ACCOUNT_TABLES = new Set([
   "susCases",
 ]);
 
+/** Tables mirrored to Supabase sync_records (keeps caches/drafts/logs/blobs on device). */
+export const TRACKED_CLOUD_WORKSPACE_TABLES = new Set([
+  ...TRACKED_WORKSPACE_TABLES,
+  "projects",
+  "docEntries",
+  "milestones",
+  "issues",
+  "contacts",
+  "calendarEvents",
+  "scheduleItems",
+  "insights",
+]);
+
+export const TRACKED_CLOUD_ACCOUNT_TABLES = new Set([
+  ...TRACKED_ACCOUNT_TABLES,
+  "offendedEntries",
+]);
+
 export const EXCLUDED_HISTORY_TABLES = new Set([
   "activityLog",
   "drafts",
@@ -107,7 +125,19 @@ let pendingMutations: HistoryMutation[] = [];
 let autoFlushScheduled = false;
 let busy = false;
 let replayer: HistoryReplayer | null = null;
+export interface CloudMutationEvent {
+  scope: HistoryScope;
+  workspaceId: string | null;
+  table: string;
+  primaryKey: string;
+  op: "upsert" | "delete";
+  data: Record<string, unknown> | null;
+  timestamp: number;
+}
+
 const listeners = new Set<() => void>();
+const cloudMutationListeners = new Set<(event: CloudMutationEvent) => void>();
+let cloudSyncSuppressDepth = 0;
 
 interface DeferredDeleteJob {
   id: string;
@@ -150,6 +180,37 @@ export function registerHistoryReplayer(impl: HistoryReplayer): void {
 
 export function isHistorySuppressed(): boolean {
   return suppressDepth > 0;
+}
+
+export function isCloudSyncSuppressed(): boolean {
+  return cloudSyncSuppressDepth > 0;
+}
+
+export async function withoutCloudSync<T>(fn: () => Promise<T> | T): Promise<T> {
+  cloudSyncSuppressDepth++;
+  try {
+    return await fn();
+  } finally {
+    cloudSyncSuppressDepth = Math.max(0, cloudSyncSuppressDepth - 1);
+  }
+}
+
+export function subscribeDexieMutations(listener: (event: CloudMutationEvent) => void): () => void {
+  cloudMutationListeners.add(listener);
+  return () => {
+    cloudMutationListeners.delete(listener);
+  };
+}
+
+function emitCloudMutation(event: CloudMutationEvent): void {
+  if (cloudSyncSuppressDepth > 0 || cloudMutationListeners.size === 0) return;
+  for (const listener of cloudMutationListeners) {
+    try {
+      listener(event);
+    } catch {
+      // Cloud sync listener errors must never break local Dexie writes.
+    }
+  }
 }
 
 export function getHistoryState(): HistoryState {
@@ -543,33 +604,53 @@ export function attachDexieHistoryHooks(
   getWorkspaceId: () => string | null
 ): void {
   const allowed = scope === "workspace" ? TRACKED_WORKSPACE_TABLES : TRACKED_ACCOUNT_TABLES;
+  const cloudAllowed = scope === "workspace" ? TRACKED_CLOUD_WORKSPACE_TABLES : TRACKED_CLOUD_ACCOUNT_TABLES;
   for (const table of dexieDb.tables) {
     const tableName = table.name;
-    if (!allowed.has(tableName) || EXCLUDED_HISTORY_TABLES.has(tableName)) continue;
+    const trackHistory = allowed.has(tableName) && !EXCLUDED_HISTORY_TABLES.has(tableName);
+    const trackCloud = cloudAllowed.has(tableName);
+    if (!trackHistory && !trackCloud) continue;
 
     table.hook("creating", function (primKey, obj) {
-      if (isHistorySuppressed()) return;
       const wsId = getWorkspaceId();
       const key = String(primKey ?? (obj as Record<string, unknown>)?.id ?? "");
       if (!key) return;
+      const shouldRecordHistory = trackHistory && !isHistorySuppressed();
+      const shouldEmitCloud = trackCloud && !isCloudSyncSuppressed();
+      if (!shouldRecordHistory && !shouldEmitCloud) return;
       const afterSnap = cloneRecord(obj as Record<string, unknown>);
-      removeTombstone(scope, wsId, tableName, key);
-      recordHistoryMutation({
-        kind: "row",
-        scope,
-        workspaceId: wsId,
-        table: tableName,
-        primaryKey: key,
-        before: null,
-        after: afterSnap,
-      });
+      if (shouldRecordHistory) {
+        removeTombstone(scope, wsId, tableName, key);
+        recordHistoryMutation({
+          kind: "row",
+          scope,
+          workspaceId: wsId,
+          table: tableName,
+          primaryKey: key,
+          before: null,
+          after: afterSnap,
+        });
+      }
+      if (shouldEmitCloud) {
+        emitCloudMutation({
+          scope,
+          workspaceId: wsId,
+          table: tableName,
+          primaryKey: key,
+          op: "upsert",
+          data: afterSnap,
+          timestamp: Date.now(),
+        });
+      }
     });
 
     table.hook("updating", function (modifications, primKey, obj) {
-      if (isHistorySuppressed()) return;
       const wsId = getWorkspaceId();
       const key = String(primKey ?? (obj as Record<string, unknown>)?.id ?? "");
       if (!key) return;
+      const shouldRecordHistory = trackHistory && !isHistorySuppressed();
+      const shouldEmitCloud = trackCloud && !isCloudSyncSuppressed();
+      if (!shouldRecordHistory && !shouldEmitCloud) return;
       const beforeSnap = cloneRecord(obj as Record<string, unknown>);
       const afterSnap = cloneRecord(obj as Record<string, unknown>);
       for (const [k, v] of Object.entries(modifications as Record<string, unknown>)) {
@@ -579,33 +660,61 @@ export function attachDexieHistoryHooks(
           afterSnap[k] = cloneRecord(v);
         }
       }
-      recordHistoryMutation({
-        kind: "row",
-        scope,
-        workspaceId: wsId,
-        table: tableName,
-        primaryKey: key,
-        before: beforeSnap,
-        after: afterSnap,
-      });
+      if (shouldRecordHistory) {
+        recordHistoryMutation({
+          kind: "row",
+          scope,
+          workspaceId: wsId,
+          table: tableName,
+          primaryKey: key,
+          before: beforeSnap,
+          after: afterSnap,
+        });
+      }
+      if (shouldEmitCloud) {
+        emitCloudMutation({
+          scope,
+          workspaceId: wsId,
+          table: tableName,
+          primaryKey: key,
+          op: "upsert",
+          data: afterSnap,
+          timestamp: Date.now(),
+        });
+      }
     });
 
     table.hook("deleting", function (primKey, obj) {
-      if (isHistorySuppressed()) return;
       const wsId = getWorkspaceId();
       const key = String(primKey ?? (obj as Record<string, unknown>)?.id ?? "");
       if (!key) return;
+      const shouldRecordHistory = trackHistory && !isHistorySuppressed();
+      const shouldEmitCloud = trackCloud && !isCloudSyncSuppressed();
+      if (!shouldRecordHistory && !shouldEmitCloud) return;
       const beforeSnap = obj ? cloneRecord(obj as Record<string, unknown>) : null;
-      recordTombstone(scope, wsId, tableName, key);
-      recordHistoryMutation({
-        kind: "row",
-        scope,
-        workspaceId: wsId,
-        table: tableName,
-        primaryKey: key,
-        before: beforeSnap,
-        after: null,
-      });
+      if (shouldRecordHistory) {
+        recordTombstone(scope, wsId, tableName, key);
+        recordHistoryMutation({
+          kind: "row",
+          scope,
+          workspaceId: wsId,
+          table: tableName,
+          primaryKey: key,
+          before: beforeSnap,
+          after: null,
+        });
+      }
+      if (shouldEmitCloud) {
+        emitCloudMutation({
+          scope,
+          workspaceId: wsId,
+          table: tableName,
+          primaryKey: key,
+          op: "delete",
+          data: null,
+          timestamp: Date.now(),
+        });
+      }
     });
   }
 }

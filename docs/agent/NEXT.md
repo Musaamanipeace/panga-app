@@ -13,20 +13,20 @@
   - [ ] Test inline Rename (empty / >40 chars / duplicate / Esc), Archive → Restore, Delete → confirmation counts → Recently deleted → Restore and Delete forever, and confirm `Global` / last active workspace show a short explanation instead of deleting.
 - [ ] Confirm **30-day** Recently deleted retention default (and note that Share, Share as template, Import workspace/template, search, bulk-select, and Move-to-parent controls were omitted from the simplified Workspace dialog while data modules remain intact).
 
-## Master Plan Stages D (Live Setup) & E–I (`docs/agent/PLAN_MASTER_2026-12.md`, 2026-12-19)
-- [x] **Stages A, B (B1–B3), C, and Stage D repo artifacts implemented and verified** (`check:stack` OK with 1 Dockerfile warning, `tsc -b` 0 errors, `oxlint` 0 errors / 211 warnings, `96/96` Vitest files / `513/513` tests passed, prod entry bundle `490.71 kB` < `700 kB`).
-- [ ] **Stage D live dashboard setup (Owner action — `PLAN_MASTER_2026-12.md` Section 12)**:
-  1. Create Supabase project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel and local `.env`, and add `SUPABASE_URL` / `SUPABASE_ANON_KEY` GitHub Actions secrets for `.github/workflows/keepalive.yml`.
-  2. Configure Supabase Auth (Google OAuth + Email/password + Redirect URLs + password reset).
-  3. Run `supabase/sql/01-schema.sql`, then `supabase/sql/02-rls.sql`.
-  4. Run `supabase/sql/03-rls-checks.sql` and paste back the results to confirm RLS/owner isolation, block checks, rate limits, and storage caps:
-     - [x] Section 4 (storage buckets): `avatars` (`public=true`, `102400`, `webp`/`jpeg`/`png`) and `public-bundles` (`public=false`, `5242880`, `json`) verified.
-     - [ ] Sections 1–3 (anon checks + User A / User B RLS isolation, reports, `delete_my_account()` permission check).
+## Master Plan Stages D (Live Checks), E (Implemented) & F–I (`docs/agent/PLAN_MASTER_2026-12.md`, 2026-12-19)
+- [x] **Stages A, B (B1–B3), C, Stage D repo artifacts, and Q9 Docker removal completed** (`Dockerfile`, `docker-compose.yml`, `.dockerignore`, and CI `image:` job deleted; `server.ts` kept for dev/start/`/api/*`).
+- [x] **Stage E (Supabase Autosync) implemented and verified** (`src/cloud/syncTypes.ts`, `syncStorage.ts`, `syncDataAdapter.ts`, `syncEngine.ts`, `useCloudSync.ts`, `CloudFirstSignInModal.tsx`, `CloudConflictModal.tsx`, `CloudAccountCard.tsx`, `historyCore.ts`, `AccountPanel.tsx`, `AppShell.tsx`, `cloudSync.test.ts` **7/7** passed; `compile_applet` succeeded; `lint_applet` `0` errors / `217` warnings across `339` files; `NODE_ENV=production npm run build` entry `493.45 kB` `< 700 kB`).
+- [ ] **Remaining live / repo checks (Owner action)**:
+  1. **Security (urgent)**: Rotate the Google OAuth client secret in Google Cloud Console and update Supabase Auth → Providers → Google (the attached JSON was an OAuth `client_secret` file, not `03-rls-checks.sql` output; the copy saved under `public/assets/aistudio/` has been deleted).
+  2. Add `SUPABASE_URL` and `SUPABASE_ANON_KEY` secrets in GitHub → Settings → Secrets and variables → Actions for `.github/workflows/keepalive.yml`.
+  3. Run and paste back Sections 1–3 of `supabase/sql/03-rls-checks.sql` (anon checks + User A / User B RLS isolation, reports, `delete_my_account()` permission check). Section 4 (storage buckets) is already verified.
+  4. Run a two-device Stage E live trial (sign in with Google & email/password, test first-sign-in 3-way prompt, offline edits + reconnect, dual-device conflict resolution keeping both copies, sign-out wipe, and verify AI keys stay local and Drive is untouched).
+  5. [x] Deleted `firebase-applet-config.json` from repo root (`npm run check:stack`: OK, `327` src files, `0` warnings).
+  6. Approve or decline promoting `Dockerfile` into `BANNED_FILES` inside `scripts/check-stack.mjs` (left untouched pending approval per `AGENTS.md`).
 - [ ] **Open owner decisions**:
-  - **Q9 (`server.ts` & `Dockerfile`)**: Awaiting owner approval of recommendation — keep `server.ts` (powers dev, `npm start`, and `/api/*` routes for AI/voice/insights/vocab) and remove `Dockerfile` + CI `image:` job (since Vercel deploys static `dist/` from GitHub and container images are unused).
+  - [x] **Q9 (`server.ts` & `Dockerfile`)**: Approved by owner — deleted `Dockerfile`, `docker-compose.yml`, `.dockerignore`, and CI `image:` job; kept `server.ts`.
   - [x] **Q10 (`profiles.bio` max length)**: Confirmed **`400` characters** by owner (matches `supabase/sql/01-schema.sql` line 9; no SQL edit needed).
-- [ ] **Stages E–I (blocked on Stage D live Supabase setup & `03-rls-checks.sql` output)**:
-  - **Stage E**: Supabase Auth migration & dual-write/one-shot local-to-cloud sync.
+- [ ] **Stages F–I (pending live checks above)**:
   - **Stage F**: Public workspace publishing (`public-bundles` storage + `public_workspaces`).
   - **Stage G**: `People` tab, profiles, search, follow/block, comments, reports.
   - **Stage H**: Keyboard/accessibility polish & Wheel Typer integration checks.

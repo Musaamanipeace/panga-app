@@ -1,5 +1,36 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-19 — Delete `firebase-applet-config.json` & Remove Exposed OAuth Attachment
+- **Deleted `/firebase-applet-config.json`** as requested by the owner.
+- **Security cleanup**: The JSON attachment sent by the user was a Google OAuth `client_secret_*.json` (not `supabase/sql/03-rls-checks.sql` output) saved under `/public/assets/aistudio/`. Deleted it immediately so it cannot be served or bundled into `dist/`, verified no other workspace copy exists, and advised the owner to rotate that OAuth client secret in Google Cloud Console and update Supabase Auth → Providers → Google. No secret values were written to code or docs.
+- **Checks run (real outcomes)**:
+  - `npm run check:stack`: exited `0` (`[check:stack] OK (327 src files scanned, 0 warning(s)).`).
+  - `grep -rIl --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=.aistudio 'GOCSPX-' .`: no matches.
+
+## 2026-12-19 — Delete Docker (Q9) & Implement Stage E Supabase Autosync (`src/cloud/*`)
+- **Docker removed (owner approval of Q9)**:
+  - Deleted `Dockerfile`, `docker-compose.yml`, and `.dockerignore`.
+  - Removed the `image:` job from `.github/workflows/ci.yml` and updated its header comment.
+  - Kept `server.ts` (powers dev, `npm start`, and `/api/*` routes) and left `scripts/check-stack.mjs` untouched (promoting `Dockerfile` to `BANNED_FILES` requires owner approval per `AGENTS.md`).
+- **Stage E Supabase Autosync implemented (`docs/agent/PLAN_MASTER_2026-12.md` Section 9)**:
+  - `src/data/historyCore.ts`: Added `TRACKED_CLOUD_WORKSPACE_TABLES`, `TRACKED_CLOUD_ACCOUNT_TABLES` (including `offendedEntries`), `CloudMutationEvent`, `isCloudSyncSuppressed()`, `withoutCloudSync()`, and `subscribeDexieMutations()`, emitting cloud mutation events independently of `isHistorySuppressed()` so undo/redo syncs while remote pulls never echo back.
+  - `src/cloud/syncTypes.ts`, `src/cloud/syncStorage.ts`, `src/cloud/syncDataAdapter.ts`, `src/cloud/syncEngine.ts`, `src/cloud/useCloudSync.ts`: Local-first Dexie ↔ Supabase `sync_records` mirror via `src/cloud/client.ts` only, 2s debounced push + batched upserts (50), flush on `blur`/`visibilitychange`/`pagehide`/`online`, pull on start/focus/online + Realtime `postgres_changes`, tombstones on delete, conflict detection keeping both versions (`"local" | "remote" | "both"`), per-record idle/open-editor deferral (`userIdle.ts` + `openEditorHold.ts`), strict secret exclusion (AI keys/tokens/passwords stay device-local), 256 KB row guard, reserved `__account__` workspace for account settings/metadata, persisted offline queue, mandatory first-sign-in 3-way prompt (`Merge both`, `Upload this device's data`, `Download cloud copy`), sign-out wipe of session/queue/local data, no Drive scope or `switchUserAccount()` on Supabase sign-in, and `authGeneration` race guard in `CloudSyncEngine.start()` plus `isCloudSyncSuppressed()` guards in settings/workspace snapshot enqueueing.
+  - UI & lazy loading: Added `src/cloud/CloudFirstSignInModal.tsx`, `src/cloud/CloudConflictModal.tsx`, and `src/cloud/CloudAccountCard.tsx`; mounted `CloudAccountCard` inside `src/components/AccountPanel.tsx` (retitling Drive card to `"Google Drive media & backup"`); wired `useCloudSyncLifecycle()`, `useCloudSyncSnapshot()`, and lazy modals in `src/components/AppShell.tsx` (switching sync dot & Menu `Data and sync` to cloud state only when signed into Supabase, showing `"Media stays on this device"` when Drive is disconnected, and keeping signed-out guest/Drive behavior unchanged).
+- **Tests added**: `src/cloud/__tests__/cloudSync.test.ts` (7 tests covering secret exclusion, first-sign-in 3-way gate + merge, offline queue + 256 KB guard + delete tombstones, dual-edit conflicts + keep both, open-editor deferral + echo-free apply, sign-out wipe, and reserved `__account__` settings sync).
+- **Open items flagged**:
+  - GitHub Actions secrets `SUPABASE_URL` and `SUPABASE_ANON_KEY` for `.github/workflows/keepalive.yml` are still pending.
+  - `supabase/sql/03-rls-checks.sql` Sections 1–3 outputs have not yet been pasted in chat (Section 4 storage buckets already verified).
+  - `firebase-applet-config.json` is present again in the repo root, causing `npm run check:stack` to exit `1` (flagged without reading its contents or touching `scripts/check-stack.mjs`).
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent (`NO_GIT`).
+- **Checks run (real outcomes)**:
+  - `npx vitest run src/cloud/__tests__/cloudSync.test.ts --maxWorkers=1 --testTimeout=15000 --reporter=verbose`: exited `0` (**`7/7` tests passed**).
+  - Pre-`authGeneration` targeted run (`cloudClient.test.ts`, `AppShell.test.tsx`, `quietSavesAndMenu.test.tsx`, `phase4BundleSize.test.tsx`): **23/23 tests passed** (existing behavior unchanged).
+  - `npx tsc -b`: exited `0` (`0` errors; run prior to final 4-line `authGeneration` patch — final applet compile verified below).
+  - `NODE_ENV=production npm run build`: exited `0` (`dist/assets/index-D_kCTNyL.js` = `493.45 kB` / gzip `153.88 kB` `< 700 kB`; `useCloudSync` `250.81 kB`; `CloudFirstSignInModal` `2.83 kB`; `CloudConflictModal` `3.46 kB`; PWA precache `132` entries / `4459.08 KiB`).
+  - `compile_applet`: succeeded (`Build succeeded - the applet is compiled`).
+  - `lint_applet` (`oxlint`): passed (`0` errors, `217` warnings across `339` files).
+  - `npm run check:stack`: exited `1` (`Banned config file "firebase-applet-config.json" exists in repo root.`).
+
 ## 2026-12-19 — Fix Mobile Scroll Row Clipping on Tabs & Workspaces (`src/styles/panga-ui.css`)
 - **Root cause**: Legacy `@media (max-width: 480px) { .sk-tab-wrap { max-width: 44%; } }` (left over from the old side-by-side header row) clipped the **Tabs** scroll track in the middle of phone screens, cutting off `"Links"`. `.sk-stacked-steppers` also had `padding: 6px 8px` and `.sk-ws-stepper-row` had `gap: 6px`, inset slightly from screen edges even when Undo/Redo was hidden.
 - **Fix**: Removed the stale `max-width: 44%` rule on `.sk-tab-wrap`, added explicit `width: 100%; max-width: 100%; flex: 1 1 auto;` on `.sk-stacked-steppers > .sk-tab-wrap`, set `.sk-stacked-steppers { padding: 6px 0; }`, `.sk-ws-stepper-row { gap: 0; }` (adding side padding directly to `.sk-ws-stepper-row .sk-history-actions` when visible), and moved horizontal edge breathing room to `.sk-scroll-track { padding: 2px 10px; }`. Added a regression assertion in `layoutRegression.test.tsx`.

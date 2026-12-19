@@ -249,3 +249,5 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - Approved decisions: no passphrase-encrypted AI key sync for now; no unique `@handle` for now; daily Supabase keep-alive workflow enabled; Home is first tab stop; Space drag cursor always on, Backspace swipe-delete off by default; Panga keyboard built last (Stage H); delete `firebase-applet-config.json`.
 - No `Co-authored-by` tags; one issue, branch, small commits, and PR per stage; `check:stack` CI check guards the stack lock.
 
+## 2026-12-19 — Owner Directive: Delete Docker (Q9) & Complete Stage E
+- "Ive deployed and set everythinv on vercel supabase and google cloud. I believe there is a stage E thats not complete. Delete the docker. All steps done exept gitub actions settings"

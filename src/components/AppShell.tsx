@@ -34,6 +34,13 @@ const ThoughtTrain = lazy(() => import("./ThoughtTrain"));
 const ResourceQuickTaskModal = lazy(() => import("./ResourceQuickTaskModal"));
 const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
 const SyncChooserSheet = lazy(() => import("./SyncChooserSheet"));
+const CloudFirstSignInModal = lazy(() => import("../cloud/CloudFirstSignInModal"));
+const CloudConflictModal = lazy(() => import("../cloud/CloudConflictModal"));
+import {
+  cloudSyncActions,
+  useCloudSyncLifecycle,
+  useCloudSyncSnapshot,
+} from "../cloud/useCloudSync";
 import {
   RESOURCE_QUICK_TASK_EVENT,
   type ResourceQuickTaskRequest,
@@ -93,8 +100,39 @@ export default function AppShell() {
   const [backPlace, setBackPlace] = useState<PlaceEntry | null>(() => peekBackPlace());
   const drive = useGoogleDriveSync({ enableAutoSync: true });
   const { applyDeferredUpdate, syncNow } = drive;
-  const sync = useSyncIndicator();
+  const driveSyncIndicator = useSyncIndicator();
+  useCloudSyncLifecycle();
+  const cloud = useCloudSyncSnapshot();
+  const [cloudConflictsOpen, setCloudConflictsOpen] = useState(false);
+  const [cloudFirstSyncDismissed, setCloudFirstSyncDismissed] = useState(false);
+  const isCloudSignedIn = Boolean(cloud.user);
+  const cloudDotState = cloud.phase === "idle" ? "synced" : cloud.phase;
+  const sync = isCloudSignedIn
+    ? {
+        state: cloudDotState,
+        label: cloud.label,
+        detail: cloud.detail,
+        waitingChanges: cloud.pendingCount,
+        relativeSummary: !drive.auth.user
+          ? "Media stays on this device"
+          : cloud.lastSyncedAt
+            ? `Synced ${new Date(cloud.lastSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+            : "",
+      }
+    : driveSyncIndicator;
   const handleContinueSync = useCallback(() => {
+    if (cloud.user) {
+      if (cloud.firstSignInPrompt) {
+        setCloudFirstSyncDismissed(false);
+        return;
+      }
+      if (cloud.conflicts.length > 0) {
+        setCloudConflictsOpen(true);
+        return;
+      }
+      void cloudSyncActions.syncNow();
+      return;
+    }
     if (hasDeferredRemoteApply()) {
       void applyDeferredUpdate();
       return;
@@ -105,7 +143,7 @@ export default function AppShell() {
         setWorkspaceEpoch((n) => n + 1);
       }
     });
-  }, [applyDeferredUpdate, syncNow]);
+  }, [applyDeferredUpdate, syncNow, cloud.user, cloud.firstSignInPrompt, cloud.conflicts.length]);
   useEffect(() => {
     let cancelled = false;
     void migrateStash().catch(() => {});
@@ -432,7 +470,9 @@ export default function AppShell() {
               title={`Sync: ${sync.label} — ${sync.detail}`}
               disabled={sync.state === "syncing"}
               onClick={() => {
-                if (sync.state === "conflict") {
+                if (isCloudSignedIn) {
+                  handleContinueSync();
+                } else if (sync.state === "conflict") {
                   void drive.openSyncReview();
                 } else {
                   handleContinueSync();
@@ -622,14 +662,18 @@ export default function AppShell() {
                           role="menuitem"
                           aria-live="polite"
                           title={
-                            sync.state === "conflict" || drive.auth.needsAuth
-                              ? `${sync.detail} Click to review sync.`
-                              : `${sync.detail} Click to sync now.`
+                            isCloudSignedIn
+                              ? `${sync.detail}`
+                              : sync.state === "conflict" || drive.auth.needsAuth
+                                ? `${sync.detail} Click to review sync.`
+                                : `${sync.detail} Click to sync now.`
                           }
                           disabled={sync.state === "syncing"}
                           onClick={() => {
                             setMenuOpen(false);
-                            if (sync.state === "conflict" || drive.auth.needsAuth) {
+                            if (isCloudSignedIn) {
+                              handleContinueSync();
+                            } else if (sync.state === "conflict" || drive.auth.needsAuth) {
                               void drive.openSyncReview();
                             } else {
                               handleContinueSync();
@@ -658,7 +702,7 @@ export default function AppShell() {
                                 <span className="header-menu-value">{sync.label}</span>
                               )}
                             </span>
-                            {drive.auth.user && (sync.relativeSummary || sync.state === "synced") && (
+                            {(drive.auth.user || isCloudSignedIn) && (sync.relativeSummary || sync.state === "synced") && (
                               <>
                                 <span className="sr-only"> — </span>
                                 <span className="header-menu-sub">
@@ -1036,6 +1080,44 @@ export default function AppShell() {
               setWorkspaceEpoch((n) => n + 1);
             }}
             onClose={() => setSyncChooserOpen(false)}
+          />
+        </Suspense>
+      )}
+      {cloud.firstSignInPrompt && !cloudFirstSyncDismissed && (
+        <Suspense fallback={null}>
+          <CloudFirstSignInModal
+            open
+            prompt={cloud.firstSignInPrompt}
+            accountEmail={cloud.user?.email}
+            busy={cloud.busy}
+            error={cloud.error}
+            onChoose={(choice) => {
+              void cloudSyncActions.applyFirstSignInChoice(choice).then((res) => {
+                if (res.ok) {
+                  notifyWorkspaceUpdated();
+                  setWorkspaceEpoch((n) => n + 1);
+                }
+              });
+            }}
+            onClose={() => setCloudFirstSyncDismissed(true)}
+          />
+        </Suspense>
+      )}
+      {cloudConflictsOpen && cloud.conflicts.length > 0 && (
+        <Suspense fallback={null}>
+          <CloudConflictModal
+            open={cloudConflictsOpen}
+            conflicts={cloud.conflicts}
+            busy={cloud.busy}
+            onResolve={(id, choice) => {
+              void cloudSyncActions.resolveConflict(id, choice).then((ok) => {
+                if (ok) {
+                  notifyWorkspaceUpdated();
+                  setWorkspaceEpoch((n) => n + 1);
+                }
+              });
+            }}
+            onClose={() => setCloudConflictsOpen(false)}
           />
         </Suspense>
       )}

@@ -27,6 +27,7 @@ import {
   processProfileAvatar,
 } from "../utils/profileUtils";
 import GoogleSignInButton from "./GoogleSignInButton";
+import CloudAccountCard from "../cloud/CloudAccountCard";
 
 const DriveSyncReviewModal = lazy(() => import("./DriveSyncReviewModal"));
 const SyncChooserSheet = lazy(() => import("./SyncChooserSheet"));
@@ -334,8 +335,10 @@ export default function AccountPanel() {
         </p>
       )}
 
+      <CloudAccountCard />
+
       <div className="drive-sync-section">
-        <h3 style={{ margin: 0, fontSize: 16 }}>Google Drive sync</h3>
+        <h3 style={{ margin: 0, fontSize: 16 }}>Google Drive media &amp; backup</h3>
         {!drive.auth.user ? (
           <>
             <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
