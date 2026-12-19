@@ -1,5 +1,13 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-20 — Replace Panga Logo & App Icons Everywhere
+- **Assets**: Replaced `public/icons/icon-192.png` (exact `192x192` RGBA, `28,438B`), `public/icons/icon-512.png` (`512x512` Lanczos RGBA, `124,993B`), `public/icons/icon-512-maskable.png` (`512x512` opaque RGB on `#6332bd→#3a147a` gradient with `80%` safe zone, `104,284B`), `public/apple-touch-icon.png` (`180x180` opaque RGB on matching gradient, `25,187B`), and `public/favicon.svg` (`38K` embedded PNG wrapper) from the uploaded logo (`public/assets/aistudio/icon-192_fa4681b4.png`). Deleted legacy `719 KB` `public/assets/panga-logo.svg` and rebuilt Chrome/Firefox Wheel Typer extension ZIPs (`node scripts/build-wheel-extension.mjs`).
+- **Component & styles**: Updated `src/components/PangaLogo.tsx` to load `/icons/icon-192.png` directly (removing the old `IconMachete` fallback) and cleared the old cream-peach crest backgrounds/borders/padding in `src/styles/panga-ui.css` (`.pg-logo-badge`, `.sk-header-logo`, `.landing .landing-mark-icon`) and `src/styles/landing.css` (`.lp-brand-icon`).
+- **Tests**: Updated `src/components/__tests__/AppShell.test.tsx` and `src/pages/__tests__/Landing.test.tsx` to assert `/icons/icon-192.png`.
+- **Checks run (real outcomes)**:
+  - `node scripts/build-wheel-extension.mjs && npm run check:stack && npx tsc -b && NODE_ENV=production npm run build`: exited `0`.
+  - Targeted Vitest (`pwaIcons`, `AppShell`, `Landing`, `wheelExtension`, `phase4BundleSize`): exited `0` (**`5/5` files, `30/30` tests passed**).
+
 ## 2026-12-20 — Stage H Built-In Mobile Panga Keyboard (`src/keyboard/*`, `docs/agent/PLAN_MASTER_2026-12.md` §15)
 - **Prefs & Settings toggle**: Created `src/keyboard/keyboardPrefs.ts` (`panga_keyboard_prefs_v1`, defaults to `"panga"` on `isTouchOnly()` and `"native"` on desktop) and `src/keyboard/KeyboardSettings.tsx`, added `"keyboard"` to `src/data/appRoutes.ts`, and mounted it in `src/pages/Settings.tsx` (**Menu → Settings → Keyboard**).
 - **Native keyboard blocker**: Created `src/keyboard/keyboardInputMode.ts` (ref-counted `MutationObserver` setting `inputmode="none"`, `autocorrect="off"`, `autocapitalize="none"`, and synced `spellcheck` on eligible text/search/url/tel/textarea fields; skips `email`, `password`, auth `autocomplete` tokens, `[data-native-keyboard]`, `.wt-zone`, `readonly`, `disabled`, and `number` inputs; restores original attributes when disabled or switched via `hasNativeKeyboardOverride`).

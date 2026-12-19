@@ -5005,8 +5005,10 @@ button.header-menu-profile-slot:hover {
   justify-content: center;
   flex-shrink: 0;
   border-radius: 7px;
-  background: linear-gradient(145deg, rgba(255, 237, 213, 0.94), rgba(243, 232, 255, 0.9));
-  border: 1px solid rgba(194, 65, 12, 0.36);
+  overflow: hidden;
+  background: transparent;
+  border: none;
+  padding: 0;
 }
 .pg-logo-img {
   width: 100%;
@@ -5017,7 +5019,7 @@ button.header-menu-profile-slot:hover {
 .sk-header-logo {
   width: 24px;
   height: 24px;
-  padding: 2px;
+  padding: 0;
 }
 .sk-header-section-link:hover {
   background: var(--color-hover);
@@ -6275,7 +6277,7 @@ button.sk-card-body:focus-visible {
 .landing .landing-mark-icon {
   width: 34px;
   height: 34px;
-  padding: 3px;
+  padding: 0;
   flex-shrink: 0;
   border-radius: 9px;
 }

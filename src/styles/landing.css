@@ -78,11 +78,12 @@ body:has(.lp) {
 .lp-brand-icon {
   width: 32px;
   height: 32px;
-  padding: 3px;
+  padding: 0;
   border-radius: 9px;
-  background: linear-gradient(145deg, rgba(255, 237, 213, 0.94), rgba(243, 232, 255, 0.9));
-  border: 1px solid rgba(251, 146, 60, 0.5);
-  box-shadow: 0 4px 14px rgba(194, 65, 12, 0.26);
+  background: transparent;
+  border: none;
+  overflow: hidden;
+  box-shadow: 0 4px 14px rgba(99, 50, 189, 0.34);
   display: inline-flex;
   align-items: center;
   justify-content: center;

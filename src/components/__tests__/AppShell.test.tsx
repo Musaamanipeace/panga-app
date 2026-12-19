@@ -121,7 +121,7 @@ describe("AppShell header and menus", () => {
     const sectionLink = brand.querySelector<HTMLAnchorElement>("a.sk-header-section-link");
     expect(sectionLink?.getAttribute("href")).toBe("/home?tab=Home");
     expect(sectionLink?.querySelector<HTMLImageElement>(".sk-header-logo img.pg-logo-img")?.getAttribute("src")).toBe(
-      "/assets/panga-logo.svg",
+      "/icons/icon-192.png",
     );
     const syncBtn = brand.querySelector<HTMLButtonElement>("button.sk-header-sync-dot");
     expect(syncBtn).not.toBeNull();
