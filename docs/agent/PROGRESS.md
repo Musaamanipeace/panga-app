@@ -1,5 +1,15 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-19 — Uncomment Sections 2 & 3 in `supabase/sql/03-rls-checks.sql`
+- Removed the leading `--` comments from Sections 2 and 3 in `supabase/sql/03-rls-checks.sql` so they are ready to run once real `USER_A_UUID`, `USER_B_UUID`, and `POST_ID` values are substituted.
+- Combined Section 1 anon counts and Section 3 Bob-read counts into single `SELECT` rows so Supabase SQL Editor shows all counts together; left intentionally-failing statements commented out so they do not abort the transaction blocks early.
+
+## 2026-12-19 — Regenerate `package-lock.json` Again (`npm ci` Sync Fix for Commit `e6f6643`)
+- **Cause**: `package-lock.json` in the current workspace was again missing `@supabase/supabase-js@2.120.1` and its transitive deps (`@supabase/auth-js`, `@supabase/functions-js`, `@supabase/postgrest-js`, `@supabase/realtime-js`, `@supabase/storage-js`, `@supabase/phoenix@0.4.5`, `iceberg-js@0.8.1`, `tslib@2.8.1`), matching the Vercel failure on commit `e6f6643`.
+- **Fix**: Regenerated `package-lock.json` from a clean temp dir containing only `package.json` (`lockfileVersion: 3`, `671` total / `671` `resolved` / `671` `integrity`, no root `engines`).
+- **Checks run (real outcomes)**:
+  - `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund`: exited `0` (all 9 previously missing Supabase/transitive packages present with `resolved=true` and `integrity=true`).
+
 ## 2026-12-19 — Delete `firebase-applet-config.json` & Remove Exposed OAuth Attachment
 - **Deleted `/firebase-applet-config.json`** as requested by the owner.
 - **Security cleanup**: The JSON attachment sent by the user was a Google OAuth `client_secret_*.json` (not `supabase/sql/03-rls-checks.sql` output) saved under `/public/assets/aistudio/`. Deleted it immediately so it cannot be served or bundled into `dist/`, verified no other workspace copy exists, and advised the owner to rotate that OAuth client secret in Google Cloud Console and update Supabase Auth → Providers → Google. No secret values were written to code or docs.
