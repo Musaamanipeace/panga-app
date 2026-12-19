@@ -9,18 +9,22 @@ import {
   archiveWorkspaces,
   createWorkspace,
   deleteWorkspace,
+  deleteWorkspaceForever,
   deleteWorkspaces,
   getActiveWorkspaceId,
   listActiveWorkspaces,
   listArchivedWorkspaces,
+  listDeletedWorkspaces,
   listWorkspaces,
+  purgeExpiredDeletedWorkspaces,
   renameWorkspace,
+  restoreDeletedWorkspace,
   setWorkspacesParent,
   switchWorkspace,
   unarchiveWorkspace,
   unarchiveWorkspaces,
 } from "../workspaces";
-import { DEFAULT_WORKSPACE_ID } from "../workspaceState";
+import { DEFAULT_WORKSPACE_ID, DELETED_WORKSPACE_RETENTION_MS } from "../workspaceState";
 import { exportSnapshot, importSnapshot } from "../../sync/snapshot";
 
 beforeEach(async () => {
@@ -76,8 +80,44 @@ describe("workspaces", () => {
     const count = await deleteWorkspaces([DEFAULT_WORKSPACE_ID, w1.id, w3.id]);
     expect(count).toBe(2);
     expect(listWorkspaces().map((w) => w.name)).toEqual(["Main", "Two"]);
-    expect(w2.id).toBeTruthy();
-    expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+    expect(listDeletedWorkspaces().map((w) => w.name).sort()).toEqual(["One", "Three"]);
+    // Switches to the nearest remaining active workspace ("Two")
+    expect(getActiveWorkspaceId()).toBe(w2.id);
+  });
+
+  it("soft-deletes to Recently deleted, restores, deletes forever, purges after 30 days, and enforces 40-char names", async () => {
+    const ws = await createWorkspace("Archiveable");
+    await createNote({ folderId: null, title: "Keep me", body: "30 day hold" });
+    expect(() => renameWorkspace(ws.id, "x".repeat(41))).toThrow(/40 characters/i);
+
+    await deleteWorkspace(ws.id);
+    expect(listWorkspaces().some((w) => w.id === ws.id)).toBe(false);
+    expect(listDeletedWorkspaces().some((w) => w.id === ws.id)).toBe(true);
+
+    // Restore returns it to the active list with data intact
+    expect(restoreDeletedWorkspace(ws.id)).toBe(true);
+    expect(listActiveWorkspaces().some((w) => w.id === ws.id)).toBe(true);
+    await switchWorkspace(ws.id);
+    expect((await listAllNotes()).map((n) => n.title)).toEqual(["Keep me"]);
+
+    // Deleting from Archived also moves to Recently deleted
+    await archiveWorkspace(ws.id);
+    expect(listArchivedWorkspaces().some((w) => w.id === ws.id)).toBe(true);
+    await deleteWorkspace(ws.id);
+    expect(listArchivedWorkspaces().some((w) => w.id === ws.id)).toBe(false);
+    expect(listDeletedWorkspaces().some((w) => w.id === ws.id)).toBe(true);
+
+    // Purge does not remove before 30 days, removes at/after 30 days
+    const now = Date.now();
+    expect(await purgeExpiredDeletedWorkspaces(now + DELETED_WORKSPACE_RETENTION_MS - 60_000)).toBe(0);
+    expect(await purgeExpiredDeletedWorkspaces(now + DELETED_WORKSPACE_RETENTION_MS + 1000)).toBe(1);
+    expect(listDeletedWorkspaces()).toEqual([]);
+
+    // Delete forever removes immediately
+    const temp = await createWorkspace("Temp");
+    await deleteWorkspace(temp.id);
+    expect(await deleteWorkspaceForever(temp.id)).toBe(true);
+    expect(listDeletedWorkspaces()).toEqual([]);
   });
 
   it("moves selected workspaces under a parent or back to top-level while preventing cycles and duplicates", async () => {

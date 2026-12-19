@@ -76,7 +76,7 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     await settle();
 
     // Stage C: TabSelector shows Vocabulary, summary row has ⋯ actions and + Add pill
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Vocabulary");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Vocabulary");
     const summaryRow = host.querySelector(".sk-summary-row")!;
     expect(summaryRow).not.toBeNull();
     const addBtn = summaryRow.querySelector<HTMLButtonElement>('button.sk-add-pill[aria-label="Add vocabulary word"]')!;
@@ -216,13 +216,14 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     });
     await settle();
 
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Wheel Typer");
-    const trigger = host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!;
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Wheel Typer");
+    const trigger = host.querySelector<HTMLButtonElement>('[data-testid="tab-selector"] .sk-scroll-chip-active')!;
     expect(trigger).not.toBeNull();
 
     await click(trigger);
-    const menu = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
-    const labels = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')].map((a) =>
+    const dialog = document.body.querySelector('[data-testid="tab-manage-dialog"]')!;
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    const labels = [...dialog.querySelectorAll<HTMLAnchorElement>(".sk-manage-jump-item")].map((a) =>
       a.textContent?.trim()
     );
     expect(labels).toContain("Home");
@@ -232,9 +233,9 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     expect(labels).not.toContain("Greengo");
     expect(labels).not.toContain("Sus-app");
     expect(labels).not.toContain("Offended");
-    expect(menu.querySelector('a[aria-current="page"]')?.textContent).toBe("Wheel Typer");
+    expect(dialog.querySelector('a[aria-current="page"]')?.textContent).toBe("Wheel Typer");
 
-    const vocabLink = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')].find(
+    const vocabLink = [...dialog.querySelectorAll<HTMLAnchorElement>(".sk-manage-jump-item")].find(
       (a) => a.textContent === "Vocabulary"
     );
     await click(vocabLink);
@@ -262,8 +263,8 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
       });
       await settle(80);
 
-      // Workspace stepper is visible on Vocabulary
-      expect(host.querySelector('[data-testid="workspace-stepper"] .sk-stepper-name')?.textContent).toBe("Global");
+      // Workspace selector is visible on Vocabulary
+      expect(host.querySelector('[data-testid="workspace-selector"] .sk-scroll-chip-active')?.textContent).toBe("Global");
 
       // In Global mode, both workspaces' vocabulary entries appear under their workspace headers
       expect(host.textContent).toContain("candor");

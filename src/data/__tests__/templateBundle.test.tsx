@@ -1,11 +1,7 @@
 import "fake-indexeddb/auto";
 import { strFromU8, strToU8, unzipSync, zipSync } from "fflate";
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setGuestMode } from "../../auth/session";
-import WorkspaceSwitcher from "../../components/WorkspaceSwitcher";
-import { ConfirmDialogHost, ToastContainer } from "../../components/ui";
 import { accountDb, ensureAccountDbReady } from "../accountDb";
 import { db } from "../db";
 import { createLink } from "../links";
@@ -30,17 +26,6 @@ import { importWorkspaceBundle } from "../workspaceShare";
 import { getActiveWorkspaceId } from "../workspaceState";
 import { createWorkspace, switchWorkspace } from "../workspaces";
 
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let host: HTMLElement | null = null;
-let root: Root | null = null;
-
-async function settle(ms = 40) {
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, ms));
-  });
-}
-
 beforeEach(async () => {
   localStorage.clear();
   sessionStorage.clear();
@@ -49,12 +34,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  if (root) {
-    await act(async () => root!.unmount());
-    root = null;
-  }
-  host?.remove();
-  host = null;
   localStorage.clear();
 });
 
@@ -475,53 +454,5 @@ describe("workspace template bundles (.panga-template.zip)", () => {
     const created = await importWorkspaceBundle(JSON.stringify(jsonBundle));
     expect(created.name).toBe("Legacy Bundle");
     expect((await db.notes.toArray()).map((n) => n.title)).toContain("Legacy Note");
-  });
-
-  it("renders Share as template preview with media checkboxes, size total, personal details warning, and reminder start-date import dialog", async () => {
-    const ws = await createWorkspace("UI Template");
-    await switchWorkspace(ws.id);
-    await createNote({ folderId: null, title: "Checklist Note", body: "Hello" });
-    await createMediaFromFile(new File([new Uint8Array([1, 2, 3, 4, 5, 6])], "photo.png", { type: "image/png" }));
-
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-
-    await act(async () => {
-      root!.render(
-        <>
-          <WorkspaceSwitcher onChanged={() => {}} />
-          <ToastContainer />
-          <ConfirmDialogHost />
-        </>
-      );
-    });
-    await settle();
-
-    // Open workspace menu -> Actions for UI Template -> Share as template
-    const trigger = host.querySelector("button.workspace-trigger") as HTMLButtonElement;
-    await act(async () => trigger.click());
-    await settle();
-
-    const actionsBtn = host.querySelector('button[aria-label="Actions for UI Template"]') as HTMLButtonElement;
-    await act(async () => actionsBtn.click());
-    await settle();
-
-    const tplBtn = host.querySelector('button[aria-label="Share UI Template as template"]') as HTMLButtonElement;
-    expect(tplBtn).not.toBeNull();
-    await act(async () => tplBtn.click());
-    await settle(80);
-
-    const dialog = host.querySelector('[role="dialog"][aria-label="Share UI Template as template"]')!;
-    expect(dialog).not.toBeNull();
-    expect(dialog.textContent).toContain("Check for personal details before sharing");
-    expect(dialog.textContent).toContain("Media size total: 0 B / 10 MB");
-
-    const mediaCheck = dialog.querySelector('input[aria-label="Include media photo.png"]') as HTMLInputElement;
-    expect(mediaCheck).not.toBeNull();
-    expect(mediaCheck.checked).toBe(false);
-    await act(async () => mediaCheck.click());
-    await settle();
-    expect(dialog.textContent).toContain("Media size total: 6 B / 10 MB");
   });
 });

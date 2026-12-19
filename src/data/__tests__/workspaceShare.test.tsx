@@ -1,10 +1,6 @@
 import "fake-indexeddb/auto";
-import { act } from "react";
-import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { setGuestMode } from "../../auth/session";
-import WorkspaceSwitcher from "../../components/WorkspaceSwitcher";
-import { ConfirmDialogHost, ToastContainer } from "../../components/ui";
 import { shareApp } from "../../utils/shareApp";
 import { accountDb, ensureAccountDbReady } from "../accountDb";
 import { db } from "../db";
@@ -18,17 +14,6 @@ import {
 import { getActiveWorkspaceId, listWorkspaces } from "../workspaceState";
 import { createWorkspace, switchWorkspace } from "../workspaces";
 
-(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-
-let host: HTMLElement | null = null;
-let root: Root | null = null;
-
-async function settle(ms = 40) {
-  await act(async () => {
-    await new Promise((r) => setTimeout(r, ms));
-  });
-}
-
 beforeEach(async () => {
   localStorage.clear();
   await setGuestMode();
@@ -36,12 +21,6 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  if (root) {
-    await act(async () => root!.unmount());
-    root = null;
-  }
-  host?.remove();
-  host = null;
   localStorage.clear();
 });
 
@@ -135,62 +114,5 @@ describe("shareApp & sanitized workspace sharing", () => {
 
   it("rejects non-workspace bundle files clearly", () => {
     expect(() => parseWorkspaceBundle("{}")).toThrow("not a valid Panga shared workspace");
-  });
-
-  it("renders Share workspace action in workspace row menu and Import shared workspace in Add workspace", async () => {
-    host = document.createElement("div");
-    document.body.appendChild(host);
-    root = createRoot(host);
-
-    await act(async () => {
-      root!.render(
-        <>
-          <WorkspaceSwitcher onChanged={() => {}} />
-          <ToastContainer />
-          <ConfirmDialogHost />
-        </>
-      );
-    });
-    await settle();
-
-    const trigger = host.querySelector("button.workspace-trigger") as HTMLButtonElement;
-    await act(async () => {
-      trigger.click();
-    });
-    await settle();
-
-    const actionsBtn = host.querySelector('button[aria-label="Actions for Main"]') as HTMLButtonElement;
-    expect(actionsBtn).not.toBeNull();
-    await act(async () => {
-      actionsBtn.click();
-    });
-    await settle();
-
-    const shareBtn = host.querySelector('button[aria-label^="Share "]') as HTMLButtonElement;
-    expect(shareBtn).not.toBeNull();
-    await act(async () => {
-      shareBtn.click();
-    });
-    await settle();
-
-    const dialog = host.querySelector('[role="dialog"][aria-label^="Share workspace"]')!;
-    expect(dialog).not.toBeNull();
-    expect(dialog.textContent).toContain("Share / Download bundle");
-
-    const closeBtn = [...dialog.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Close") as HTMLButtonElement;
-    await act(async () => {
-      closeBtn.click();
-    });
-    await settle();
-
-    const addBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.includes("+ Add workspace")
-    ) as HTMLButtonElement;
-    await act(async () => {
-      addBtn.click();
-    });
-    await settle();
-
-    expect(host.textContent).toContain("Import shared workspace");
   });
 });

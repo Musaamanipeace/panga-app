@@ -228,27 +228,21 @@ body {
 .app-header { z-index: var(--z-header); background: var(--color-chrome); }
 .home-section-nav { z-index: var(--z-chrome); }
 .header-popover,
-.workspace-menu,
-.sk-tab-menu,
 .global-search-panel,
 [data-tip]::after { z-index: var(--z-popover); }
 .header-popover { background: var(--color-surface); box-shadow: var(--shadow-pop); }
 .modal-backdrop,
+.sk-manage-backdrop,
 .thought-panel-overlay,
 .search-overlay,
 .global-search-overlay { z-index: var(--z-overlay); }
 .drawer-backdrop,
 .assistant-sheet-backdrop { z-index: 64; }
-.modal, .drawer-panel, .thought-panel, .assistant-panel { background: var(--color-surface); }
+.modal, .sk-manage-dialog, .drawer-panel, .thought-panel, .assistant-panel { background: var(--color-surface); }
 .pg-orb-layer, .voice-fab { z-index: var(--z-floating); }
 .pg-orb-copy-pill { background: var(--color-surface); color: var(--color-text); }
 .app-main { position: relative; z-index: var(--z-base); }
-/* The add button (+) is portaled to <body> at z-index 24, outside .app-main. While the
-   workspace or tab dropdown is open, lift the whole screen above it (still under the
-   header, the Orb and real overlays) so the dropdown covers the page and its buttons. */
-.app-main:has(.workspace-menu, .sk-tab-menu) { z-index: calc(var(--z-header) - 2); }
-.workspace-bar:focus-within,
-.workspace-bar:has(.workspace-menu) { z-index: var(--z-workspace-open); }
+.workspace-bar:focus-within { z-index: var(--z-workspace-open); }
 .pg-card:is(:hover, :focus-within),
 .notes-list-pane:focus-within,
 .notes-editor-pane:focus-within,
@@ -5266,22 +5260,10 @@ button.header-menu-profile-slot:hover {
 .sk-tab-trigger svg { display: block; flex-shrink: 0; opacity: 0.75; }
 .sk-tab-trigger[aria-expanded="true"] svg { opacity: 1; color: var(--color-accent-primary); }
 .sk-tab-trigger-text { display: inline-flex; align-items: center; line-height: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.sk-tab-menu {
-  position: absolute;
-  top: calc(100% + 6px);
-  left: 0;
-  min-width: 220px;
-  max-width: calc(100vw - 24px);
-  max-height: min(70vh, 460px);
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 14px;
-  background: var(--color-surface);
-  box-shadow: var(--shadow-pop);
+
+.sk-tab-wrap {
+  width: 100%;
+  min-width: 0;
 }
 
 .sk-section-name {
@@ -5309,37 +5291,11 @@ button.header-menu-profile-slot:hover {
 
 .workspace-bar-compact {
   position: relative;
-  display: inline-flex;
+  display: flex;
   align-items: center;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
-}
-.sk-section-row .workspace-bar-compact {
-  position: static;
-}
-.workspace-bar-compact .workspace-trigger-compact {
-  min-height: 44px;
-  padding: 4px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--color-text);
-  font-size: 14px;
-  font-weight: 600;
-  justify-content: center;
-  gap: 6px;
-  max-width: 210px;
-}
-.workspace-bar-compact .workspace-trigger-compact:hover {
-  background: var(--color-hover);
-  border-color: var(--color-border);
-}
-.workspace-bar-compact .workspace-menu {
-  left: 0;
-  right: 0;
-  margin-inline: auto;
-  width: min(340px, calc(100vw - 24px));
-  max-width: calc(100vw - 24px);
 }
 
 .sk-icon-btn {
@@ -7642,8 +7598,8 @@ button.sk-card-body:focus-visible {
 .sk-stacked-steppers {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 4px 8px;
+  gap: 4px;
+  padding: 6px 8px;
   border-bottom: 1px solid var(--color-border);
   background: var(--color-surface);
 }
@@ -7651,70 +7607,390 @@ button.sk-card-body:focus-visible {
   position: relative;
   display: flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   min-width: 0;
 }
 .sk-ws-stepper-row {
-  gap: 4px;
+  gap: 6px;
 }
 .sk-ws-stepper-row .workspace-bar-compact {
   flex: 1 1 auto;
   min-width: 0;
-  display: flex;
-  justify-content: center;
 }
 .sk-undo-inline-only {
   display: flex;
   justify-content: flex-end;
 }
-.sk-stepper-nav {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) 44px;
-  align-items: center;
+
+/* ---- Scrolling chip selector rows (Tabs & Workspaces) ---------------- */
+.sk-scroll-selector {
   width: 100%;
-  max-width: 520px;
-  margin: 0 auto;
-  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
 }
-.sk-stepper-center {
+.sk-scroll-track {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  padding: 2px 4px;
+}
+.sk-scroll-track::-webkit-scrollbar {
+  display: none;
+}
+.sk-scroll-chip {
   appearance: none;
   -webkit-appearance: none;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--color-text);
-  display: flex;
-  flex-direction: column;
+  flex: 0 0 auto;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  padding: 2px 8px;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
   cursor: pointer;
-  min-width: 0;
+  scroll-snap-align: center;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
-.sk-stepper-center:focus {
-  outline: none;
+.sk-scroll-chip:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
 }
-.sk-stepper-center:focus-visible {
+.sk-scroll-chip:focus-visible {
   outline: 2px solid var(--color-accent-primary);
   outline-offset: 2px;
-  border-radius: var(--radius-sm);
 }
-.sk-stepper-name {
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.2;
-  color: var(--color-text);
-  max-width: 100%;
+.sk-scroll-chip-active {
+  background: color-mix(in srgb, var(--color-accent-primary) 14%, transparent);
+  color: var(--color-accent-primary);
+  font-weight: 800;
+  border-color: color-mix(in srgb, var(--color-accent-primary) 28%, transparent);
+}
+.sk-scroll-chip-active:hover {
+  background: color-mix(in srgb, var(--color-accent-primary) 20%, transparent);
+  color: var(--color-accent-primary);
+}
+.sk-scroll-chip-label {
+  display: inline-block;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sk-stepper-caption {
-  font-size: 11px;
+.sk-scroll-chip-add {
+  min-width: 44px;
+  padding: 0 10px;
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+/* ---- Centered manage dialog (Tab jump list & Workspace manager) ------- */
+.sk-manage-backdrop {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.48);
+  overscroll-behavior: contain;
+  animation: skManageFadeIn 120ms ease-out;
+}
+.sk-manage-dialog {
+  width: min(440px, calc(100vw - 32px));
+  max-height: min(82vh, 640px);
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 16px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: var(--shadow-pop);
+  overflow: hidden;
+  animation: skManagePopIn 140ms ease-out;
+}
+.sk-manage-dialog:focus {
+  outline: none;
+}
+.sk-manage-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--color-border);
+  flex-shrink: 0;
+}
+.sk-manage-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--color-text);
+}
+.sk-manage-close {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 22px;
+}
+.sk-manage-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+  padding: 12px 14px 16px;
+}
+
+.sk-manage-jump-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sk-manage-jump-item {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 10px;
+  color: var(--color-text);
+  font-size: 15px;
   font-weight: 600;
-  line-height: 1.2;
+  text-decoration: none;
+}
+.sk-manage-jump-item:hover {
+  background: var(--color-hover);
+}
+.sk-manage-jump-item-active {
+  background: color-mix(in srgb, var(--color-accent-primary) 14%, transparent);
+  color: var(--color-accent-primary);
+  font-weight: 800;
+}
+
+/* ---- Workspace management dialog internals --------------------------- */
+.sk-ws-manage-content {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.sk-ws-notice {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-elevated, var(--color-hover));
+  color: var(--color-text);
+  font-size: 13px;
+  line-height: 1.35;
+}
+.sk-ws-list,
+.sk-ws-section-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sk-ws-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 46px;
+  padding: 4px 6px 4px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+.sk-ws-row-active {
+  border-color: color-mix(in srgb, var(--color-accent-primary) 40%, transparent);
+  background: color-mix(in srgb, var(--color-accent-primary) 10%, transparent);
+}
+.sk-ws-row-editing {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  padding: 6px;
+}
+.sk-ws-name-btn {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: left;
+  cursor: pointer;
+}
+.sk-ws-row-active .sk-ws-name-btn {
+  color: var(--color-accent-primary);
+}
+.sk-ws-name-text {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 700;
+}
+.sk-ws-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.sk-ws-icon-btn {
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+}
+.sk-ws-icon-btn-muted {
+  opacity: 0.42;
+}
+.sk-ws-icon-btn-danger {
+  color: var(--color-danger, #dc2626);
+}
+.sk-ws-rename-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+.sk-ws-rename-input,
+.sk-ws-new-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 14px;
+}
+.sk-ws-field-error {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--color-danger, #dc2626);
+}
+.sk-ws-new-wrap {
+  padding-top: 4px;
+}
+.sk-ws-new-trigger {
+  width: 100%;
+  min-height: 44px;
+}
+.sk-ws-new-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sk-ws-new-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+.sk-ws-new-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sk-ws-section {
+  border-top: 1px solid var(--color-border);
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.sk-ws-section-toggle {
+  appearance: none;
+  -webkit-appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 36px;
+  padding: 4px 2px;
+  border: none;
+  background: transparent;
   color: var(--color-text-muted);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.sk-ws-row-deleted {
+  flex-wrap: wrap;
+}
+.sk-ws-deleted-meta {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sk-ws-deleted-sub {
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.sk-ws-confirm-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.sk-ws-confirm-counts {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--color-text);
+}
+.sk-ws-confirm-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--color-text-muted);
+}
+.sk-ws-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+@keyframes skManageFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes skManagePopIn {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sk-scroll-chip {
+    transition: none;
+  }
+  .sk-manage-backdrop,
+  .sk-manage-dialog {
+    animation: none;
+  }
 }
 
 .sk-summary-row {

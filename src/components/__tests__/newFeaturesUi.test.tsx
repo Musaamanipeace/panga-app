@@ -189,7 +189,7 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(getActiveWorkspaceId()).toBe(dev.id);
   });
 
-  it("renders separate '+ Add workspace' button, opens dialog with top-right x and bottom Close, and closes on Escape", async () => {
+  it("opens the workspace dialog with New workspace form via the trailing '+' chip and closes on Escape", async () => {
     await renderNode(
       <>
         <WorkspaceSwitcher onChanged={() => {}} />
@@ -197,26 +197,35 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
       </>
     );
 
-    const addBtn = host!.querySelector<HTMLButtonElement>("button.workspace-add-btn");
-    expect(addBtn).not.toBeNull();
-    expect(addBtn!.textContent).toContain("+ Add workspace");
+    const addChip = host!.querySelector<HTMLButtonElement>('[data-testid="workspace-add-chip"]');
+    expect(addChip).not.toBeNull();
 
     await act(async () => {
-      addBtn!.click();
+      addChip!.click();
     });
 
-    const dialog = host!.querySelector('[role="dialog"][aria-label="Add workspace"]');
+    const dialog = document.body.querySelector('[data-testid="workspace-manage-dialog"]');
     expect(dialog).not.toBeNull();
-    expect(dialog!.querySelector("button.modal-close-x")).not.toBeNull();
-    expect([...dialog!.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Close")).toBe(true);
+    const nameInput = dialog!.querySelector<HTMLInputElement>("#sk-ws-new-input");
+    expect(nameInput).not.toBeNull();
+    expect(dialog!.querySelector("input.workspace-search")).toBeNull();
+    expect(dialog!.querySelector('input[aria-label^="Select "]')).toBeNull();
 
+    // First Escape cancels the inline New workspace form while keeping the dialog open.
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     });
-    expect(host!.querySelector('[role="dialog"][aria-label="Add workspace"]')).toBeNull();
+    expect(document.body.querySelector("#sk-ws-new-input")).toBeNull();
+    expect(document.body.querySelector('[data-testid="workspace-manage-dialog"]')).not.toBeNull();
+
+    // Second Escape closes the dialog itself.
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    });
+    expect(document.body.querySelector('[data-testid="workspace-manage-dialog"]')).toBeNull();
   });
 
-  it("defaults new workspace to top-level even when inside another workspace, nesting only when explicitly selected", async () => {
+  it("creates a new workspace from the '+' chip dialog and switches to it", async () => {
     const dev = await createWorkspace("Backend Lab");
     await switchWorkspace(dev.id);
 
@@ -227,15 +236,13 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
       </>
     );
 
-    const addBtn = host!.querySelector<HTMLButtonElement>("button.workspace-add-btn")!;
+    const addChip = host!.querySelector<HTMLButtonElement>('[data-testid="workspace-add-chip"]')!;
     await act(async () => {
-      addBtn.click();
+      addChip.click();
     });
 
-    const parentSelect = host!.querySelector<HTMLSelectElement>('select[aria-label="Parent workspace"]')!;
-    const nameInput = host!.querySelector<HTMLInputElement>('input[aria-label="New workspace name"]')!;
-    expect(parentSelect.value).toBe("");
-
+    const dialog = document.body.querySelector('[data-testid="workspace-manage-dialog"]')!;
+    const nameInput = dialog.querySelector<HTMLInputElement>("#sk-ws-new-input")!;
     const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     await act(async () => {
       inputSetter.call(nameInput, "Standalone Space");
@@ -248,62 +255,17 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
       await new Promise((r) => setTimeout(r, 60));
     });
 
-    const { listWorkspaces } = await import("../../data/workspaceState");
+    const { listWorkspaces, getActiveWorkspaceId } = await import("../../data/workspaceState");
     const standalone = listWorkspaces().find((w) => w.name === "Standalone Space");
     expect(standalone).toBeDefined();
     expect(standalone!.parentWorkspaceId).toBeUndefined();
-
-    // Now reopen and explicitly select Backend Lab as parent to verify opt-in subworkspace creation
-    await act(async () => {
-      host!.querySelector<HTMLButtonElement>("button.workspace-add-btn")!.click();
-    });
-    const parentSelect2 = host!.querySelector<HTMLSelectElement>('select[aria-label="Parent workspace"]')!;
-    const nameInput2 = host!.querySelector<HTMLInputElement>('input[aria-label="New workspace name"]')!;
-    expect(parentSelect2.value).toBe("");
-
-    await act(async () => {
-      parentSelect2.value = dev.id;
-      parentSelect2.dispatchEvent(new Event("change", { bubbles: true }));
-      inputSetter.call(nameInput2, "API Subworkspace");
-      nameInput2.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    await act(async () => {
-      nameInput2.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 60));
-    });
-
-    const nested = listWorkspaces().find((w) => w.name === "API Subworkspace");
-    expect(nested).toBeDefined();
-    expect(nested!.parentWorkspaceId).toBe(dev.id);
+    expect(getActiveWorkspaceId()).toBe(standalone!.id);
   });
 
-  it("opens the workspace switcher without auto-focusing the filter input", async () => {
-    await renderNode(
-      <>
-        <WorkspaceSwitcher onChanged={() => {}} />
-        <ConfirmDialogHost />
-      </>
-    );
-
-    const trigger = host!.querySelector<HTMLButtonElement>("button.workspace-trigger");
-    expect(trigger).not.toBeNull();
-
-    await act(async () => {
-      trigger!.click();
-    });
-
-    const searchInput = host!.querySelector<HTMLInputElement>("input.workspace-search");
-    expect(searchInput).not.toBeNull();
-    expect(document.activeElement).not.toBe(searchInput);
-  });
-
-  it("replaces Manage workspaces with direct single/multi-select and top Delete and Move to parent options", async () => {
-    const alpha = await createWorkspace("Alpha");
-    const beta = await createWorkspace("Beta");
+  it("keeps the workspace management dialog free of search boxes and bulk-select checkboxes", async () => {
+    await createWorkspace("Alpha");
+    await createWorkspace("Beta");
     await createWorkspace("Gamma");
-    expect(alpha.id).toBeTruthy();
 
     await renderNode(
       <>
@@ -313,94 +275,25 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
       </>
     );
 
-    await act(async () => {
-      host!.querySelector<HTMLButtonElement>("button.workspace-trigger")!.click();
-    });
-
-    // No Manage workspaces button/tab exists anymore.
-    const manageBtn = [...host!.querySelectorAll("button")].find((b) =>
-      b.textContent?.trim() === "Manage workspaces"
+    const activeChip = host!.querySelector<HTMLButtonElement>(
+      '[data-testid="workspace-selector"] [aria-current="page"]'
     );
-    expect(manageBtn).toBeUndefined();
-
-    // Top actions exist atop the list right away (Move to parent, Archive, Delete).
-    const topBar = host!.querySelector('[role="region"][aria-label="Workspace actions"]')!;
-    expect(topBar).not.toBeNull();
-    const moveTopBtn = [...topBar.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Move to parent"
-    ) as HTMLButtonElement;
-    const archiveTopBtn = [...topBar.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Archive"
-    ) as HTMLButtonElement;
-    const deleteTopBtn = [...topBar.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Delete"
-    ) as HTMLButtonElement;
-    expect(moveTopBtn.disabled).toBe(true);
-    expect(archiveTopBtn.disabled).toBe(true);
-    expect(deleteTopBtn.disabled).toBe(true);
-
-    // Main (Global) cannot be selected; custom workspaces get checkboxes directly in the list.
-    expect(host!.querySelector('input[aria-label="Select Main"]')).toBeNull();
-    const checkAlpha = host!.querySelector<HTMLInputElement>('input[aria-label="Select Alpha"]')!;
-    const checkBeta = host!.querySelector<HTMLInputElement>('input[aria-label="Select Beta"]')!;
-    const checkGamma = host!.querySelector<HTMLInputElement>('input[aria-label="Select Gamma"]')!;
-    expect(checkAlpha).not.toBeNull();
-    expect(checkBeta).not.toBeNull();
-    expect(checkGamma).not.toBeNull();
-
-    // Select Alpha & Gamma -> Move to parent (under Beta)
-    await act(async () => {
-      checkAlpha.click();
-      checkGamma.click();
-    });
-    expect(topBar.textContent).toContain("2 selected");
-    expect(moveTopBtn.disabled).toBe(false);
-    expect(archiveTopBtn.disabled).toBe(false);
-    expect(deleteTopBtn.disabled).toBe(false);
+    expect(activeChip).not.toBeNull();
 
     await act(async () => {
-      moveTopBtn.click();
-    });
-    const parentSelect = host!.querySelector<HTMLSelectElement>('select[aria-label="Select parent workspace"]')!;
-    expect(parentSelect).not.toBeNull();
-    await act(async () => {
-      parentSelect.value = beta.id;
-      parentSelect.dispatchEvent(new Event("change", { bubbles: true }));
-    });
-    await act(async () => {
-      parentSelect.closest("form")!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+      activeChip!.click();
     });
 
-    const { listWorkspaces, getActiveWorkspaceId } = await import("../../data/workspaceState");
-    expect(listWorkspaces().find((w) => w.id === alpha.id)?.parentWorkspaceId).toBe(beta.id);
-    expect(listWorkspaces().find((w) => w.name === "Gamma")?.parentWorkspaceId).toBe(beta.id);
-
-    // Re-select Alpha & Gamma -> Delete via top Delete action
-    await act(async () => {
-      host!.querySelector<HTMLInputElement>('input[aria-label="Select Alpha"]')!.click();
-      host!.querySelector<HTMLInputElement>('input[aria-label="Select Gamma"]')!.click();
-    });
-    const delBtnAfter = [...host!.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Delete"
-    ) as HTMLButtonElement;
-    await act(async () => {
-      delBtnAfter.click();
-    });
-
-    // Stage 5: instant delete with no confirmation dialog
-    expect(host!.querySelector('[role="dialog"][aria-label="Delete 2 workspaces?"]')).toBeNull();
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 80));
-    });
-
-    const remainingNames = listWorkspaces().map((w) => w.name);
-    expect(remainingNames).toEqual(["Main", "Beta"]);
-    expect(remainingNames).not.toContain("Alpha");
-    expect(remainingNames).not.toContain("Gamma");
-    expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
+    const dialog = document.body.querySelector('[data-testid="workspace-manage-dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.querySelector("input.workspace-search")).toBeNull();
+    expect(dialog.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(dialog.textContent).toContain("Alpha");
+    expect(dialog.textContent).toContain("Beta");
+    expect(dialog.textContent).toContain("Gamma");
   });
 
-  it("places archive icon right above filter workspaces box and supports single/multi-select archive & unarchive atop", async () => {
+  it("archives and restores workspaces inside the workspace management dialog without a search box", async () => {
     const a1 = await createWorkspace("Client Work");
     const a2 = await createWorkspace("Side Quest");
     expect(a1.id).toBeTruthy();
@@ -415,57 +308,33 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     );
 
     await act(async () => {
-      host!.querySelector<HTMLButtonElement>("button.workspace-trigger")!.click();
+      host!.querySelector<HTMLButtonElement>('[data-testid="workspace-selector"] .sk-scroll-chip-active')!.click();
     });
 
-    // Archive icon button sits in the header row immediately above the filter input.
-    const menu = host!.querySelector(".workspace-menu")!;
-    const headRow = menu.querySelector(".panel-head-row")!;
-    const searchInput = menu.querySelector<HTMLInputElement>("input.workspace-search")!;
-    const archiveToggle = headRow.querySelector<HTMLButtonElement>("button.workspace-archive-toggle")!;
-    expect(archiveToggle).not.toBeNull();
-    expect(headRow.nextElementSibling).toBe(searchInput);
+    const dlg = document.body.querySelector<HTMLElement>('[data-testid="workspace-manage-dialog"]')!;
+    expect(dlg).not.toBeNull();
+    expect(dlg.getAttribute("role")).toBe("dialog");
+    expect(dlg.querySelector("input.workspace-search")).toBeNull();
 
-    // Select a single workspace directly and archive it via top Archive button.
+    // Archive Client Work and Side Quest via row Archive buttons
     await act(async () => {
-      menu.querySelector<HTMLInputElement>('input[aria-label="Select Client Work"]')!.click();
+      dlg.querySelector<HTMLButtonElement>('button[aria-label="Archive Client Work"]')!.click();
     });
-    const archiveBtn = [...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Archive")!;
     await act(async () => {
-      archiveBtn.click();
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    await act(async () => {
+      dlg.querySelector<HTMLButtonElement>('button[aria-label="Archive Side Quest"]')!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 40));
     });
 
-    expect(menu.querySelector('input[aria-label="Select Client Work"]')).toBeNull();
-    expect(archiveToggle.textContent?.trim()).toBe("1");
+    expect(dlg.textContent).toContain("Archived (2)");
 
-    // Select Side Quest and Archive via top Archive button.
+    // Restore Client Work from Archived (2) section
     await act(async () => {
-      menu.querySelector<HTMLInputElement>('input[aria-label="Select Side Quest"]')!.click();
-    });
-    await act(async () => {
-      [...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Archive")!.click();
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 40));
-    });
-    expect(archiveToggle.textContent?.trim()).toBe("2");
-
-    // Click archive toggle above filter box, select Client Work, and Unarchive via top bar.
-    await act(async () => {
-      archiveToggle.click();
-    });
-    expect(searchInput.placeholder).toBe("Filter archived workspaces…");
-    await act(async () => {
-      menu.querySelector<HTMLInputElement>('input[aria-label="Select Client Work"]')!.click();
-    });
-    const unarchiveBtn = [...menu.querySelectorAll("button")].find(
-      (b) => b.textContent?.trim() === "Unarchive"
-    )!;
-    await act(async () => {
-      unarchiveBtn.click();
+      dlg.querySelector<HTMLButtonElement>('button[aria-label="Restore Client Work"]')!.click();
     });
 
     const { listActiveWorkspaces, listArchivedWorkspaces } = await import("../../data/workspaceState");
@@ -473,7 +342,7 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     expect(listArchivedWorkspaces().map((w) => w.name)).toEqual(["Side Quest"]);
   });
 
-  it("supports row Rename & Share menu without Manage workspaces mode", async () => {
+  it("supports inline row Rename inside the workspace management dialog", async () => {
     await createWorkspace("Studio");
 
     await renderNode(
@@ -485,21 +354,15 @@ describe("Notes editor persistence, 5-item Thought history & copy, cross-workspa
     );
 
     await act(async () => {
-      host!.querySelector<HTMLButtonElement>("button.workspace-trigger")!.click();
+      host!.querySelector<HTMLButtonElement>('[data-testid="workspace-selector"] .sk-scroll-chip-active')!.click();
     });
 
-    const actionsBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Actions for Studio"]')!;
-    expect(actionsBtn).not.toBeNull();
+    const dlg = document.body.querySelector<HTMLElement>('[data-testid="workspace-manage-dialog"]')!;
     await act(async () => {
-      actionsBtn.click();
+      dlg.querySelector<HTMLButtonElement>('button[aria-label="Rename Studio"]')!.click();
     });
 
-    const renameBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Rename")!;
-    await act(async () => {
-      renameBtn.click();
-    });
-
-    const renameInput = host!.querySelector<HTMLInputElement>('input[aria-label="Rename Studio"]')!;
+    const renameInput = dlg.querySelector<HTMLInputElement>('input[aria-label="Rename Studio"]')!;
     const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
     await act(async () => {
       setter.call(renameInput, "Studio Pro");

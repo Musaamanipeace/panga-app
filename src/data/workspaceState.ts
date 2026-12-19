@@ -7,6 +7,10 @@ import { getSessionUserId } from "../auth/sessionUserId";
 
 export const DEFAULT_WORKSPACE_ID = "main";
 export const DEFAULT_WORKSPACE_NAME = "Main";
+export const MAX_WORKSPACE_NAME_LENGTH = 40;
+export const DELETED_WORKSPACE_RETENTION_DAYS = 30;
+export const DELETED_WORKSPACE_RETENTION_MS =
+  DELETED_WORKSPACE_RETENTION_DAYS * 24 * 60 * 60 * 1000;
 
 export type WorkspaceTemplateId = "developer" | "daily-routine" | "social-events";
 
@@ -15,6 +19,7 @@ export interface WorkspaceInfo {
   name: string;
   parentWorkspaceId?: string | null;
   archived?: boolean;
+  deletedAt?: number;
   templateId?: WorkspaceTemplateId;
 }
 
@@ -44,6 +49,14 @@ function normalizeEntry(raw: unknown): WorkspaceInfo | null {
   if (candidate.archived === true && candidate.id !== DEFAULT_WORKSPACE_ID) {
     out.archived = true;
   }
+  if (
+    candidate.id !== DEFAULT_WORKSPACE_ID &&
+    typeof candidate.deletedAt === "number" &&
+    Number.isFinite(candidate.deletedAt) &&
+    candidate.deletedAt > 0
+  ) {
+    out.deletedAt = candidate.deletedAt;
+  }
   if (typeof candidate.templateId === "string" && VALID_TEMPLATE_IDS.has(candidate.templateId)) {
     out.templateId = candidate.templateId as WorkspaceTemplateId;
   }
@@ -72,31 +85,65 @@ function writeList(items: WorkspaceInfo[]): void {
   localStorage.setItem(scoped(LIST_KEY), JSON.stringify(items));
 }
 
-export function isWorkspaceArchived(w: Pick<WorkspaceInfo, "id" | "archived">): boolean {
-  return w.id !== DEFAULT_WORKSPACE_ID && w.archived === true;
+export function isWorkspaceDeleted(w: Pick<WorkspaceInfo, "id" | "deletedAt">): boolean {
+  return (
+    w.id !== DEFAULT_WORKSPACE_ID &&
+    typeof w.deletedAt === "number" &&
+    Number.isFinite(w.deletedAt) &&
+    w.deletedAt > 0
+  );
 }
 
-export function listWorkspaces(): WorkspaceInfo[] {
+export function isWorkspaceArchived(
+  w: Pick<WorkspaceInfo, "id" | "archived" | "deletedAt">
+): boolean {
+  return w.id !== DEFAULT_WORKSPACE_ID && w.archived === true && !isWorkspaceDeleted(w);
+}
+
+export function getDeletedWorkspaceDaysLeft(deletedAt: number, now: number = Date.now()): number {
+  const remainingMs = deletedAt + DELETED_WORKSPACE_RETENTION_MS - now;
+  return Math.max(0, Math.ceil(remainingMs / (24 * 60 * 60 * 1000)));
+}
+
+/** Returns every stored workspace entry including soft-deleted entries. */
+export function listAllWorkspaceEntries(): WorkspaceInfo[] {
   return readList();
 }
 
+/** Returns non-deleted workspaces (active and archived). */
+export function listWorkspaces(): WorkspaceInfo[] {
+  return readList().filter((w) => !isWorkspaceDeleted(w));
+}
+
 export function listActiveWorkspaces(): WorkspaceInfo[] {
-  return readList().filter((w) => !isWorkspaceArchived(w));
+  return readList().filter((w) => !isWorkspaceArchived(w) && !isWorkspaceDeleted(w));
 }
 
 export function listArchivedWorkspaces(): WorkspaceInfo[] {
   return readList().filter((w) => isWorkspaceArchived(w));
 }
 
+export function listDeletedWorkspaces(): WorkspaceInfo[] {
+  return readList().filter((w) => isWorkspaceDeleted(w));
+}
+
 export function getActiveWorkspaceId(): string {
   if (!hasStorage()) return DEFAULT_WORKSPACE_ID;
   const id = localStorage.getItem(scoped(ACTIVE_KEY));
-  return id && readList().some((w) => w.id === id) ? id : DEFAULT_WORKSPACE_ID;
+  const items = readList();
+  return id && items.some((w) => w.id === id && !isWorkspaceDeleted(w))
+    ? id
+    : DEFAULT_WORKSPACE_ID;
 }
 
 export function getActiveWorkspace(): WorkspaceInfo {
   const id = getActiveWorkspaceId();
-  return readList().find((w) => w.id === id) ?? { id: DEFAULT_WORKSPACE_ID, name: DEFAULT_WORKSPACE_NAME };
+  return (
+    readList().find((w) => w.id === id) ?? {
+      id: DEFAULT_WORKSPACE_ID,
+      name: DEFAULT_WORKSPACE_NAME,
+    }
+  );
 }
 
 export function setActiveWorkspaceId(id: string): void {
@@ -121,9 +168,10 @@ export function findDuplicateSiblingWorkspace(
   const cleanLower = name.trim().toLowerCase();
   if (!cleanLower) return undefined;
   const targetParent = normalizeWorkspaceParentId(parentWorkspaceId);
-  return readList().find(
+  return listWorkspaces().find(
     (w) =>
       w.id !== excludeId &&
+      !isWorkspaceArchived(w) &&
       normalizeWorkspaceParentId(w.parentWorkspaceId) === targetParent &&
       w.name.trim().toLowerCase() === cleanLower
   );
@@ -138,16 +186,19 @@ export function assertUniqueSiblingWorkspaceName(
   if (!clean) {
     throw new Error("Workspace name cannot be empty.");
   }
+  if (clean.length > MAX_WORKSPACE_NAME_LENGTH) {
+    throw new Error(`Workspace name must be ${MAX_WORKSPACE_NAME_LENGTH} characters or fewer.`);
+  }
   const targetParent = normalizeWorkspaceParentId(parentWorkspaceId);
   const dup = findDuplicateSiblingWorkspace(clean, targetParent, excludeId);
   if (dup) {
     const parentName = targetParent
-      ? readList().find((w) => w.id === targetParent)?.name ?? "that parent workspace"
+      ? listWorkspaces().find((w) => w.id === targetParent)?.name ?? "that parent workspace"
       : null;
     throw new Error(
       parentName
         ? `A workspace named "${dup.name}" already exists under "${parentName}".`
-        : `A top-level workspace named "${dup.name}" already exists.`
+        : `A workspace named "${dup.name}" already exists.`
     );
   }
   return clean;
@@ -292,7 +343,7 @@ export function setWorkspacesArchivedEntries(ids: string[], archived: boolean): 
   if (targetIds.size === 0) return 0;
   let changed = 0;
   const next = readList().map((w) => {
-    if (!targetIds.has(w.id)) return w;
+    if (!targetIds.has(w.id) || isWorkspaceDeleted(w)) return w;
     const currentlyArchived = isWorkspaceArchived(w);
     if (currentlyArchived === archived) return w;
     changed++;
@@ -313,6 +364,67 @@ export function setWorkspaceArchivedEntry(id: string, archived: boolean): boolea
   return setWorkspacesArchivedEntries([id], archived) > 0;
 }
 
+export function softDeleteWorkspaceEntries(ids: string[], now: number = Date.now()): number {
+  const targetIds = new Set(ids.filter((id) => id !== DEFAULT_WORKSPACE_ID));
+  if (targetIds.size === 0) return 0;
+  const items = readList();
+  const byId = new Map(items.map((w) => [w.id, w]));
+
+  const resolveSurvivingParent = (parentId?: string | null): string | null => {
+    let cursor = parentId ?? null;
+    const seen = new Set<string>();
+    while (cursor && targetIds.has(cursor) && !seen.has(cursor)) {
+      seen.add(cursor);
+      cursor = byId.get(cursor)?.parentWorkspaceId ?? null;
+    }
+    return cursor && cursor !== DEFAULT_WORKSPACE_ID ? cursor : null;
+  };
+
+  let changed = 0;
+  const next = items.map((w) => {
+    if (targetIds.has(w.id) && !isWorkspaceDeleted(w)) {
+      changed++;
+      return {
+        ...w,
+        deletedAt: now,
+      };
+    }
+    if (!targetIds.has(w.id) && w.parentWorkspaceId && targetIds.has(w.parentWorkspaceId)) {
+      const nextParent = resolveSurvivingParent(w.parentWorkspaceId);
+      const updated: WorkspaceInfo = {
+        id: w.id,
+        name: w.name,
+        ...(w.archived ? { archived: true } : {}),
+        ...(w.deletedAt ? { deletedAt: w.deletedAt } : {}),
+        ...(w.templateId ? { templateId: w.templateId } : {}),
+      };
+      if (nextParent) updated.parentWorkspaceId = nextParent;
+      return updated;
+    }
+    return w;
+  });
+  if (changed > 0) writeList(next);
+  return changed;
+}
+
+export function restoreDeletedWorkspaceEntry(id: string): boolean {
+  if (id === DEFAULT_WORKSPACE_ID) return false;
+  let changed = false;
+  const next = readList().map((w) => {
+    if (w.id !== id || !isWorkspaceDeleted(w)) return w;
+    changed = true;
+    const restored: WorkspaceInfo = {
+      id: w.id,
+      name: w.name,
+      ...(w.parentWorkspaceId !== undefined ? { parentWorkspaceId: w.parentWorkspaceId } : {}),
+      ...(w.templateId ? { templateId: w.templateId } : {}),
+    };
+    return restored;
+  });
+  if (changed) writeList(next);
+  return changed;
+}
+
 export function removeWorkspaceEntry(id: string): void {
   if (id === DEFAULT_WORKSPACE_ID) return;
   const items = readList();
@@ -327,6 +439,7 @@ export function removeWorkspaceEntry(id: string): void {
           id: w.id,
           name: w.name,
           ...(w.archived ? { archived: true } : {}),
+          ...(w.deletedAt ? { deletedAt: w.deletedAt } : {}),
           ...(w.templateId ? { templateId: w.templateId } : {}),
         };
         if (nextParent) updated.parentWorkspaceId = nextParent;

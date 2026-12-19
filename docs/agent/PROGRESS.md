@@ -1,5 +1,40 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-19 — Scrolling Tab & Workspace Selectors + Centered Management Dialog (`TabSelector`, `WorkspaceSwitcher`, `ScrollSelector`, `ManageDialog`)
+- **Summary**:
+  - Removed `src/components/skeleton/StepperNav.tsx`, Back/Next stepper arrows, and `"Tab X of N"` / `"Workspace X of N"` captions.
+  - **Shared primitives (`src/components/skeleton/ScrollSelector.tsx`, `ManageDialog.tsx`, `index.ts`, `src/styles/panga-ui.css`)**: Added horizontally scrollable chip row (≥44px tall, active chip bold with soft fill and scrolled to center, instant jump under `prefers-reduced-motion`, optional trailing `+` chip, no wrap-around) and centered portal dialog (`role="dialog"`, `aria-modal="true"`, dimmed backdrop, `×`, focus trap, initial focus & return focus, scroll lock via `useModalScrollLock`, closes on `×`, backdrop click, `Escape`, or phone Back button `history.pushState`/`popstate`).
+  - **Tab selector (`src/components/skeleton/TabSelector.tsx`)**: Replaced stepper + dropdown with `ScrollSelector` (`Home` first) and centered `ManageDialog` jump list on active-chip tap (no reorder/hide).
+  - **Workspace selector & management (`src/data/workspaceState.ts`, `src/data/workspaces.ts`, `src/components/WorkspaceSwitcher.tsx`, `src/components/AppShell.tsx`)**: Stored soft-delete metadata (`deletedAt?: number`) in `localStorage` (no Dexie schema bump required), added 40-char active-only unique naming validation, nearest-active switch on soft delete, child reparenting on soft delete (`softDeleteWorkspaceEntries`), item count formatting (`getWorkspaceItemCounts`/`formatWorkspaceItemCounts`), `Archived (n)` and `Recently deleted (n)` sections (30-day default retention), `Restore`, `Delete forever` confirmation, `Global` + last-active-workspace protection notices, and startup `purgeExpiredDeletedWorkspaces()` in `AppShell.tsx`. No search box inside either pop-up.
+  - **Scope & simplified dialog note**: Old `WorkspaceSwitcher` dropdown extras (Share, Share as template, Import workspace/template, search box, bulk-select checkboxes, parent collapse toggle, Move-to-parent) are omitted from the simplified management dialog per the plan; underlying `src/data/workspaceShare.ts` and `src/data/templateBundle.ts` modules and data tests remain intact. No Supabase/Firebase/dependency changes.
+  - **Tests updated & added**: Added `scrollAndDialog.test.tsx` and `workspaceScrollAndManage.test.tsx`; updated `stageBC.test.tsx`, `workspaces.test.ts`, `layoutRegression.test.tsx`, `HomeMediaTab.test.tsx`, `Profile.test.tsx`, `PangaHome.test.tsx`, `PangaApps.test.tsx`, `insightsAndTrackRecordUi.test.tsx`, `pangaUiSkeleton.test.tsx`, `resourceDateTimeAndSubtask.test.tsx`, `screenDropdowns.test.tsx`, `AppShell.test.tsx`, `history.test.ts`, `newFeaturesUi.test.tsx`, `globalGodWorkspace.test.tsx`, `templateBundle.test.tsx`, and `workspaceShare.test.tsx`.
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent (`NO_GIT`).
+- **Checks run (real outcomes)**:
+  - `npm run check:stack && npx tsc -b && NODE_ENV=production npm run build`: exited `0` (`dist/assets/index-CaooW66y.js` = `492.54 kB` / gzip `153.62 kB` `< 700 kB`, PWA precache `129` entries / `4200.55 KiB`).
+  - `npx vitest run --maxWorkers=1 --reporter=dot`: exited `0` (**`98/98` test files, `515/515` tests passed**).
+  - `compile_applet`: succeeded (`Build succeeded - the applet is compiled`).
+  - `lint_applet` (`oxlint`): passed (`0` errors, `217` warnings across `330` files).
+
+## 2026-12-19 — Step 1 Findings: Scrolling Tab & Workspace Selectors (pre-change inspection)
+- **Where `StepperNav` is used**:
+  - Component: `src/components/skeleton/StepperNav.tsx` (also exports `wrapStepperIndex`), re-exported by `src/components/skeleton/index.ts`.
+  - Mounted in `src/components/skeleton/TabSelector.tsx` (`data-testid="tab-stepper"`, dropdown `.sk-tab-menu` with `role="menu"` and `aria-label="Tab routes"`).
+  - Mounted in `src/components/WorkspaceSwitcher.tsx` when `compact` is `true` (`data-testid="workspace-stepper"`, dropdown `.workspace-menu` with `role="menu"`). `SectionShell.tsx` mounts `<TabSelector>` and `<WorkspaceSwitcher compact>` inside `.sk-stacked-steppers`.
+  - Non-compact `WorkspaceSwitcher` (`compact={false}`) renders `.workspace-bar-controls` (`Workspace:` trigger + `+ Add workspace`), `.workspace-menu`, and `.workspace-add-dialog`. Share/template import/export modals live at the bottom of `WorkspaceSwitcher.tsx`.
+  - Styles in `src/styles/panga-ui.css`: `.sk-stepper-*`, `.sk-tab-menu`, `.workspace-menu`, `.workspace-bar-compact .workspace-menu`.
+  - Tests referencing stepper/old dropdowns: `stageBC.test.tsx`, `AppShell.test.tsx`, `pangaUiSkeleton.test.tsx`, `screenDropdowns.test.tsx`, `layoutRegression.test.tsx`, `insightsAndTrackRecordUi.test.tsx`, `globalGodWorkspace.test.tsx`, `newFeaturesUi.test.tsx`, `resourceDateTimeAndSubtask.test.tsx`, `HomeMediaTab.test.tsx`, `PangaApps.test.tsx`, `PangaHome.test.tsx`, `Profile.test.tsx`.
+- **How workspaces are stored**:
+  - Workspace metadata is stored in **`localStorage`** under `panga_workspaces_${userId ?? "guest"}` (active ID under `panga_active_workspace_${userId ?? "guest"}`) via `src/data/workspaceState.ts` — **not** in a Dexie table.
+  - `src/data/accountDb.ts` holds account-level tables only (`reminders`, `reminderFolders`, `dailyInsights`, `greengoProblems`, `susCases`, `vocabEntries`, `dictionaryCache`, `offendedEntries`); no workspace metadata table exists.
+  - Each workspace's *data* is its own Dexie IndexedDB (`panga-db-${userId}` for `main`, `panga-db-${userId}__ws_${id}` for others).
+- **Existing `WorkspaceInfo` fields vs. needed fields**:
+  - Exists: `id: string`, `name: string`, `parentWorkspaceId?: string | null`, `archived?: boolean`, `templateId?: WorkspaceTemplateId`.
+  - Missing: `deletedAt?: number` (for Recently deleted + 30-day startup purge). No `order` field exists; array order is used today (drag-to-reorder is out of scope, so no `order` field is needed).
+  - **No Dexie schema version bump is required** because workspace metadata lives in `localStorage`. Existing `DEFAULT_WORKSPACE_ID = "main"` (`"Global"`) invariants stay protected alongside the last-remaining-active-workspace guard (both show a short explanation message).
+  - Existing `deleteWorkspace`/`deleteWorkspaces` currently hard-delete IndexedDB immediately via `Dexie.delete`. Will switch to soft delete (`deletedAt = Date.now()`, keeping IndexedDB intact for 30 days) with `restoreDeletedWorkspace`, `deleteWorkspaceForever`, and startup `purgeExpiredDeletedWorkspaces()` called from `AppShell.tsx`.
+  - Per-workspace item counts can reuse `readWorkspaceTablesForSearch(id)` from `src/data/db.ts` (already used by `src/data/homeTabCounts.ts`).
+  - Nothing is sent to Supabase in this change (Stage E syncs new fields later).
+
 ## 2026-12-19 — Master Plan Stages A, B (B1–B3), C & Stage D Repo Artifacts (`docs/agent/PLAN_MASTER_2026-12.md`)
 - **Summary**:
   - **Stage A (Stack lock & guardrails)**: Prepended Section 11 stack lock rules to `AGENTS.md`, copied master plan verbatim to `docs/agent/PLAN_MASTER_2026-12.md`, marked `docs/agent/PLAN_ACCOUNTS_SHARING.md` Stages 3–4 as superseded, recorded Revision 2 rules in `docs/agent/USER_RULES.md`, added `scripts/check-stack.mjs` + `npm run check:stack` + CI gate in `.github/workflows/ci.yml`, and deleted unused `firebase-applet-config.json`. `check-stack.mjs` allows the Supabase `VITE_` keys plus pre-existing non-Firebase `VITE_` keys (`VITE_GOOGLE_CLIENT_ID`, `VITE_MODEL_HOST`, `VITE_DICT_PACKS_BASE_URL`, `VITE_PWA_DEV`, `VITE_PUBLIC_APP_URL`, `VITE_WHEEL_CHROME_STORE_URL`, `VITE_WHEEL_FIREFOX_ADDON_URL`) and warns on pre-existing `Dockerfile` pending Q9.

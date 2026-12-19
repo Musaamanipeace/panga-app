@@ -1,5 +1,11 @@
 export { default as SectionShell, type SectionAddAction } from "./SectionShell";
-export { default as StepperNav, wrapStepperIndex, type StepperNavProps } from "./StepperNav";
+export {
+  default as ScrollSelector,
+  type ScrollSelectorItem,
+  type ScrollSelectorAddAction,
+  type ScrollSelectorProps,
+} from "./ScrollSelector";
+export { default as ManageDialog, type ManageDialogProps } from "./ManageDialog";
 export { default as TabSelector } from "./TabSelector";
 export { default as SkeletonCard } from "./SkeletonCard";
 export { default as CardActionMenu, type SkeletonMenuItem } from "./CardActionMenu";

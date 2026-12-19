@@ -69,7 +69,7 @@ describe("HomeMediaTab text file support", () => {
 
     await renderMediaTab();
 
-    expect(host!.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Media");
+    expect(host!.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Media");
 
     const tabs = Array.from(host!.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
     expect(tabs.map((t) => t.textContent?.trim())).toEqual(["All (5)", "Images (1)", "Audio (0)", "Text (4)"]);
@@ -79,7 +79,7 @@ describe("HomeMediaTab text file support", () => {
       textTab.click();
     });
 
-    expect(host!.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Media");
+    expect(host!.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Media");
     const cards = Array.from(host!.querySelectorAll(".sk-card"));
     expect(cards).toHaveLength(4);
 

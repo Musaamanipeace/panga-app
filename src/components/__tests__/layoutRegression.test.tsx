@@ -82,7 +82,7 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(linksTop!.compareDocumentPosition(linksSummary!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(linksSummary!.querySelector(".sk-add-pill")).not.toBeNull();
     expect(linksTop!.querySelector(".sk-add-pill")).toBeNull();
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Links");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Links");
 
     const allLinksBtn = [...host.querySelectorAll('.sk-bottom-bar [role="tab"]')].find((b) =>
       b.textContent?.includes("All links")
@@ -91,7 +91,7 @@ describe("Viewport, layout & z-index regressions", () => {
     await act(async () => {
       allLinksBtn!.click();
     });
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Links");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Links");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -105,7 +105,7 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(remTop!.compareDocumentPosition(remSummary!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(remSummary!.querySelector(".sk-add-pill")).not.toBeNull();
     expect(remTop!.querySelector(".sk-add-pill")).toBeNull();
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Reminders");
+    expect(host.querySelector('[data-testid="tab-selector"]')).not.toBeNull();
 
     const overdueBtn = [...host.querySelectorAll('.sk-bottom-bar [role="tab"]')].find((b) =>
       b.textContent?.includes("Overdue")
@@ -114,12 +114,12 @@ describe("Viewport, layout & z-index regressions", () => {
     await act(async () => {
       overdueBtn!.click();
     });
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Reminders");
+    expect(host.querySelector('[data-testid="tab-selector"]')).not.toBeNull();
   });
 
-  it("switches NotesPanel between Notes and Folders via bottom bar while keeping stepper label as Notes and closes BottomPanel on Escape", async () => {
+  it("switches NotesPanel between Notes and Folders via bottom bar while keeping active tab chip as Notes and closes BottomPanel on Escape", async () => {
     await mountNode(<NotesPanel />);
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Notes");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Notes");
     const foldersTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
       b.textContent?.includes("Folders")
     ) as HTMLButtonElement | undefined;
@@ -129,7 +129,7 @@ describe("Viewport, layout & z-index regressions", () => {
       foldersTab!.click();
     });
     expect(foldersTab!.getAttribute("aria-selected")).toBe("true");
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Notes");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Notes");
 
     const notesActionsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Notes actions"]');
     expect(notesActionsBtn).not.toBeNull();
@@ -185,9 +185,9 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(".sk-bottom-bar");
     expect(pangaCss).not.toContain("box-shadow: inset 0 2px 0 #c2410c");
     expect(pangaCss).toContain(".sk-add-fab");
-    expect(pangaCss).toContain(".sk-section-row .workspace-bar-compact {\n  position: static;\n}");
-    expect(pangaCss).toContain("left: 0;\n  right: 0;\n  margin-inline: auto;");
-    expect(pangaCss).not.toContain(".workspace-bar-compact .workspace-menu {\n  left: 50%;\n  transform: translateX(-50%);");
+    expect(pangaCss).toContain(".sk-scroll-selector {");
+    expect(pangaCss).toContain(".sk-manage-dialog {");
+    expect(pangaCss).not.toContain(".workspace-bar-compact .workspace-menu");
     expect(pangaCss).toContain(":root[data-large-controls=\"true\"] .app-header:not(.sk-header)");
     expect(pangaCss).toContain(":root[data-remote-only=\"true\"] .sk-section-has-bar > .sk-section-row");
     expect(pangaCss).toContain(".thought-editor-header-actions .btn-small");

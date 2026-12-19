@@ -168,7 +168,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
       expect(latestLocation).toContain("/home");
       expect(latestLocation).toContain("view=all");
-      expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("TaskFlow");
+      expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("TaskFlow");
       expect(host.textContent).toContain("Main audit task");
       expect(host.textContent).toContain("Ship Alpha milestone");
       expect(host.textContent).toContain("Review Beta mocks");
@@ -353,7 +353,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     });
   });
 
-  it("blocks duplicate sibling workspace names, allows same name under different parents, and collapses parent subtrees in WorkspaceSwitcher", async () => {
+  it("blocks duplicate sibling workspace names, allows same name under different parents, and lists workspaces in WorkspaceSwitcher", async () => {
     const work = await createWorkspace("Work");
     const home = await createWorkspace("Home");
     await createWorkspace("Notes", { parentWorkspaceId: work.id });
@@ -371,19 +371,19 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       root!.render(<WorkspaceSwitcher onChanged={() => {}} />);
     });
 
-    const trigger = host.querySelector<HTMLButtonElement>("button.workspace-trigger")!;
-    await act(async () => trigger.click());
+    const selector = host.querySelector('[data-testid="workspace-selector"]');
+    expect(selector).not.toBeNull();
+    expect(selector!.textContent).toContain("Global");
+    expect(selector!.textContent).toContain("Work");
 
-    expect(host.textContent).toContain("Work");
-    expect(host.textContent).toContain("Notes");
+    const activeChip = selector!.querySelector<HTMLButtonElement>('[aria-current="page"]')!;
+    await act(async () => activeChip.click());
 
-    const collapseWorkBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Collapse subworkspaces of Work"]');
-    expect(collapseWorkBtn).not.toBeNull();
-    await act(async () => collapseWorkBtn!.click());
-
-    // Work's child "Notes" is hidden while Work shows +1 collapsed count; Home's "Notes" stays visible
-    expect(host.querySelector('button[aria-label="Expand subworkspaces of Work"]')).not.toBeNull();
-    expect(host.textContent).toContain("+1");
+    const dialog = document.body.querySelector('[data-testid="workspace-manage-dialog"]');
+    expect(dialog).not.toBeNull();
+    expect(dialog!.textContent).toContain("Work");
+    expect(dialog!.textContent).toContain("Home");
+    expect(dialog!.textContent).toContain("Notes");
   });
 
   it("aggregates all active workspaces thoughts in Main ThoughtTrain, opens Expand full editor on create, and inserts/clicks hypertext links in Notes Preview", async () => {

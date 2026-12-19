@@ -11,7 +11,6 @@ import {
   DEFAULT_WORKSPACE_NAME,
   formatWorkspaceLabel,
 } from "../../../data/workspaceState";
-import { wrapStepperIndex } from "../StepperNav";
 import TabSelector from "../TabSelector";
 import WorkspaceSwitcher from "../../WorkspaceSwitcher";
 import { archiveWorkspace, createWorkspace, switchWorkspace } from "../../../data/workspaces";
@@ -102,14 +101,7 @@ describe("Master Plan Stages B & C targeted tests", () => {
     }
   });
 
-  it("C: wrapStepperIndex wraps cleanly in both directions", () => {
-    expect(wrapStepperIndex(0, 10)).toBe(0);
-    expect(wrapStepperIndex(-1, 10)).toBe(9);
-    expect(wrapStepperIndex(10, 10)).toBe(0);
-    expect(wrapStepperIndex(0, 0)).toBe(0);
-  });
-
-  it("C: TabSelector starts at Home (Tab 1 of N) and wraps when stepping previous", async () => {
+  it("C: TabSelector renders scrolling chips starting at Home with no arrows or captions", async () => {
     await act(async () => {
       root!.render(
         <MemoryRouter initialEntries={["/home?tab=Home"]}>
@@ -117,12 +109,15 @@ describe("Master Plan Stages B & C targeted tests", () => {
         </MemoryRouter>
       );
     });
-    const stepper = host.querySelector('[data-testid="tab-stepper"]')!;
-    expect(stepper.querySelector(".sk-stepper-name")?.textContent).toBe("Home");
-    expect(stepper.querySelector(".sk-stepper-caption")?.textContent).toMatch(/^Tab 1 of \d+$/);
+    const selector = host.querySelector('[data-testid="tab-selector"]')!;
+    expect(selector.querySelector(".sk-scroll-chip-active")?.textContent).toBe("Home");
+    expect(selector.querySelectorAll(".sk-scroll-chip")[0]?.textContent).toBe("Home");
+    expect(selector.textContent).not.toMatch(/Tab \d+ of \d+/);
+    expect(selector.querySelector('[aria-label="Previous tab"]')).toBeNull();
+    expect(selector.querySelector('[aria-label="Next tab"]')).toBeNull();
   });
 
-  it("C: WorkspaceSwitcher puts Global first, skips archived workspaces, and wraps", async () => {
+  it("C: WorkspaceSwitcher puts Global first, skips archived workspaces, and includes trailing + chip", async () => {
     const parent = await createWorkspace("Parent");
     const archived = await createWorkspace("Old Archive");
     await archiveWorkspace(archived.id);
@@ -137,16 +132,19 @@ describe("Master Plan Stages B & C targeted tests", () => {
     });
     await settle(60);
 
-    const stepper = host.querySelector('[data-testid="workspace-stepper"]')!;
-    expect(stepper.querySelector(".sk-stepper-name")?.textContent).toBe("Global");
-    expect(stepper.querySelector(".sk-stepper-caption")?.textContent).toBe("Workspace 1 of 2");
+    const selector = host.querySelector('[data-testid="workspace-selector"]')!;
+    const labels = [...selector.querySelectorAll("[data-chip-id]")].map((b) => b.textContent);
+    expect(labels).toEqual(["Global", parent.name]);
+    expect(selector.querySelector(".sk-scroll-chip-active")?.textContent).toBe("Global");
+    expect(selector.querySelector('[data-testid="workspace-add-chip"]')).not.toBeNull();
+    expect(selector.textContent).not.toMatch(/Workspace \d+ of \d+/);
 
-    // Step previous from Global -> wraps to Parent (skipping Old Archive)
-    const prevBtn = stepper.querySelector<HTMLButtonElement>("button.sk-stepper-arrow")!;
-    await act(async () => prevBtn.click());
+    // Clicking inactive chip switches to Parent
+    await act(async () => {
+      selector.querySelector<HTMLButtonElement>(`[data-chip-id="${parent.id}"]`)!.click();
+    });
     await settle(60);
-    expect(stepper.querySelector(".sk-stepper-name")?.textContent).toBe(parent.name);
-    expect(stepper.querySelector(".sk-stepper-caption")?.textContent).toBe("Workspace 2 of 2");
+    expect(selector.querySelector(".sk-scroll-chip-active")?.textContent).toBe(parent.name);
   });
 
   it("C: Menu Quick actions Undo/Redo rows stay enabled with Nothing to undo/redo captions", async () => {

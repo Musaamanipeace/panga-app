@@ -175,7 +175,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=Lists");
     await settle(80);
 
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Lists");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Lists");
     expect(host.textContent).toContain("Addresses");
 
     // Creating a list inside /home?tab=Lists works via its own + button
@@ -245,7 +245,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=Home");
     const steppers = host.querySelector(".sk-stacked-steppers");
     expect(steppers).not.toBeNull();
-    expect(steppers!.querySelector('[data-testid="tab-stepper"] button.sk-stepper-center')).not.toBeNull();
+    expect(steppers!.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')).not.toBeNull();
     expect(steppers!.querySelector(".sk-section-sync")).toBeNull();
     expect([...host.querySelectorAll(".sk-card")].some((el) => el.textContent?.includes("Sync:"))).toBe(false);
   });
@@ -283,7 +283,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home");
     await settle(100);
     expect(host.querySelector('[aria-label="All sections"]')).not.toBeNull();
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Home");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Home");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -292,7 +292,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?task=t_legacy_1");
     await settle(100);
     expect(host.querySelector('[aria-label="All sections"]')).toBeNull();
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("TaskFlow");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("TaskFlow");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -301,7 +301,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=TaskFlow");
     await settle(100);
     expect(host.querySelector('[aria-label="All sections"]')).toBeNull();
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("TaskFlow");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("TaskFlow");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -312,11 +312,12 @@ describe("Panga home (smoke)", () => {
 
     await mount("/home?tab=Notes");
     await settle(120);
-    const wsTrigger = host.querySelector<HTMLButtonElement>('[data-testid="workspace-stepper"] button.sk-stepper-center');
+    const wsTrigger = host.querySelector<HTMLButtonElement>('[data-testid="workspace-selector"] .sk-scroll-chip-active');
     expect(wsTrigger).not.toBeNull();
     await click(wsTrigger);
 
-    const wsChoice = [...host.querySelectorAll<HTMLButtonElement>(".workspace-item")].find((b) =>
+    const dlg = document.body.querySelector('[data-testid="workspace-manage-dialog"]')!;
+    const wsChoice = [...dlg.querySelectorAll<HTMLButtonElement>(".sk-ws-name-btn")].find((b) =>
       b.textContent?.includes("Work Switch Target")
     );
     expect(wsChoice).toBeDefined();

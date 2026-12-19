@@ -145,7 +145,7 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     // HomeVocabularyTab puts its + Add pill in .sk-summary-row under TabSelector "Vocabulary"
     await unmountNode();
     await mountNode(<HomeVocabularyTab />, "/home?tab=Vocabulary");
-    expect(host!.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Vocabulary");
+    expect(host!.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Vocabulary");
     expect(host!.querySelector('.sk-summary-row button.sk-add-pill[aria-label="Add vocabulary word"]')).not.toBeNull();
 
     // HomeRemindersTab openAddNonce opens panel once on increment (0 -> 1) and stays closed on rerender

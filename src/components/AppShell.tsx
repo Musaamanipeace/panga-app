@@ -16,7 +16,7 @@ import {
   recordPlaceNavigation,
   type PlaceEntry,
 } from "../utils/placeHistory";
-import { captureAccountSettings } from "../data/workspaces";
+import { captureAccountSettings, purgeExpiredDeletedWorkspaces } from "../data/workspaces";
 import { getTheme, toggleTheme, type ThemeId } from "../theme/theme";
 import { migrateStash } from "../data/clips";
 import { clearAllLocalData } from "../data/db";
@@ -110,6 +110,7 @@ export default function AppShell() {
     let cancelled = false;
     void migrateStash().catch(() => {});
     void captureAccountSettings().catch(() => {});
+    void purgeExpiredDeletedWorkspaces().catch(() => {});
     void Promise.resolve(startReminderScheduler()).catch(() => {});
     let stopInsights: (() => void) | null = null;
     void import("../data/dailyInsights")

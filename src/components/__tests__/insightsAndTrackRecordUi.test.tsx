@@ -140,7 +140,7 @@ describe("Daily insights and Track record tabs UI", () => {
       },
       { timeout: 3000 }
     );
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Track record");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Track record");
 
     // Switch to Completed tab via BottomNavBar and reopen the task via CardActionMenu.
     const completedTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
@@ -150,7 +150,7 @@ describe("Daily insights and Track record tabs UI", () => {
     await act(async () => {
       completedTab!.click();
     });
-    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Track record");
+    expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Track record");
     await vi.waitFor(() => {
       expect(host.textContent).toContain("Deploy staging build");
     });
@@ -292,7 +292,7 @@ describe("Daily insights and Track record tabs UI", () => {
     await act(async () => {
       wsStatBtn!.click();
     });
-    await vi.waitFor(() => expect(host.querySelector(".workspace-menu")).not.toBeNull(), { timeout: 5000 });
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="workspace-manage-dialog"]')).not.toBeNull(), { timeout: 5000 });
 
     // Close workspace menu by pressing Escape
     await act(async () => {

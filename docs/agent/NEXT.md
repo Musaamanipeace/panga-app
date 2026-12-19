@@ -1,5 +1,13 @@
 # NEXT.md — next phase
 
+## Scrolling Tab & Workspace Selectors (2026-12-19)
+- [x] Replaced Back/Next steppers with horizontally scrollable chip rows (`ScrollSelector.tsx`) and centered modal dialogs (`ManageDialog.tsx`) for Tabs (jump list) and Workspaces (inline Rename, Archive, Delete → 30-day Recently deleted, Restore, Delete forever, New workspace, trailing `+` chip, no search box), verified with `check:stack`, `tsc -b`, `NODE_ENV=production npm run build` (`492.54 kB`), `compile_applet`, `lint_applet` (`0` errors), and `98/98` Vitest files (`515/515` tests).
+- [ ] Phone check (`360px` Android Chrome/PWA, light/dark, reduced motion on/off):
+  - [ ] Scroll Tabs and Workspaces horizontally; confirm active chip centers smoothly (instant with reduced motion), no wrap-around, and chips are easy to tap (≥44px tall).
+  - [ ] Tap active Tab chip to open the jump list; tap active Workspace chip or `+` chip to open the Workspaces dialog; test closing via `×`, backdrop tap, `Escape`, and phone Back button.
+  - [ ] Test inline Rename (empty / >40 chars / duplicate / Esc), Archive → Restore, Delete → confirmation counts → Recently deleted → Restore and Delete forever, and confirm `Global` / last active workspace show a short explanation instead of deleting.
+- [ ] Confirm **30-day** Recently deleted retention default (and note that Share, Share as template, Import workspace/template, search, bulk-select, and Move-to-parent controls were omitted from the simplified Workspace dialog while data modules remain intact).
+
 ## Master Plan Stages D (Live Setup) & E–I (`docs/agent/PLAN_MASTER_2026-12.md`, 2026-12-19)
 - [x] **Stages A, B (B1–B3), C, and Stage D repo artifacts implemented and verified** (`check:stack` OK with 1 Dockerfile warning, `tsc -b` 0 errors, `oxlint` 0 errors / 211 warnings, `96/96` Vitest files / `513/513` tests passed, prod entry bundle `490.71 kB` < `700 kB`).
 - [ ] **Stage D live dashboard setup (Owner action — `PLAN_MASTER_2026-12.md` Section 12)**:

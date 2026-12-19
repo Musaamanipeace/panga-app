@@ -90,21 +90,23 @@ describe("Top-left Tabs selector", () => {
     const steppers = host.querySelector<HTMLElement>(".sk-stacked-steppers")!;
     expect(steppers).not.toBeNull();
     expect(steppers.querySelector(".sk-section-sync")).toBeNull();
-    const tabStepper = steppers.querySelector<HTMLElement>('[data-testid="tab-stepper"]')!;
-    expect(tabStepper).not.toBeNull();
-    const trigger = tabStepper.querySelector<HTMLButtonElement>("button.sk-stepper-center")!;
+    const tabSelector = steppers.querySelector<HTMLElement>('[data-testid="tab-selector"]')!;
+    expect(tabSelector).not.toBeNull();
+    const trigger = tabSelector.querySelector<HTMLButtonElement>(".sk-scroll-chip-active")!;
     expect(trigger).not.toBeNull();
-    expect(trigger.querySelector(".sk-stepper-name")?.textContent).toBe("Notes");
-    expect(trigger.querySelector(".sk-stepper-caption")?.textContent).toBe("Tab 3 of 11");
-    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+    expect(trigger.textContent).toBe("Notes");
+    expect(tabSelector.textContent).not.toMatch(/Tab \d+ of \d+/);
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).toBeNull();
 
     await act(async () => {
       trigger.click();
     });
-    const menu = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
-    expect(menu).not.toBeNull();
+    const dialog = document.body.querySelector('[data-testid="tab-manage-dialog"]')!;
+    expect(dialog).not.toBeNull();
+    expect(dialog.getAttribute("role")).toBe("dialog");
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    const items = [...menu.querySelectorAll<HTMLAnchorElement>('a[role="menuitem"]')];
+    const items = [...dialog.querySelectorAll<HTMLAnchorElement>(".sk-manage-jump-item")];
     expect(items.map((a) => a.textContent)).toEqual([
       "Home",
       "TaskFlow",
@@ -118,26 +120,26 @@ describe("Top-left Tabs selector", () => {
       "Daily insights",
       "Track record",
     ]);
-    expect(menu.querySelector('a[aria-current="page"]')?.textContent).toBe("Notes");
+    expect(dialog.querySelector('a[aria-current="page"]')?.textContent).toBe("Notes");
 
     await act(async () => {
       items.find((a) => a.textContent === "Media")!.click();
     });
     await settle();
     expect(latestLocation).toBe("/home?tab=Media");
-    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).toBeNull();
 
     await act(async () => {
-      trigger.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-selector"] .sk-scroll-chip-active')!.click();
     });
-    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).not.toBeNull();
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
-    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).toBeNull();
   });
 
-  it("closes the tab list when another overlay announces itself", async () => {
+  it("closes the tab dialog when another overlay announces itself", async () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
@@ -151,13 +153,13 @@ describe("Top-left Tabs selector", () => {
       );
     });
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-selector"] .sk-scroll-chip-active')!.click();
     });
-    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).not.toBeNull();
     await act(async () => {
       window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
     });
-    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).toBeNull();
   });
 });
 
@@ -173,8 +175,8 @@ describe("Dropdown layering", () => {
     expect(Number(zVar![1])).toBeGreaterThan(25);
     // …yet below real overlays (modal backdrops, sheets, confirm dialogs).
     expect(Number(zVar![1])).toBeLessThan(60);
-    // The add button is portaled to <body>, so the whole screen is lifted while a dropdown is open.
-    expect(css).toMatch(/\.app-main:has\(\.workspace-menu,\s*\.sk-tab-menu\)\s*\{\s*z-index:/);
+    // Centered manage dialog backdrop sits at the overlay layer above page content and FAB.
+    expect(css).toMatch(/\.sk-manage-backdrop,\s*[\s\S]*?z-index:\s*var\(--z-overlay\)/);
     // The top-left Tabs trigger has no underline (neither border-bottom nor text-decoration underline).
     const sectionNameBlocks = [...css.matchAll(/\.sk-section-name\s*\{[^}]*\}/g)].map((m) => m[0]);
     expect(sectionNameBlocks.length).toBeGreaterThan(0);
@@ -381,19 +383,19 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
       );
     });
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-selector"] .sk-scroll-chip-active')!.click();
     });
-    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).not.toBeNull();
 
     await act(async () => {
       document.getElementById("fake-orb-btn")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     });
-    expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).not.toBeNull();
 
     await act(async () => {
-      document.getElementById("plain-outside")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
+      document.body.querySelector('[data-testid="tab-manage-dialog-backdrop"]')!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
     });
-    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).toBeNull();
   });
 
   it("keeps TabSelector, WorkspaceSwitcher, Header Menu, CardActionMenu, BottomPanel, and MoveWorkspaceModal open when Orb This screen activates", async () => {
@@ -457,9 +459,9 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
 
     // 1) Open TabSelector alongside non-exclusive pop-ups (CardActionMenu, BottomPanel, MoveWorkspaceModal) and activate Orb This screen.
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-selector"] .sk-scroll-chip-active')!.click();
     });
-    expect(document.body.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).not.toBeNull();
     expect(document.body.querySelector(".sk-card-menu")).not.toBeNull();
     expect(document.body.querySelector(".sk-bottom-panel")).not.toBeNull();
     expect(document.body.querySelector(".move-workspace-modal")).not.toBeNull();
@@ -485,7 +487,7 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
 
     await triggerThisScreen();
     expect(document.body.querySelector('[aria-label="This screen highlights"]')).not.toBeNull();
-    expect(document.body.querySelector(".sk-tab-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).not.toBeNull();
     expect(document.body.querySelector(".sk-card-menu")).not.toBeNull();
     expect(document.body.querySelector(".sk-bottom-panel")).not.toBeNull();
     expect(document.body.querySelector(".move-workspace-modal")).not.toBeNull();
@@ -496,11 +498,11 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
     // 2) Switch to WorkspaceSwitcher and verify Orb This screen keeps it (and pop-ups) open.
     await exitThisScreen();
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="workspace-stepper"] button.sk-stepper-center')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="workspace-selector"] .sk-scroll-chip-active')!.click();
     });
-    expect(document.body.querySelector(".workspace-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="workspace-manage-dialog"]')).not.toBeNull();
     await triggerThisScreen();
-    expect(document.body.querySelector(".workspace-menu")).not.toBeNull();
+    expect(document.body.querySelector('[data-testid="workspace-manage-dialog"]')).not.toBeNull();
     expect(document.body.querySelector(".sk-card-menu")).not.toBeNull();
     expect(document.body.querySelector(".sk-bottom-panel")).not.toBeNull();
     expect(document.body.querySelector(".move-workspace-modal")).not.toBeNull();
@@ -565,7 +567,7 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
       (b) => b.textContent?.includes("Grammar")
     )!;
     await act(async () => {
-      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-selector"] .sk-scroll-chip-active')!.click();
       host.querySelector<HTMLButtonElement>(".shortcuts-actions button[aria-expanded]")!.click();
       pasteBtn.click();
       installBtn?.click();
@@ -577,17 +579,16 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
     expect(describeLayerRoot(document.body.querySelector<HTMLElement>(".sk-bottom-panel")!)).toBe("Edit note");
     expect(describeLayerRoot(document.body.querySelector<HTMLElement>(".sk-card-menu")!)).toBe("Actions for note");
 
-    // Verify scanClosableOverlays maps CardActionMenu, Tab list, and Edit note dialog.
+    // Verify scanClosableOverlays maps CardActionMenu and Edit note dialog.
     const closables = scanClosableOverlays().map((c) => c.label);
     expect(closables).toContain("Actions for note");
-    expect(closables).toContain("Tab routes");
     expect(closables).toContain("Edit note");
 
-    // Click × close buttons to collapse TabSelector, CardActionMenu, Shortcuts paste row, picker, InstallHelp, and Proofread modal.
-    const closeTabBtn = host.querySelector<HTMLButtonElement>('.sk-tab-menu button.modal-close-x[aria-label="Close tab menu"]')!;
+    // Click × close buttons to collapse TabSelector dialog, CardActionMenu, Shortcuts paste row, picker, InstallHelp, and Proofread modal.
+    const closeTabBtn = document.body.querySelector<HTMLButtonElement>('[data-testid="tab-manage-dialog"] button.sk-manage-close')!;
     expect(closeTabBtn.textContent?.trim()).toBe("×");
     await act(async () => closeTabBtn.click());
-    expect(host.querySelector(".sk-tab-menu")).toBeNull();
+    expect(document.body.querySelector('[data-testid="tab-manage-dialog"]')).toBeNull();
 
     const closeCardMenuBtn = document.body.querySelector<HTMLButtonElement>(
       '.sk-card-menu button.modal-close-x[aria-label="Close Actions for note"]'

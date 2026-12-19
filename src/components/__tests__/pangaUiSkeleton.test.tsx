@@ -438,19 +438,19 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
       await switchWorkspace(clientWs.id);
       await mountTasks();
 
-      const tabStepper = host.querySelector<HTMLElement>('[data-testid="tab-stepper"]')!;
-      const wsStepper = host.querySelector<HTMLElement>('[data-testid="workspace-stepper"]')!;
-      expect(tabStepper).not.toBeNull();
-      expect(wsStepper).not.toBeNull();
-      expect(tabStepper.querySelector(".sk-stepper-name")?.textContent).toBe("TaskFlow");
-      expect(wsStepper.querySelector(".sk-stepper-name")?.textContent).toBe("Client Alpha");
-      expect(tabStepper.compareDocumentPosition(wsStepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const tabSelector = host.querySelector<HTMLElement>('[data-testid="tab-selector"]')!;
+      const wsSelector = host.querySelector<HTMLElement>('[data-testid="workspace-selector"]')!;
+      expect(tabSelector).not.toBeNull();
+      expect(wsSelector).not.toBeNull();
+      expect(tabSelector.querySelector(".sk-scroll-chip-active")?.textContent).toBe("TaskFlow");
+      expect(wsSelector.querySelector(".sk-scroll-chip-active")?.textContent).toBe("Client Alpha");
+      expect(tabSelector.compareDocumentPosition(wsSelector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       await act(async () => {
         await switchWorkspace("main");
       });
       await settle();
-      expect(wsStepper.querySelector(".sk-stepper-name")?.textContent).toBe("Global");
+      expect(wsSelector.querySelector(".sk-scroll-chip-active")?.textContent).toBe("Global");
 
       await act(async () => {
         root!.render(
