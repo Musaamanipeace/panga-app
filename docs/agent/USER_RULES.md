@@ -237,3 +237,4 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "Change the global font to nunito"
 - "The menu sync section has three buttons that are just duplictes. Just hve one button that irther says sync,,, or if synced sys synced , quoting how long ago. Then a sign out button , add json, start afresh are ok."
 - "I need the home page to show the number of saved items per tab"
+- "Overwrite drive with local is a dangerous option. Iether merge both or choose which files / vesriins to keep and not to keep"

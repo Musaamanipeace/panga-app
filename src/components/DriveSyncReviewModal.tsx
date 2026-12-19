@@ -11,7 +11,7 @@ interface DriveSyncReviewModalProps {
   busy: boolean;
   accountEmail?: string | null;
   onMerge: () => void;
-  onPushLocal: () => void;
+  onPushLocal?: () => void;
   onPullRemote: () => void;
   onClose: () => void;
   onOpenChooser?: () => void;
@@ -50,20 +50,23 @@ const STATUS_META: Record<DriveSyncReport["status"], { heading: string; explanat
   },
   in_sync: {
     heading: "Google Drive is up to date",
-    explanation: "Your local data already matches the backup stored in Google Drive. You can still confirm a manual overwrite or restore below.",
+    explanation:
+      "Your local data matches the backup stored in Google Drive. You can choose which workspaces, files, or versions to keep, or restore Drive to this device.",
   },
   local_ahead: {
     heading: "Upload local changes to Google Drive?",
-    explanation: "This device has changes that are not in your Google Drive backup yet. Confirm below to update Google Drive.",
+    explanation:
+      "This device has changes that are not in your Google Drive backup yet. Merge both & sync to update Drive safely, or choose which files and versions to keep.",
   },
   remote_ahead: {
     heading: "Restore newer Google Drive backup?",
-    explanation: "Your Google Drive backup has newer data than this device. Choose whether to restore it or keep this device's data.",
+    explanation:
+      "Your Google Drive backup has newer data than this device. Merge both & sync, restore Drive to this device, or choose which files and versions to keep.",
   },
   conflict: {
     heading: "Resolve conflict between local and Google Drive",
     explanation:
-      "Both this device and your Google Drive backup changed independently. Merge keeps unique items and the latest edits from both; or choose one side explicitly.",
+      "Both this device and your Google Drive backup changed independently. Merge keeps unique items and the latest edits from both, or choose which files and versions to keep.",
     isConflict: true,
   },
 };
@@ -176,18 +179,20 @@ export default function DriveSyncReviewModal({
               {busy ? "Syncing…" : "Merge both & sync"}
             </button>
           )}
-          <button
-            type="button"
-            className={report.status === "local_ahead" || report.status === "no_remote" ? "btn-primary btn-small clickable" : "btn-secondary btn-small clickable"}
-            disabled={busy}
-            onClick={onPushLocal}
-          >
-            {hasRemote ? "Overwrite Drive with local" : "Save backup to Drive"}
-          </button>
+          {!hasRemote && onPushLocal && (
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              disabled={busy}
+              onClick={onPushLocal}
+            >
+              Save backup to Drive
+            </button>
+          )}
           {hasRemote && (
             <button
               type="button"
-              className={report.status === "remote_ahead" ? "btn-primary btn-small clickable" : "btn-secondary btn-small clickable"}
+              className={report.status === "remote_ahead" && !canMerge ? "btn-primary btn-small clickable" : "btn-secondary btn-small clickable"}
               disabled={busy}
               onClick={onPullRemote}
             >
@@ -203,17 +208,6 @@ export default function DriveSyncReviewModal({
               onClick={onLeaveAnyway}
             >
               {leaveActionLabel}
-            </button>
-          )}
-          {onOpenChooser && (
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              data-testid="drive-choose-what-to-sync-btn"
-              disabled={busy}
-              onClick={onOpenChooser}
-            >
-              Choose what to sync…
             </button>
           )}
           {onOpenChooser && (

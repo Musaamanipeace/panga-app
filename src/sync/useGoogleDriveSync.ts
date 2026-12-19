@@ -914,6 +914,13 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
 
   const handlePushLocal = useCallback(async (): Promise<boolean> => {
     if (!report) return false;
+    if (report.remoteFile || report.remoteSnapshot) {
+      showToast(
+        "Google Drive already has a backup. Merge both or choose which files and versions to keep.",
+        "info"
+      );
+      return false;
+    }
     setBusy(true);
     setError(null);
     setDriveSyncRuntime({ syncing: true, error: null });
@@ -922,10 +929,8 @@ export function useGoogleDriveSync(options?: UseGoogleDriveSyncOptions) {
       if (!session) return false;
       const next = await pushSnapshotToDrive(session.token, {
         uid: session.uid,
-        fileId: report.remoteFile?.id ?? null,
+        fileId: null,
         snapshot: report.localSnapshot,
-        ...(report.remoteFile?.modifiedTime ? { expectedRemoteModifiedTime: report.remoteFile.modifiedTime } : {}),
-        ...(report.remoteSnapshot ? { remoteSnapshot: report.remoteSnapshot } : {}),
       });
       setBaseline(next);
       setModalOpen(false);

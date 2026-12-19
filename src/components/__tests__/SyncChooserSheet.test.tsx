@@ -114,13 +114,13 @@ describe("SyncChooserSheet & DriveSyncReviewModal entry", () => {
     vi.restoreAllMocks();
   });
 
-  it("renders Choose what to sync… in DriveSyncReviewModal without removing existing buttons", async () => {
+  it("renders a single Choose what to sync… button without Overwrite Drive with local when a remote backup exists", async () => {
     const onOpenChooser = vi.fn();
     await act(async () => {
       root.render(
         <DriveSyncReviewModal
           open={true}
-          report={SAMPLE_REPORT}
+          report={{ ...SAMPLE_REPORT, status: "conflict" }}
           busy={false}
           onMerge={() => {}}
           onPushLocal={() => {}}
@@ -131,16 +131,59 @@ describe("SyncChooserSheet & DriveSyncReviewModal entry", () => {
       );
     });
 
-    const chooserBtn = host.querySelector<HTMLButtonElement>(
+    expect(host.textContent).not.toContain("Overwrite Drive with local");
+    expect(host.textContent).not.toContain("Save backup to Drive");
+    expect(host.textContent).toContain("Merge both & sync");
+    expect(host.textContent).toContain("Restore Drive to device");
+
+    const chooserBtns = host.querySelectorAll<HTMLButtonElement>(
       "[data-testid='drive-choose-what-to-sync-btn']"
     );
-    expect(chooserBtn).not.toBeNull();
-    expect(chooserBtn?.textContent).toContain("Choose what to sync");
+    expect(chooserBtns).toHaveLength(1);
+    expect(chooserBtns[0].textContent).toContain("Choose what to sync");
 
     await act(async () => {
-      chooserBtn!.click();
+      chooserBtns[0].click();
     });
     expect(onOpenChooser).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders Save backup to Drive only when no remote Drive backup exists", async () => {
+    const onPushLocal = vi.fn();
+    await act(async () => {
+      root.render(
+        <DriveSyncReviewModal
+          open={true}
+          report={{
+            ...SAMPLE_REPORT,
+            status: "no_remote",
+            remoteFile: null,
+            remoteSnapshot: null,
+            remoteSummary: null,
+            remoteDigest: null,
+          }}
+          busy={false}
+          onMerge={() => {}}
+          onPushLocal={onPushLocal}
+          onPullRemote={() => {}}
+          onOpenChooser={() => {}}
+          onClose={() => {}}
+        />
+      );
+    });
+
+    expect(host.textContent).not.toContain("Overwrite Drive with local");
+    expect(host.textContent).not.toContain("Merge both & sync");
+    expect(host.textContent).not.toContain("Restore Drive to device");
+
+    const saveBtn = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Save backup to Drive"
+    );
+    expect(saveBtn).toBeDefined();
+    await act(async () => {
+      saveBtn!.click();
+    });
+    expect(onPushLocal).toHaveBeenCalledTimes(1);
   });
 
   it("switches across Workspaces, Media, Exports, and Versions tabs and previews a Drive revision", async () => {

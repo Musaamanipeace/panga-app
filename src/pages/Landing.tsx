@@ -3,6 +3,7 @@ import InstallButton from "../components/InstallButton";
 import GoogleSignInButton from "../components/GoogleSignInButton";
 
 const DriveSyncReviewModal = lazy(() => import("../components/DriveSyncReviewModal"));
+const SyncChooserSheet = lazy(() => import("../components/SyncChooserSheet"));
 import { useNavigate } from "react-router-dom";
 import { canUseApp, resetGuestSession, resumeLocalSession } from "../auth/session";
 import { clearAllLocalData } from "../data/db";
@@ -19,6 +20,8 @@ export default function Landing() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const [chooserMounted, setChooserMounted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const drive = useGoogleDriveSync();
 
@@ -355,7 +358,21 @@ export default function Landing() {
                 if (ok) void enterAppAfterDrive();
               });
             }}
+            onOpenChooser={() => {
+              drive.setModalOpen(false);
+              setChooserMounted(true);
+              setChooserOpen(true);
+            }}
             onClose={() => drive.setModalOpen(false)}
+          />
+        </Suspense>
+      )}
+      {chooserMounted && (
+        <Suspense fallback={null}>
+          <SyncChooserSheet
+            open={chooserOpen}
+            report={drive.report}
+            onClose={() => setChooserOpen(false)}
           />
         </Suspense>
       )}

@@ -1,5 +1,20 @@
 # NEXT.md — next phase
 
+## Fix Vercel `npm ci` Lockfile Sync & Node Version Warning (2026-12-18)
+- [x] Regenerated a full `package-lock.json` (`663` resolved/integrity entries including `@fontsource/nunito@5.3.1`) from a clean temp dir and removed `"engines": { "node": ">=22" }` from `package.json` so Vercel honors Project Settings (`24.x`) instead of upgrading to `26.x`. Verified with `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run`.
+- [ ] Commit and push `package.json` and `package-lock.json` to `main` (blocked in sandbox without `.git` or `gh`), then verify Vercel deploys cleanly on Node `24.x`.
+
+## Remove "Overwrite Drive with local" & Pending User Clarifications (2026-12-18)
+- [x] Removed `"Overwrite Drive with local"` from `DriveSyncReviewModal.tsx` when a remote backup exists, deduplicated `"Choose what to sync…"`, guarded `handlePushLocal` in `useGoogleDriveSync.ts`, wired `SyncChooserSheet` into `Landing.tsx`, updated `README.md`, and verified `compile_applet`, `lint_applet`, `NODE_ENV=production npm run build` (`481K` main bundle), and `7/7` targeted Vitest files (`43/43` tests).
+- [ ] Manual browser check (`Landing`, `Settings → JSON account & backup`, `Menu → Sync`): trigger a Drive sync review with an existing remote backup (`conflict` / `remote_ahead` / `local_ahead` / `in_sync`) and confirm `"Overwrite Drive with local"` never appears, a single `"Choose what to sync…"` opens **Workspaces / Media / Exports / Versions**, and `"Save backup to Drive"` still appears when no Drive backup exists yet.
+- [ ] **Title-Only Resource Cards Until Tapped (awaiting user answers before editing)**:
+  1. Should initial title-only cards apply to **Links** and titled **Lists** items (and custom-titled **Clipboard** clips / **Vocabulary**?), or also **Notes** & **Media** (titles before excerpts/previews) or **Tasks** / **Reminders** metadata?
+  2. When collapsed to the title, should timestamps/dates stay hidden until the card is expanded?
+  3. Should untitled items (e.g., plain list items or clips with no title) keep showing their text preview directly as today?
+- [ ] **People Tab & Public Workspaces Plan (blocked awaiting user approval & Cloudflare setup)**:
+  - Reply `"approved"` (and answer the 5 open questions from the plan) plus run `npx wrangler login`, `npx wrangler d1 create panga-cloud`, and `npx wrangler r2 bucket create panga-templates` and paste the output to unblock Stage P1.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh`): create issue, branch, small commits, push, and PR.
+
 ## Home Tab Saved-Item Counts, Menu Sync Consolidation & Global Nunito Font (2026-12-18)
 - [x] Added live saved-item counts per Home overview card (`src/data/homeTabCounts.ts`, `src/pages/PangaHome.tsx`, `src/styles/panga-ui.css`), consolidated Menu → **Data and sync** to one `Sync`/`Synced` button + auth/JSON/afresh (`src/components/AppShell.tsx`), and switched global typography to self-hosted `@fontsource/nunito` (`main.tsx`, `index.css`, `landing.css`, `panga-ui.css`, `vite.config.ts`), updating `README.md` and verifying `94/94` Vitest files (`505/505` tests), `npx tsc -b`, `npx oxlint`, and `NODE_ENV=production npm run build`.
 - [ ] Manual browser check (`360px` phone & desktop, light & dark themes):

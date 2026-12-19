@@ -1,5 +1,28 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-18 — Fix Vercel `npm ci` Lockfile Sync & Node Version Warning (`package.json`, `package-lock.json`)
+- **Summary**:
+  - Regenerated a complete `package-lock.json` (lockfileVersion 3, `663` resolved/integrity entries, including `@fontsource/nunito@5.3.1` with tarball URL and SHA-512 integrity) from a clean temporary directory containing only `package.json`, fixing the Vercel `EUSAGE` failure (`Missing: @fontsource/nunito@5.3.1 from lock file`).
+  - Removed `"engines": { "node": ">=22" }` from `package.json` (and synced `package-lock.json`) so Vercel honors its configured Project Settings Node.js version (`24.x`) instead of overriding it and auto-upgrading to `26.x`. CI (`.github/workflows/ci.yml`, `build-dict-packs.yml`) and `Dockerfile` continue to specify Node `22`.
+  - `README.md`: no change needed, because user-facing features, scripts, and setup commands did not change.
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent.
+- **Checks run (real outcomes)**:
+  - `ONNXRUNTIME_NODE_INSTALL=skip npm --prefix /tmp/panga-lock-gen ci --dry-run --no-audit --no-fund`: exited `0`.
+  - `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund`: exited `0`.
+  - `package-lock.json` sanity check: `349K`, `663` `"resolved"` entries, `663` `"integrity"` entries, root `packages[""]` has no `"engines"` block, `@fontsource/nunito` pinned to `5.3.1` with SHA-512 integrity.
+
+## 2026-12-18 — Remove "Overwrite Drive with local" & Expose Unified Merge / Selective Sync (`DriveSyncReviewModal`, `Landing`, `useGoogleDriveSync`)
+- **Summary**:
+  - **Sync Review Modal (`src/components/DriveSyncReviewModal.tsx`)**: Removed the `"Overwrite Drive with local"` action whenever a remote Google Drive backup exists (`hasRemote === true`), restricting `onPushLocal` strictly to `"Save backup to Drive"` when no remote backup exists (`no_remote`), updated `STATUS_META` explanations to guide users to **Merge both & sync** or **Choose what to sync…** (Workspaces, Media, Exports, Versions) instead of overwriting Drive, and removed a duplicate `"Choose what to sync…"` button block (`ui-no-redundancy`).
+  - **Hook Guard & Landing Chooser (`src/sync/useGoogleDriveSync.ts`, `src/pages/Landing.tsx`)**: Guarded `handlePushLocal` against overwriting when `report.remoteFile` or `report.remoteSnapshot` is present, and lazy-loaded `SyncChooserSheet` with `onOpenChooser` on `Landing.tsx` so Landing sign-in conflict reviews offer the same file/version picker as `AppShell.tsx` and `AccountPanel.tsx`.
+  - **Tests & Docs (`src/components/__tests__/SyncChooserSheet.test.tsx`, `README.md`, `docs/agent/*`)**: Added assertions verifying `"Overwrite Drive with local"` is absent whenever a remote backup exists, `"Choose what to sync…"` renders once, `"Merge both & sync"` renders on conflicts, and `"Save backup to Drive"` renders only when `no_remote`; updated `README.md`, `USER_RULES.md`, `DECISIONS.md`, `PROGRESS.md`, and `NEXT.md`.
+- **Issue / PR links**: Blocked — `/app/applet` has no `.git` directory and `gh` CLI is absent.
+- **Checks run (real outcomes)**:
+  - `compile_applet` (`tsc -b` + `vite build --minify false`): succeeded (`0` errors).
+  - `lint_applet` (`npx oxlint`): passed (`0` errors, `206` warnings across `322` files).
+  - `NODE_ENV=production npm run build`: succeeded (`dist/assets/index-BCukpPCj.js` = `481K` `< 700 kB`).
+  - Targeted Vitest (`--maxWorkers=1 --testTimeout=15000 --reporter=dot`, `7` files: `SyncChooserSheet.test.tsx`, `googleDriveSync.test.tsx`, `syncBeforeLeave.test.tsx`, `selectiveSync.test.ts`, `autoSync.test.tsx`, `AppShell.test.tsx`, `phase4BundleSize.test.tsx`): **`7/7` files, `43/43` tests passing, `0` failures**.
+
 ## 2026-12-18 — Home Tab Saved-Item Counts, Menu Sync Consolidation & Global Nunito Font
 - **Summary**:
   - **Home Page Saved-Item Counts (`src/data/homeTabCounts.ts`, `src/pages/PangaHome.tsx`, `src/styles/panga-ui.css`, `src/pages/__tests__/PangaHome.test.tsx`)**: Added `collectHomeTabCounts()` respecting single-workspace vs. `Main (Global)` cross-workspace scope to display crisp `tabular-nums` saved-item count badges (`.sk-home-card-count`) on each saved-items tab card in `.sk-home-grid` (`TaskFlow` = non-archived tasks + open reminders, `Notes`, `Lists`, `Links`, `Clipboard`, `Media`, `Vocabulary`, `Daily insights`, `Track record`), omitting utility/config cards (`Wheel Typer`, `Settings`), refreshing automatically on workspace/data/sync/app events, and verified with a new live-count test in `PangaHome.test.tsx`.
