@@ -129,18 +129,21 @@ describe("Panga home (smoke)", () => {
     expect(byText("Add folder")).toBeUndefined();
     expect(byText("New list")).toBeUndefined();
 
-    // Copy individual tasks via CardActionMenu
+    // Stage C: Copy for tasks lives inside the ⋯ CardActionMenu
+    const writeTextSpy = writeText;
     const mopCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
       b.textContent?.includes("mop")
     );
-    await click(mopCardBtn?.closest(".sk-card")?.querySelector("button.sk-copy-btn"));
-    expect(writeText).toHaveBeenCalledWith("mop");
+    await click(mopCardBtn?.closest(".sk-card")?.querySelector("button.sk-dots-btn"));
+    await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Copy"));
+    expect(writeTextSpy).toHaveBeenCalledWith("mop");
 
     const sweepCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
       b.textContent?.includes("sweep")
     );
-    await click(sweepCardBtn?.closest(".sk-card")?.querySelector("button.sk-copy-btn"));
-    expect(writeText).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
+    await click(sweepCardBtn?.closest(".sk-card")?.querySelector("button.sk-dots-btn"));
+    await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Copy"));
+    expect(writeTextSpy).toHaveBeenCalledWith("sweep\n  - [ ] broom porch");
   });
 
   it("separates Lists from Notes into its own top-level tab and redirects legacy ?tab=Notes&view=lists", async () => {
@@ -172,8 +175,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=Lists");
     await settle(80);
 
-    expect(host.querySelector(".sk-tab-trigger")?.textContent).toBe("Tabs");
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Lists");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Lists");
     expect(host.textContent).toContain("Addresses");
 
     // Creating a list inside /home?tab=Lists works via its own + button
@@ -193,7 +195,8 @@ describe("Panga home (smoke)", () => {
     const itemCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
       b.textContent?.includes("221B Baker St")
     );
-    await click(itemCardBtn?.closest(".sk-card")?.querySelector("button.sk-copy-btn"));
+    await click(itemCardBtn?.closest(".sk-card")?.querySelector("button.sk-dots-btn"));
+    await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("221B Baker St");
 
     // Verify legacy /home?tab=Notes&view=lists&list=<id> redirects to /home?tab=Lists&list=<id>
@@ -240,20 +243,20 @@ describe("Panga home (smoke)", () => {
 
   it("keeps Home free of duplicate Sync status controls inside SectionShell and bottom cards", async () => {
     await mount("/home?tab=Home");
-    const sectionRow = host.querySelector(".sk-section-row");
-    expect(sectionRow).not.toBeNull();
-    expect(sectionRow!.querySelector("button.sk-tab-trigger")).not.toBeNull();
-    expect(sectionRow!.querySelector(".sk-section-sync")).toBeNull();
+    const steppers = host.querySelector(".sk-stacked-steppers");
+    expect(steppers).not.toBeNull();
+    expect(steppers!.querySelector('[data-testid="tab-stepper"] button.sk-stepper-center')).not.toBeNull();
+    expect(steppers!.querySelector(".sk-section-sync")).toBeNull();
     expect([...host.querySelectorAll(".sk-card")].some((el) => el.textContent?.includes("Sync:"))).toBe(false);
   });
 
-  it("opens What each tab does popup from Home pencil menu and explains all Home tabs including Vocabulary and Wheel Typer", async () => {
+  it("opens What each tab does popup from Home actions menu and explains all Home tabs including Vocabulary and Wheel Typer", async () => {
     await mount("/home?tab=Home");
-    const pageActionsBtn = host.querySelector('button[aria-label="Page actions"]');
+    const pageActionsBtn = host.querySelector('button[aria-label="Screen actions"]');
     expect(pageActionsBtn).not.toBeNull();
     await click(pageActionsBtn);
 
-    const menu = document.body.querySelector('[role="menu"][aria-label="Page actions"]')!;
+    const menu = document.body.querySelector('[role="menu"][aria-label="Screen actions"]')!;
     const guideBtn = [...menu.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("What each tab does")
     );
@@ -280,7 +283,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home");
     await settle(100);
     expect(host.querySelector('[aria-label="All sections"]')).not.toBeNull();
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Home");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Home");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -289,7 +292,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?task=t_legacy_1");
     await settle(100);
     expect(host.querySelector('[aria-label="All sections"]')).toBeNull();
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Tasks");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("TaskFlow");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -298,7 +301,7 @@ describe("Panga home (smoke)", () => {
     await mount("/home?tab=TaskFlow");
     await settle(100);
     expect(host.querySelector('[aria-label="All sections"]')).toBeNull();
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Tasks");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("TaskFlow");
 
     await act(async () => root?.unmount());
     host.remove();
@@ -309,7 +312,7 @@ describe("Panga home (smoke)", () => {
 
     await mount("/home?tab=Notes");
     await settle(120);
-    const wsTrigger = host.querySelector<HTMLButtonElement>("button.workspace-trigger");
+    const wsTrigger = host.querySelector<HTMLButtonElement>('[data-testid="workspace-stepper"] button.sk-stepper-center');
     expect(wsTrigger).not.toBeNull();
     await click(wsTrigger);
 

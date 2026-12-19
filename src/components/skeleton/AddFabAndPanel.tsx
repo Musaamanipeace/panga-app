@@ -53,6 +53,8 @@ export function BottomPanel({
   children: ReactNode;
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   useModalScrollLock(open);
 
@@ -70,14 +72,36 @@ export function BottomPanel({
   }, [open, onClose]);
 
   useEffect(() => {
-    if (!open) return;
-    const root = panelRef.current;
-    if (!root) return;
-    const target =
-      root.querySelector<HTMLElement>("[autofocus]") ??
-      root.querySelector<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea');
-    if (target && document.activeElement !== target) {
-      target.focus({ preventScroll: true });
+    if (open) {
+      if (!wasOpenRef.current) {
+        previousFocusRef.current =
+          document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }
+      wasOpenRef.current = true;
+      const root = panelRef.current;
+      if (!root) return;
+      const target =
+        root.querySelector<HTMLElement>("[autofocus]") ??
+        root.querySelector<HTMLElement>('input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea');
+      if (target && document.activeElement !== target) {
+        target.focus({ preventScroll: true });
+      }
+      return;
+    }
+
+    if (wasOpenRef.current) {
+      wasOpenRef.current = false;
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && document.body.contains(prev)) {
+        prev.focus({ preventScroll: true });
+      } else {
+        const listFallback = document.querySelector<HTMLElement>(".sk-cards-stack, [role=\"list\"], main");
+        if (listFallback) {
+          if (!listFallback.hasAttribute("tabindex")) listFallback.setAttribute("tabindex", "-1");
+          listFallback.focus({ preventScroll: true });
+        }
+      }
     }
   }, [open]);
 

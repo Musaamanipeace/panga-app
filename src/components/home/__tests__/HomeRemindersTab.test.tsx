@@ -212,9 +212,9 @@ describe("HomeRemindersTab (Stage 2 dated checklist)", () => {
     expect(host.textContent).toContain("Water plants");
     expect(host.textContent).toContain("Repeats weekly on Mon, Wed");
 
-    // Edit the repeating reminder date via CardActionMenu -> Edit and verify anchorAt re-anchors
+    // Edit the repeating reminder date by tapping the card body (Stage C) and verify anchorAt re-anchors
     const card = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Water plants"));
-    await click(card?.querySelector('button[title="Edit"]'));
+    await click(card?.querySelector("button.sk-card-body"));
 
     const editPanel = document.body.querySelector('[role="dialog"][aria-label="Edit reminder"]')!;
     const dateInput = editPanel.querySelector("#rem-date") as HTMLInputElement;
@@ -263,10 +263,10 @@ describe("HomeRemindersTab (Stage 2 dated checklist)", () => {
     expect(host.textContent).toContain("Today (1)");
     expect(host.textContent).toContain("Overdue (0)");
 
-    // Switch to Today and test instant delete via CardActionMenu (no confirmation modal)
+    // Switch to Today and test instant delete via ⋯ menu (no confirmation modal)
     await click(host.querySelectorAll('[role="tab"]')[0]);
     const card = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Daily stretch"));
-    await click(card?.querySelector("button.sk-card-body"));
+    await click(card?.querySelector("button.sk-dots-btn"));
     const menu = document.body.querySelector('[role="menu"]')!;
     const delBtn = [...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete");
     await click(delBtn);

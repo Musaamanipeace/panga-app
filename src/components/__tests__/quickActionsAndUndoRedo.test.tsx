@@ -52,40 +52,44 @@ async function mountApp() {
 }
 
 describe("Stage 4 Quick actions & Header Undo/Redo buttons", () => {
-  it("shows Undo/Redo next to WorkspaceSwitcher, toggles via Menu -> Quick actions, and stores device-locally", async () => {
+  it("defaults inline Undo/Redo off, toggles via Menu -> Show undo and redo, and stores device-locally", async () => {
     await mountApp();
 
-    expect(host.querySelectorAll(".sk-history-actions .sk-history-btn")).toHaveLength(2);
+    // Stage C: inline Undo/Redo buttons default to off.
+    expect(host.querySelectorAll(".sk-history-actions .sk-history-btn")).toHaveLength(0);
 
-    // Open Menu -> Quick actions
+    // Open Menu -> Quick actions group has Undo/Redo, App group has Show undo and redo.
     await act(async () => {
       host.querySelector<HTMLButtonElement>('button[aria-label="Menu"]')!.click();
     });
-    const qaBtn = [...host.querySelectorAll('[role="menuitem"]')].find((el) =>
-      el.textContent?.includes("Quick actions")
+    const qaGroup = host.querySelector('[role="group"][aria-label="Quick actions"]');
+    expect(qaGroup).not.toBeNull();
+    const qaToggle = [...host.querySelectorAll('[role="menuitem"]')].find((el) =>
+      el.textContent?.includes("Show undo and redo")
     ) as HTMLButtonElement;
-    expect(qaBtn).toBeDefined();
+    expect(qaToggle).toBeDefined();
     await act(async () => {
-      qaBtn.click();
+      qaToggle.click();
     });
 
     const dialog = host.querySelector('[role="dialog"][aria-label="Quick actions"]')!;
     expect(dialog).not.toBeNull();
     const checkbox = dialog.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
-    expect(checkbox.checked).toBe(true);
+    expect(checkbox.checked).toBe(false);
 
-    // Turn off Show undo and redo
+    // Turn on Show undo and redo
     await act(async () => {
       checkbox.click();
     });
 
-    expect(host.querySelectorAll(".sk-history-actions .sk-history-btn")).toHaveLength(0);
+    expect(host.querySelectorAll(".sk-history-actions .sk-history-btn")).toHaveLength(2);
     expect(JSON.parse(localStorage.getItem(QUICK_ACTIONS_STORAGE_KEY) || "{}")).toEqual({
-      undoRedo: false,
+      undoRedo: true,
     });
   });
 
   it("updates tooltips, announces politely on Undo/Redo button clicks, and ignores Ctrl+Z keyboard shortcuts", async () => {
+    localStorage.setItem(QUICK_ACTIONS_STORAGE_KEY, JSON.stringify({ undoRedo: true }));
     await mountApp();
 
     await act(async () => {
@@ -108,7 +112,7 @@ describe("Stage 4 Quick actions & Header Undo/Redo buttons", () => {
     });
     expect(await listAllTasks()).toHaveLength(1);
 
-    // Clicking header Undo button triggers undo and announces politely
+    // Clicking Undo button triggers undo and announces politely
     await act(async () => {
       undoBtn.click();
       await new Promise((r) => setTimeout(r, 40));
@@ -118,7 +122,7 @@ describe("Stage 4 Quick actions & Header Undo/Redo buttons", () => {
       "Undid: add task"
     );
 
-    // Clicking header Redo button triggers redo and announces politely
+    // Clicking Redo button triggers redo and announces politely
     await act(async () => {
       redoBtn.click();
       await new Promise((r) => setTimeout(r, 40));

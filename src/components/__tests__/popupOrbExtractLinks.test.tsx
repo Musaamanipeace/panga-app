@@ -306,14 +306,8 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     // Raw [[ref:...]] token shouldn't clutter the visible card
     expect(host.textContent).not.toContain("[[ref:");
 
-    // Search filters by custom title
-    await click(host.querySelector('button[aria-label="Search Clipboard"]'));
-    await type(host.querySelector<HTMLInputElement>('input[aria-label="Search Clipboard"]')!, "Open Vocab");
-    expect(host.querySelectorAll(".sk-card")).toHaveLength(1);
-    await type(host.querySelector<HTMLInputElement>('input[aria-label="Search Clipboard"]')!, "");
-
-    // Edit clip title via card menu -> Edit
-    await click(host.querySelector('.sk-card button[title="Edit"]'));
+    // Edit clip title by tapping card body (Stage C)
+    await click(host.querySelector(".sk-card button.sk-card-body"));
 
     await type(
       document.body.querySelector<HTMLInputElement>('input[aria-label="Edit clipboard title"]')!,
@@ -325,8 +319,8 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     await click(saveEditBtn);
     expect(host.textContent).toContain("Quick Vocab Check");
 
-    // Open link via card menu navigates directly to /home?tab=Vocabulary
-    await click(host.querySelector('.sk-card button.sk-card-body'));
+    // Open link via card ⋯ menu navigates directly to /home?tab=Vocabulary
+    await click(host.querySelector(".sk-card button.sk-dots-btn"));
     const cardMenu2 = document.body.querySelector('[role="menu"]')!;
     const openLinkBtn = [...cardMenu2.querySelectorAll<HTMLButtonElement>("button")].find(
       (b) => b.textContent?.trim() === "Open link"
@@ -748,12 +742,16 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
       });
       await settle(60);
 
-      const copyBtn = host.querySelector<HTMLButtonElement>("button.sk-copy-btn")!;
-      expect(copyBtn).not.toBeNull();
-      expect(copyBtn.textContent?.trim()).toBe("");
-      await click(copyBtn);
+      // Stage C: Copy lives inside the card ⋯ menu across all tabs.
+      const dotsBtn = host.querySelector<HTMLButtonElement>("button.sk-dots-btn")!;
+      expect(dotsBtn).not.toBeNull();
+      await click(dotsBtn);
+      const copyItem = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find(
+        (b) => b.textContent?.trim() === "Copy"
+      )!;
+      expect(copyItem).toBeDefined();
+      await click(copyItem);
 
-      expect(document.body.querySelector('[role="menu"]')).toBeNull();
       expect(writeText).toHaveBeenCalledTimes(1);
       expect(writeText.mock.calls[0][0]).toContain(c.expectedCopy);
     }

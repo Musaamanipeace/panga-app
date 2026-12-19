@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, useInRouterContext, useLocation } from "react-router-dom";
+import { Link, useInRouterContext, useLocation, useNavigate } from "react-router-dom";
 import { HOME_TABS, homeTabRoute, resolveHomeTab } from "../../shortcuts";
-import { IconTabs } from "./SkeletonIcons";
+import StepperNav, { wrapStepperIndex } from "./StepperNav";
 import { isOrbUiTarget } from "../orb/orbUi";
 import {
   descriptorForHomeTabRoute,
@@ -11,12 +11,18 @@ import {
 } from "../../data/routeLinkExtractor";
 
 interface TabSelectorProps {
-  /** Optional legacy prop kept for caller compatibility; the trigger always displays "Tabs". */
+  /** Current tab label used when rendered outside a router context. */
   sectionName?: string;
 }
 
-function RouterTabSelector() {
+const ORDERED_TABS: Array<{ id: string; to: string }> = [
+  { id: "Home", to: "/home?tab=Home" },
+  ...HOME_TABS.map((t) => ({ id: t.id, to: homeTabRoute(t.id) })),
+];
+
+function RouterTabSelector({ fallbackName }: { fallbackName?: string }) {
   const location = useLocation();
+  const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
   const activeHomeTab =
     location.pathname === "/home" ? resolveHomeTab(searchParams) : null;
@@ -24,23 +30,38 @@ function RouterTabSelector() {
   return (
     <TabSelectorView
       activeHomeTab={activeHomeTab}
+      fallbackName={fallbackName}
       routeKey={`${location.pathname}${location.search}`}
       useRouterLinks
+      onNavigate={(to) => navigate(to)}
     />
   );
 }
 
 function TabSelectorView({
   activeHomeTab,
+  fallbackName,
   routeKey,
   useRouterLinks,
+  onNavigate,
 }: {
   activeHomeTab: string | null;
+  fallbackName?: string;
   routeKey: string;
   useRouterLinks: boolean;
+  onNavigate?: (to: string) => void;
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+
+  const resolvedLabel = activeHomeTab ?? fallbackName ?? "Home";
+  const foundIdx = ORDERED_TABS.findIndex(
+    (t) => t.id.toLowerCase() === resolvedLabel.toLowerCase(),
+  );
+  const currentIdx = foundIdx >= 0 ? foundIdx : 0;
+  const total = ORDERED_TABS.length;
+  const displayName = foundIdx >= 0 ? ORDERED_TABS[foundIdx].id : resolvedLabel;
+  const caption = `Tab ${currentIdx + 1} of ${total}`;
 
   useEffect(() => {
     if (!open) return;
@@ -73,10 +94,21 @@ function TabSelectorView({
     return () => window.removeEventListener("panga-close-overlays", onCloseOverlays);
   }, []);
 
-  // Moving to another tab or page always closes the list.
   useEffect(() => {
     setOpen(false);
   }, [routeKey]);
+
+  const stepBy = (delta: number) => {
+    const nextIdx = wrapStepperIndex(currentIdx + delta, total);
+    const next = ORDERED_TABS[nextIdx];
+    if (!next) return;
+    setOpen(false);
+    if (onNavigate) {
+      onNavigate(next.to);
+    } else if (typeof window !== "undefined") {
+      window.location.assign(next.to);
+    }
+  };
 
   const renderItem = (
     label: string,
@@ -118,39 +150,39 @@ function TabSelectorView({
   };
 
   return (
-    <div className="sk-tab-wrap" ref={wrapRef}>
-      <button
-        type="button"
-        className="sk-section-name sk-tab-trigger clickable"
-        aria-label="Tabs — switch tab"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        title="Switch tab"
-        onClick={() => {
+    <div className="sk-tab-wrap sk-stepper-row" ref={wrapRef}>
+      <StepperNav
+        testId="tab-stepper"
+        label={displayName}
+        caption={caption}
+        prevAriaLabel="Previous tab"
+        nextAriaLabel="Next tab"
+        listAriaLabel={`${displayName} — open tabs list (${caption})`}
+        listExpanded={open}
+        canStep={total > 1}
+        onPrev={() => stepBy(-1)}
+        onNext={() => stepBy(1)}
+        onOpenList={() => {
           if (!open) {
             window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "section_tabs" } }));
           }
           setOpen((o) => !o);
         }}
-      >
-        <IconTabs width={16} height={16} />
-        <span className="sk-tab-trigger-text">Tabs</span>
-      </button>
+      />
       {open && (
         <div className="sk-tab-menu dropdown-anim" role="menu" aria-label="Tab routes">
           <div className="panel-head-row sk-menu-head">
             <strong className="panel-head-title">Tabs</strong>
             <button
               type="button"
-              className="modal-close-x clickable"
+              className="sk-plain-icon-btn modal-close-x clickable"
               aria-label="Close tab menu"
               onClick={() => setOpen(false)}
             >
               ×
             </button>
           </div>
-          {renderItem("Home", "/home?tab=Home", activeHomeTab === "Home")}
-          {HOME_TABS.map((t) => renderItem(t.id, homeTabRoute(t.id), activeHomeTab === t.id))}
+          {ORDERED_TABS.map((t) => renderItem(t.id, t.to, (activeHomeTab ?? displayName) === t.id))}
         </div>
       )}
     </div>
@@ -158,17 +190,18 @@ function TabSelectorView({
 }
 
 /**
- * Top-left "Tabs" selector: tap the tabs icon or "Tabs" label and the
- * list of tab routes drops down over the screen content.
+ * Tab stepper row: `‹ name ›` with "Tab X of N" caption.
+ * Home is the first stop and stepping wraps around; tapping the name opens the full tab list.
  */
-export default function TabSelector(_props: TabSelectorProps) {
+export default function TabSelector({ sectionName }: TabSelectorProps) {
   const inRouter = useInRouterContext();
   if (inRouter) {
-    return <RouterTabSelector />;
+    return <RouterTabSelector fallbackName={sectionName} />;
   }
   return (
     <TabSelectorView
       activeHomeTab={null}
+      fallbackName={sectionName}
       routeKey=""
       useRouterLinks={false}
     />

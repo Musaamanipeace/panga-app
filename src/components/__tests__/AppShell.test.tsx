@@ -79,7 +79,9 @@ async function click(el: Element | null | undefined) {
 }
 
 function buttonByText(text: string): HTMLButtonElement | undefined {
-  return [...host.querySelectorAll("button")].find((b) => b.textContent?.trim().includes(text));
+  return [...host.querySelectorAll("button")].find(
+    (b) => b.textContent?.trim().includes(text) || b.getAttribute("aria-label") === text
+  );
 }
 
 beforeEach(() => {
@@ -107,14 +109,11 @@ describe("AppShell header and menus", () => {
     await mount("/home");
     const header = host.querySelector("header.app-header")!;
     expect(header.textContent).toContain("Panga");
-    expect(header.textContent).toContain("Local only");
+    // Stage C: sync indicator is a dot with no text label; header uses icon-only Search, Thoughts, Menu.
+    expect(header.textContent).not.toContain("Local only");
     expect(header.textContent).not.toContain("TaskFlow");
-    expect(header.textContent).not.toContain("Search");
-    expect(header.textContent).toContain("Paste");
-    expect(header.textContent).toContain("Thoughts");
-    // The tab selector now lives on each screen's title, not in the header.
+    expect(header.textContent).not.toContain("Paste");
     expect(header.textContent).not.toContain("Tabs");
-    expect(header.textContent).toContain("Menu");
     const brand = header.querySelector<HTMLElement>(".sk-header-brand")!;
     expect(brand).not.toBeNull();
     expect([...brand.children].map((c) => c.tagName.toLowerCase())).toEqual(["a", "button"]);
@@ -123,11 +122,11 @@ describe("AppShell header and menus", () => {
     expect(sectionLink?.querySelector<HTMLImageElement>(".sk-header-logo img.pg-logo-img")?.getAttribute("src")).toBe(
       "/assets/panga-logo.svg",
     );
-    const syncBtn = brand.querySelector<HTMLButtonElement>("button.pg-connection-status.sk-header-sync");
+    const syncBtn = brand.querySelector<HTMLButtonElement>("button.sk-header-sync-dot");
     expect(syncBtn).not.toBeNull();
     expect(syncBtn!.dataset.sync).toBe("local");
     const headerButtons = [...header.querySelectorAll("button")].map((b) => b.getAttribute("aria-label") ?? "");
-    expect(headerButtons).toEqual(["Sync: Local only", "Paste", "Thoughts", "Menu"]);
+    expect(headerButtons).toEqual(["Sync: Local only", "Search", "Thoughts", "Menu"]);
     expect(header.textContent).not.toContain("Shortcuts");
     expect(header.textContent).not.toContain("Settings");
     expect(header.textContent).not.toContain("Exit");
@@ -456,32 +455,32 @@ describe("AppShell header and menus", () => {
 
     await mount("/home");
     const syncBtn = host.querySelector<HTMLButtonElement>(
-      "header.app-header .sk-header-brand button.pg-connection-status.sk-header-sync"
+      "header.app-header .sk-header-brand button.sk-header-sync-dot"
     )!;
     expect(syncBtn).not.toBeNull();
     const dot = syncBtn.querySelector(".pg-status-dot")!;
-    expect(syncBtn.textContent).toContain("Synced");
+    expect(syncBtn.getAttribute("aria-label")).toContain("Synced");
     expect(dot.getAttribute("data-sync")).toBe("synced");
 
     await act(async () => {
       localStorage.setItem("panga_drive_local_mutation_at", String(Date.now() + 120_000));
       window.dispatchEvent(new Event("panga-local-mutated"));
     });
-    expect(syncBtn.textContent).toContain("Pending sync");
+    expect(syncBtn.getAttribute("aria-label")).toContain("Pending sync");
     expect(dot.getAttribute("data-sync")).toBe("pending");
 
     const onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await act(async () => {
       window.dispatchEvent(new Event("offline"));
     });
-    expect(syncBtn.textContent).toContain("Sync offline");
+    expect(syncBtn.getAttribute("aria-label")).toContain("Sync offline");
     expect(dot.getAttribute("data-sync")).toBe("offline");
 
     onlineSpy.mockReturnValue(true);
     await act(async () => {
       window.dispatchEvent(new Event("online"));
     });
-    expect(syncBtn.textContent).toContain("Pending sync");
+    expect(syncBtn.getAttribute("aria-label")).toContain("Pending sync");
 
     await click(syncBtn);
     await vi.waitFor(() => {

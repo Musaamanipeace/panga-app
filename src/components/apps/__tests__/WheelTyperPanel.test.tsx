@@ -193,20 +193,27 @@ describe("WheelTyperPanel", () => {
     expect(currentChar()).not.toBe(beforeFast);
   });
 
-  it("hides the wheel speed control on touch-only devices", async () => {
+  it("shows a computer-only notice with a Back button on touch-only devices", async () => {
     vi.stubGlobal("matchMedia", (q: string) => ({
       matches: q.includes("hover: none") && q.includes("pointer: coarse"),
       media: q,
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
+    const onBack = vi.fn();
     await act(async () => root.unmount());
     root = createRoot(host);
-    await act(async () => root.render(<WheelTyperPanel slot="tab" />));
+    await act(async () => root.render(<WheelTyperPanel slot="tab" onBack={onBack} />));
     await settle();
     expect(host.querySelector('input[aria-label="Wheel speed"]')).toBeNull();
-    expect(host.querySelector('button[aria-label="Scroll wheel left"]')).not.toBeNull();
-    expect(host.querySelector('button[aria-label="Scroll wheel right"]')).not.toBeNull();
+    expect(host.querySelector('button[aria-label="Scroll wheel left"]')).toBeNull();
+    expect(host.textContent).toContain(
+      "Wheel Typer is built for computers, where it uses the mouse wheel. Open Panga on a PC to use it."
+    );
+    const backBtn = [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Back");
+    expect(backBtn).toBeDefined();
+    await act(async () => backBtn!.click());
+    expect(onBack).toHaveBeenCalledTimes(1);
   });
 
   it("scrolls left and right with the physical scroller icon buttons and keeps typing active", async () => {

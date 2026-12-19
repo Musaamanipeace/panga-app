@@ -399,12 +399,16 @@ export default function HomeMediaTab({
   async function handleSaveEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!editTarget || !editTitle.trim()) return;
-    await updateMediaItemInWorkspace(editTarget.workspaceId, editTarget.item.id, {
-      title: editTitle.trim(),
-      notes: editNotes.trim() || undefined,
-    });
-    setEditTarget(null);
-    await reload();
+    try {
+      await updateMediaItemInWorkspace(editTarget.workspaceId, editTarget.item.id, {
+        title: editTitle.trim(),
+        notes: editNotes.trim() || undefined,
+      });
+      setEditTarget(null);
+      await reload();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save media item.", "error");
+    }
   }
 
   async function handleDelete(entry: ScopedMediaEntry) {

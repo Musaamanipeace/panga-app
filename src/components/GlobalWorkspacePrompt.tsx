@@ -93,16 +93,16 @@ export default function GlobalWorkspacePrompt() {
     <aside
       className="global-prompt-banner sweep-on-mount"
       role="region"
-      aria-label="Move item from Main workspace"
+      aria-label="Move item from Global workspace"
     >
       <div className="global-prompt-head">
         <span className="global-prompt-text">
-          Saved {KIND_LABELS[prompt.kind]} <strong>{prompt.title}</strong> in Main (Global). File into a workspace?
+          Saved {KIND_LABELS[prompt.kind]} <strong>{prompt.title}</strong> in Global. File into a workspace?
         </span>
         <button
           type="button"
           className="modal-close-x clickable"
-          aria-label="Keep in Main"
+          aria-label="Keep in Global"
           onClick={() => setPrompt(null)}
         >
           ×
@@ -133,7 +133,7 @@ export default function GlobalWorkspacePrompt() {
           className="btn-secondary btn-small clickable"
           onClick={() => setPrompt(null)}
         >
-          Keep in Main
+          Keep in Global
         </button>
       </div>
     </aside>

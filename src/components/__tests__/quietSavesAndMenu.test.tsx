@@ -78,8 +78,8 @@ describe("Stage 1 Menu structure & Stage 2 Quiet saves", () => {
     const groups = [...menu.querySelectorAll('[role="group"]')].map((g) =>
       g.getAttribute("aria-label")
     );
-    expect(groups).toEqual(["Navigate", "Data and sync", "App", "Account"]);
-    expect(menu.querySelectorAll('[role="separator"]').length).toBeGreaterThanOrEqual(3);
+    expect(groups).toEqual(["Quick actions", "Navigate", "Data and sync", "App", "Account"]);
+    expect(menu.querySelectorAll('[role="separator"]').length).toBeGreaterThanOrEqual(4);
 
     const dataSyncGroup = menu.querySelector('[role="group"][aria-label="Data and sync"]')!;
     const dataSyncButtons = [...dataSyncGroup.querySelectorAll("button")].map(

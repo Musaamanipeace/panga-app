@@ -16,14 +16,14 @@ function setGlobalAnnouncement(msg: string) {
   for (const l of announcementListeners) l();
 }
 
-async function performUndo() {
+export async function performUndo() {
   const res = await undo();
   if (res.ok && res.label) {
     setGlobalAnnouncement(`Undid: ${res.label}`);
   }
 }
 
-async function performRedo() {
+export async function performRedo() {
   const res = await redo();
   if (res.ok && res.label) {
     setGlobalAnnouncement(`Redid: ${res.label}`);

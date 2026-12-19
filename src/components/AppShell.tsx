@@ -7,7 +7,7 @@ import { isOrbUiTarget } from "./orb/orbUi";
 import InstallButton from "./InstallButton";
 import SelectionCopy from "./SelectionCopy";
 import PangaLogo from "./PangaLogo";
-import { IconBack, IconMenu, IconPaste, IconThoughts } from "./skeleton/SkeletonIcons";
+import { IconBack, IconMenu, IconSearch, IconThoughts } from "./skeleton/SkeletonIcons";
 import {
   clearPlaceHistory,
   consumeBackPlace,
@@ -18,9 +18,10 @@ import {
 } from "../utils/placeHistory";
 import { captureAccountSettings } from "../data/workspaces";
 import { getTheme, toggleTheme, type ThemeId } from "../theme/theme";
-import { pasteWithFeedback } from "./quickPaste";
 import { migrateStash } from "../data/clips";
 import { clearAllLocalData } from "../data/db";
+import { getHistoryState, subscribeHistory, type HistoryState } from "../data/history";
+import { performRedo, performUndo } from "./UndoRedoControls";
 import { exitToLanding, resetGuestSession } from "../auth/session";
 import { downloadSnapshot, importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { notifyWorkspaceUpdated } from "../data/events";
@@ -82,6 +83,7 @@ export default function AppShell() {
   const [workspaceEpoch, setWorkspaceEpoch] = useState(0);
   const [theme, setThemeState] = useState<ThemeId>(() => getTheme());
   const [profile, setProfile] = useState<UserProfile>(() => getUserProfile());
+  const [historyState, setHistoryState] = useState<HistoryState>(() => getHistoryState());
   const orbPrefs = useOrbPrefs();
   const quickActionsPrefs = useQuickActionsPrefs();
   const menuRef = useRef<HTMLDivElement>(null);
@@ -158,6 +160,11 @@ export default function AppShell() {
     const syncBackPlace = () => setBackPlace(peekBackPlace());
     window.addEventListener(PLACE_HISTORY_EVENT, syncBackPlace);
     return () => window.removeEventListener(PLACE_HISTORY_EVENT, syncBackPlace);
+  }, []);
+
+  useEffect(() => {
+    setHistoryState(getHistoryState());
+    return subscribeHistory(() => setHistoryState(getHistoryState()));
   }, []);
 
   const openThoughts = useCallback(() => {
@@ -389,7 +396,7 @@ export default function AppShell() {
             {backPlace && (
               <button
                 type="button"
-                className="sk-hdr-btn sk-header-back-btn clickable"
+                className="sk-plain-icon-btn sk-header-back-btn clickable"
                 aria-label={`Back to ${backPlace.label}`}
                 title={`Back to ${backPlace.label}`}
                 data-tip={`Back to ${backPlace.label}`}
@@ -400,7 +407,7 @@ export default function AppShell() {
                   if (target) navigate(target.url);
                 }}
               >
-                <IconBack width={18} height={18} />
+                <IconBack width={20} height={20} />
               </button>
             )}
             <Link
@@ -417,7 +424,7 @@ export default function AppShell() {
 
             <button
               type="button"
-              className="pg-connection-status sk-header-sync clickable"
+              className="sk-plain-icon-btn sk-header-sync-dot clickable"
               data-sync={sync.state}
               aria-live="polite"
               aria-label={`Sync: ${sync.label}`}
@@ -432,43 +439,43 @@ export default function AppShell() {
               }}
             >
               <span className="pg-status-dot" data-sync={sync.state} aria-hidden="true" />
-              <span className="pg-connection-label">{sync.label}</span>
             </button>
           </div>
 
           <div className="sk-header-actions">
             <button
               type="button"
-              className="sk-hdr-btn clickable"
-              aria-label="Paste"
-              onClick={() => void pasteWithFeedback()}
-              data-tip="Save what is on your clipboard"
-              data-tip-pos="bottom"
+              className="sk-plain-icon-btn clickable"
+              aria-label="Search"
+              title="Search everywhere"
+              onClick={() => {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "search" } }));
+                setSearchOpened(true);
+                setSearchOpen(true);
+              }}
             >
-              <IconPaste />
-              <span className="sk-hdr-label">Paste</span>
+              <IconSearch width={20} height={20} />
             </button>
 
             <button
               type="button"
-              className="sk-hdr-btn clickable"
+              className="sk-plain-icon-btn clickable"
               aria-label="Thoughts"
+              title="Thought train"
               onClick={() => {
                 window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "thought" } }));
                 openThoughts();
               }}
-              data-tip="Thought train — capture notes quickly"
-              data-tip-pos="bottom"
             >
-              <IconThoughts />
-              <span className="sk-hdr-label">Thoughts</span>
+              <IconThoughts width={20} height={20} />
             </button>
 
             <div className="header-popover-wrap" ref={menuRef}>
               <button
                 type="button"
-                className="sk-hdr-btn clickable"
+                className="sk-plain-icon-btn clickable"
                 aria-label="Menu"
+                title="Menu"
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 onClick={() => {
@@ -479,8 +486,7 @@ export default function AppShell() {
                   setMenuOpen((o) => !o);
                 }}
               >
-                <IconMenu />
-                <span className="sk-hdr-label">Menu</span>
+                <IconMenu width={20} height={20} />
               </button>
               {menuOpen && (() => {
                 const profileName =
@@ -533,7 +539,60 @@ export default function AppShell() {
                         </span>
                       </Link>
 
+                      {/* Group 0: Quick actions (Undo / Redo always enabled) */}
+                      <div className="header-menu-divider" role="separator" />
+                      <div className="header-menu-group" role="group" aria-label="Quick actions">
+                        <div className="header-menu-group-label">Quick actions</div>
+                        <button
+                          type="button"
+                          className={`header-menu-item clickable${!historyState.canUndo ? " header-menu-item-muted" : ""}`}
+                          role="menuitem"
+                          onClick={() => {
+                            if (historyState.canUndo) {
+                              setMenuOpen(false);
+                              void performUndo();
+                            } else {
+                              showToast("Nothing to undo", "info");
+                            }
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M9 14 4 9l5-5" />
+                              <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">
+                            {historyState.undoLabel ? `Undo: ${historyState.undoLabel}` : "Nothing to undo"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`header-menu-item clickable${!historyState.canRedo ? " header-menu-item-muted" : ""}`}
+                          role="menuitem"
+                          onClick={() => {
+                            if (historyState.canRedo) {
+                              setMenuOpen(false);
+                              void performRedo();
+                            } else {
+                              showToast("Nothing to redo", "info");
+                            }
+                          }}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="m15 14 5-5-5-5" />
+                              <path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">
+                            {historyState.redoLabel ? `Redo: ${historyState.redoLabel}` : "Nothing to redo"}
+                          </span>
+                        </button>
+                      </div>
+
                       {/* Group 1: Navigate */}
+                      <div className="header-menu-divider" role="separator" />
                       <div className="header-menu-group" role="group" aria-label="Navigate">
                         <div className="header-menu-group-label">Navigate</div>
                         <Link
@@ -734,7 +793,7 @@ export default function AppShell() {
                               <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
                             </svg>
                           </MenuRowIcon>
-                          <span className="header-menu-label">Quick actions</span>
+                          <span className="header-menu-label">Show undo and redo</span>
                           <span className="header-menu-value">
                             {quickActionsPrefs.undoRedo ? "On" : "Off"}
                           </span>

@@ -276,7 +276,7 @@ describe("Phase 1C Stage B: sync sooner, startup finish, honest summary", () => 
     setDriveSyncRuntime({ reportStatus: "local_ahead" });
 
     mountShellHome();
-    const menuBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Menu")!;
+    const menuBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Menu"]')!;
     act(() => {
       menuBtn.click();
     });

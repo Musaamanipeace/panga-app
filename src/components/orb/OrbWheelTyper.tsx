@@ -397,6 +397,36 @@ export default function OrbWheelTyper({
     [dispatch],
   );
 
+  if (touchOnly) {
+    return (
+      <div
+        ref={dockRef}
+        className="pg-orb-wheel-dock wt-touch-notice"
+        data-orb-ui
+        data-voice-ui
+        role="region"
+        aria-label={`Wheel Typer for ${label}`}
+        style={dockTop !== null ? { top: dockTop, bottom: "auto" } : undefined}
+      >
+        <div className="pg-orb-wheel-head">
+          <span className="pg-orb-wheel-title">Wheel Typer</span>
+        </div>
+        <p className="wt-note">
+          Wheel Typer is built for computers, where it uses the mouse wheel. Open Panga on a PC to use it.
+        </p>
+        <button
+          type="button"
+          className="btn-secondary btn-small clickable"
+          data-orb-ui
+          onMouseDown={keepFocus}
+          onClick={onClose}
+        >
+          Back
+        </button>
+      </div>
+    );
+  }
+
   return (
     <div
       ref={dockRef}

@@ -363,9 +363,9 @@ export default function ListsHome({
       });
       setNewItemTitle("");
       setNewItemText("");
+      setAddPanelOpen(false);
       await reload();
       showToast("Item added.", "success");
-      newItemInputRef.current?.focus();
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not add item.", "error");
     } finally {

@@ -304,7 +304,7 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
-            aria-label={`Open tasks: ${openTasksCount}. Open all tasks across workspaces in Main (Global)`}
+            aria-label={`Open tasks: ${openTasksCount}. Open all tasks across workspaces in Global`}
             onClick={() => void openInGlobalWorkspace("/home?tab=TaskFlow&view=all")}
           >
             <span className="insights-stat-label">Open tasks</span>
@@ -316,7 +316,7 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
-            aria-label={`Notes: ${notesCount}. Open all notes across workspaces in Main (Global)`}
+            aria-label={`Notes: ${notesCount}. Open all notes across workspaces in Global`}
             onClick={() => void openInGlobalWorkspace("/home?tab=Notes&browse=1")}
           >
             <span className="insights-stat-label">Notes</span>
@@ -328,7 +328,7 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
-            aria-label={`Links: ${linksCount}. Open all links across workspaces in Main (Global)`}
+            aria-label={`Links: ${linksCount}. Open all links across workspaces in Global`}
             onClick={() => void openInGlobalWorkspace("/home?tab=Links&view=all")}
           >
             <span className="insights-stat-label">Links</span>
@@ -340,7 +340,7 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
-            aria-label={`Clipboard: ${clipsCount}. Open all clipboard items across workspaces in Main (Global)`}
+            aria-label={`Clipboard: ${clipsCount}. Open all clipboard items across workspaces in Global`}
             onClick={() => void openInGlobalWorkspace("/home?tab=Clipboard&view=all")}
           >
             <span className="insights-stat-label">Clipboard</span>
@@ -352,7 +352,7 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
-            aria-label={`Media: ${mediaCount}. Open all media across workspaces in Main (Global)`}
+            aria-label={`Media: ${mediaCount}. Open all media across workspaces in Global`}
             onClick={() => void openInGlobalWorkspace("/home?tab=Media&view=all")}
           >
             <span className="insights-stat-label">Media</span>
@@ -364,7 +364,7 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
-            aria-label={`Reminders today: ${dueTodayCount}. Go to Today reminders in Main (Global)`}
+            aria-label={`Reminders today: ${dueTodayCount}. Go to Today reminders in Global`}
             onClick={() => void openInGlobalWorkspace("/home?tab=TaskFlow&view=today")}
           >
             <span className="insights-stat-label">Reminders today</span>
@@ -376,7 +376,7 @@ export default function HomeDailyInsightsTab() {
           <button
             type="button"
             className="insights-stat-card insights-stat-button insights-stat-link clickable"
-            aria-label={`Overdue reminders: ${overdueCount}. Go to Overdue reminders in Main (Global)`}
+            aria-label={`Overdue reminders: ${overdueCount}. Go to Overdue reminders in Global`}
             onClick={() => void openInGlobalWorkspace("/home?tab=TaskFlow&view=overdue")}
           >
             <span className="insights-stat-label">Overdue reminders</span>

@@ -853,23 +853,27 @@ export default function NotesPanel({
     e.preventDefault();
     const title = folderName.trim();
     if (!title) return;
-    if (renameFolderTarget) {
-      await updateNoteFolder(renameFolderTarget.id, { title });
+    try {
+      if (renameFolderTarget) {
+        await updateNoteFolder(renameFolderTarget.id, { title });
+        setFolderName("");
+        setRenameFolderTarget(null);
+        setNewFolderOpen(false);
+        await reload();
+        return;
+      }
+      const parent = currentFolder?.id ?? null;
+      const created = await createNoteFolder({ title, parentFolderId: parent });
       setFolderName("");
       setRenameFolderTarget(null);
       setNewFolderOpen(false);
       await reload();
-      return;
-    }
-    const parent = currentFolder?.id ?? null;
-    const created = await createNoteFolder({ title, parentFolderId: parent });
-    setFolderName("");
-    setRenameFolderTarget(null);
-    setNewFolderOpen(false);
-    await reload();
-    if (created?.id) {
-      setTab("folders");
-      setSelectedFolderId(created.id);
+      if (created?.id) {
+        setTab("folders");
+        setSelectedFolderId(created.id);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save folder.", "error");
     }
   }
 

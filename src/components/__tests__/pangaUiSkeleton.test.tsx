@@ -117,8 +117,8 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     });
     expect(document.body.querySelector('[role="menu"][aria-label="Actions for Deploy hotfix"]')).toBeNull();
 
-    // Archive task via CardActionMenu -> Undo toast restores it immediately
-    await click(card.querySelector("button.sk-card-body"));
+    // Archive task via ⋯ CardActionMenu -> Undo toast restores it immediately
+    await click(card.querySelector("button.sk-dots-btn"));
     const menu = document.body.querySelector('[role="menu"][aria-label="Actions for Deploy hotfix"]')!;
     await click([...menu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Archive"));
     expect(host.querySelectorAll(".sk-card")).toHaveLength(0);
@@ -130,7 +130,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
 
     // Archive permanently and inspect Archived view via TaskFlow actions -> Archived -> Restore
     const cardAgain = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes("Deploy hotfix"))!;
-    await click(cardAgain.querySelector("button.sk-card-body"));
+    await click(cardAgain.querySelector("button.sk-dots-btn"));
     await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Archive"));
     expect(host.querySelectorAll(".sk-card")).toHaveLength(0);
 
@@ -260,30 +260,17 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(host.textContent).toContain("Unranked chore");
   });
 
-  it("supports SectionShell inline search + Search everywhere dispatch", async () => {
+  it("renders summary count without inline SectionShell search button (Stage C moved search to header)", async () => {
     const list = await createTaskList({ title: "Errands" });
     await createTask({ listId: list.id, title: "Buy apples" });
     await createTask({ listId: list.id, title: "Fix fence" });
 
     await mountTasks(list.id);
 
-    const openSearchSpy = vi.fn();
-    window.addEventListener("panga-open-search", openSearchSpy);
-    try {
-      await click(host.querySelector('button[aria-label="Search TaskFlow"]'));
-      const searchInput = host.querySelector<HTMLInputElement>("input.sk-inline-search-input")!;
-      expect(searchInput).not.toBeNull();
-      await type(searchInput, "apples");
-      expect(host.textContent).toContain("Buy apples");
-      expect(host.textContent).not.toContain("Fix fence");
-
-      const everywhereBtn = host.querySelector<HTMLButtonElement>("button.sk-search-everywhere-btn")!;
-      expect(everywhereBtn.textContent).toContain("Search everywhere for “apples”");
-      await click(everywhereBtn);
-      expect(openSearchSpy).toHaveBeenCalledTimes(1);
-    } finally {
-      window.removeEventListener("panga-open-search", openSearchSpy);
-    }
+    expect(host.querySelector('button[aria-label="Search TaskFlow"]')).toBeNull();
+    expect(host.querySelector('[data-testid="section-summary"]')?.textContent).toContain("2 tasks");
+    expect(host.textContent).toContain("Buy apples");
+    expect(host.textContent).toContain("Fix fence");
   });
 
   it("excludes archived tasks from active totals/Daily insights while keeping completed+archived in Track record, preserves priority/archivedAt in snapshot, and handles AI agent fields", async () => {
@@ -357,13 +344,13 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     await mountTasks();
 
     const sectionTop = host.querySelector(".sk-section-top");
-    const pageTitleRow = host.querySelector(".sk-page-title-row");
+    const summaryRow = host.querySelector(".sk-summary-row");
     const bottomNav = host.querySelector(".sk-bottom-bar");
     expect(sectionTop).not.toBeNull();
     expect(bottomNav).not.toBeNull();
     expect(sectionTop!.contains(bottomNav)).toBe(true);
-    expect(pageTitleRow).not.toBeNull();
-    expect(sectionTop!.compareDocumentPosition(pageTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(summaryRow).not.toBeNull();
+    expect(sectionTop!.compareDocumentPosition(summaryRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     const bottomTabs = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].map((b) =>
       b.textContent?.trim()
@@ -387,7 +374,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     );
   });
 
-  it("SkeletonCard renders media between .sk-card-body and .sk-card-trailing, and task cards keep copy, subtask, edit, move, and more buttons", async () => {
+  it("SkeletonCard v2 keeps Subtask, Move, and ⋯ on one meta row, omits card Pencil, and puts Copy inside ⋯", async () => {
     const workWs = await createWorkspace("Work");
     try {
       await createTask({ listId: null, title: "Write layout verification" });
@@ -397,13 +384,23 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
         c.textContent?.includes("Write layout verification")
       )!;
       expect(taskCard).toBeDefined();
-      const trailing = taskCard.querySelector(".sk-card-trailing")!;
+      const metaRow = taskCard.querySelector(".sk-card-meta-row")!;
+      expect(metaRow).not.toBeNull();
+      const trailing = metaRow.querySelector(".sk-card-trailing")!;
       expect(trailing).not.toBeNull();
-      expect(trailing.querySelector('button[aria-label="Copy Write layout verification"]')).not.toBeNull();
+      // Stage C: no card Pencil and Copy moved into ⋯ menu.
+      expect(trailing.querySelector('button[title="Edit"]')).toBeNull();
+      expect(trailing.querySelector('button[aria-label="Copy Write layout verification"]')).toBeNull();
       expect(trailing.querySelector('button[aria-label="Add subtask to Write layout verification"]')).not.toBeNull();
-      expect(trailing.querySelector('button[title="Edit"]')).not.toBeNull();
       expect(trailing.querySelector('button[title="Move"]')).not.toBeNull();
-      expect(trailing.querySelector('button[aria-label="Actions for Write layout verification"]')).not.toBeNull();
+      const moreBtn = trailing.querySelector<HTMLButtonElement>('button[aria-label="Actions for Write layout verification"]')!;
+      expect(moreBtn).not.toBeNull();
+      await click(moreBtn);
+      const menu = document.body.querySelector('[role="menu"][aria-label="Actions for Write layout verification"]')!;
+      expect([...menu.querySelectorAll("button")].some((b) => b.textContent?.trim() === "Copy")).toBe(true);
+      await act(async () => {
+        window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
     } finally {
       await deleteWorkspace(workWs.id);
     }
@@ -414,6 +411,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
           <SkeletonCard
             title="Card with media"
             media={<div data-testid="card-media-slot">Preview</div>}
+            menuTriggerMode="dots"
             menuItems={[{ id: "delete", label: "Delete", danger: true, onSelect: () => {} }]}
             onCopy={() => {}}
           />
@@ -423,41 +421,36 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     await settle();
 
     const card = host.querySelector(".sk-card")!;
-    const children = [...card.children];
-    const bodyIdx = children.findIndex((el) => el.classList.contains("sk-card-body"));
-    const mediaIdx = children.findIndex((el) => el.classList.contains("sk-card-media"));
-    const trailingIdx = children.findIndex((el) => el.classList.contains("sk-card-trailing"));
-    expect(bodyIdx).toBeGreaterThanOrEqual(0);
-    expect(mediaIdx).toBeGreaterThan(bodyIdx);
-    expect(trailingIdx).toBeGreaterThan(mediaIdx);
-    expect(children[mediaIdx].querySelector('[data-testid="card-media-slot"]')).not.toBeNull();
+    const mainRow = card.querySelector(".sk-card-main-row")!;
+    const mediaEl = card.querySelector(".sk-card-media")!;
+    const metaRow = card.querySelector(".sk-card-meta-row")!;
+    expect(mainRow).not.toBeNull();
+    expect(mediaEl).not.toBeNull();
+    expect(metaRow).not.toBeNull();
+    expect(mainRow.compareDocumentPosition(mediaEl) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mediaEl.compareDocumentPosition(metaRow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(mediaEl.querySelector('[data-testid="card-media-slot"]')).not.toBeNull();
   });
 
-  it('displays "Workspaces" on the compact workspace dropdown and centers the active workspace name between the tab title and pencil icon', async () => {
+  it("displays stacked Tab and Workspace steppers and renames default Main workspace to Global", async () => {
     const clientWs = await createWorkspace("Client Alpha");
     try {
       await switchWorkspace(clientWs.id);
       await mountTasks();
 
-      const wsTrigger = host.querySelector<HTMLButtonElement>(".sk-section-ws button.workspace-trigger")!;
-      expect(wsTrigger).not.toBeNull();
-      expect(wsTrigger.textContent?.trim()).toBe("Workspaces");
-
-      const titleRow = host.querySelector(".sk-page-title-row")!;
-      const titleLeft = titleRow.querySelector(".sk-page-title-left")!;
-      const wsTitle = titleRow.querySelector<HTMLElement>(".sk-page-title-workspace")!;
-      const pencilBtn = titleRow.querySelector<HTMLButtonElement>("button.sk-pencil-btn")!;
-      expect(wsTitle).not.toBeNull();
-      expect(wsTitle.textContent).toBe("Client Alpha");
-      // Workspace title sits strictly between .sk-page-title-left and .sk-pencil-btn
-      expect(titleLeft.compareDocumentPosition(wsTitle) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      expect(wsTitle.compareDocumentPosition(pencilBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      const tabStepper = host.querySelector<HTMLElement>('[data-testid="tab-stepper"]')!;
+      const wsStepper = host.querySelector<HTMLElement>('[data-testid="workspace-stepper"]')!;
+      expect(tabStepper).not.toBeNull();
+      expect(wsStepper).not.toBeNull();
+      expect(tabStepper.querySelector(".sk-stepper-name")?.textContent).toBe("TaskFlow");
+      expect(wsStepper.querySelector(".sk-stepper-name")?.textContent).toBe("Client Alpha");
+      expect(tabStepper.compareDocumentPosition(wsStepper) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       await act(async () => {
         await switchWorkspace("main");
       });
       await settle();
-      expect(wsTitle.textContent).toBe("Main (Global)");
+      expect(wsStepper.querySelector(".sk-stepper-name")?.textContent).toBe("Global");
 
       await act(async () => {
         root!.render(

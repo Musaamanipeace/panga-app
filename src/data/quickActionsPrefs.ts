@@ -28,7 +28,7 @@ export const QUICK_ACTION_ITEMS: QuickActionDefinition[] = [
 ];
 
 const DEFAULT_PREFS: QuickActionsPrefs = {
-  undoRedo: true,
+  undoRedo: false,
 };
 
 export function getQuickActionsPrefs(): QuickActionsPrefs {
@@ -40,7 +40,7 @@ export function getQuickActionsPrefs(): QuickActionsPrefs {
     if (!raw) return { ...DEFAULT_PREFS };
     const parsed = JSON.parse(raw) as Partial<QuickActionsPrefs>;
     return {
-      undoRedo: parsed.undoRedo !== false,
+      undoRedo: parsed.undoRedo === true,
     };
   } catch {
     return { ...DEFAULT_PREFS };

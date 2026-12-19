@@ -169,16 +169,20 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     expect(host.textContent).toContain("Quick Replies");
     expect(host.textContent).not.toContain("0 items");
 
-    // Add two items via + button (BottomPanel stays open for multi-add)
-    const addItemBtn = document.body.querySelector('button[aria-label="Add a list item"]');
-    await click(addItemBtn);
-    const itemInput = document.body.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
-    await type(itemInput, "On my way!");
-    await click(itemInput.closest("form")!.querySelector('button[type="submit"]'));
+    // Add two items via + button (Stage B2: popup closes after saving)
+    const addItemBtn = () => document.body.querySelector('button[aria-label="Add a list item"]');
+    await click(addItemBtn());
+    const itemInput1 = document.body.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
+    await type(itemInput1, "On my way!");
+    await click(itemInput1.closest("form")!.querySelector('button[type="submit"]'));
 
-    await type(itemInput, "Call you in 5 mins");
-    await click(itemInput.closest("form")!.querySelector('button[type="submit"]'));
-    await click(document.body.querySelector('button[aria-label^="Close Add to"]'));
+    // Popup closed after save; open it again for the second item
+    expect(document.body.querySelector('input[aria-label="Add a list item"]')).toBeNull();
+    await click(addItemBtn());
+    const itemInput2 = document.body.querySelector<HTMLInputElement>('input[aria-label="Add a list item"]')!;
+    await type(itemInput2, "Call you in 5 mins");
+    await click(itemInput2.closest("form")!.querySelector('button[type="submit"]'));
+    expect(document.body.querySelector('input[aria-label="Add a list item"]')).toBeNull();
 
     expect(host.querySelectorAll('input[type="checkbox"]')).toHaveLength(0);
     expect(host.querySelectorAll(".sk-card")).toHaveLength(2);
@@ -186,25 +190,26 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
     expect(host.textContent).toContain("2 items");
     await click([...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) => b.textContent?.includes("Quick Replies")));
 
-    const openItemMenu = async (matchText: string) => {
+    const findItemCard = (matchText: string) => {
       const card = [...host.querySelectorAll(".sk-card")].find((c) => c.textContent?.includes(matchText));
-      const copyBtn = card?.querySelector("button.sk-copy-btn");
-      expect(copyBtn).not.toBeNull();
-      return copyBtn!;
+      expect(card).toBeDefined();
+      return card!;
+    };
+    const copyViaDots = async (matchText: string) => {
+      const card = findItemCard(matchText);
+      await click(card.querySelector("button.sk-dots-btn"));
+      await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Copy"));
     };
 
-    // Copy individual item via CardActionMenu
-    const menu1 = await openItemMenu("On my way!");
-    await click(menu1);
+    // Copy individual items via ⋯ menu (Stage C)
+    await copyViaDots("On my way!");
     expect(writeText).toHaveBeenCalledWith("On my way!");
 
-    const menu2 = await openItemMenu("Call you in 5 mins");
-    await click(menu2);
+    await copyViaDots("Call you in 5 mins");
     expect(writeText).toHaveBeenCalledWith("Call you in 5 mins");
 
-    // Add an optional title to the first item via CardActionMenu -> Edit
-    const menu3 = await openItemMenu("On my way!");
-    await click(menu3.closest(".sk-card")?.querySelector('button[title="Edit"]'));
+    // Add an optional title to the first item by tapping the card body (Stage C)
+    await click(findItemCard("On my way!").querySelector("button.sk-card-body"));
     const titleInput = document.body.querySelector<HTMLInputElement>('[aria-label="Edit list item"] input[aria-label="List item title"]')!;
     await type(titleInput, "ETA reply");
     await click([...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Save")!);
@@ -212,39 +217,35 @@ describe("Plain Lists tab, CRUD, search, workspace move & Orb integration", () =
 
     // Copying a titled item still copies ONLY its body/content, not the title
     writeText.mockClear();
-    const menu4 = await openItemMenu("ETA reply");
-    await click(menu4);
+    await copyViaDots("ETA reply");
     expect(writeText).toHaveBeenCalledWith("On my way!");
 
     // Global search matches by item title as well as body
     const titleHits = await globalSearch("ETA reply");
     expect(titleHits.some((h) => h.title === "ETA reply" && h.subtitle === "List · Quick Replies")).toBe(true);
 
-    // Copy entire list via pencil menu (titles are not carried)
+    // Copy entire list via actions menu (titles are not carried)
     await click(host.querySelector('button[aria-label="Quick Replies actions"]'));
     const listMenu = document.body.querySelector('[role="menu"][aria-label="Quick Replies actions"]')!;
     await click([...listMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Copy"));
     expect(writeText).toHaveBeenCalledWith("# Quick Replies\n- On my way!\n- Call you in 5 mins");
 
-    // Edit second item via CardActionMenu -> Edit
-    const menu5 = await openItemMenu("Call you in 5 mins");
-    await click(menu5.closest(".sk-card")?.querySelector('button[title="Edit"]'));
+    // Edit second item by tapping card body
+    await click(findItemCard("Call you in 5 mins").querySelector("button.sk-card-body"));
     const editInput = document.body.querySelector<HTMLInputElement>('[aria-label="Edit list item"] input[aria-label="List item text"]')!;
     await type(editInput, "Call you shortly");
     await click([...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Save")!);
     expect(host.textContent).toContain("Call you shortly");
 
     // Clear title on first item back to plain item
-    const menu6 = await openItemMenu("ETA reply");
-    await click(menu6.closest(".sk-card")?.querySelector('button[title="Edit"]'));
+    await click(findItemCard("ETA reply").querySelector("button.sk-card-body"));
     const clearTitleInput = document.body.querySelector<HTMLInputElement>('[aria-label="Edit list item"] input[aria-label="List item title"]')!;
     await type(clearTitleInput, "");
     await click([...document.body.querySelectorAll('.sk-bottom-panel button')].find((b) => b.textContent?.trim() === "Save")!);
     expect(host.textContent).not.toContain("ETA reply");
 
     // Delete first item via CardActionMenu -> Delete (instant, no confirmation modal)
-    const menu7 = await openItemMenu("On my way!");
-    await click(menu7.closest(".sk-card")?.querySelector("button.sk-dots-btn"));
+    await click(findItemCard("On my way!").querySelector("button.sk-dots-btn"));
     const deleteMenu = document.body.querySelector('[role="menu"]')!;
     await click([...deleteMenu.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Delete"));
     await settle();

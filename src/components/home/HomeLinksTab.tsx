@@ -502,19 +502,24 @@ export default function HomeLinksTab({
     e.preventDefault();
     const clean = folderDraft.trim();
     if (!clean) return;
-    if (renameFolderTarget) {
-      await updateLinkFolder(renameFolderTarget.id, { title: clean });
-    } else {
-      const created = await createLinkFolder({
-        title: clean,
-        parentFolderId: currentFolder?.id ?? null,
-      });
-      if (created?.id) setSelectedFolderId(created.id);
+    setError(null);
+    try {
+      if (renameFolderTarget) {
+        await updateLinkFolder(renameFolderTarget.id, { title: clean });
+      } else {
+        const created = await createLinkFolder({
+          title: clean,
+          parentFolderId: currentFolder?.id ?? null,
+        });
+        if (created?.id) setSelectedFolderId(created.id);
+      }
+      setPanelMode("closed");
+      setRenameFolderTarget(null);
+      setFolderDraft("");
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save folder.");
     }
-    setPanelMode("closed");
-    setRenameFolderTarget(null);
-    setFolderDraft("");
-    await reload();
   }
 
   async function handleDeleteFolder(folder: LinkFolder) {

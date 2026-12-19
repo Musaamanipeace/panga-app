@@ -152,7 +152,7 @@ describe("Inline thought editing, workspace filing preservation, and mobile voic
       await new Promise((r) => setTimeout(r, 50));
     });
 
-    const banner = host!.querySelector('[aria-label="Move item from Main workspace"]');
+    const banner = host!.querySelector('[aria-label="Move item from Global workspace"]');
     expect(banner).not.toBeNull();
     const moveBtn = [...banner!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Move")!;
     await act(async () => {

@@ -726,57 +726,79 @@ export default function HomeRemindersTab({
       return;
     }
 
-    // Collapsed quick-add creates a plain reminder for today with no repeat.
-    if (!showMore && !editingId) {
-      const todayTrigger = startOfLocalDay(Date.now());
-      const defaultFolder =
-        folderFilter !== "__all__" && folderFilter !== "__unfiled__" ? folderFilter : null;
-      await createReminder({
-        message: trimmed,
-        triggerAt: todayTrigger,
-        timed: false,
-        linkedEntityType: null,
-        linkedEntityId: null,
-        folderId: defaultFolder,
-      });
-      resetForm(false);
-      await reload();
-      onRemindersChanged?.();
-      showToast("Reminder added", "success");
-      window.setTimeout(() => focusComposerSync(inputRef.current, { label: "Reminder" }), 10);
-      return;
-    }
-
-    const parsedTrigger = parseLocalDateTime(dateStr, timed ? timeStr : null);
-    if (parsedTrigger === null) {
-      setFormError(timed ? "Choose a valid date and time." : "Choose a valid date.");
-      return;
-    }
-
-    if (editingId) {
-      const existing = openReminders.find((r) => r.id === editingId);
-      if (!existing) {
-        resetForm(true);
+    try {
+      // Collapsed quick-add creates a plain reminder for today with no repeat.
+      if (!showMore && !editingId) {
+        const todayTrigger = startOfLocalDay(Date.now());
+        const defaultFolder =
+          folderFilter !== "__all__" && folderFilter !== "__unfiled__" ? folderFilter : null;
+        await createReminder({
+          message: trimmed,
+          triggerAt: todayTrigger,
+          timed: false,
+          linkedEntityType: null,
+          linkedEntityId: null,
+          folderId: defaultFolder,
+        });
+        resetForm(false);
         setFormOpen(false);
+        await reload();
+        onRemindersChanged?.();
+        showToast("Reminder added", "success");
         return;
       }
-      const dateOrTimeChanged =
-        parsedTrigger !== existing.triggerAt || timed !== isReminderTimed(existing);
-      const baseAnchor =
-        dateOrTimeChanged || !existing.recurrence
-          ? parsedTrigger
-          : existing.recurrence.anchorAt || parsedTrigger;
-      const rec = buildRecurrence(baseAnchor, existing.recurrence);
+
+      const parsedTrigger = parseLocalDateTime(dateStr, timed ? timeStr : null);
+      if (parsedTrigger === null) {
+        setFormError(timed ? "Choose a valid date and time." : "Choose a valid date.");
+        return;
+      }
+
+      if (editingId) {
+        const existing = openReminders.find((r) => r.id === editingId);
+        if (!existing) {
+          resetForm(true);
+          setFormOpen(false);
+          return;
+        }
+        const dateOrTimeChanged =
+          parsedTrigger !== existing.triggerAt || timed !== isReminderTimed(existing);
+        const baseAnchor =
+          dateOrTimeChanged || !existing.recurrence
+            ? parsedTrigger
+            : existing.recurrence.anchorAt || parsedTrigger;
+        const rec = buildRecurrence(baseAnchor, existing.recurrence);
+        if (rec === "error") return;
+
+        const recurrenceChanged =
+          JSON.stringify(rec ?? null) !== JSON.stringify(existing.recurrence ?? null);
+        const finalRec =
+          rec && (dateOrTimeChanged || recurrenceChanged)
+            ? { ...rec, anchorAt: parsedTrigger }
+            : rec;
+
+        await updateReminder(editingId, {
+          message: trimmed,
+          triggerAt: parsedTrigger,
+          timed,
+          toneId: timed ? toneId : undefined,
+          folderId: formFolderId ?? null,
+          location,
+          notes,
+          recurrence: finalRec,
+          ...(dateOrTimeChanged ? { lastAlertedAt: null } : {}),
+        });
+        resetForm(true);
+        setFormOpen(false);
+        await reload();
+        onRemindersChanged?.();
+        return;
+      }
+
+      const rec = buildRecurrence(parsedTrigger);
       if (rec === "error") return;
 
-      const recurrenceChanged =
-        JSON.stringify(rec ?? null) !== JSON.stringify(existing.recurrence ?? null);
-      const finalRec =
-        rec && (dateOrTimeChanged || recurrenceChanged)
-          ? { ...rec, anchorAt: parsedTrigger }
-          : rec;
-
-      await updateReminder(editingId, {
+      await createReminder({
         message: trimmed,
         triggerAt: parsedTrigger,
         timed,
@@ -784,36 +806,18 @@ export default function HomeRemindersTab({
         folderId: formFolderId ?? null,
         location,
         notes,
-        recurrence: finalRec,
-        ...(dateOrTimeChanged ? { lastAlertedAt: null } : {}),
+        recurrence: rec,
+        linkedEntityType: null,
+        linkedEntityId: null,
       });
-      resetForm(true);
+      resetForm(false);
       setFormOpen(false);
       await reload();
       onRemindersChanged?.();
-      return;
+      showToast("Reminder added", "success");
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : "Could not save reminder.");
     }
-
-    const rec = buildRecurrence(parsedTrigger);
-    if (rec === "error") return;
-
-    await createReminder({
-      message: trimmed,
-      triggerAt: parsedTrigger,
-      timed,
-      toneId: timed ? toneId : undefined,
-      folderId: formFolderId ?? null,
-      location,
-      notes,
-      recurrence: rec,
-      linkedEntityType: null,
-      linkedEntityId: null,
-    });
-    resetForm(false);
-    await reload();
-    onRemindersChanged?.();
-    showToast("Reminder added", "success");
-    window.setTimeout(() => focusComposerSync(inputRef.current, { label: "Reminder" }), 10);
   }
 
   async function handleTick(r: Reminder) {

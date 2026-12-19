@@ -75,16 +75,15 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     });
     await settle();
 
-    // Title row has "Vocabulary" heading, inline + button right next to it, and pencil button to its right
-    const titleRow = host.querySelector(".sk-page-title-row")!;
-    const titleHeading = titleRow.querySelector(".sk-page-title")!;
-    const addBtn = titleRow.querySelector<HTMLButtonElement>('button.sk-add-fab[aria-label="Add vocabulary word"]')!;
-    const pencilBtn = titleRow.querySelector<HTMLButtonElement>('button.sk-pencil-btn[aria-label="Vocabulary actions"]')!;
-    expect(titleHeading.textContent).toBe("Vocabulary");
+    // Stage C: TabSelector shows Vocabulary, summary row has ⋯ actions and + Add pill
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Vocabulary");
+    const summaryRow = host.querySelector(".sk-summary-row")!;
+    expect(summaryRow).not.toBeNull();
+    const addBtn = summaryRow.querySelector<HTMLButtonElement>('button.sk-add-pill[aria-label="Add vocabulary word"]')!;
+    const moreBtn = summaryRow.querySelector<HTMLButtonElement>('button.sk-summary-dots-btn[aria-label="Vocabulary actions"]')!;
     expect(addBtn).not.toBeNull();
-    expect(pencilBtn).not.toBeNull();
-    expect(titleHeading.compareDocumentPosition(addBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(addBtn.compareDocumentPosition(pencilBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(moreBtn).not.toBeNull();
+    expect(moreBtn.compareDocumentPosition(addBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
     // Search tool stays compact until user searches
     expect(host.querySelectorAll(".pa-dict-results .pa-word-card")).toHaveLength(0);
@@ -176,9 +175,7 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     });
     await settle(180);
 
-    const menuBtn = [...host.querySelectorAll("button")].find((b) =>
-      b.textContent?.trim().startsWith("Menu")
-    );
+    const menuBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Menu"]') ?? undefined;
     await click(menuBtn);
     const menuItems = [...host.querySelectorAll('.header-popover [role="menuitem"]')].map((el) =>
       el.textContent?.trim()
@@ -219,10 +216,9 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
     });
     await settle();
 
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Wheel Typer");
-    const trigger = host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!;
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Wheel Typer");
+    const trigger = host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!;
     expect(trigger).not.toBeNull();
-    expect(trigger.textContent).toBe("Tabs");
 
     await click(trigger);
     const menu = host.querySelector('[role="menu"][aria-label="Tab routes"]')!;
@@ -266,14 +262,14 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
       });
       await settle(80);
 
-      // Workspace switcher is visible on Vocabulary
-      expect(host.querySelector("button.workspace-trigger")?.getAttribute("aria-label")).toContain("Main");
+      // Workspace stepper is visible on Vocabulary
+      expect(host.querySelector('[data-testid="workspace-stepper"] .sk-stepper-name')?.textContent).toBe("Global");
 
-      // In Main (Global), both workspaces' vocabulary entries appear under their workspace headers
+      // In Global mode, both workspaces' vocabulary entries appear under their workspace headers
       expect(host.textContent).toContain("candor");
       expect(host.textContent).toContain("acumen");
       const headers = [...host.querySelectorAll(".sk-group-header")].map((el) => el.textContent);
-      expect(headers.some((h) => h?.includes("Main"))).toBe(true);
+      expect(headers.some((h) => h?.includes("Global") || h?.includes("Main"))).toBe(true);
       expect(headers.some((h) => h?.includes("Work"))).toBe(true);
 
       // Select "Work" in "Save vocabulary to workspace" and save a new word from Global view

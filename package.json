@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "start": "node server.ts",
     "lint": "oxlint",
+    "check:stack": "node scripts/check-stack.mjs",
     "preview": "vite preview",
     "build:extension": "node scripts/build-wheel-extension.mjs",
     "predev": "node scripts/copy-ort.mjs && node scripts/build-wheel-extension.mjs",
@@ -20,6 +21,7 @@
   "dependencies": {
     "@fontsource/nunito": "^5.3.1",
     "@google/genai": "^2.24.0",
+    "@supabase/supabase-js": "^2.120.1",
     "dexie": "^4.4.6",
     "express": "^5.2.1",
     "fflate": "^0.8.3",

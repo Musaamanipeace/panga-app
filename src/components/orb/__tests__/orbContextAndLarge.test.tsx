@@ -513,7 +513,7 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
 
     // Open the clipboard card action menu and isolate 'This screen' highlights to it
     await act(async () => {
-      host.querySelector<HTMLButtonElement>(".sk-card button.sk-card-body")!.click();
+      host.querySelector<HTMLButtonElement>(".sk-card button.sk-dots-btn")!.click();
     });
     await openOrbThisScreen();
     const saveNoteRes = await stepHighlightUntil(({ label }) => /save as note/i.test(label));

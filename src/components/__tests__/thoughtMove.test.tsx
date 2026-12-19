@@ -184,7 +184,7 @@ describe("Phase 1D: Move saved thoughts between workspaces", () => {
 
     const picker = host!.querySelector('[role="dialog"][aria-label="Move thought to workspace"]');
     const mainRow = Array.from(picker!.querySelectorAll("button")).find((b) =>
-      b.textContent?.includes("Main")
+      b.textContent?.includes("Global")
     ) as HTMLButtonElement;
     expect(mainRow).not.toBeNull();
 

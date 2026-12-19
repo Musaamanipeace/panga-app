@@ -99,7 +99,7 @@ describe("Stage 6 Local Profile page & security validation", () => {
       profileLink.click();
     });
 
-    expect(host.querySelector("h1")?.textContent).toBe("Profile");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Profile");
     // Phase A only: NO public workspace toggle anywhere
     expect(host.textContent).not.toMatch(/public workspace|public gallery/i);
 

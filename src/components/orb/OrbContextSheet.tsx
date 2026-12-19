@@ -588,19 +588,19 @@ export default function OrbContextSheet({
       {
         id: "wheel_save_thought",
         label: "Save as Thought",
-        sublabel: "Saved in Main (Global)",
+        sublabel: "Saved in Global",
         run: () => dispatchDomainAction("wheel_typer", "wheel_save_thought"),
       },
       {
         id: "wheel_save_note",
         label: "Save as Note",
-        sublabel: "Saved in Main (Global)",
+        sublabel: "Saved in Global",
         run: () => dispatchDomainAction("wheel_typer", "wheel_save_note"),
       },
       {
         id: "wheel_save_clip",
         label: "Save as Clip",
-        sublabel: "Saved in Main (Global)",
+        sublabel: "Saved in Global",
         run: () => dispatchDomainAction("wheel_typer", "wheel_save_clip"),
       },
     ];

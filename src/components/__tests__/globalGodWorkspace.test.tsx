@@ -168,7 +168,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(getActiveWorkspaceId()).toBe(DEFAULT_WORKSPACE_ID);
       expect(latestLocation).toContain("/home");
       expect(latestLocation).toContain("view=all");
-      expect(host.querySelector(".sk-page-title")?.textContent).toBe("Tasks");
+      expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("TaskFlow");
       expect(host.textContent).toContain("Main audit task");
       expect(host.textContent).toContain("Ship Alpha milestone");
       expect(host.textContent).toContain("Review Beta mocks");
@@ -267,11 +267,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       c.textContent?.includes("Alpha Portal")
     ) as HTMLButtonElement;
     expect(alphaLinkCardBtn).toBeDefined();
-    const editLinkBtn = alphaLinkCardBtn
-      .closest(".sk-card")!
-      .querySelector('button[title="Edit"]') as HTMLButtonElement;
-    expect(editLinkBtn).toBeDefined();
-    await act(async () => editLinkBtn.click());
+    await act(async () => alphaLinkCardBtn.click());
 
     const linkTitleInput = document.body.querySelector("#link-title") as HTMLInputElement;
     expect(linkTitleInput).not.toBeNull();
@@ -306,11 +302,11 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(host.textContent).toContain("Main snippet");
       expect(host.textContent).toContain("Alpha clipboard token");
     });
-    const alphaClipBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((el) =>
+    const alphaClipCard = [...host.querySelectorAll(".sk-card")].find((el) =>
       el.textContent?.includes("Alpha clipboard token")
-    ) as HTMLButtonElement;
-    expect(alphaClipBtn).toBeDefined();
-    await act(async () => alphaClipBtn.click());
+    )!;
+    expect(alphaClipCard).toBeDefined();
+    await act(async () => alphaClipCard.querySelector<HTMLButtonElement>("button.sk-dots-btn")!.click());
     const delClipBtn = [...document.body.querySelectorAll('[role="menu"] button')].find(
       (b) => b.textContent?.trim() === "Delete"
     ) as HTMLButtonElement;

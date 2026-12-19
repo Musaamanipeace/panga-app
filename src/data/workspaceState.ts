@@ -353,7 +353,9 @@ export function getWorkspaceDepth(id: string, items: WorkspaceInfo[] = readList(
 }
 
 export function formatWorkspaceLabel(w: WorkspaceInfo, items: WorkspaceInfo[] = readList()): string {
-  if (w.id === DEFAULT_WORKSPACE_ID) return `${w.name} (Global)`;
+  if (w.id === DEFAULT_WORKSPACE_ID) {
+    return w.name === DEFAULT_WORKSPACE_NAME ? "Global" : w.name;
+  }
   const path = getWorkspacePath(w.id, items);
   return path.map((x) => x.name).join(" / ") || w.name;
 }

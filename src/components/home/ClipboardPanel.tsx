@@ -337,13 +337,17 @@ export default function ClipboardPanel({
 
   async function handleSaveEditClip() {
     if (!editTarget || !editBody.trim()) return;
-    await updateClipInWorkspace(editTarget.workspaceId, editTarget.clip.id, {
-      title: editTitle,
-      body: editBody,
-    });
-    setEditTarget(null);
-    await reload();
-    showToast("Clip updated", "success");
+    try {
+      await updateClipInWorkspace(editTarget.workspaceId, editTarget.clip.id, {
+        title: editTitle,
+        body: editBody,
+      });
+      setEditTarget(null);
+      await reload();
+      showToast("Clip updated", "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not update clip.", "error");
+    }
   }
 
   function clipMenuItems(c: Resource, workspaceId: string): SkeletonMenuItem[] {
@@ -676,14 +680,18 @@ export default function ClipboardPanel({
             rows={3}
             onFocus={(e) => publishComposeTarget(e.currentTarget, "Clipboard")}
             onChange={(e) => setBox(e.target.value)}
-            onPaste={(e) => {
+            onPaste={async (e) => {
               const text = e.clipboardData.getData("text");
               if (text.trim()) {
                 e.preventDefault();
-                void addClip(text, { title: boxTitle });
-                setBox("");
-                setBoxTitle("");
-                setPastePanelOpen(false);
+                try {
+                  await addClip(text, { title: boxTitle });
+                  setBox("");
+                  setBoxTitle("");
+                  setPastePanelOpen(false);
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : "Could not save clip.", "error");
+                }
               }
             }}
             placeholder="Or paste / type text to keep"
@@ -707,11 +715,15 @@ export default function ClipboardPanel({
               type="button"
               className="btn-primary btn-small clickable"
               disabled={!box.trim()}
-              onClick={() => {
-                void addClip(box, { title: boxTitle });
-                setBox("");
-                setBoxTitle("");
-                setPastePanelOpen(false);
+              onClick={async () => {
+                try {
+                  await addClip(box, { title: boxTitle });
+                  setBox("");
+                  setBoxTitle("");
+                  setPastePanelOpen(false);
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : "Could not save clip.", "error");
+                }
               }}
             >
               Save as clip

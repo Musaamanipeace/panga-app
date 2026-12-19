@@ -71,18 +71,18 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(header.querySelector('button[aria-label="Close assistant"]')).not.toBeNull();
   });
 
-  it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar inside .sk-section-top above the page title and inline title-row + button", async () => {
+  it("renders HomeLinksTab and HomeRemindersTab on unified SectionShell with BottomNavBar inside .sk-section-top above the summary row and + Add pill", async () => {
     await mountNode(<HomeLinksTab />);
     const linksTop = host.querySelector(".sk-section-top");
     expect(linksTop).not.toBeNull();
-    expect(linksTop!.querySelector(".sk-section-row")).not.toBeNull();
+    expect(linksTop!.querySelector(".sk-stacked-steppers")).not.toBeNull();
     expect(linksTop!.querySelector(".sk-bottom-bar")).not.toBeNull();
-    const linksTitleRow = host.querySelector(".sk-page-title-row");
-    expect(linksTitleRow).not.toBeNull();
-    expect(linksTop!.compareDocumentPosition(linksTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(linksTitleRow!.querySelector(".sk-add-fab")).not.toBeNull();
-    expect(linksTop!.querySelector(".sk-add-fab")).toBeNull();
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Links");
+    const linksSummary = host.querySelector(".sk-summary-row");
+    expect(linksSummary).not.toBeNull();
+    expect(linksTop!.compareDocumentPosition(linksSummary!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(linksSummary!.querySelector(".sk-add-pill")).not.toBeNull();
+    expect(linksTop!.querySelector(".sk-add-pill")).toBeNull();
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Links");
 
     const allLinksBtn = [...host.querySelectorAll('.sk-bottom-bar [role="tab"]')].find((b) =>
       b.textContent?.includes("All links")
@@ -91,21 +91,21 @@ describe("Viewport, layout & z-index regressions", () => {
     await act(async () => {
       allLinksBtn!.click();
     });
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Links");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Links");
 
     await act(async () => root?.unmount());
     host.remove();
     await mountNode(<HomeRemindersTab />);
     const remTop = host.querySelector(".sk-section-top");
     expect(remTop).not.toBeNull();
-    expect(remTop!.querySelector(".sk-section-row")).not.toBeNull();
+    expect(remTop!.querySelector(".sk-stacked-steppers")).not.toBeNull();
     expect(remTop!.querySelector(".sk-bottom-bar")).not.toBeNull();
-    const remTitleRow = host.querySelector(".sk-page-title-row");
-    expect(remTitleRow).not.toBeNull();
-    expect(remTop!.compareDocumentPosition(remTitleRow!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(remTitleRow!.querySelector(".sk-add-fab")).not.toBeNull();
-    expect(remTop!.querySelector(".sk-add-fab")).toBeNull();
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Reminders");
+    const remSummary = host.querySelector(".sk-summary-row");
+    expect(remSummary).not.toBeNull();
+    expect(remTop!.compareDocumentPosition(remSummary!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(remSummary!.querySelector(".sk-add-pill")).not.toBeNull();
+    expect(remTop!.querySelector(".sk-add-pill")).toBeNull();
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Reminders");
 
     const overdueBtn = [...host.querySelectorAll('.sk-bottom-bar [role="tab"]')].find((b) =>
       b.textContent?.includes("Overdue")
@@ -114,12 +114,12 @@ describe("Viewport, layout & z-index regressions", () => {
     await act(async () => {
       overdueBtn!.click();
     });
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Reminders");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Reminders");
   });
 
-  it("switches NotesPanel between Notes and Folders via bottom bar while keeping title as Notes and closes BottomPanel on Escape", async () => {
+  it("switches NotesPanel between Notes and Folders via bottom bar while keeping stepper label as Notes and closes BottomPanel on Escape", async () => {
     await mountNode(<NotesPanel />);
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Notes");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Notes");
     const foldersTab = [...host.querySelectorAll('[role="tab"]')].find((b) =>
       b.textContent?.includes("Folders")
     ) as HTMLButtonElement | undefined;
@@ -129,7 +129,7 @@ describe("Viewport, layout & z-index regressions", () => {
       foldersTab!.click();
     });
     expect(foldersTab!.getAttribute("aria-selected")).toBe("true");
-    expect(host.querySelector(".sk-page-title")?.textContent).toBe("Notes");
+    expect(host.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Notes");
 
     const notesActionsBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Notes actions"]');
     expect(notesActionsBtn).not.toBeNull();
@@ -176,8 +176,12 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain("--z-floating: 150;");
     expect(pangaCss).toContain(".assistant-sheet-backdrop { z-index: 64; }");
     expect(pangaCss).toContain(".move-workspace-backdrop,\n.ref-picker-backdrop {\n  z-index: 158;\n}");
+    expect(pangaCss).toContain(".move-workspace-backdrop,");
+    expect(pangaCss).toContain("overscroll-behavior: contain;");
+    expect(pangaCss).toContain(".move-workspace-list {");
+    expect(pangaCss).toContain("touch-action: pan-y;");
     expect(pangaCss).toContain(".proofread-modal-backdrop {\n  z-index: 158;\n}");
-    expect(pangaCss).toContain(".sk-page-title-workspace {");
+    expect(pangaCss).toContain(".sk-stacked-steppers {");
     expect(pangaCss).toContain(".sk-bottom-bar");
     expect(pangaCss).not.toContain("box-shadow: inset 0 2px 0 #c2410c");
     expect(pangaCss).toContain(".sk-add-fab");

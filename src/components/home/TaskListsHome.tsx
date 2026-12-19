@@ -583,44 +583,44 @@ export default function TaskListsHome({
     const title = addTitle.trim();
     if (!title) return;
 
-    if (addRemindMe) {
-      const triggerAt = combineDateAndTime(addDueDate, addRemindTime);
-      const recurrence: ReminderRecurrence | null =
-        addRemindRepeat === "none"
-          ? null
-          : { freq: addRemindRepeat, interval: 1, anchorAt: triggerAt };
-      await createReminder({
-        message: title,
-        triggerAt,
-        timed: true,
-        toneId: addRemindTone,
-        recurrence,
-        linkedEntityType: null,
-        linkedEntityId: null,
-      });
-      window.dispatchEvent(new CustomEvent("panga-data-updated"));
-      await reload();
-      setAddTitle("");
-      showToast(`Reminder saved for ${formatShortDate(triggerAt)}`, "success");
-      window.setTimeout(() => {
-        focusComposerSync(addInputRef.current, { label: "Task" });
-      }, 10);
-      return;
-    }
+    try {
+      if (addRemindMe) {
+        const triggerAt = combineDateAndTime(addDueDate, addRemindTime);
+        const recurrence: ReminderRecurrence | null =
+          addRemindRepeat === "none"
+            ? null
+            : { freq: addRemindRepeat, interval: 1, anchorAt: triggerAt };
+        await createReminder({
+          message: title,
+          triggerAt,
+          timed: true,
+          toneId: addRemindTone,
+          recurrence,
+          linkedEntityType: null,
+          linkedEntityId: null,
+        });
+        window.dispatchEvent(new CustomEvent("panga-data-updated"));
+        await reload();
+        setAddTitle("");
+        setAddOpen(false);
+        showToast(`Reminder saved for ${formatShortDate(triggerAt)}`, "success");
+        return;
+      }
 
-    await createTaskInWorkspace(getActiveWorkspaceId(), {
-      listId: null,
-      title,
-      dueDate: fromDateInputValue(addDueDate),
-      priority: normalizeTaskPriority(addPriority),
-    });
-    setAddTitle("");
-    await reload();
-    window.dispatchEvent(new CustomEvent("panga-data-updated"));
-    showToast(`Added "${title}"`, "success");
-    window.setTimeout(() => {
-      focusComposerSync(addInputRef.current, { label: "Task" });
-    }, 10);
+      await createTaskInWorkspace(getActiveWorkspaceId(), {
+        listId: null,
+        title,
+        dueDate: fromDateInputValue(addDueDate),
+        priority: normalizeTaskPriority(addPriority),
+      });
+      setAddTitle("");
+      setAddOpen(false);
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+      showToast(`Added "${title}"`, "success");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save.", "error");
+    }
   }
 
   async function handleArchiveTask(workspaceId: string, task: Task, archived: boolean) {
@@ -656,15 +656,19 @@ export default function TaskListsHome({
     if (!editTaskTarget) return;
     const nextTitle = editTaskTitle.trim();
     if (!nextTitle) return;
-    await updateTaskInWorkspace(editTaskTarget.workspaceId, editTaskTarget.task.id, {
-      title: nextTitle,
-      notes: editTaskNotes,
-      dueDate: fromDateInputValue(editTaskDueDate),
-      priority: normalizeTaskPriority(editTaskPriority),
-    });
-    setEditTaskTarget(null);
-    await reload();
-    window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    try {
+      await updateTaskInWorkspace(editTaskTarget.workspaceId, editTaskTarget.task.id, {
+        title: nextTitle,
+        notes: editTaskNotes,
+        dueDate: fromDateInputValue(editTaskDueDate),
+        priority: normalizeTaskPriority(editTaskPriority),
+      });
+      setEditTaskTarget(null);
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save task.", "error");
+    }
   }
 
   function openDueDateSheet(workspaceId: string, task: Task) {
@@ -709,11 +713,15 @@ export default function TaskListsHome({
     if (!subtaskParent) return;
     const title = subtaskDraft.trim();
     if (!title) return;
-    await addSubtaskInWorkspace(subtaskParent.workspaceId, subtaskParent.parentTask.id, title);
-    setSubtaskDraft("");
-    setSubtaskParent(null);
-    await reload();
-    window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    try {
+      await addSubtaskInWorkspace(subtaskParent.workspaceId, subtaskParent.parentTask.id, title);
+      setSubtaskDraft("");
+      setSubtaskParent(null);
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not add subtask.", "error");
+    }
   }
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
@@ -1135,6 +1143,13 @@ export default function TaskListsHome({
       { id: "cancel", label: "Cancel", onSelect: () => {} },
     ];
   } else {
+    const allActiveTasks = groups.flatMap((g) => g.tasks);
+    const doneCount = allActiveTasks.filter(isTaskDone).length;
+    const totalCount = allActiveTasks.length;
+    pageSubtitle =
+      doneCount > 0
+        ? `${totalCount} ${totalCount === 1 ? "task" : "tasks"}, ${doneCount} done`
+        : `${totalCount} ${totalCount === 1 ? "task" : "tasks"}`;
     pageActions = [
       ...(selectMenuItem ? [selectMenuItem] : []),
       {

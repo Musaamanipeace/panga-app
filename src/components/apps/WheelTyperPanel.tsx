@@ -33,7 +33,13 @@ import WheelExtensionModal from "./WheelExtensionModal";
 const OFFSETS = [-2, -1, 0, 1, 2];
 const SAVE_LABELS: Record<SaveKind, string> = { thought: "Thought", note: "Note", clip: "Clip" };
 
-export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
+export default function WheelTyperPanel({
+  slot,
+  onBack,
+}: {
+  slot: DraftSlot;
+  onBack?: () => void;
+}) {
   const [touchOnly] = useState(isTouchOnly);
   const [text, setText] = useState(() => loadDraft(slot));
   const [language, setLanguage] = useState<Language>(loadLanguage);
@@ -115,7 +121,7 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
     setSaving(true);
     try {
       const result = await saveToMain(kind, textRef.current?.value ?? "");
-      if (result === "saved") showToast(`Saved as ${label} in Main (Global).`, "success");
+      if (result === "saved") showToast(`Saved as ${label} in Global.`, "success");
       else if (result === "duplicate") showToast("Already the latest Clip.", "info");
       else showToast("Nothing to save yet.", "info");
     } catch (error) {
@@ -208,14 +214,32 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
     [dispatch],
   );
 
+  if (touchOnly) {
+    return (
+      <section aria-label="Wheel Typer" className="wt">
+        <div className="wt-zone pg-card wt-touch-notice" role="status">
+          <p className="wt-note">
+            Wheel Typer is built for computers, where it uses the mouse wheel. Open Panga on a PC to use it.
+          </p>
+          <button
+            type="button"
+            className="btn-secondary clickable"
+            onClick={() => {
+              if (onBack) onBack();
+              else if (window.history.length > 1) window.history.back();
+              else window.location.assign("/home?tab=Home");
+            }}
+          >
+            Back
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section aria-label="Wheel Typer" className="wt">
       <div ref={zoneRef} className="wt-zone pg-card">
-        {touchOnly && (
-          <p className="wt-note">
-            Scroll typing needs a mouse or trackpad. On this device, tap the buttons below.
-          </p>
-        )}
         <textarea
           ref={textRef}
           className="wt-text"
@@ -470,7 +494,7 @@ export default function WheelTyperPanel({ slot }: { slot: DraftSlot }) {
         ))}
       </div>
 
-      <WheelExtensionModal open={extModalOpen} onClose={() => setExtModalOpen(false)} />
+      {!touchOnly && <WheelExtensionModal open={extModalOpen} onClose={() => setExtModalOpen(false)} />}
     </section>
   );
 }

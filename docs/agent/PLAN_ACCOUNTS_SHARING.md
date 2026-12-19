@@ -76,7 +76,9 @@ New `src/data/templateBundle.ts`. Use an allow-list of tables **and fields**:
 
 Tests: a secret, a thought, a draft and a Drive ID planted in the source never appear in the zip; round trip; oversize and bad-type rejection.
 
-### Stage 3: accounts
+### Stage 3: accounts (**SUPERSEDED by `docs/agent/PLAN_MASTER_2026-12.md` — Supabase replaces Cloudflare Worker/D1/R2**)
+
+> **Superseded (2026-12-19):** Do not execute the Cloudflare Worker, D1, or R2 steps below. Accounts, profiles, public workspaces, comments, and reports are now built on Supabase in `docs/agent/PLAN_MASTER_2026-12.md` (Stages D–G).
 
 Owner setup (agent gives the commands):
 
@@ -110,7 +112,9 @@ Endpoints: `POST /auth/google`, `POST /auth/signout`, `GET /me`, `PATCH /me`, `D
 
 Tests: wrong audience, expired token, bad signature, bad origin, signed-out access.
 
-### Stage 4: publish and open links
+### Stage 4: publish and open links (**SUPERSEDED by `docs/agent/PLAN_MASTER_2026-12.md` — Supabase replaces Cloudflare Worker/D1/R2**)
+
+> **Superseded (2026-12-19):** Do not execute the Cloudflare Worker, D1, or R2 endpoints below. Public workspace publishing, Discover, search, read-only viewer, Save, and comments are now specified in `docs/agent/PLAN_MASTER_2026-12.md` (Stage G, Supabase).
 
 Endpoints: `POST /templates`, `GET /templates/mine`, `GET /templates/:id`, `GET /templates/:id/file`, `PATCH /templates/:id`, `DELETE /templates/:id`, `POST /templates/:id/report`.
 

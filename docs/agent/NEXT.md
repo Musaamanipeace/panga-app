@@ -1,5 +1,23 @@
 # NEXT.md — next phase
 
+## Master Plan Stages D (Live Setup) & E–I (`docs/agent/PLAN_MASTER_2026-12.md`, 2026-12-19)
+- [x] **Stages A, B (B1–B3), C, and Stage D repo artifacts implemented and verified** (`check:stack` OK with 1 Dockerfile warning, `tsc -b` 0 errors, `oxlint` 0 errors / 211 warnings, `96/96` Vitest files / `513/513` tests passed, prod entry bundle `490.71 kB` < `700 kB`).
+- [ ] **Stage D live dashboard setup (Owner action — `PLAN_MASTER_2026-12.md` Section 12)**:
+  1. Create Supabase project, set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Vercel and local `.env`, and add `SUPABASE_URL` / `SUPABASE_ANON_KEY` GitHub Actions secrets for `.github/workflows/keepalive.yml`.
+  2. Configure Supabase Auth (Google OAuth + Email/password + Redirect URLs + password reset).
+  3. Run `supabase/sql/01-schema.sql`, then `supabase/sql/02-rls.sql`.
+  4. Run `supabase/sql/03-rls-checks.sql` and paste back the results to confirm RLS/owner isolation, block checks, rate limits, and storage caps.
+- [ ] **Open owner decisions**:
+  - **Q9 (`server.ts` & `Dockerfile`)**: Confirm whether to keep `server.ts` (currently used by dev/start/PWA and `/api/*` routes) and whether to remove `Dockerfile` + CI `image:` job.
+  - **Q10 (`profiles.bio` max length)**: Confirm `400` characters (currently in `01-schema.sql`, matching D3) vs `200` graphemes (mentioned in Section 13) before applying SQL.
+- [ ] **Stages E–I (blocked on Stage D live Supabase setup & `03-rls-checks.sql` output)**:
+  - **Stage E**: Supabase Auth migration & dual-write/one-shot local-to-cloud sync.
+  - **Stage F**: Public workspace publishing (`public-bundles` storage + `public_workspaces`).
+  - **Stage G**: `People` tab, profiles, search, follow/block, comments, reports.
+  - **Stage H**: Keyboard/accessibility polish & Wheel Typer integration checks.
+  - **Stage I**: Final release QA & cleanup.
+- [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh` CLI).
+
 ## Fix Vercel `npm ci` Lockfile Sync & Node Version Warning (2026-12-18)
 - [x] Regenerated a full `package-lock.json` (`663` resolved/integrity entries including `@fontsource/nunito@5.3.1`) from a clean temp dir and removed `"engines": { "node": ">=22" }` from `package.json` so Vercel honors Project Settings (`24.x`) instead of upgrading to `26.x`. Verified with `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run`.
 - [ ] Commit and push `package.json` and `package-lock.json` to `main` (blocked in sandbox without `.git` or `gh`), then verify Vercel deploys cleanly on Node `24.x`.

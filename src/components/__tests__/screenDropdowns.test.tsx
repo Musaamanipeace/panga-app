@@ -87,15 +87,15 @@ describe("Top-left Tabs selector", () => {
       );
     });
 
-    const sectionRow = host.querySelector<HTMLElement>(".sk-section-row")!;
-    expect(sectionRow.querySelector(".sk-section-sync")).toBeNull();
-    const trigger = sectionRow.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!;
+    const steppers = host.querySelector<HTMLElement>(".sk-stacked-steppers")!;
+    expect(steppers).not.toBeNull();
+    expect(steppers.querySelector(".sk-section-sync")).toBeNull();
+    const tabStepper = steppers.querySelector<HTMLElement>('[data-testid="tab-stepper"]')!;
+    expect(tabStepper).not.toBeNull();
+    const trigger = tabStepper.querySelector<HTMLButtonElement>("button.sk-stepper-center")!;
     expect(trigger).not.toBeNull();
-    expect(trigger.textContent).toBe("Tabs");
-    expect(trigger.getAttribute("aria-label")).toBe("Tabs — switch tab");
-    // The tabs icon sits to the left of the Tabs text.
-    const kids = [...trigger.children].map((c) => c.tagName.toLowerCase());
-    expect(kids).toEqual(["svg", "span"]);
+    expect(trigger.querySelector(".sk-stepper-name")?.textContent).toBe("Notes");
+    expect(trigger.querySelector(".sk-stepper-caption")?.textContent).toBe("Tab 3 of 11");
     expect(host.querySelector(".sk-tab-menu")).toBeNull();
 
     await act(async () => {
@@ -151,7 +151,7 @@ describe("Top-left Tabs selector", () => {
       );
     });
     await act(async () => {
-      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
     });
     expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
     await act(async () => {
@@ -381,7 +381,7 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
       );
     });
     await act(async () => {
-      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
     });
     expect(host.querySelector(".sk-tab-menu")).not.toBeNull();
 
@@ -457,7 +457,7 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
 
     // 1) Open TabSelector alongside non-exclusive pop-ups (CardActionMenu, BottomPanel, MoveWorkspaceModal) and activate Orb This screen.
     await act(async () => {
-      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
     });
     expect(document.body.querySelector(".sk-tab-menu")).not.toBeNull();
     expect(document.body.querySelector(".sk-card-menu")).not.toBeNull();
@@ -496,7 +496,7 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
     // 2) Switch to WorkspaceSwitcher and verify Orb This screen keeps it (and pop-ups) open.
     await exitThisScreen();
     await act(async () => {
-      host.querySelector<HTMLButtonElement>(".sk-section-ws button.workspace-trigger")!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="workspace-stepper"] button.sk-stepper-center')!.click();
     });
     expect(document.body.querySelector(".workspace-menu")).not.toBeNull();
     await triggerThisScreen();
@@ -565,7 +565,7 @@ describe("Outside-press dropdowns ignore the Orb's own controls", () => {
       (b) => b.textContent?.includes("Grammar")
     )!;
     await act(async () => {
-      host.querySelector<HTMLButtonElement>("button.sk-tab-trigger")!.click();
+      host.querySelector<HTMLButtonElement>('[data-testid="tab-stepper"] button.sk-stepper-center')!.click();
       host.querySelector<HTMLButtonElement>(".shortcuts-actions button[aria-expanded]")!.click();
       pasteBtn.click();
       installBtn?.click();

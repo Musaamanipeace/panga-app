@@ -61,16 +61,7 @@ describe("spellCheckInputProps & app-wide Spellcheck toggle", () => {
     });
     await settle();
 
-    // Open inline section search and verify spellcheck props
-    const searchBtn = host.querySelector('button[aria-label="Search Notes"]') as HTMLButtonElement;
-    expect(searchBtn).not.toBeNull();
-    await act(async () => {
-      searchBtn.click();
-    });
-    await settle();
-    const searchInput = host.querySelector("input.sk-inline-search-input") as HTMLInputElement;
-    expect(searchInput).not.toBeNull();
-    expect(searchInput.getAttribute("spellcheck")).toBe("false");
+    // Stage C moved search to AppShell header; verify NotesPanel title/body inputs respect live spellCheck toggle
 
     // Open the full-screen note editor via the + button
     const newNoteBtn = document.body.querySelector('button[aria-label="Add note"]') as HTMLButtonElement;

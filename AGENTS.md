@@ -1,5 +1,17 @@
 # AGENTS.md
 
+## Stack lock (non-negotiable)
+
+- The stack is fixed: Vite, React 19, Dexie, Supabase for database, auth and storage, and Vercel for hosting. Never add Firebase, Firestore, Firebase Auth, Firebase Hosting, Cloud Run or any Google Cloud deployment config, and never replace the data layer.
+- Deployment is GitHub to Vercel only. Never create `firebase.json`, `.firebaserc`, `firestore.rules`, `firebase-applet-config.json`, `app.yaml` or a `Dockerfile`, and never use AI Studio's Deploy button.
+- Every database, auth and storage call goes through `src/cloud/client.ts` and Supabase. No other backend URL.
+- Do not restructure the repo or rewrite files you were not asked to touch.
+- Never put secrets in the repo. The only new client variables allowed are `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. (Existing repo `VITE_` allowlist is documented in `scripts/check-stack.mjs` and `docs/agent/PROGRESS.md`.) Never define an API key in `vite.config.ts`.
+- Never use the `service_role` key in client code.
+- SQL changes go in `supabase/sql/NN-name.sql` files that the owner pastes. Never assume they were run.
+- Follow the stage order, stop and ask when blocked, and never use mock data.
+- The `check:stack` CI job must pass. Never edit or disable it without the owner's approval.
+
 Operating rules for every agent in this repo. Short and imperative. Skills live in `.agents/skills/`; agent docs in `docs/agent/`.
 
 ## Session start checklist

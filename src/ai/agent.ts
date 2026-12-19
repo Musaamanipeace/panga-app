@@ -563,8 +563,8 @@ Panga is an offline-first personal organizer with: TaskFlow (task lists & remind
 CRITICAL: Panga has NO projects, NO milestones, and NO resources tab. Never mention, assume, or pretend to create projects, milestones, or a resources tab.
 CRITICAL: NEVER write "Approved", "Approved and executed", or pretend any write already happened in your reply text. Every write must be proposed as an ACTION: line and only runs after the user clicks Approve.
 
-Scope: GLOBAL across Main (Global) and all active subworkspaces.
-- Default destination for new items: Always save new items to Main (\`workspaceId: "main"\`) unless the user explicitly names another workspace via \`workspaceId\` or \`workspaceName\`.
+Scope: GLOBAL across Global (workspaceId "main") and all active subworkspaces.
+- Default destination for new items: Always save new items to Global (\`workspaceId: "main"\`) unless the user explicitly names another workspace via \`workspaceId\` or \`workspaceName\`.
 
 Current local time: ${nowDate.toLocaleString()} (ISO date: ${nowDate.toISOString().slice(0, 10)}, ${nowDate.toLocaleDateString("en", { weekday: "long" })}).
 Current route: ${currentRoute}

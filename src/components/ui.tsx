@@ -734,3 +734,35 @@ export function ConfirmDialogHost() {
     </div>
   );
 }
+
+let activeScrollLocks = 0;
+let savedBodyOverflow: string | null = null;
+let savedHtmlOverflow: string | null = null;
+let savedHtmlOverscroll: string | null = null;
+
+export function useScrollLock(active: boolean): void {
+  useEffect(() => {
+    if (!active || typeof document === "undefined") return;
+    if (activeScrollLocks === 0) {
+      savedBodyOverflow = document.body.style.overflow;
+      savedHtmlOverflow = document.documentElement.style.overflow;
+      savedHtmlOverscroll = document.documentElement.style.overscrollBehavior;
+      document.body.style.overflow = "hidden";
+      document.documentElement.style.overflow = "hidden";
+      document.documentElement.style.overscrollBehavior = "none";
+    }
+    activeScrollLocks += 1;
+    return () => {
+      activeScrollLocks = Math.max(0, activeScrollLocks - 1);
+      if (activeScrollLocks === 0) {
+        document.body.style.overflow = savedBodyOverflow ?? "";
+        document.documentElement.style.overflow = savedHtmlOverflow ?? "";
+        document.documentElement.style.overscrollBehavior = savedHtmlOverscroll ?? "";
+        savedBodyOverflow = null;
+        savedHtmlOverflow = null;
+        savedHtmlOverscroll = null;
+      }
+    };
+  }, [active]);
+}
+

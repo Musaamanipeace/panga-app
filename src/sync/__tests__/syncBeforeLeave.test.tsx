@@ -308,9 +308,7 @@ describe("Phase 1C Stage A: syncBeforeLeave & leave/overwrite guards", () => {
       </MemoryRouter>
     );
 
-    const menuBtn = Array.from(host!.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Menu"
-    ) as HTMLButtonElement;
+    const menuBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Menu"]')!;
     act(() => {
       menuBtn.click();
     });

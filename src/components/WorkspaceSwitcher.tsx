@@ -30,6 +30,7 @@ import {
 } from "../data/templateBundle";
 import { showToast } from "./ui";
 import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
+import StepperNav, { wrapStepperIndex } from "./skeleton/StepperNav";
 
 interface TreeRow {
   workspace: WorkspaceInfo;
@@ -288,7 +289,7 @@ export default function WorkspaceSwitcher({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [switcherOpen, addOpen]);
 
-  async function handleSwitch(id: string) {
+  async function handleSwitch(id: string, navigateToHome = true) {
     let ok = true;
     if (id !== active.id) {
       try {
@@ -300,7 +301,7 @@ export default function WorkspaceSwitcher({
       }
     }
     closeAll();
-    if (ok) {
+    if (ok && navigateToHome) {
       routerNavRef.current?.("/home?tab=Home");
     }
   }
@@ -627,28 +628,45 @@ export default function WorkspaceSwitcher({
   return (
     <div className={compact ? "workspace-bar-compact" : "workspace-bar"} ref={wrapRef}>
       {inRouter && <WorkspaceSwitcherRouterBridge navRef={routerNavRef} />}
-      {compact ? (
-        <button
-          type="button"
-          className="workspace-trigger workspace-trigger-compact clickable"
-          aria-label={`Workspaces (current: ${formatWorkspaceLabel(active, allWorkspaces)})`}
-          title="Workspaces"
-          aria-haspopup="menu"
-          aria-expanded={switcherOpen}
-          onClick={() => {
-            if (!switcherOpen) {
-              window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
-            }
-            setAddOpen(false);
-            setSwitcherOpen((o) => !o);
-          }}
-        >
-          <span className="workspace-trigger-label">
-            <strong>Workspaces</strong>
-          </span>
-          <span className={`workspace-caret${switcherOpen ? " workspace-caret-open" : ""}`} aria-hidden="true" />
-        </button>
-      ) : (
+      {compact ? (() => {
+        const orderedActive = buildWorkspaceTreeRows(
+          [...activeWorkspaces].sort((a, b) => {
+            if (a.id === DEFAULT_WORKSPACE_ID) return -1;
+            if (b.id === DEFAULT_WORKSPACE_ID) return 1;
+            return 0;
+          }),
+        ).map((row) => row.workspace);
+        const foundIdx = orderedActive.findIndex((w) => w.id === active.id);
+        const currentIdx = foundIdx >= 0 ? foundIdx : 0;
+        const activeLabel = formatWorkspaceLabel(active, allWorkspaces);
+        const wsCaption = `Workspace ${currentIdx + 1} of ${Math.max(1, orderedActive.length)}`;
+        const stepWorkspace = (delta: number) => {
+          if (orderedActive.length <= 1) return;
+          const next = orderedActive[wrapStepperIndex(currentIdx + delta, orderedActive.length)];
+          if (next) void handleSwitch(next.id, false);
+        };
+        return (
+          <StepperNav
+            testId="workspace-stepper"
+            label={activeLabel}
+            caption={wsCaption}
+            prevAriaLabel="Previous workspace"
+            nextAriaLabel="Next workspace"
+            listAriaLabel={`${activeLabel} — open workspaces list (${wsCaption})`}
+            listExpanded={switcherOpen}
+            canStep={orderedActive.length > 1}
+            onPrev={() => stepWorkspace(-1)}
+            onNext={() => stepWorkspace(1)}
+            onOpenList={() => {
+              if (!switcherOpen) {
+                window.dispatchEvent(new CustomEvent("panga-close-overlays", { detail: { except: "workspace" } }));
+              }
+              setAddOpen(false);
+              setSwitcherOpen((o) => !o);
+            }}
+          />
+        );
+      })() : (
         <div className="workspace-bar-controls">
           <button
             type="button"

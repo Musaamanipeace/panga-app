@@ -348,7 +348,7 @@ function normalizeActions(
         action,
         reason,
         workspaceId: matchedWs?.id ?? (rawWsId || null),
-        workspaceName: matchedWs?.name ?? (rawWsName || "Main (Global)"),
+        workspaceName: matchedWs?.name ?? (rawWsName || "Global"),
         targetTab,
         urgency,
       };

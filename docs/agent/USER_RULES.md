@@ -238,3 +238,14 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "The menu sync section has three buttons that are just duplictes. Just hve one button that irther says sync,,, or if synced sys synced , quoting how long ago. Then a sign out button , add json, start afresh are ok."
 - "I need the home page to show the number of saved items per tab"
 - "Overwrite drive with local is a dangerous option. Iether merge both or choose which files / vesriins to keep and not to keep"
+
+## 2026-12-19 — Panga Master Plan (Revision 2): Stack Lock, Navigation, Supabase, People & Keyboard (`docs/agent/PLAN_MASTER_2026-12.md`)
+- Backend: one Supabase project owned by the user with row level security (RLS), replacing the Cloudflare Worker, D1, and R2 plan (`PLAN_ACCOUNTS_SHARING.md` Stages 3 and 4 superseded).
+- Hosting & stack lock: GitHub to Vercel only; Supabase is the only database, auth, and storage. Never add Firebase, Firestore, Firebase Auth, Firebase Hosting, Cloud Run, or Google Cloud deployment configs; never use AI Studio's Deploy button; delete unused `firebase-applet-config.json`.
+- Sync: autosync all non-media data through Supabase; media stays in the user's Google Drive (`drive.file` scope). AI keys stay device-local only and are never synced or published.
+- Sign-in: Google and email/password through Supabase Auth; signing in requests no Drive permission and must never call `switchUserAccount()`.
+- Quick fixes: rename `"Main (Global)"` → `"Global"` (label only, preserve custom names); add/edit popups close immediately after successful save and stay open with error on failure; Wheel Typer shows the `"built for computers"` notice + Back button on touch-only devices and hides extension install prompt on phones.
+- Redesign: stacked tab selector (`‹ name ›`, `"Tab X of N"`, Home first stop) above workspace selector (`‹ name ›`, `"Workspace X of N"`, Global first, nested follow parent, archived skipped); plain boxless header icons (44px tap area, `:focus-visible` ring only); sync dot with no text; summary row with item count, `⋯` screen actions, and Add pill; cards show checkbox + title, then date + Subtask + Move + `⋯` (edit on tap, Copy in `⋯`, remove card Pencil); Undo and Redo move to a **Quick actions** group at top of Menu (`"Show undo and redo"` toggle still brings them back beside workspace switcher).
+- Approved decisions: no passphrase-encrypted AI key sync for now; no unique `@handle` for now; daily Supabase keep-alive workflow enabled; Home is first tab stop; Space drag cursor always on, Backspace swipe-delete off by default; Panga keyboard built last (Stage H); delete `firebase-applet-config.json`.
+- No `Co-authored-by` tags; one issue, branch, small commits, and PR per stage; `check:stack` CI check guards the stack lock.
+

@@ -1,13 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
-import { IconBack, IconClose, IconPencil, IconPlus, IconSearch } from "./SkeletonIcons";
+import { IconBack, IconMoreDots, IconPlus } from "./SkeletonIcons";
 import WorkspaceSwitcher from "../WorkspaceSwitcher";
 import TabSelector from "./TabSelector";
 import ScreenLinkExtractOverlay from "../ScreenLinkExtractOverlay";
 import { startScreenLinkExtraction } from "../../data/routeLinkExtractor";
-import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { UndoRedoButtons } from "../UndoRedoControls";
-import { formatWorkspaceLabel, getActiveWorkspace, listWorkspaces } from "../../data/workspaces";
 import { PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 
 export interface SectionAddAction {
@@ -21,11 +19,14 @@ interface SectionShellProps {
   sectionName: string;
   showWorkspaceSwitcher?: boolean;
   onWorkspaceChanged?: () => void;
+  /** Kept for caller compatibility; search now lives in the header. */
   searchQuery?: string;
   onSearchChange?: (next: string) => void;
   searchPlaceholder?: string;
+  /** Kept for caller compatibility; stacked steppers replace page title. */
   pageTitle?: string;
   pageSubtitle?: string;
+  summaryText?: string;
   onPageBack?: () => void;
   pageBackLabel?: string;
   addAction?: SectionAddAction | null;
@@ -43,33 +44,24 @@ export default function SectionShell({
   sectionName,
   showWorkspaceSwitcher = true,
   onWorkspaceChanged,
-  searchQuery,
-  onSearchChange,
-  searchPlaceholder,
   pageTitle,
   pageSubtitle,
+  summaryText,
   onPageBack,
   pageBackLabel = "Back",
   addAction = null,
   pageActions,
   onPencilClick,
-  pencilAriaLabel = "Page actions",
+  pencilAriaLabel = "Screen actions",
   hasAddFab = false,
   hasBottomBar = false,
   viewBar,
   children,
   className = "",
 }: SectionShellProps) {
-  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
-  const spellInput = spellCheckInputProps(spellCheckEnabled);
-  const [searchMode, setSearchMode] = useState(false);
-  const [pencilOpen, setPencilOpen] = useState(false);
+  const [actionsOpen, setActionsOpen] = useState(false);
   const [, bumpWorkspace] = useState(0);
-  const searchInputRef = useRef<HTMLInputElement>(null);
-  const pencilBtnRef = useRef<HTMLButtonElement>(null);
-
-  const canSearch = typeof onSearchChange === "function";
-  const query = searchQuery ?? "";
+  const actionsBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const refresh = () => bumpWorkspace((n) => n + 1);
@@ -84,25 +76,6 @@ export default function SectionShell({
       window.removeEventListener("panga-workspace-switched", refresh);
     };
   }, []);
-
-  useEffect(() => {
-    if (!searchMode) return;
-    const t = window.setTimeout(() => {
-      searchInputRef.current?.focus();
-    }, 0);
-    return () => window.clearTimeout(t);
-  }, [searchMode]);
-
-  function closeSearch() {
-    setSearchMode(false);
-    onSearchChange?.("");
-  }
-
-  function openSearchEverywhere() {
-    const q = query.trim();
-    closeSearch();
-    window.dispatchEvent(new CustomEvent("panga-open-search", { detail: { query: q } }));
-  }
 
   const resolvedPageActions = useMemo<SkeletonMenuItem[] | undefined>(() => {
     if (!pageActions || pageActions.length === 0) return pageActions;
@@ -125,94 +98,43 @@ export default function SectionShell({
     return [...pageActions, extractItem];
   }, [pageActions]);
 
-  const hasPencilMenu = Boolean(resolvedPageActions && resolvedPageActions.length > 0);
-  const showPencil = hasPencilMenu || typeof onPencilClick === "function";
+  const hasActionsMenu = Boolean(resolvedPageActions && resolvedPageActions.length > 0);
+  const showActions = hasActionsMenu || typeof onPencilClick === "function";
   const effectiveBottomBar = Boolean(viewBar) || hasBottomBar;
-  const workspaceTitle = showWorkspaceSwitcher
-    ? formatWorkspaceLabel(getActiveWorkspace(), listWorkspaces())
-    : null;
+  const resolvedSummary = summaryText ?? pageSubtitle ?? "";
+  const showDrillTitle = Boolean(onPageBack && pageTitle && pageTitle !== sectionName);
+
+  const showSummaryRow = Boolean(onPageBack || showDrillTitle || resolvedSummary || showActions || addAction);
 
   return (
     <div
       className={`sk-section${effectiveBottomBar ? " sk-section-has-bar" : ""}${hasAddFab ? " sk-section-has-fab" : ""}${className ? ` ${className}` : ""}`}
     >
       <div className="sk-section-top">
-        <div className="sk-section-row" role="region" aria-label={`${sectionName} controls`}>
-          {searchMode && canSearch ? (
-            <div className="sk-inline-search-wrap">
-              <input
-                ref={searchInputRef}
-                type="text"
-                className="sk-inline-search-input"
-                value={query}
-                placeholder={searchPlaceholder ?? `Filter ${sectionName.toLowerCase()}…`}
-                aria-label={`Search ${sectionName}`}
-                onChange={(e) => onSearchChange!(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    closeSearch();
-                  }
-                }}
-                {...spellInput}
-              />
-              <button
-                type="button"
-                className="sk-icon-btn clickable"
-                aria-label="Close section search"
-                onClick={closeSearch}
-              >
-                <IconClose />
-              </button>
-            </div>
-          ) : (
-            <>
-              <TabSelector sectionName={sectionName} />
-              {showWorkspaceSwitcher && (
-                <div className="sk-section-ws">
-                  <WorkspaceSwitcher compact onChanged={onWorkspaceChanged ?? (() => {})} />
-                </div>
-              )}
+        <div className="sk-stacked-steppers" role="region" aria-label={`${sectionName} navigation`}>
+          <TabSelector sectionName={sectionName} />
+          {showWorkspaceSwitcher && (
+            <div className="sk-stepper-row sk-ws-stepper-row">
+              <WorkspaceSwitcher compact onChanged={onWorkspaceChanged ?? (() => {})} />
               <UndoRedoButtons />
-              {canSearch && (
-                <button
-                  type="button"
-                  className="sk-icon-btn sk-section-search-btn clickable"
-                  aria-label={`Search ${sectionName}`}
-                  title={`Search ${sectionName}`}
-                  onClick={() => setSearchMode(true)}
-                >
-                  <IconSearch />
-                </button>
-              )}
-            </>
+            </div>
+          )}
+          {!showWorkspaceSwitcher && (
+            <div className="sk-undo-inline-only">
+              <UndoRedoButtons />
+            </div>
           )}
         </div>
         {viewBar}
       </div>
 
-      {searchMode && canSearch && (
-        <div className="sk-search-everywhere-bar">
-          <button
-            type="button"
-            className="sk-search-everywhere-btn clickable"
-            onClick={openSearchEverywhere}
-          >
-            <IconSearch width={15} height={15} />
-            <span>
-              {query.trim() ? `Search everywhere for “${query.trim()}”` : "Search everywhere"}
-            </span>
-          </button>
-        </div>
-      )}
-
-      {pageTitle && (
-        <div className="sk-page-title-row">
-          <div className="sk-page-title-left">
+      {showSummaryRow && (
+        <div className="sk-summary-row" role="region" aria-label={`${sectionName} summary and actions`}>
+          <div className="sk-summary-left">
             {onPageBack && (
               <button
                 type="button"
-                className="sk-icon-btn sk-back-btn clickable"
+                className="sk-plain-icon-btn sk-back-btn clickable"
                 aria-label={pageBackLabel}
                 title={pageBackLabel}
                 onClick={onPageBack}
@@ -220,65 +142,61 @@ export default function SectionShell({
                 <IconBack />
               </button>
             )}
-            <div className="sk-page-title-text">
-              <div className="sk-page-title-heading-row">
-                <h1 className="sk-page-title">{pageTitle}</h1>
-                {addAction && (
-                  <button
-                    type="button"
-                    data-testid={addAction.testId ?? "skeleton-add-fab"}
-                    className="sk-title-add-btn sk-add-fab clickable"
-                    aria-label={addAction.ariaLabel}
-                    title={addAction.title ?? addAction.ariaLabel}
-                    onClick={addAction.onClick}
-                  >
-                    <IconPlus width={18} height={18} />
-                  </button>
-                )}
-              </div>
-              {pageSubtitle && <p className="sk-page-subtitle">{pageSubtitle}</p>}
-            </div>
+            {showDrillTitle && (
+              <span className="sk-page-title sk-drill-title">{pageTitle}</span>
+            )}
+            {resolvedSummary && (
+              <span className="sk-summary-text" data-testid="section-summary">
+                {resolvedSummary}
+              </span>
+            )}
           </div>
 
-          {workspaceTitle && (
-            <div
-              className="sk-page-title-workspace"
-              data-testid="section-workspace-title"
-              title={workspaceTitle}
-            >
-              {workspaceTitle}
-            </div>
-          )}
-
-          {showPencil && (
-            <button
-              ref={pencilBtnRef}
-              type="button"
-              className="sk-icon-btn sk-pencil-btn clickable"
-              aria-label={pencilAriaLabel}
-              aria-haspopup={hasPencilMenu ? "menu" : undefined}
-              aria-expanded={hasPencilMenu ? pencilOpen : undefined}
-              onClick={() => {
-                if (hasPencilMenu) {
-                  setPencilOpen((v) => !v);
-                } else {
-                  onPencilClick?.();
-                }
-              }}
-            >
-              <IconPencil />
-            </button>
-          )}
+          <div className="sk-summary-right">
+            {showActions && (
+              <button
+                ref={actionsBtnRef}
+                type="button"
+                className="sk-plain-icon-btn sk-summary-dots-btn clickable"
+                aria-label={pencilAriaLabel}
+                title={pencilAriaLabel}
+                aria-haspopup={hasActionsMenu ? "menu" : undefined}
+                aria-expanded={hasActionsMenu ? actionsOpen : undefined}
+                onClick={() => {
+                  if (hasActionsMenu) {
+                    setActionsOpen((v) => !v);
+                  } else {
+                    onPencilClick?.();
+                  }
+                }}
+              >
+                <IconMoreDots />
+              </button>
+            )}
+            {addAction && (
+              <button
+                type="button"
+                data-testid={addAction.testId ?? "skeleton-add-fab"}
+                className="sk-add-pill clickable"
+                aria-label={addAction.ariaLabel}
+                title={addAction.title ?? addAction.ariaLabel}
+                onClick={addAction.onClick}
+              >
+                <IconPlus width={16} height={16} />
+                <span>Add</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {hasPencilMenu && (
+      {hasActionsMenu && (
         <CardActionMenu
-          open={pencilOpen}
-          anchorEl={pencilBtnRef.current}
+          open={actionsOpen}
+          anchorEl={actionsBtnRef.current}
           ariaLabel={pencilAriaLabel}
           items={resolvedPageActions!}
-          onClose={() => setPencilOpen(false)}
+          onClose={() => setActionsOpen(false)}
         />
       )}
 

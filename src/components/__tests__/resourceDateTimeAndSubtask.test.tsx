@@ -113,16 +113,15 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     expect(indexCss).not.toContain("animation: slideUp 0.3s ease both;");
 
     await mountNode(<ListsHome />, "/home?tab=Lists");
-    const titleRow = host!.querySelector(".sk-page-title-row")!;
-    const heading = titleRow.querySelector(".sk-page-title")!;
-    const addBtn = titleRow.querySelector<HTMLButtonElement>('button.sk-add-fab[aria-label="New list"]');
-    const pencilBtn = titleRow.querySelector<HTMLButtonElement>("button.sk-pencil-btn");
+    const summaryRow = host!.querySelector(".sk-summary-row")!;
+    expect(summaryRow).not.toBeNull();
+    const addBtn = summaryRow.querySelector<HTMLButtonElement>('button.sk-add-pill[aria-label="New list"]');
+    const moreBtn = summaryRow.querySelector<HTMLButtonElement>("button.sk-summary-dots-btn");
     expect(addBtn).not.toBeNull();
-    expect(pencilBtn).not.toBeNull();
-    // Directly beside the page title (not inside .sk-section-row / TabSelector), and to the left of the pencil button
-    expect(host!.querySelector(".sk-section-row button.sk-add-fab")).toBeNull();
-    expect(heading.compareDocumentPosition(addBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(addBtn!.compareDocumentPosition(pencilBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(moreBtn).not.toBeNull();
+    // Outside stacked steppers, with ⋯ to the left of + Add
+    expect(host!.querySelector(".sk-stacked-steppers button.sk-add-pill")).toBeNull();
+    expect(moreBtn!.compareDocumentPosition(addBtn!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // Clicking the inline + button opens the New list panel
     await click(addBtn);
     expect(document.body.querySelector('[role="dialog"][aria-label="New list"]')).not.toBeNull();
@@ -143,13 +142,11 @@ describe("Add button portal fix, inline Add subtask icon, and resource date/time
     expect(host!.querySelector('[role="region"][aria-label="Bulk selection actions"]')).toBeNull();
     expect(host!.querySelector("button.sk-add-fab")).toBeNull();
 
-    // HomeVocabularyTab puts its + button inline next to "Vocabulary" in .sk-page-title-row
+    // HomeVocabularyTab puts its + Add pill in .sk-summary-row under TabSelector "Vocabulary"
     await unmountNode();
     await mountNode(<HomeVocabularyTab />, "/home?tab=Vocabulary");
-    const vocabTitleRow = host!.querySelector(".sk-page-title-row");
-    expect(vocabTitleRow).not.toBeNull();
-    expect(vocabTitleRow!.querySelector(".sk-page-title")?.textContent).toBe("Vocabulary");
-    expect(vocabTitleRow!.querySelector('button.sk-add-fab[aria-label="Add vocabulary word"]')).not.toBeNull();
+    expect(host!.querySelector('[data-testid="tab-stepper"] .sk-stepper-name')?.textContent).toBe("Vocabulary");
+    expect(host!.querySelector('.sk-summary-row button.sk-add-pill[aria-label="Add vocabulary word"]')).not.toBeNull();
 
     // HomeRemindersTab openAddNonce opens panel once on increment (0 -> 1) and stays closed on rerender
     await unmountNode();

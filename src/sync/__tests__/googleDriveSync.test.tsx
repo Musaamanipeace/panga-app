@@ -244,7 +244,7 @@ describe("Google Drive UI presence on Landing, Settings, and Menu", () => {
       </MemoryRouter>
     );
 
-    const menuBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Menu");
+    const menuBtn = host!.querySelector<HTMLButtonElement>('button[aria-label="Menu"]') ?? undefined;
     expect(menuBtn).toBeDefined();
     await act(async () => {
       menuBtn!.click();
