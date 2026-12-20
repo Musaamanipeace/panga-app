@@ -3603,9 +3603,11 @@ button.header-menu-profile-slot:hover {
   }
 }
 
-:root[data-remote-only="true"] nav.pg-chips,
-:root[data-remote-only="true"] .sk-bottom-bar {
+:root[data-remote-only="true"] nav.pg-chips {
   display: none;
+}
+:root[data-remote-only="true"] .sk-section-top .sk-bottom-bar {
+  display: flex;
 }
 
 :root[data-remote-only="true"] .page,

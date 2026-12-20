@@ -1,5 +1,12 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-20 — Keep Section View Switchers Visible in Remote-Only Mode
+- **Root cause**: `:root[data-remote-only="true"] .sk-bottom-bar { display: none; }` in `src/styles/panga-ui.css` hid the repurposed top-docked section view switcher (`.sk-bottom-bar` inside `.sk-section-top`) whenever **Remote-only mode** was enabled in Settings → Orb, hiding **TaskFlow** (`Tasks`, `Calendar`, `Reminders`, `Priority`), **Notes** (`Notes`, `Folders`), **Media** (`All`, `Images`, `Audio`, `Text`), **Links** (`Folders`, `All links`), **Track record** (`Overview`, `Completed`), and **Reminders** (`Today`, `Overdue`, `Upcoming`, `All`). (Note: **Lists** has no sub-view switcher — it opens directly to your lists and drills into items on tap.)
+- **Fix**: Removed `.sk-bottom-bar` from the `display: none` rule in `src/styles/panga-ui.css` (keeping `nav.pg-chips` hidden), explicitly set `:root[data-remote-only="true"] .sk-section-top .sk-bottom-bar { display: flex; }`, and updated `src/components/orb/OrbSettings.tsx` copy to clarify that section view switchers stay visible.
+- **Tests**: Updated `src/components/orb/__tests__/orbContextAndLarge.test.tsx` and added a regression test in `src/components/__tests__/layoutRegression.test.tsx` covering `TaskFlow`, `Notes`, `Media`, and `Links` with `data-remote-only="true"`.
+- **Checks run (real outcomes)**: `npm run check:stack`, `npx tsc -b`, `NODE_ENV=production npm run build` (`dist/assets/index-CyuEdOXP.js` = `308.34 kB`, PWA precache `154` entries), and `vitest run layoutRegression orbContextAndLarge pangaUiSkeleton PangaHome` (**`4/4` files, `31/31` tests passed**).
+- **Blocked**: Pushing to GitHub (`main`) / Vercel cannot run in this sandbox (no `.git` or `gh` CLI).
+
 ## 2026-12-20 — Show Which Supabase Variable Is Missing (`src/cloud/client.ts`)
 - Added `CloudConfigProblem`, `getCloudConfigProblem(): "missing-url" | "invalid-url" | "missing-key" | null`, and `getCloudConfigProblemMessage()` in `src/cloud/client.ts` (never displaying or logging env values). Delegated `isCloudConfigured()` to `getCloudConfigProblem() === null`.
 - Wired both `src/pages/Landing.tsx` and `src/components/AppShell.tsx` to display `"Account sign-in is not configured: VITE_SUPABASE_URL is missing"` / `"VITE_SUPABASE_URL is not a valid https address"` / `"VITE_SUPABASE_ANON_KEY is missing"`.

@@ -186,7 +186,8 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       remoteOnlyCb.click();
     });
     const dialog = document.body.querySelector(".confirm-dialog")!;
-    expect(dialog.textContent).toContain("Remote-only mode hides the bottom tab bar");
+    expect(dialog.textContent).toContain("Remote-only mode hides the extra tab bar");
+    expect(dialog.textContent).toContain("stays visible");
     const enableBtn = [...dialog.querySelectorAll("button")].find((b) =>
       b.textContent?.includes("Enable Remote-only mode")
     )!;
@@ -745,7 +746,8 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
     expect(uiCss).toContain("--tap-min: 52px;");
     expect(uiCss).toContain("--tap-min-primary: 56px;");
     expect(uiCss).toContain("--orb-ring-btn-size: 64px;");
-    expect(uiCss).toContain(':root[data-remote-only="true"] .sk-bottom-bar');
+    expect(uiCss).not.toMatch(/:root\[data-remote-only="true"\]\s+\.sk-bottom-bar\s*\{\s*display:\s*none;/);
+    expect(uiCss).toContain(':root[data-remote-only="true"] .sk-section-top .sk-bottom-bar {\n  display: flex;\n}');
     expect(uiCss).toContain(':root[data-remote-only="true"] nav.pg-chips');
   });
 });

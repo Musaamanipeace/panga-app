@@ -123,9 +123,9 @@ export default function OrbSettings() {
                 const next = e.target.checked;
                 if (next) {
                   const ok = await confirmAction({
-                    title: "Hide the bottom tab bar?",
+                    title: "Hide the extra tab bar?",
                     message:
-                      "Remote-only mode hides the bottom tab bar so you navigate with Orb -> Go to. You can still reach tabs from the header Tabs menu or turn this off anytime in Settings.",
+                      "Remote-only mode hides the extra tab bar so you navigate with Orb -> Go to. Each section's own view switcher (Tasks, Calendar, Reminders, Priority, Notes, Folders, Media, Links) stays visible, and you can turn this off anytime in Settings.",
                     confirmLabel: "Enable Remote-only mode",
                     cancelLabel: "Keep tab bar",
                   });
@@ -134,10 +134,10 @@ export default function OrbSettings() {
                 updateOrbPrefs({ remoteOnlyMode: next });
               }}
             />
-            <span>Remote-only mode (hide bottom tab bar; navigate via Orb)</span>
+            <span>Remote-only mode (hide extra tab bar; navigate via Orb)</span>
           </label>
           <p style={{ margin: "4px 0 0 28px", fontSize: 12, color: "var(--color-text-muted)" }}>
-            Use Orb → Go to or header Tabs to switch sections. Turn this off here anytime.
+            Use Orb → Go to or the Tabs row to switch sections. Section view switchers stay visible. Turn this off here anytime.
           </p>
         </div>
 

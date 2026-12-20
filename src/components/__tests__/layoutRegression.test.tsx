@@ -7,8 +7,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import AssistantPanel from "../AssistantPanel";
 import HomeLinksTab from "../home/HomeLinksTab";
+import HomeMediaTab from "../home/HomeMediaTab";
 import HomeRemindersTab from "../home/HomeRemindersTab";
 import NotesPanel from "../home/NotesPanel";
+import TaskListsHome from "../home/TaskListsHome";
 import { MoveWorkspaceModal } from "../MoveToWorkspaceButton";
 import { BottomPanel } from "../skeleton";
 import { getModalScrollLockCountForTests } from "../../utils/modalScrollLock";
@@ -273,5 +275,50 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(getModalScrollLockCountForTests()).toBe(0);
     expect(document.documentElement.style.overflow).toBe("");
     expect(document.body.style.overflow).toBe("");
+  });
+
+  it("keeps TaskFlow, Notes, Media, and Links view switchers inside .sk-section-top and visible in Remote-only mode", async () => {
+    const pangaCss = fs.readFileSync(path.resolve("src/styles/panga-ui.css"), "utf8");
+    expect(pangaCss).not.toMatch(/:root\[data-remote-only="true"\]\s+\.sk-bottom-bar\s*\{\s*display:\s*none;/);
+    expect(pangaCss).toContain(':root[data-remote-only="true"] .sk-section-top .sk-bottom-bar {\n  display: flex;\n}');
+
+    document.documentElement.dataset.remoteOnly = "true";
+    try {
+      const cases: Array<{ node: React.ReactNode; expectedLabels: RegExp[] }> = [
+        {
+          node: <TaskListsHome />,
+          expectedLabels: [/^Tasks$/, /^Calendar$/, /^Reminders$/, /^Priority$/],
+        },
+        {
+          node: <NotesPanel />,
+          expectedLabels: [/^Notes$/, /^Folders$/],
+        },
+        {
+          node: <HomeMediaTab />,
+          expectedLabels: [/^All\b/, /^Images\b/, /^Audio\b/, /^Text\b/],
+        },
+        {
+          node: <HomeLinksTab />,
+          expectedLabels: [/^Folders$/, /^All links$/],
+        },
+      ];
+
+      for (const c of cases) {
+        await mountNode(c.node);
+        const top = host.querySelector(".sk-section-top");
+        const bar = top?.querySelector(".sk-bottom-bar");
+        expect(bar).not.toBeNull();
+        const labels = [...bar!.querySelectorAll('[role="tab"]')].map((el) => el.textContent?.trim() ?? "");
+        expect(labels.length).toBe(c.expectedLabels.length);
+        c.expectedLabels.forEach((pattern, idx) => {
+          expect(labels[idx]).toMatch(pattern);
+        });
+        await act(async () => root?.unmount());
+        host.remove();
+        root = null;
+      }
+    } finally {
+      delete document.documentElement.dataset.remoteOnly;
+    }
   });
 });
