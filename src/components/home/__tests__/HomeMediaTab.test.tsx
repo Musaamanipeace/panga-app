@@ -72,7 +72,13 @@ describe("HomeMediaTab text file support", () => {
     expect(host!.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Media");
 
     const tabs = Array.from(host!.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
-    expect(tabs.map((t) => t.textContent?.trim())).toEqual(["All (5)", "Images (1)", "Audio (0)", "Text (4)"]);
+    expect(tabs.map((t) => t.textContent?.trim())).toEqual([
+      "All (5)",
+      "Images (1)",
+      "Audio (0)",
+      "Text (4)",
+      "Documents (0)",
+    ]);
 
     const textTab = tabs.find((t) => t.textContent?.includes("Text (4)"))!;
     await act(async () => {
@@ -138,5 +144,46 @@ describe("HomeMediaTab text file support", () => {
     expect(audioEl).not.toBeNull();
     expect(audioCard!.contains(audioEl!)).toBe(true);
     expect(audioCard!.textContent).toContain(longNote);
+  });
+
+  it("shows Documents tab, Open Drive folder button, Open in Drive link, and Waiting to upload state", async () => {
+    const pendingDoc = await createMediaFromFile(new File([new Uint8Array([80, 75])], "budget.xlsx", { type: "" }));
+    const uploadedDoc = await createMediaFromFile(
+      new File([new Uint8Array([37, 80, 68, 70])], "handbook.pdf", { type: "application/pdf" })
+    );
+    await db.mediaItems.update(uploadedDoc.id, {
+      driveFileId: "drive-pdf-1",
+      driveUrl: "https://drive.google.com/file/d/drive-pdf-1/view",
+      uploadStatus: "uploaded",
+    });
+
+    await renderMediaTab();
+
+    expect(host!.textContent).toContain("Open Drive folder");
+    const docsTab = Array.from(host!.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find((t) =>
+      t.textContent?.includes("Documents (2)")
+    )!;
+    expect(docsTab).toBeDefined();
+    await act(async () => {
+      docsTab.click();
+    });
+
+    const cards = Array.from(host!.querySelectorAll(".sk-card"));
+    expect(cards).toHaveLength(2);
+    const pendingCard = cards.find((c) => c.textContent?.includes(pendingDoc.title))!;
+    const uploadedCard = cards.find((c) => c.textContent?.includes(uploadedDoc.title))!;
+    expect(pendingCard.textContent).toContain("Waiting to upload");
+    const driveLink = uploadedCard.querySelector<HTMLAnchorElement>('a[href="https://drive.google.com/file/d/drive-pdf-1/view"]');
+    expect(driveLink).not.toBeNull();
+    expect(driveLink!.textContent?.trim()).toBe("Open in Drive");
+    expect(driveLink!.getAttribute("target")).toBe("_blank");
+
+    await act(async () => {
+      (uploadedCard.querySelector("button.sk-card-body") as HTMLButtonElement).click();
+    });
+    const dialog = host!.querySelector('[role="dialog"]')!;
+    expect(dialog.textContent).toContain("Documents (.xlsx, .xls, .ods, .pdf) preview in Google Drive.");
+    const modalLink = dialog.querySelector<HTMLAnchorElement>('a[href="https://drive.google.com/file/d/drive-pdf-1/view"]');
+    expect(modalLink?.textContent?.trim()).toBe("Open in Drive");
   });
 });

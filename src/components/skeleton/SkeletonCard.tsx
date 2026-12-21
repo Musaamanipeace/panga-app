@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import CardActionMenu, { type SkeletonMenuItem } from "./CardActionMenu";
-import { IconCalendar, IconMoreDots, IconMove, IconSubtask } from "./SkeletonIcons";
+import { IconBell, IconCalendar, IconMoreDots, IconMove, IconSubtask, IconTrash } from "./SkeletonIcons";
 import { sanitizeRefLabel } from "../../data/routeLinkExtractor";
 
 interface Props {
@@ -25,6 +25,8 @@ interface Props {
   selected?: boolean;
   selectAriaLabel?: string;
   onToggleSelect?: () => void;
+  quickDelete?: boolean;
+  reminderActive?: boolean;
   className?: string;
   testId?: string;
 }
@@ -50,6 +52,8 @@ export default function SkeletonCard({
   selected = false,
   selectAriaLabel,
   onToggleSelect,
+  quickDelete = false,
+  reminderActive = false,
   className = "",
   testId,
 }: Props) {
@@ -61,14 +65,16 @@ export default function SkeletonCard({
   const findQuick = (ids: string[]) => allItems.find((i) => ids.includes(i.id) && !i.disabled);
   const editItem = findQuick(["edit", "rename"]);
   const subtaskItem = findQuick(["subtask"]);
+  const remindItem = findQuick(["remind"]);
   const moveItem = findQuick(["move"]);
   const rescheduleItem = findQuick(["reschedule"]);
+  const trashItem = quickDelete ? findQuick(["delete"]) : undefined;
   const hasCopyInMenu = allItems.some((i) => i.id === "copy");
 
-  /** Stage C card layout: checkbox + title, then date/meta with Subtask, Move, and ⋯ on one line. Edit is tap-the-card; Copy lives in ⋯. */
-  const quickMode = !selectable && Boolean(subtaskItem || moveItem || rescheduleItem || editItem);
+  /** Stage C card layout: checkbox + title, then meta with Subtask, Bell, Move, Trash, and ⋯ on one line. Edit is tap-the-card; Copy lives in ⋯. */
+  const quickMode = !selectable && Boolean(subtaskItem || remindItem || moveItem || rescheduleItem || trashItem || editItem);
   const quickIds = new Set(
-    [subtaskItem, moveItem, rescheduleItem]
+    [subtaskItem, remindItem, moveItem, rescheduleItem, trashItem]
       .filter(Boolean)
       .map((i) => (i as SkeletonMenuItem).id),
   );
@@ -144,7 +150,7 @@ export default function SkeletonCard({
   const showActionRow = Boolean(
     subtitle ||
       trailing ||
-      (quickMode && (subtaskItem || rescheduleItem || moveItem)) ||
+      (quickMode && (subtaskItem || remindItem || rescheduleItem || moveItem || trashItem)) ||
       (effectiveTriggerMode === "dots" && hasMenu),
   );
 
@@ -217,6 +223,24 @@ export default function SkeletonCard({
                 <IconSubtask />
               </button>
             )}
+            {quickMode && remindItem && (
+              <button
+                type="button"
+                className={`sk-plain-icon-btn sk-quick-btn clickable${reminderActive ? " sk-quick-btn-active" : ""}`}
+                aria-label={
+                  typeof title === "string"
+                    ? `${reminderActive ? "Edit reminder for" : "Remind me about"} ${title}`
+                    : extractLabel
+                      ? `${reminderActive ? "Edit reminder for" : "Remind me about"} ${extractLabel}`
+                      : remindItem.label
+                }
+                title={reminderActive ? "Edit reminder" : "Set reminder"}
+                aria-pressed={reminderActive}
+                onClick={remindItem.onSelect}
+              >
+                <IconBell filled={reminderActive} />
+              </button>
+            )}
             {quickMode && rescheduleItem && (
               <button
                 type="button"
@@ -237,6 +261,23 @@ export default function SkeletonCard({
                 onClick={moveItem.onSelect}
               >
                 <IconMove />
+              </button>
+            )}
+            {quickMode && trashItem && (
+              <button
+                type="button"
+                className="sk-plain-icon-btn sk-quick-btn sk-quick-btn-danger clickable"
+                aria-label={
+                  typeof title === "string"
+                    ? `Delete ${title}`
+                    : extractLabel
+                      ? `Delete ${extractLabel}`
+                      : "Delete"
+                }
+                title="Delete"
+                onClick={trashItem.onSelect}
+              >
+                <IconTrash />
               </button>
             )}
             {effectiveTriggerMode === "dots" && hasMenu && (

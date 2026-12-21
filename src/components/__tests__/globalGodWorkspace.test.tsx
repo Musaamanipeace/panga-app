@@ -16,6 +16,14 @@ import { createTask, listAllTasks } from "../../data/tasks";
 import { addThought } from "../../data/thoughts";
 import { moveItemToWorkspace } from "../../data/workspaceMove";
 import { createSavedList } from "../../data/lists";
+import {
+  collectGlobalSavedLists,
+  collectGlobalThoughts,
+  collectGlobalVocabGroups,
+  collectGlobalWorkspaceSnapshot,
+  isGodWorkspaceMode,
+} from "../../data/globalWorkspace";
+import { saveVocabWord } from "../../data/pangaApps";
 import { archiveWorkspace, createWorkspace, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import PangaHome from "../../pages/PangaHome";
@@ -474,5 +482,149 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       sourceWorkspaceId: alphaWs.id,
     });
     expect(movedBack).toBe(true);
+  });
+
+  it("treats a parent workspace as a scoped global workspace over all its descendants", async () => {
+    // Seed Global (main)
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+    const mainList = await createTaskList({ title: "Global List" });
+    await createTask({ listId: mainList.id, title: "Global task" });
+    await createNote({ folderId: null, title: "Global note", body: "global" });
+    await addThought("Global thought");
+    await createSavedList({ title: "Global saved list" });
+    await saveVocabWord({ word: "globalword", meaning: "belongs to global" });
+    await createReminder({
+      message: "Global reminder",
+      triggerAt: Date.now() + 60_000,
+      workspaceId: DEFAULT_WORKSPACE_ID,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+
+    // Parent -> Child -> Grandchild, plus unrelated Sibling
+    const parentWs = await createWorkspace("Agency");
+    const parentList = await createTaskList({ title: "Agency List" });
+    await createTask({ listId: parentList.id, title: "Agency task" });
+    await createNote({ folderId: null, title: "Agency note", body: "agency" });
+    await addThought("Agency thought");
+    await createSavedList({ title: "Agency saved list" });
+    await saveVocabWord({ word: "agencyword", meaning: "belongs to agency" });
+    await createReminder({
+      message: "Agency reminder",
+      triggerAt: Date.now() + 120_000,
+      workspaceId: parentWs.id,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+
+    const childWs = await createWorkspace("Acme", { parentWorkspaceId: parentWs.id });
+    const childList = await createTaskList({ title: "Acme List" });
+    await createTask({ listId: childList.id, title: "Acme task" });
+    await createNote({ folderId: null, title: "Acme note", body: "acme" });
+    await addThought("Acme thought");
+    await createSavedList({ title: "Acme saved list" });
+    await saveVocabWord({ word: "acmeword", meaning: "belongs to acme" });
+    await createReminder({
+      message: "Acme reminder",
+      triggerAt: Date.now() + 180_000,
+      workspaceId: childWs.id,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+
+    const grandchildWs = await createWorkspace("Q4 Launch", { parentWorkspaceId: childWs.id });
+    const grandchildList = await createTaskList({ title: "Q4 List" });
+    await createTask({ listId: grandchildList.id, title: "Q4 task" });
+    await createNote({ folderId: null, title: "Q4 note", body: "q4" });
+    await addThought("Q4 thought");
+    await createSavedList({ title: "Q4 saved list" });
+    await saveVocabWord({ word: "qfourword", meaning: "belongs to q4" });
+    await createReminder({
+      message: "Q4 reminder",
+      triggerAt: Date.now() + 240_000,
+      workspaceId: grandchildWs.id,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+
+    const siblingWs = await createWorkspace("Personal");
+    const siblingList = await createTaskList({ title: "Personal List" });
+    await createTask({ listId: siblingList.id, title: "Personal task" });
+    await createNote({ folderId: null, title: "Personal note", body: "personal" });
+    await addThought("Personal thought");
+    await createSavedList({ title: "Personal saved list" });
+    await saveVocabWord({ word: "personalword", meaning: "belongs to personal" });
+    await createReminder({
+      message: "Personal reminder",
+      triggerAt: Date.now() + 300_000,
+      workspaceId: siblingWs.id,
+      linkedEntityType: null,
+      linkedEntityId: null,
+    });
+
+    // Mode checks
+    await switchWorkspace(parentWs.id);
+    expect(isGodWorkspaceMode()).toBe(true);
+    await switchWorkspace(childWs.id);
+    expect(isGodWorkspaceMode()).toBe(true);
+    await switchWorkspace(grandchildWs.id);
+    expect(isGodWorkspaceMode()).toBe(false);
+    await switchWorkspace(siblingWs.id);
+    expect(isGodWorkspaceMode()).toBe(false);
+
+    // Switch back to parent ("Agency") and verify scoped aggregation
+    await switchWorkspace(parentWs.id);
+    const snap = await collectGlobalWorkspaceSnapshot();
+    const snapIds = snap.groups.map((w) => w.workspace.id);
+    expect(snapIds).toEqual(expect.arrayContaining([parentWs.id, childWs.id, grandchildWs.id]));
+    expect(snapIds).not.toContain(DEFAULT_WORKSPACE_ID);
+    expect(snapIds).not.toContain(siblingWs.id);
+    expect(snap.groups.find((w) => w.workspace.id === parentWs.id)?.isMain).toBe(true);
+    expect(snap.groups.find((w) => w.workspace.id === childWs.id)?.isMain).toBe(false);
+
+    const taskTitles = snap.groups.flatMap((w) => w.tables.tasks.map((t) => t.title));
+    expect(taskTitles).toEqual(expect.arrayContaining(["Agency task", "Acme task", "Q4 task"]));
+    expect(taskTitles).not.toContain("Global task");
+    expect(taskTitles).not.toContain("Personal task");
+
+    expect(snap.totals.openReminders).toBe(3);
+
+    const thoughts = await collectGlobalThoughts();
+    const thoughtTexts = thoughts.map((t) => t.thought.text);
+    expect(thoughtTexts).toEqual(expect.arrayContaining(["Agency thought", "Acme thought", "Q4 thought"]));
+    expect(thoughtTexts).not.toContain("Global thought");
+    expect(thoughtTexts).not.toContain("Personal thought");
+
+    const savedListGroups = await collectGlobalSavedLists();
+    const savedListTitles = savedListGroups.flatMap((g) => g.lists.map((l) => l.title));
+    expect(savedListTitles).toEqual(
+      expect.arrayContaining(["Agency saved list", "Acme saved list", "Q4 saved list"])
+    );
+    expect(savedListTitles).not.toContain("Global saved list");
+    expect(savedListTitles).not.toContain("Personal saved list");
+
+    const vocabGroups = await collectGlobalVocabGroups();
+    const vocabWords = vocabGroups.flatMap((g) => g.entries.map((e) => e.word));
+    expect(vocabWords).toEqual(expect.arrayContaining(["agencyword", "acmeword", "qfourword"]));
+    expect(vocabWords).not.toContain("globalword");
+    expect(vocabWords).not.toContain("personalword");
+
+    // Child workspace ("Acme") sees itself + grandchild only
+    await switchWorkspace(childWs.id);
+    const childSnap = await collectGlobalWorkspaceSnapshot();
+    const childSnapIds = childSnap.groups.map((w) => w.workspace.id);
+    expect(childSnapIds).toEqual(expect.arrayContaining([childWs.id, grandchildWs.id]));
+    expect(childSnapIds).not.toContain(parentWs.id);
+    expect(childSnapIds).not.toContain(siblingWs.id);
+    expect(childSnapIds).not.toContain(DEFAULT_WORKSPACE_ID);
+    expect(childSnap.totals.openReminders).toBe(2);
+
+    // Explicit { allWorkspaces: true } still aggregates every active workspace
+    const fullSnap = await collectGlobalWorkspaceSnapshot(Date.now(), { allWorkspaces: true });
+    const fullIds = fullSnap.groups.map((w) => w.workspace.id);
+    expect(fullIds).toEqual(
+      expect.arrayContaining([DEFAULT_WORKSPACE_ID, parentWs.id, childWs.id, grandchildWs.id, siblingWs.id])
+    );
+    expect(fullSnap.totals.openReminders).toBe(5);
   });
 });

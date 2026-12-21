@@ -6,9 +6,15 @@ import { accountDb, ensureAccountDbReady } from "./accountDb";
 import { PangaDB, db, getWorkspaceDbName, notifyLocalDataMutated, type Task } from "./db";
 import { PANGA_APPS_UPDATED_EVENT } from "./events";
 import { newId, now } from "./utils";
+import { getDriveAccessToken } from "../sync/googleAuth";
+import {
+  formatWorkspaceMediaRoute,
+  moveDriveMediaFileToWorkspaceFolder,
+} from "../sync/googleDriveMedia";
 import {
   DEFAULT_WORKSPACE_ID,
   getActiveWorkspaceId,
+  getWorkspaceById,
   listActiveWorkspaces,
   listWorkspaces,
 } from "./workspaceState";
@@ -258,11 +264,22 @@ export async function moveItemToWorkspace(params: {
         await conn.resources.put({ ...record, updatedAt: t, syncStatus: "pending" });
         if (!(await conn.resources.get(params.id))) throw new Error("Target clip verification failed.");
         break;
-      case "media":
-        await conn.mediaItems.put({ ...record, updatedAt: t, syncStatus: "pending" });
+      case "media": {
+        const targetWsName = getWorkspaceById(targetId)?.name ?? "Global";
+        const nextRoute = formatWorkspaceMediaRoute(
+          targetWsName,
+          String(record.fileName || record.title || params.id)
+        );
+        await conn.mediaItems.put({
+          ...record,
+          driveRoute: nextRoute,
+          updatedAt: t,
+          syncStatus: "pending",
+        });
         if (blobRow) await conn.mediaBlobs.put({ ...blobRow, updatedAt: t });
         if (!(await conn.mediaItems.get(params.id))) throw new Error("Target media verification failed.");
         break;
+      }
       case "taskList":
         await conn.taskLists.put({ ...record, folderId: null, updatedAt: t, syncStatus: "pending" });
         if (childRows.length > 0) {
@@ -329,6 +346,23 @@ export async function moveItemToWorkspace(params: {
         break;
     }
   });
+
+  if (
+    params.kind === "media" &&
+    record.driveFileId &&
+    (typeof navigator === "undefined" || navigator.onLine !== false)
+  ) {
+    const driveFileId = String(record.driveFileId);
+    const targetWsName = getWorkspaceById(targetId)?.name ?? "Global";
+    void getDriveAccessToken()
+      .then((token) => {
+        if (!token) return;
+        return moveDriveMediaFileToWorkspaceFolder(token, driveFileId, targetId, targetWsName);
+      })
+      .catch(() => {
+        // Best-effort Drive folder move; local item move already succeeded.
+      });
+  }
 
   if (typeof window !== "undefined") {
     notifyLocalDataMutated();

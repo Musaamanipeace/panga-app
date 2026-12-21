@@ -4,8 +4,10 @@
 - [x] Implemented `src/keyboard/*` (`keyboardPrefs.ts`, `keyboardInputMode.ts`, `keyboardLayout.ts`, `swipe.ts`, `KeyboardSettings.tsx`, `PangaKeyboard.tsx`, `keyboard.test.tsx`), `interactive-widget=resizes-content` in `index.html`, `Settings → Keyboard` toggle, `AppShell.tsx` lazy mount, `Orb.tsx` `#panga-kb-orb-slot` docked Type bar + single Mic portal, and `--panga-kb-height` docking styles in `src/styles/panga-ui.css`.
 - [ ] **Real-device check (Galaxy A07 — Chrome & installed PWA)**:
   - [ ] Confirm eligible text fields keep the phone's native keyboard closed when **Panga keyboard** is enabled, while email/password sign-in fields still open the native keyboard for password managers.
-  - [ ] Confirm tapping **Settings → Keyboard → Phone keyboard** restores the native keyboard, and tapping the `⌨` switch-to-phone key switches the active field without immediately reopening Panga keyboard.
-  - [ ] Confirm Space drag cursor, Shift double-tap Caps Lock, `123`/`#+=` symbols, EN/SW suggestions (zero autocorrect), swipe typing trail + top-3 swaps, optional Backspace swipe-left word delete, and docked Orb Type bar + Mic never cover the focused field.
+  - [ ] Confirm tapping **Settings → Keyboard → Phone keyboard** restores the native keyboard.
+  - [ ] Confirm at 360px and 384px no key overlaps its neighbour on all three layers, and one tap types `,` from letters and from numbers.
+  - [ ] Confirm the top row shows 2 suggestions + **Tools**, tapping **Tools** swaps in the Customize Orb tools + **Mic** + fixed **×** without growing the keyboard or showing floating buttons/mic over the Edit reminder form, and **×** returns to suggestions with text and cursor unchanged.
+  - [ ] Confirm Space drag cursor, Shift double-tap Caps Lock, `123`/`#+=` symbols, EN/SW suggestions (zero autocorrect), optional Backspace swipe-left word delete, and 8/10 ordinary swiped words matching in English and Kiswahili.
 - [ ] Stage I cleanup (Drive non-media trim pending approval after two-device trial, `privacy.html`, `README.md`, `SETUP.md`, `.env.example`).
 - [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh` CLI).
 

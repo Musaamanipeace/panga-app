@@ -89,7 +89,7 @@ export default function CloudAccountCard() {
             Signed in as <strong>{cloud.user.email || cloud.user.displayName || "Panga account"}</strong>
           </div>
           <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
-            {cloud.label} — {cloud.detail}
+            {cloud.detail ? `${cloud.label} — ${cloud.detail}` : cloud.label}
           </div>
           {!driveConnected && (
             <div style={{ fontSize: 12, color: "var(--color-text-muted)" }}>

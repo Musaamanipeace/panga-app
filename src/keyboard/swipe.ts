@@ -118,9 +118,24 @@ function simplifySwipe(pts: readonly KeyPoint[]): KeyPoint[] {
   return out;
 }
 
+/** Return nearby QWERTY letter keys around a normalized point (nearest first). */
+export function nearbyLetterKeys(pt: KeyPoint, maxRadius = 1.45, maxCount = 6): string[] {
+  const ranked: Array<{ ch: string; d: number }> = [];
+  for (const [ch, center] of Object.entries(QWERTY_KEY_CENTERS)) {
+    const d = dist(pt, center);
+    if (d <= maxRadius) ranked.push({ ch, d });
+  }
+  ranked.sort((a, b) => a.d - b.d);
+  if (ranked.length === 0) {
+    const fallback = nearestLetterKey(pt);
+    return fallback ? [fallback] : [];
+  }
+  return ranked.slice(0, maxCount).map((entry) => entry.ch);
+}
+
 /**
  * Matches a normalized swipe path across QWERTY keys against the active language pack.
- * Filters by first letter, last letter, and length, then scores path shape and proximity.
+ * Accepts neighbouring keys for the first and last letter while ranking exact matches higher.
  * Returns up to `limit` best word matches (never rewrites text automatically).
  */
 export function matchSwipeWord(
@@ -134,9 +149,14 @@ export function matchSwipeWord(
   const totalLen = polylineLength(cleaned);
   if (totalLen < 0.7) return [];
 
-  const startKey = nearestLetterKey(cleaned[0]);
-  const endKey = nearestLetterKey(cleaned[cleaned.length - 1]);
-  if (!startKey || !endKey) return [];
+  const startKeys = nearbyLetterKeys(cleaned[0]);
+  const endKeys = nearbyLetterKeys(cleaned[cleaned.length - 1]);
+  if (startKeys.length === 0 || endKeys.length === 0) return [];
+
+  const primaryStart = startKeys[0];
+  const primaryEnd = endKeys[0];
+  const startSet = new Set(startKeys);
+  const endSet = new Set(endKeys);
 
   const RESAMPLE_N = 16;
   const swipeSampled = resamplePath(cleaned, RESAMPLE_N);
@@ -151,7 +171,7 @@ export function matchSwipeWord(
     if (seen.has(clean)) return;
     const lettersOnly = clean.replace(/'/g, "");
     if (lettersOnly.length < 2) return;
-    if (lettersOnly[0] !== startKey || lettersOnly[lettersOnly.length - 1] !== endKey) return;
+    if (!startSet.has(lettersOnly[0]) || !endSet.has(lettersOnly[lettersOnly.length - 1])) return;
     // Reasonable length bounds derived from swipe path length.
     const minLen = Math.max(2, Math.floor(totalLen * 0.25));
     const maxLen = Math.min(20, Math.max(5, Math.ceil(totalLen * 1.45) + 3));
@@ -173,6 +193,7 @@ export function matchSwipeWord(
 
   const scored: Array<{ word: string; score: number }> = [];
   for (const word of candidates) {
+    const lettersOnly = word.replace(/'/g, "");
     const wordPts = wordToPath(word);
     if (!wordPts) continue;
     const wordLen = polylineLength(wordPts);
@@ -187,6 +208,9 @@ export function matchSwipeWord(
     const coverageDist = wordToPathCoveragePenalty(wordPts, cleaned);
     const lenRatioPenalty = Math.abs(wordLen - totalLen) / Math.max(totalLen, wordLen, 1);
     const endpointDist = dist(cleaned[0], wordPts[0]) + dist(cleaned[cleaned.length - 1], wordPts[wordPts.length - 1]);
+    const exactPenalty =
+      (lettersOnly[0] === primaryStart ? 0 : 0.18) +
+      (lettersOnly[lettersOnly.length - 1] === primaryEnd ? 0 : 0.18);
     const freqBonus = freqMap.get(word) ?? 0;
 
     // Lower score is better.
@@ -194,7 +218,8 @@ export function matchSwipeWord(
       shapeDist * 1.35 +
       coverageDist * 1.15 +
       lenRatioPenalty * 0.9 +
-      endpointDist * 0.35 -
+      endpointDist * 0.35 +
+      exactPenalty -
       freqBonus;
 
     scored.push({ word, score });

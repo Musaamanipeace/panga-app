@@ -112,18 +112,20 @@ export default function SectionShell({
     >
       <div className="sk-section-top">
         <div className="sk-stacked-steppers" role="region" aria-label={`${sectionName} navigation`}>
-          <TabSelector sectionName={sectionName} />
           {showWorkspaceSwitcher && (
             <div className="sk-stepper-row sk-ws-stepper-row">
               <WorkspaceSwitcher compact onChanged={onWorkspaceChanged ?? (() => {})} />
               <UndoRedoButtons />
             </div>
           )}
-          {!showWorkspaceSwitcher && (
-            <div className="sk-undo-inline-only">
-              <UndoRedoButtons />
-            </div>
-          )}
+          <div className="sk-stepper-row sk-tab-stepper-row">
+            <TabSelector sectionName={sectionName} />
+            {!showWorkspaceSwitcher && (
+              <div className="sk-undo-inline-only">
+                <UndoRedoButtons />
+              </div>
+            )}
+          </div>
         </div>
         {viewBar}
       </div>

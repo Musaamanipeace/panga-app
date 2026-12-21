@@ -96,11 +96,39 @@ function IconCloseSmall() {
 
 function orderActiveWorkspaces(items: WorkspaceInfo[]): WorkspaceInfo[] {
   const active = items.filter((w) => !isWorkspaceArchived(w));
-  return [...active].sort((a, b) => {
+  const byId = new Map(active.map((w) => [w.id, w]));
+  const childrenByParent = new Map<string, WorkspaceInfo[]>();
+  const roots: WorkspaceInfo[] = [];
+
+  for (const w of active) {
+    if (w.id !== DEFAULT_WORKSPACE_ID && w.parentWorkspaceId && byId.has(w.parentWorkspaceId)) {
+      const list = childrenByParent.get(w.parentWorkspaceId) ?? [];
+      list.push(w);
+      childrenByParent.set(w.parentWorkspaceId, list);
+    } else {
+      roots.push(w);
+    }
+  }
+
+  roots.sort((a, b) => {
     if (a.id === DEFAULT_WORKSPACE_ID) return -1;
     if (b.id === DEFAULT_WORKSPACE_ID) return 1;
     return 0;
   });
+
+  const ordered: WorkspaceInfo[] = [];
+  const visited = new Set<string>();
+  const visit = (ws: WorkspaceInfo) => {
+    if (visited.has(ws.id)) return;
+    visited.add(ws.id);
+    ordered.push(ws);
+    for (const child of childrenByParent.get(ws.id) ?? []) {
+      visit(child);
+    }
+  };
+  for (const root of roots) visit(root);
+  for (const w of active) visit(w);
+  return ordered;
 }
 
 function WorkspaceSwitcherRouterBridge({
@@ -133,6 +161,8 @@ export default function WorkspaceSwitcher({
   const [dialogOpen, setDialogOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [newName, setNewName] = useState("");
+  const [newSubOpen, setNewSubOpen] = useState(false);
+  const [newParentId, setNewParentId] = useState<string>("");
   const [newError, setNewError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
@@ -171,9 +201,16 @@ export default function WorkspaceSwitcher({
   const deletedWorkspaces = listDeletedWorkspaces();
   const active = getActiveWorkspace();
 
+  const parentCandidates = useMemo(
+    () => activeWorkspaces.filter((w) => w.id !== DEFAULT_WORKSPACE_ID),
+    [activeWorkspaces]
+  );
+
   const clearInlineState = useCallback(() => {
     setNewOpen(false);
     setNewName("");
+    setNewSubOpen(false);
+    setNewParentId("");
     setNewError(null);
     setRenamingId(null);
     setRenameDraft("");
@@ -453,9 +490,11 @@ export default function WorkspaceSwitcher({
     setNewError(null);
     setCreating(true);
     try {
-      await createWorkspace(clean);
+      const parentWorkspaceId = newSubOpen && newParentId ? newParentId : null;
+      await createWorkspace(clean, { parentWorkspaceId });
       onChanged();
       closeDialog();
+      routerNavRef.current?.("/home?tab=Home");
     } catch (err) {
       setNewError(err instanceof Error ? err.message : "Could not create workspace.");
     } finally {
@@ -480,6 +519,8 @@ export default function WorkspaceSwitcher({
     if (newOpen) {
       setNewOpen(false);
       setNewName("");
+      setNewSubOpen(false);
+      setNewParentId("");
       setNewError(null);
       return true;
     }
@@ -498,6 +539,13 @@ export default function WorkspaceSwitcher({
         listExpanded={dialogOpen}
         onSelect={(id) => void handleSwitch(id)}
         onActiveClick={(el) => openManageDialog(el, false)}
+        labelAction={{
+          label: "Spaces",
+          ariaLabel: "Spaces — manage workspaces",
+          title: "Manage workspaces",
+          testId: "workspace-label-chip",
+          onClick: (el) => openManageDialog(el, false),
+        }}
         addAction={{
           ariaLabel: "New workspace",
           title: "New workspace",
@@ -523,11 +571,135 @@ export default function WorkspaceSwitcher({
             </p>
           )}
 
+          <div className="sk-ws-new-wrap">
+            {!newOpen ? (
+              <button
+                type="button"
+                className="btn-secondary sk-ws-new-trigger clickable"
+                data-testid="workspace-new-btn"
+                onClick={() => {
+                  cancelRename();
+                  setNotice(null);
+                  setNewError(null);
+                  setNewSubOpen(false);
+                  setNewParentId("");
+                  setNewOpen(true);
+                }}
+              >
+                New workspace
+              </button>
+            ) : (
+              <form className="sk-ws-new-form" onSubmit={(e) => void handleCreateSubmit(e)}>
+                <label className="sk-ws-new-label" htmlFor="sk-ws-new-input">
+                  {newSubOpen && newParentId ? "New sub-workspace" : "New workspace"}
+                </label>
+                <div className="sk-ws-new-row">
+                  <input
+                    id="sk-ws-new-input"
+                    ref={newInputRef}
+                    type="text"
+                    className="sk-ws-new-input"
+                    placeholder={newSubOpen && newParentId ? "Sub-workspace name" : "Workspace name"}
+                    value={newName}
+                    maxLength={MAX_WORKSPACE_NAME_LENGTH + 5}
+                    onChange={(e) => {
+                      setNewName(e.target.value);
+                      if (newError) setNewError(null);
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setNewOpen(false);
+                        setNewName("");
+                        setNewSubOpen(false);
+                        setNewParentId("");
+                        setNewError(null);
+                      }
+                    }}
+                  />
+                  <button
+                    type="submit"
+                    className="btn-primary btn-small clickable"
+                    disabled={creating}
+                  >
+                    {creating ? "Creating…" : "Create"}
+                  </button>
+                </div>
+                <div className="sk-ws-new-actions">
+                  <button
+                    type="button"
+                    className={`btn-secondary btn-small sk-ws-sub-toggle clickable${newSubOpen ? " sk-ws-sub-toggle-active" : ""}`}
+                    data-testid="workspace-sub-toggle"
+                    aria-expanded={newSubOpen}
+                    disabled={parentCandidates.length === 0}
+                    title={
+                      parentCandidates.length === 0
+                        ? "Create a workspace first to add a sub-workspace"
+                        : "Create inside a parent workspace"
+                    }
+                    onClick={() => {
+                      setNewError(null);
+                      setNewSubOpen((prev) => {
+                        const next = !prev;
+                        if (next && !newParentId) {
+                          const defaultParent =
+                            active.id !== DEFAULT_WORKSPACE_ID
+                              ? active.id
+                              : parentCandidates[0]?.id ?? "";
+                          setNewParentId(defaultParent);
+                        } else if (!next) {
+                          setNewParentId("");
+                        }
+                        return next;
+                      });
+                    }}
+                  >
+                    {newSubOpen ? "Remove sub-workspace" : "Add sub-workspace"}
+                  </button>
+                  {newSubOpen && parentCandidates.length > 0 && (
+                    <select
+                      className="sk-ws-parent-select"
+                      data-testid="workspace-parent-select"
+                      aria-label="Parent workspace"
+                      value={newParentId}
+                      onChange={(e) => {
+                        setNewParentId(e.target.value);
+                        if (!e.target.value) setNewSubOpen(false);
+                        if (newError) setNewError(null);
+                      }}
+                    >
+                      {parentCandidates.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {formatWorkspaceLabel(p, allWorkspaces)}
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+                {newSubOpen && newParentId && (
+                  <p className="sk-ws-sub-hint">
+                    The parent workspace shows items from all its sub-workspaces.
+                  </p>
+                )}
+                {newError && (
+                  <p className="sk-ws-field-error" role="alert">
+                    {newError}
+                  </p>
+                )}
+              </form>
+            )}
+          </div>
+
           <div className="sk-ws-list" role="list" aria-label="Active workspaces">
             {activeWorkspaces.map((ws) => {
               const displayLabel = formatWorkspaceLabel(ws, allWorkspaces);
               const isCurrent = ws.id === active.id;
               const isRenaming = renamingId === ws.id;
+              const isChild =
+                ws.id !== DEFAULT_WORKSPACE_ID &&
+                Boolean(ws.parentWorkspaceId) &&
+                activeWorkspaces.some((p) => p.id === ws.parentWorkspaceId);
               const archiveReason = getProtectionMessage(ws, "archive");
               const deleteReason = getProtectionMessage(ws, "delete");
 
@@ -590,7 +762,7 @@ export default function WorkspaceSwitcher({
               return (
                 <div
                   key={ws.id}
-                  className={`sk-ws-row${isCurrent ? " sk-ws-row-active" : ""}`}
+                  className={`sk-ws-row${isCurrent ? " sk-ws-row-active" : ""}${isChild ? " sk-ws-row-child" : ""}`}
                   role="listitem"
                   data-workspace-id={ws.id}
                 >
@@ -648,66 +820,6 @@ export default function WorkspaceSwitcher({
                 </div>
               );
             })}
-          </div>
-
-          <div className="sk-ws-new-wrap">
-            {!newOpen ? (
-              <button
-                type="button"
-                className="btn-secondary sk-ws-new-trigger clickable"
-                data-testid="workspace-new-btn"
-                onClick={() => {
-                  cancelRename();
-                  setNotice(null);
-                  setNewError(null);
-                  setNewOpen(true);
-                }}
-              >
-                New workspace
-              </button>
-            ) : (
-              <form className="sk-ws-new-form" onSubmit={(e) => void handleCreateSubmit(e)}>
-                <label className="sk-ws-new-label" htmlFor="sk-ws-new-input">
-                  New workspace
-                </label>
-                <div className="sk-ws-new-row">
-                  <input
-                    id="sk-ws-new-input"
-                    ref={newInputRef}
-                    type="text"
-                    className="sk-ws-new-input"
-                    placeholder="Workspace name"
-                    value={newName}
-                    maxLength={MAX_WORKSPACE_NAME_LENGTH + 5}
-                    onChange={(e) => {
-                      setNewName(e.target.value);
-                      if (newError) setNewError(null);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setNewOpen(false);
-                        setNewName("");
-                        setNewError(null);
-                      }
-                    }}
-                  />
-                  <button
-                    type="submit"
-                    className="btn-primary btn-small clickable"
-                    disabled={creating}
-                  >
-                    {creating ? "Creating…" : "Create"}
-                  </button>
-                </div>
-                {newError && (
-                  <p className="sk-ws-field-error" role="alert">
-                    {newError}
-                  </p>
-                )}
-              </form>
-            )}
           </div>
 
           {archivedWorkspaces.length > 0 && (

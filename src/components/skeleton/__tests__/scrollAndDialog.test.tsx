@@ -43,13 +43,17 @@ describe("ScrollSelector", () => {
           testId="test-scroll"
           onSelect={onSelect}
           onActiveClick={onActiveClick}
+          labelAction={{ label: "Spaces", testId: "label-chip", onClick: vi.fn() }}
           addAction={{ ariaLabel: "New workspace", testId: "add-chip", onClick: onAdd }}
         />
       );
     });
 
     const chips = host.querySelectorAll<HTMLButtonElement>(".sk-scroll-chip");
-    expect(chips.length).toBe(5);
+    expect(chips.length).toBe(4);
+    expect(host.querySelector(".sk-scroll-track [data-testid='add-chip']")).toBeNull();
+    expect(host.querySelector(".sk-scroll-lead [data-testid='label-chip']")?.textContent).toBe("Spaces");
+    expect(host.querySelector(".sk-scroll-lead [data-testid='add-chip']")).not.toBeNull();
     expect(host.textContent).not.toContain("of 4");
     expect(host.querySelector('[aria-label="Previous tab"]')).toBeNull();
     expect(host.querySelector('[aria-label="Next tab"]')).toBeNull();

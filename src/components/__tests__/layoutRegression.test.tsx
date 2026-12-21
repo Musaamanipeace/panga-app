@@ -173,7 +173,10 @@ describe("Viewport, layout & z-index regressions", () => {
     expect(pangaCss).toContain(".sk-header-brand");
     expect(pangaCss).toContain(".pg-connection-status.sk-header-sync");
     expect(pangaCss).not.toContain(".sk-section-sync");
-    expect(pangaCss).toContain(".sk-section-top {\n  position: sticky;\n  top: 56px;\n  z-index: var(--z-screen-dropdowns);\n  width: 100vw;\n  max-width: 100vw;\n  margin-inline: calc(50% - 50vw);\n  background: var(--color-chrome);");
+    expect(pangaCss).toContain(".sk-section-top {\n  position: sticky;\n  top: 56px;\n  z-index: var(--z-screen-dropdowns);\n  width: auto;\n  max-width: none;\n  margin-inline: -14px;\n  background: var(--color-chrome);");
+    expect(pangaCss).not.toContain("width: 100vw;\n  max-width: 100vw;");
+    expect(pangaCss).toMatch(/\.sk-card-v2\s*\{[^}]*flex-wrap:\s*nowrap;/);
+    expect(pangaCss).toMatch(/\.sk-header-inner\s*\{(?![^}]*max-width:\s*720px)[^}]*width:\s*100%;/);
     expect(pangaCss).not.toContain("top: 104px;");
     expect(pangaCss).not.toContain("margin-bottom: 48px;");
     expect(pangaCss).toContain("--z-floating: 150;");
@@ -295,7 +298,7 @@ describe("Viewport, layout & z-index regressions", () => {
         },
         {
           node: <HomeMediaTab />,
-          expectedLabels: [/^All\b/, /^Images\b/, /^Audio\b/, /^Text\b/],
+          expectedLabels: [/^All\b/, /^Images\b/, /^Audio\b/, /^Text\b/, /^Documents\b/],
         },
         {
           node: <HomeLinksTab />,

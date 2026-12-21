@@ -4,6 +4,7 @@ import {
   deleteMediaItemInWorkspace,
   isGodWorkspaceMode,
   loadMediaPreviewBlobInWorkspace,
+  migrateExistingDriveMediaToWorkspaceFolders,
   updateMediaItemInWorkspace,
   uploadMediaItemToDriveInWorkspace,
   uploadPendingMediaToDriveAcrossWorkspaces,
@@ -19,7 +20,7 @@ import {
   type MediaKind,
 } from "../../data/media";
 import { switchWorkspace } from "../../data/workspaces";
-import { getActiveWorkspaceId } from "../../data/workspaceState";
+import { getActiveWorkspaceId, getWorkspaceById } from "../../data/workspaceState";
 import { isOrbUiTarget } from "../orb/orbUi";
 import {
   getDriveAccessToken,
@@ -27,6 +28,7 @@ import {
   subscribeGoogleAuth,
   type GoogleAuthState,
 } from "../../sync/googleAuth";
+import { ensureDriveMediaFolderUrl } from "../../sync/googleDriveMedia";
 import {
   MoveMultipleWorkspacesModal,
   MoveWorkspaceModal,
@@ -41,6 +43,7 @@ import {
   BottomPanel,
   BulkActionBar,
   IconBell,
+  IconFolder,
   IconMedia,
   IconNotes,
   IconOverview,
@@ -82,12 +85,14 @@ export default function HomeMediaTab({
   initialView?: string | null;
 }) {
   const [godMode, setGodMode] = useState(false);
+  const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() => getActiveWorkspaceId());
   const [entries, setEntries] = useState<ScopedMediaEntry[]>([]);
   const [filter, setFilter] = useState<"all" | MediaKind>(() =>
-    initialView === "image" || initialView === "audio" || initialView === "text"
+    initialView === "image" || initialView === "audio" || initialView === "text" || initialView === "document"
       ? initialView
       : "all"
   );
+  const [driveFolderUrl, setDriveFolderUrl] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadPanelOpen, setUploadPanelOpen] = useState(false);
@@ -128,7 +133,8 @@ export default function HomeMediaTab({
       initialView === "all" ||
       initialView === "image" ||
       initialView === "audio" ||
-      initialView === "text"
+      initialView === "text" ||
+      initialView === "document"
     ) {
       setFilter(initialView);
     }
@@ -166,6 +172,7 @@ export default function HomeMediaTab({
         }
       }
       setGodMode(true);
+      setActiveWorkspaceId(getActiveWorkspaceId());
       setEntries(next);
       return;
     }
@@ -173,6 +180,7 @@ export default function HomeMediaTab({
     const all = (await listMediaItems()).slice().sort(compareByDateTimeDesc);
     const wsId = getActiveWorkspaceId();
     setGodMode(false);
+    setActiveWorkspaceId(wsId);
     setEntries(
       all.map((item) => ({
         workspaceId: wsId,
@@ -201,12 +209,13 @@ export default function HomeMediaTab({
       return;
     }
     if (action === "cycle_filter") {
-      const order: Array<"all" | MediaKind> = ["all", "image", "audio", "text"];
+      const order: Array<"all" | MediaKind> = ["all", "image", "audio", "text", "document"];
       const labels: Record<"all" | MediaKind, string> = {
         all: "All",
         image: "Images",
         audio: "Audio",
         text: "Text",
+        document: "Documents",
       };
       const next = order[(order.indexOf(filter) + 1) % order.length];
       setFilter(next);
@@ -252,12 +261,45 @@ export default function HomeMediaTab({
   }, [reload]);
 
   useEffect(() => {
+    if (!auth?.hasAccessToken) {
+      setDriveFolderUrl(null);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      const token = await getDriveAccessToken();
+      if (!token || cancelled) return;
+      try {
+        const url = await ensureDriveMediaFolderUrl(
+          token,
+          godMode ? null : { workspaceId: activeWorkspaceId, workspaceName: getWorkspaceById(activeWorkspaceId)?.name ?? "Global" }
+        );
+        if (!cancelled) setDriveFolderUrl(url);
+      } catch {
+        // Leave folder link unavailable if offline/Drive unreachable
+      }
+      try {
+        const moved = await migrateExistingDriveMediaToWorkspaceFolders(token);
+        if (moved > 0 && !cancelled) {
+          await reload();
+        }
+      } catch {
+        // Best-effort one-time migration
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [auth?.hasAccessToken, godMode, activeWorkspaceId, reload]);
+
+  useEffect(() => {
     let cancelled = false;
     void (async () => {
       const token = await getDriveAccessToken();
       for (const entry of entries) {
         const { item, workspaceId } = entry;
         if (cancelled) return;
+        if (item.kind === "document") continue;
         if (item.kind === "text") {
           if (loadedTextIdsRef.current.has(item.id)) continue;
           try {
@@ -717,7 +759,20 @@ export default function HomeMediaTab({
           : "Cached locally";
     const stamp = formatDateTime(getResourceTimestamp(item));
     const metaNodes: Array<{ key: string; node: ReactNode }> = [
-      { key: "kind", node: <span>{item.kind === "audio" ? "Audio" : item.kind === "text" ? "Text" : "Image"}</span> },
+      {
+        key: "kind",
+        node: (
+          <span>
+            {item.kind === "audio"
+              ? "Audio"
+              : item.kind === "text"
+                ? "Text"
+                : item.kind === "document"
+                  ? "Document"
+                  : "Image"}
+          </span>
+        ),
+      },
       { key: "size", node: <span>{formatBytes(item.size)}</span> },
     ];
     if (item.durationSeconds) {
@@ -737,21 +792,44 @@ export default function HomeMediaTab({
         ? textPreview.text
         : item.driveUrl || item.driveRoute || item.title;
     const mediaLabel = item.title || item.fileName;
-    const mediaContent: ReactNode =
-      item.kind === "image" && url ? (
-        <button
-          type="button"
-          className="sk-card-media-img-btn clickable"
-          aria-label={`Preview ${item.title}`}
-          onClick={() => setLightboxEntry(entry)}
-        >
-          <img src={url} alt={item.title} />
-        </button>
-      ) : item.kind === "audio" && url ? (
-        <audio controls preload="metadata" src={url} className="media-audio-player" />
-      ) : item.kind === "text" && textPreview ? (
-        <pre className="sk-card-media-text">{textPreview.text}</pre>
-      ) : null;
+    const driveActionNode: ReactNode = (
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6, flexWrap: "wrap" }}>
+        {item.driveUrl ? (
+          <a
+            href={item.driveUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-secondary btn-small clickable"
+            onClick={(e) => e.stopPropagation()}
+          >
+            Open in Drive
+          </a>
+        ) : (
+          <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
+            Waiting to upload
+          </span>
+        )}
+      </div>
+    );
+    const mediaContent: ReactNode = (
+      <>
+        {item.kind === "image" && url ? (
+          <button
+            type="button"
+            className="sk-card-media-img-btn clickable"
+            aria-label={`Preview ${item.title}`}
+            onClick={() => setLightboxEntry(entry)}
+          >
+            <img src={url} alt={item.title} />
+          </button>
+        ) : item.kind === "audio" && url ? (
+          <audio controls preload="metadata" src={url} className="media-audio-player" />
+        ) : item.kind === "text" && textPreview ? (
+          <pre className="sk-card-media-text">{textPreview.text}</pre>
+        ) : null}
+        {driveActionNode}
+      </>
+    );
 
     return (
       <SkeletonCard
@@ -766,6 +844,8 @@ export default function HomeMediaTab({
             <IconBell />
           ) : item.kind === "text" ? (
             <IconNotes />
+          ) : item.kind === "document" ? (
+            <IconFolder />
           ) : (
             <IconMedia />
           )
@@ -890,7 +970,7 @@ export default function HomeMediaTab({
         accept={MEDIA_FILE_ACCEPT}
         multiple
         disabled={uploading}
-        aria-label="Add image, audio, or text files"
+        aria-label="Add image, audio, text, or document files"
         className="sr-only"
         onChange={(e) => {
           const picked = Array.from(e.target.files ?? []);
@@ -966,17 +1046,70 @@ export default function HomeMediaTab({
                   extractLabel: mediaDesc.label,
                   extractRoute: mediaDesc.route,
                 },
+                {
+                  id: "document",
+                  label: `Documents (${items.filter((m) => m.kind === "document").length})`,
+                  icon: <IconFolder />,
+                  active: filter === "document",
+                  onClick: () => setFilter("document"),
+                  extractToken: mediaDesc.token,
+                  extractLabel: mediaDesc.label,
+                  extractRoute: mediaDesc.route,
+                },
               ];
             })()}
           />
         }
       >
+        <div style={{ display: "flex", justifyContent: "flex-end", alignItems: "center", marginBottom: 4 }}>
+          {driveFolderUrl ? (
+            <a
+              href={driveFolderUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn-secondary btn-small clickable"
+            >
+              Open Drive folder
+            </a>
+          ) : (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={async () => {
+                if (!auth?.hasAccessToken) {
+                  await googleSignIn();
+                  return;
+                }
+                const token = await getDriveAccessToken();
+                if (!token) {
+                  showToast("Connect Google Drive to open your media folder.", "info");
+                  return;
+                }
+                try {
+                  const wsId = getActiveWorkspaceId();
+                  const wsName = getWorkspaceById(wsId)?.name ?? "Global";
+                  const url = await ensureDriveMediaFolderUrl(
+                    token,
+                    godMode ? null : { workspaceId: wsId, workspaceName: wsName }
+                  );
+                  setDriveFolderUrl(url);
+                  showToast("Drive folder ready — tap Open Drive folder again.", "info");
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : "Could not open Drive folder.", "error");
+                }
+              }}
+            >
+              Open Drive folder
+            </button>
+          )}
+        </div>
+
         {filteredEntries.length === 0 ? (
           <p className="empty-state">
             {q
               ? "No matching media items."
               : items.length === 0
-                ? "No files yet. Tap + to add an image, sound recording, or text file."
+                ? "No files yet. Tap + to add an image, sound recording, text file, spreadsheet, or PDF."
                 : `No ${filter} files in this workspace.`}
           </p>
         ) : godMode ? (
@@ -1042,7 +1175,7 @@ export default function HomeMediaTab({
             }}
           >
             <span>
-              Save images, audio &amp; text files to Google Drive (<code>panga/media</code>). JSON backups store routes while recent files cache locally.
+              Save images, audio, text, spreadsheets &amp; PDFs to Google Drive (<code>panga/media/&lt;workspace&gt;</code>). JSON backups store routes while recent files cache locally.
             </span>
             <span className="media-drive-state">
               {auth?.hasAccessToken
@@ -1151,7 +1284,11 @@ export default function HomeMediaTab({
                 ×
               </button>
             </div>
-            {lightboxEntry.item.kind === "text" ? (
+            {lightboxEntry.item.kind === "document" ? (
+              <p className="media-placeholder">
+                Documents (.xlsx, .xls, .ods, .pdf) preview in Google Drive.
+              </p>
+            ) : lightboxEntry.item.kind === "text" ? (
               <>
                 {textPreviews[lightboxEntry.item.id]?.truncated && (
                   <p className="media-drive-state" style={{ margin: "0 0 6px" }}>
@@ -1182,7 +1319,21 @@ export default function HomeMediaTab({
                 />
               )
             )}
-            <div className="panel-foot-row">
+            <div className="panel-foot-row" style={{ flexWrap: "wrap" }}>
+              {lightboxEntry.item.driveUrl ? (
+                <a
+                  href={lightboxEntry.item.driveUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn-primary btn-small clickable"
+                >
+                  Open in Drive
+                </a>
+              ) : (
+                <span style={{ fontSize: 12, color: "var(--color-text-muted)", marginRight: "auto" }}>
+                  Waiting to upload
+                </span>
+              )}
               {lightboxEntry.item.kind === "text" && textPreviews[lightboxEntry.item.id] && (
                 <CopyButton text={textPreviews[lightboxEntry.item.id].text} label="Copy text" />
               )}

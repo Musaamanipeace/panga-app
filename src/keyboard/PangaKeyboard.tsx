@@ -8,7 +8,6 @@ import {
   triggerSaveForTarget,
 } from "../components/orb/orbCompose";
 import {
-  allowNativeKeyboardForField,
   hasNativeKeyboardOverride,
   isEligibleForPangaKeyboard,
   setKeyboardDockState,
@@ -43,6 +42,7 @@ const BACKSPACE_REPEAT_MS = 60;
 const SPACE_DRAG_STEP_PX = 12;
 const BACKSPACE_SWIPE_PX = 36;
 const SWIPE_START_PX = 18;
+const SWIPE_NOTICE_MS = 1800;
 
 const packCache = new Map<Language, Pack>();
 
@@ -136,10 +136,14 @@ export default function PangaKeyboard() {
   const [beforeCaret, setBeforeCaret] = useState("");
   const [lastSwipe, setLastSwipe] = useState<LastSwipeInfo | null>(null);
   const [trail, setTrail] = useState<TrailPoint[]>([]);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [swipeNotice, setSwipeNotice] = useState<"No match" | "Loading words" | null>(null);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
   const alphaGridRef = useRef<HTMLDivElement | null>(null);
   const lastShiftTapRef = useRef<number>(0);
+  const swipeNoticeTimerRef = useRef<number | null>(null);
+  const packRetryInFlightRef = useRef<boolean>(false);
 
   // Backspace hold-repeat + swipe-left delete-word refs
   const bsHoldTimerRef = useRef<number | null>(null);
@@ -172,6 +176,40 @@ export default function PangaKeyboard() {
     setBeforeCaret(el.value.slice(0, start));
   }, []);
 
+  const showSwipeNotice = useCallback((msg: "No match" | "Loading words") => {
+    if (swipeNoticeTimerRef.current !== null) {
+      window.clearTimeout(swipeNoticeTimerRef.current);
+      swipeNoticeTimerRef.current = null;
+    }
+    setSwipeNotice(msg);
+    swipeNoticeTimerRef.current = window.setTimeout(() => {
+      swipeNoticeTimerRef.current = null;
+      setSwipeNotice(null);
+    }, SWIPE_NOTICE_MS);
+  }, []);
+
+  const ensurePackLoaded = useCallback((lang: Language) => {
+    const cached = packCache.get(lang);
+    if (cached) {
+      setPack(cached);
+      return;
+    }
+    if (packRetryInFlightRef.current) return;
+    packRetryInFlightRef.current = true;
+    void loadPack(lang)
+      .then((loaded) => {
+        packCache.set(lang, loaded);
+        setPack(loaded);
+        setSwipeNotice((prev) => (prev === "Loading words" ? null : prev));
+      })
+      .catch(() => {
+        // Leave suggestions empty if offline chunk fails to load.
+      })
+      .finally(() => {
+        packRetryInFlightRef.current = false;
+      });
+  }, []);
+
   // Load real en/sw word pack lazily only when the keyboard is enabled and opens.
   useEffect(() => {
     if (!enabled) return;
@@ -182,10 +220,14 @@ export default function PangaKeyboard() {
       setPack(cached);
       return;
     }
+    setPack(null);
     void loadPack(prefs.language)
       .then((loaded) => {
         packCache.set(prefs.language, loaded);
-        if (!cancelled) setPack(loaded);
+        if (!cancelled) {
+          setPack(loaded);
+          setSwipeNotice((prev) => (prev === "Loading words" ? null : prev));
+        }
       })
       .catch(() => {
         // Leave suggestions empty if offline chunk fails to load.
@@ -278,13 +320,14 @@ export default function PangaKeyboard() {
   // Publish exact docked height so .app-shell, modals, sheets, and Orb sit strictly above the keyboard.
   useEffect(() => {
     if (!open || !target) {
-      setKeyboardDockState({ open: false, height: 0, target: null });
+      setToolsOpen(false);
+      setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false });
       return;
     }
 
     const publishHeight = () => {
       const h = dockRef.current?.getBoundingClientRect().height || 268;
-      setKeyboardDockState({ open: true, height: h, target });
+      setKeyboardDockState({ open: true, height: h, target, toolsOpen });
     };
 
     publishHeight();
@@ -305,13 +348,14 @@ export default function PangaKeyboard() {
     return () => {
       ro?.disconnect();
     };
-  }, [open, target]);
+  }, [open, target, toolsOpen]);
 
   useEffect(() => {
     return () => {
       if (bsHoldTimerRef.current !== null) window.clearTimeout(bsHoldTimerRef.current);
       if (bsRepeatTimerRef.current !== null) window.clearInterval(bsRepeatTimerRef.current);
-      setKeyboardDockState({ open: false, height: 0, target: null });
+      if (swipeNoticeTimerRef.current !== null) window.clearTimeout(swipeNoticeTimerRef.current);
+      setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false });
     };
   }, []);
 
@@ -326,14 +370,14 @@ export default function PangaKeyboard() {
     }
   }, []);
 
-  // Compute suggestions strictly without autocorrect.
+  // Compute up to 2 suggestions strictly without autocorrect.
   const suggestions = useMemo(() => {
     if (lastSwipe && lastSwipe.alternates.length > 0) {
-      return lastSwipe.alternates.slice(0, 3);
+      return lastSwipe.alternates.slice(0, 2);
     }
     if (!pack) return [];
     const { words } = predict(pack, beforeCaret, learned);
-    return words.slice(0, 3);
+    return words.slice(0, 2);
   }, [lastSwipe, pack, beforeCaret, learned]);
 
   const handleCharKey = useCallback(
@@ -431,22 +475,10 @@ export default function PangaKeyboard() {
       setHiddenForEl(target);
       target.blur();
     }
+    setToolsOpen(false);
     setLastSwipe(null);
-    setKeyboardDockState({ open: false, height: 0, target: null });
-  }, [target, prefs.haptics]);
-
-  const handleSwitchToPhoneKeyboard = useCallback(() => {
-    vibrateKey(prefs.haptics);
-    if (!target || !target.isConnected) return;
-    allowNativeKeyboardForField(target);
-    setHiddenForEl(target);
-    setKeyboardDockState({ open: false, height: 0, target: null });
-    requestAnimationFrame(() => {
-      target.blur();
-      requestAnimationFrame(() => {
-        target.focus();
-      });
-    });
+    setSwipeNotice(null);
+    setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false });
   }, [target, prefs.haptics]);
 
   const handleToggleLanguage = useCallback(() => {
@@ -657,16 +689,25 @@ export default function PangaKeyboard() {
         return;
       }
 
-      if (!target || !target.isConnected || !pack) return;
+      if (!target || !target.isConnected) return;
+      if (!pack) {
+        showSwipeNotice("Loading words");
+        ensurePackLoaded(prefs.language);
+        return;
+      }
       const matches = matchSwipeWord(samples, pack, learned, 3);
-      if (matches.length === 0) return;
+      if (matches.length === 0) {
+        showSwipeNotice("No match");
+        return;
+      }
 
+      setSwipeNotice(null);
       const bestRaw = matches[0];
       const best =
         shift !== "off"
           ? bestRaw.charAt(0).toUpperCase() + bestRaw.slice(1)
           : bestRaw;
-      const alternates = matches.slice(1).map((w) =>
+      const alternates = matches.slice(1, 3).map((w) =>
         shift !== "off" ? w.charAt(0).toUpperCase() + w.slice(1) : w,
       );
 
@@ -687,7 +728,18 @@ export default function PangaKeyboard() {
       });
       refreshCaretContext(target);
     },
-    [handleCharKey, target, pack, learned, shift, prefs.haptics, prefs.language, refreshCaretContext],
+    [
+      handleCharKey,
+      target,
+      pack,
+      learned,
+      shift,
+      prefs.haptics,
+      prefs.language,
+      refreshCaretContext,
+      showSwipeNotice,
+      ensurePackLoaded,
+    ],
   );
 
   if (!open) return null;
@@ -698,6 +750,7 @@ export default function PangaKeyboard() {
   return (
     <div
       ref={dockRef}
+      id="panga-keyboard"
       className="panga-kb"
       data-testid="panga-keyboard"
       data-panga-kb="true"
@@ -713,30 +766,89 @@ export default function PangaKeyboard() {
         e.preventDefault();
       }}
     >
-      {/* Portal mount point for the Orb Type bar (Undo, Redo, Link, Save, Close + the single Orb Mic). */}
-      <div id="panga-kb-orb-slot" className="panga-kb-orb-slot" data-orb-ui data-voice-ui />
-
-      {/* Suggestion strip (autosuggest only; never autocorrects) */}
-      <div className="panga-kb-suggestions" role="group" aria-label="Word suggestions">
-        {[0, 1, 2].map((i) => {
-          const word = suggestions[i];
-          return (
-            <button
-              key={i}
-              type="button"
-              className={`panga-kb-suggestion clickable${word ? "" : " panga-kb-suggestion-empty"}`}
-              disabled={!word}
-              data-testid={`panga-kb-suggestion-${i}`}
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => {
-                if (word) handleSuggestionTap(word);
-              }}
+      {/* Top row: switches in place between Suggestions (2 words + Tools) and Tools (scrollable Orb tools + Mic + ×). */}
+      {toolsOpen ? (
+        <div
+          className="panga-kb-top-bar panga-kb-tools-row"
+          data-testid="panga-kb-tools-row"
+          role="toolbar"
+          aria-label="Keyboard tools"
+        >
+          <div
+            id="panga-kb-orb-slot"
+            className="panga-kb-tools-scroll"
+            data-orb-ui
+            data-voice-ui
+          />
+          <button
+            type="button"
+            className="panga-kb-tools-close clickable"
+            data-testid="panga-kb-tools-close"
+            aria-label="Close tools"
+            title="Back to suggestions"
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              vibrateKey(prefs.haptics);
+              setToolsOpen(false);
+            }}
+          >
+            ×
+          </button>
+        </div>
+      ) : (
+        <div
+          className="panga-kb-top-bar panga-kb-suggestions"
+          role="group"
+          aria-label="Word suggestions"
+        >
+          {swipeNotice ? (
+            <div
+              className="panga-kb-swipe-notice"
+              role="status"
+              aria-live="polite"
+              data-testid="panga-kb-swipe-notice"
             >
-              {word ?? ""}
-            </button>
-          );
-        })}
-      </div>
+              {swipeNotice}
+            </div>
+          ) : (
+            [0, 1].map((i) => {
+              const word = suggestions[i];
+              return (
+                <button
+                  key={i}
+                  type="button"
+                  className={`panga-kb-suggestion clickable${word ? "" : " panga-kb-suggestion-empty"}`}
+                  disabled={!word}
+                  data-testid={`panga-kb-suggestion-${i}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    if (word) handleSuggestionTap(word);
+                  }}
+                >
+                  {word ?? ""}
+                </button>
+              );
+            })
+          )}
+          <button
+            type="button"
+            className="panga-kb-tools-btn clickable"
+            data-testid="panga-kb-tools-toggle"
+            aria-label="Open keyboard tools"
+            aria-expanded={false}
+            onMouseDown={(e) => e.preventDefault()}
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => {
+              vibrateKey(prefs.haptics);
+              setToolsOpen(true);
+            }}
+          >
+            Tools
+          </button>
+        </div>
+      )}
 
       {layer === "alpha" ? (
         <div
@@ -944,6 +1056,18 @@ export default function PangaKeyboard() {
         </button>
         <button
           type="button"
+          className="panga-kb-key panga-kb-key-punct"
+          data-testid="panga-kb-comma"
+          aria-label="Comma"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            handleCharKey(",");
+          }}
+        >
+          ,
+        </button>
+        <button
+          type="button"
           className="panga-kb-key panga-kb-key-space"
           data-testid="panga-kb-space"
           aria-label="Space (drag to move cursor)"
@@ -957,6 +1081,7 @@ export default function PangaKeyboard() {
         <button
           type="button"
           className="panga-kb-key panga-kb-key-punct"
+          data-testid="panga-kb-period"
           aria-label="Period"
           onPointerDown={(e) => {
             e.preventDefault();
@@ -976,19 +1101,6 @@ export default function PangaKeyboard() {
           }}
         >
           ↵
-        </button>
-        <button
-          type="button"
-          className="panga-kb-key panga-kb-key-fn panga-kb-key-icon"
-          data-testid="panga-kb-native"
-          aria-label="Switch to phone keyboard"
-          title="Use phone keyboard"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            handleSwitchToPhoneKeyboard();
-          }}
-        >
-          ⌨
         </button>
         <button
           type="button"

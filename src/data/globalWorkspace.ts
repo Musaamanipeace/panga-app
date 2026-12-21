@@ -54,7 +54,13 @@ import {
 } from "./lists";
 import { createNote, deleteNote, updateNote } from "./notes";
 import { createNoteFolder, updateNoteFolder } from "./noteFolders";
-import { isReminderOpen, listReminders, viewOf } from "./reminders";
+import {
+  isReminderOpen,
+  listReminders,
+  listRemindersForTaskIds,
+  viewOf,
+} from "./reminders";
+import { accountDb, ensureAccountDbReady } from "./accountDb";
 import { archiveTaskList, deleteTaskList, renameTaskList } from "./taskLists";
 import {
   addSubtask,
@@ -72,13 +78,16 @@ import {
   DEFAULT_WORKSPACE_ID,
   formatWorkspaceLabel,
   getActiveWorkspaceId,
+  getWorkspaceById,
   listActiveWorkspaces,
+  listDescendantWorkspaceIds,
   type WorkspaceInfo,
 } from "./workspaceState";
 import { getDriveAccessToken } from "../sync/googleAuth";
 import {
   deleteMediaFileFromDrive,
   downloadMediaBlobFromDrive,
+  migrateLegacyDriveMediaFilesToWorkspaceFolders,
   uploadMediaFileToDrive,
 } from "../sync/googleDriveMedia";
 
@@ -112,25 +121,53 @@ export interface GlobalWorkspaceSnapshot {
   totals: GlobalWorkspaceTotals;
 }
 
-/** True when Main (Global) is active and at least one other active workspace exists. */
+/**
+ * Returns the workspaces aggregated for the active view:
+ * - In Global (`main`), returns all active workspaces.
+ * - In a parent workspace with sub-workspaces, returns that parent + all descendants.
+ * - In a leaf workspace, returns just that workspace.
+ */
+export function getScopedAggregateWorkspaces(): WorkspaceInfo[] {
+  const activeId = getActiveWorkspaceId();
+  const allActive = listActiveWorkspaces();
+  if (activeId === DEFAULT_WORKSPACE_ID) return allActive;
+  const descendants = new Set(listDescendantWorkspaceIds(activeId, true));
+  if (descendants.size === 0) return allActive.filter((w) => w.id === activeId);
+  return allActive.filter((w) => w.id === activeId || descendants.has(w.id));
+}
+
+/** True when Main (Global) is active with other workspaces, OR when the active workspace has sub-workspaces. */
 export function isGodWorkspaceMode(): boolean {
-  return getActiveWorkspaceId() === DEFAULT_WORKSPACE_ID && listActiveWorkspaces().length > 1;
+  const activeId = getActiveWorkspaceId();
+  if (activeId === DEFAULT_WORKSPACE_ID) return listActiveWorkspaces().length > 1;
+  return listDescendantWorkspaceIds(activeId, true).length > 0;
 }
 
 export async function collectGlobalWorkspaceSnapshot(
-  nowMs = Date.now()
+  nowMs = Date.now(),
+  options?: { allWorkspaces?: boolean }
 ): Promise<GlobalWorkspaceSnapshot> {
-  const allWorkspaces = listActiveWorkspaces();
+  const activeId = getActiveWorkspaceId();
+  const allActive = listActiveWorkspaces();
+  const isFullGlobal = Boolean(options?.allWorkspaces) || activeId === DEFAULT_WORKSPACE_ID;
+  const targetWorkspaces = isFullGlobal ? allActive : getScopedAggregateWorkspaces();
+  const targetIds = new Set(targetWorkspaces.map((w) => w.id));
   const [groupRows, openReminders] = await Promise.all([
     Promise.all(
-      allWorkspaces.map(async (workspace) => ({
+      targetWorkspaces.map(async (workspace) => ({
         workspace,
-        label: formatWorkspaceLabel(workspace, allWorkspaces),
-        isMain: workspace.id === DEFAULT_WORKSPACE_ID,
+        label: formatWorkspaceLabel(workspace, allActive),
+        isMain: isFullGlobal ? workspace.id === DEFAULT_WORKSPACE_ID : workspace.id === activeId,
         tables: await readWorkspaceTablesForSearch(workspace.id),
       }))
     ),
-    listReminders().then((rows) => rows.filter(isReminderOpen)),
+    listReminders().then((rows) =>
+      rows.filter((r) => {
+        if (!isReminderOpen(r)) return false;
+        if (isFullGlobal) return true;
+        return targetIds.has(r.workspaceId || DEFAULT_WORKSPACE_ID);
+      })
+    ),
   ]);
 
   let openTasks = 0;
@@ -396,6 +433,56 @@ export async function deleteTaskInWorkspace(workspaceId: string, taskId: string)
     },
     { mutate: true }
   );
+}
+
+/**
+ * Deletes a task, all descendant subtasks in its owning workspace (active or non-active),
+ * and any linked account-level reminders inside a single undoable history group.
+ */
+export async function deleteTaskWithRemindersInWorkspace(
+  workspaceId: string,
+  taskId: string,
+  labelTitle?: string
+): Promise<{ deletedSubtaskCount: number; deletedReminderCount: number }> {
+  const collectedIds: string[] = [];
+  await runInWorkspaceDb(workspaceId, async (conn) => {
+    const queue = [taskId];
+    const seen = new Set<string>();
+    while (queue.length) {
+      const current = queue.shift()!;
+      if (seen.has(current)) continue;
+      seen.add(current);
+      collectedIds.push(current);
+      const children = await conn.tasks.where("parentId").equals(current).toArray();
+      for (const child of children) queue.push(child.id);
+    }
+  });
+
+  const targetIds = collectedIds.length > 0 ? collectedIds : [taskId];
+  const deletedSubtaskCount = Math.max(0, targetIds.length - 1);
+  const linkedReminders = await listRemindersForTaskIds(targetIds);
+  const historyLabel = labelTitle ? `delete task "${labelTitle}"` : "delete task";
+
+  await withHistory(historyLabel, async () => {
+    await deleteTaskInWorkspace(workspaceId, taskId);
+    if (linkedReminders.length > 0) {
+      await ensureAccountDbReady();
+      await accountDb.transaction("rw", accountDb.reminders, async () => {
+        for (const r of linkedReminders) {
+          await accountDb.reminders.delete(r.id);
+        }
+      });
+    }
+  });
+
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new Event("panga-data-updated"));
+  }
+
+  return {
+    deletedSubtaskCount,
+    deletedReminderCount: linkedReminders.length,
+  };
 }
 
 export async function renameTaskListInWorkspace(
@@ -928,7 +1015,12 @@ export async function uploadMediaItemToDriveInWorkspace(
   if (!token) return item;
 
   try {
-    const uploaded = await uploadMediaFileToDrive(token, cachedBlob, item.fileName, item.mimeType);
+    const workspaceName = getWorkspaceById(workspaceId)?.name ?? "Global";
+    const uploaded = await uploadMediaFileToDrive(token, cachedBlob, item.fileName, item.mimeType, {
+      resumeKey: item.id,
+      workspaceId,
+      workspaceName,
+    });
     const updated = await runInWorkspaceDb(
       workspaceId,
       async (conn) => {
@@ -963,6 +1055,59 @@ export async function uploadMediaItemToDriveInWorkspace(
     );
     throw err;
   }
+}
+
+const DRIVE_MEDIA_FOLDER_MIGRATION_KEY = "panga_media_ws_folders_migrated_v1";
+
+/**
+ * One-time idempotent migration that moves existing Drive media files from
+ * panga/media into their owning workspace subfolders without deleting anything.
+ */
+export async function migrateExistingDriveMediaToWorkspaceFolders(
+  explicitToken?: string | null
+): Promise<number> {
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return 0;
+  try {
+    if (typeof window !== "undefined" && window.localStorage?.getItem(DRIVE_MEDIA_FOLDER_MIGRATION_KEY) === "1") {
+      return 0;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  const token = explicitToken ?? (await getDriveAccessToken());
+  if (!token) return 0;
+
+  const snap = await collectGlobalWorkspaceSnapshot(Date.now(), { allWorkspaces: true });
+  const payload = snap.groups.map((g) => ({
+    workspaceId: g.workspace.id,
+    workspaceName: g.workspace.name,
+    items: g.tables.mediaItems
+      .filter((m) => Boolean(m.driveFileId))
+      .map((m) => ({ id: m.id, driveFileId: m.driveFileId, fileName: m.fileName })),
+  }));
+
+  const moved = await migrateLegacyDriveMediaFilesToWorkspaceFolders(token, payload);
+  for (const m of moved) {
+    await runInWorkspaceDb(
+      m.workspaceId,
+      async (conn) => {
+        await conn.mediaItems.update(m.itemId, {
+          driveRoute: m.driveRoute,
+          updatedAt: now(),
+          syncStatus: "pending",
+        });
+      },
+      { mutate: true }
+    );
+  }
+  try {
+    if (typeof window !== "undefined") {
+      window.localStorage?.setItem(DRIVE_MEDIA_FOLDER_MIGRATION_KEY, "1");
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return moved.length;
 }
 
 export async function uploadPendingMediaToDriveAcrossWorkspaces(
@@ -1022,18 +1167,20 @@ export interface GlobalActivityEntry {
 }
 
 export async function collectGlobalThoughts(limit = 160): Promise<GlobalThoughtEntry[]> {
-  const allWorkspaces = listActiveWorkspaces();
+  const activeId = getActiveWorkspaceId();
+  const allActive = listActiveWorkspaces();
+  const targetWorkspaces = getScopedAggregateWorkspaces();
   const perWorkspace = await Promise.all(
-    allWorkspaces.map(async (ws) => {
+    targetWorkspaces.map(async (ws) => {
       const rows = await runInWorkspaceDb(ws.id, (conn) =>
         conn.trainOfThought.orderBy("createdAt").reverse().limit(limit).toArray()
       );
-      const label = formatWorkspaceLabel(ws, allWorkspaces);
+      const label = formatWorkspaceLabel(ws, allActive);
       return (rows ?? []).map((thought) => ({
         thought,
         workspaceId: ws.id,
         workspaceLabel: label,
-        isMain: ws.id === DEFAULT_WORKSPACE_ID,
+        isMain: activeId === DEFAULT_WORKSPACE_ID ? ws.id === DEFAULT_WORKSPACE_ID : ws.id === activeId,
       }));
     })
   );
@@ -1113,16 +1260,18 @@ export async function deleteThoughtInWorkspace(workspaceId: string, thoughtId: s
 }
 
 export async function collectGlobalSavedLists(): Promise<GlobalSavedListGroup[]> {
-  const allWorkspaces = listActiveWorkspaces();
+  const activeId = getActiveWorkspaceId();
+  const allActive = listActiveWorkspaces();
+  const targetWorkspaces = getScopedAggregateWorkspaces();
   const groups = await Promise.all(
-    allWorkspaces.map(async (ws) => {
+    targetWorkspaces.map(async (ws) => {
       const tables = await readWorkspaceTablesForSearch(ws.id);
       const lists = [...tables.lists].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
       const items = [...tables.listItems].sort((a, b) => a.order - b.order || a.createdAt - b.createdAt);
       return {
         workspace: ws,
-        label: formatWorkspaceLabel(ws, allWorkspaces),
-        isMain: ws.id === DEFAULT_WORKSPACE_ID,
+        label: formatWorkspaceLabel(ws, allActive),
+        isMain: activeId === DEFAULT_WORKSPACE_ID ? ws.id === DEFAULT_WORKSPACE_ID : ws.id === activeId,
         lists,
         items,
       };
@@ -1316,15 +1465,17 @@ export interface GlobalVocabGroup {
 
 export async function collectGlobalVocabGroups(): Promise<GlobalVocabGroup[]> {
   await migrateLegacyAccountVocabToMain();
-  const allWorkspaces = listActiveWorkspaces();
+  const activeId = getActiveWorkspaceId();
+  const allActive = listActiveWorkspaces();
+  const targetWorkspaces = getScopedAggregateWorkspaces();
   const groups = await Promise.all(
-    allWorkspaces.map(async (ws) => {
+    targetWorkspaces.map(async (ws) => {
       const tables = await readWorkspaceTablesForSearch(ws.id);
       const entries = [...tables.vocabEntries].sort((a, b) => b.createdAt - a.createdAt);
       return {
         workspace: ws,
-        label: formatWorkspaceLabel(ws, allWorkspaces),
-        isMain: ws.id === DEFAULT_WORKSPACE_ID,
+        label: formatWorkspaceLabel(ws, allActive),
+        isMain: activeId === DEFAULT_WORKSPACE_ID ? ws.id === DEFAULT_WORKSPACE_ID : ws.id === activeId,
         entries,
       };
     })

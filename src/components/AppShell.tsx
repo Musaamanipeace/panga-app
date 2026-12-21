@@ -512,7 +512,7 @@ export default function AppShell() {
               data-sync={sync.state}
               aria-live="polite"
               aria-label={`Sync: ${sync.label}`}
-              title={`Sync: ${sync.label} — ${sync.detail}`}
+              title={sync.detail ? `Sync: ${sync.label} — ${sync.detail}` : `Sync: ${sync.label}`}
               disabled={sync.state === "syncing"}
               onClick={() => {
                 handleContinueSync();
@@ -700,11 +700,7 @@ export default function AppShell() {
                           className="header-menu-item clickable"
                           role="menuitem"
                           aria-live="polite"
-                          title={
-                            isCloudSignedIn
-                              ? `${sync.detail}`
-                              : sync.detail
-                          }
+                          title={sync.detail || undefined}
                           disabled={sync.state === "syncing"}
                           onClick={() => {
                             setMenuOpen(false);

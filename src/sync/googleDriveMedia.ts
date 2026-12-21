@@ -7,12 +7,30 @@ import { DriveAuthExpiredError, ensureDriveFolder, findDriveFolder } from "./goo
 import { isUserBusy } from "./userIdle";
 
 export const DRIVE_MEDIA_FOLDER_NAME = "media";
+export const DRIVE_WORKSPACE_APP_PROP = "pangaWorkspaceId";
 export const RESUMABLE_UPLOAD_THRESHOLD_BYTES = 5 * 1024 * 1024;
 export const RESUMABLE_CHUNK_BYTES = 1024 * 1024; // multiple of 256 KiB per Drive resumable spec
 const RESUMABLE_SESSION_PREFIX = "panga_media_resumable_";
 const DRIVE_FOLDER_MIME = "application/vnd.google-apps.folder";
 const DRIVE_FILES_API = "https://www.googleapis.com/drive/v3/files";
 const DRIVE_UPLOAD_API = "https://www.googleapis.com/upload/drive/v3/files";
+
+function escapeDriveQuery(val: string): string {
+  return val.replace(/\\/g, "\\\\").replace(/'/g, "\\'");
+}
+
+export function sanitizeDriveFolderSegment(name: string): string {
+  const cleaned = name.replace(/[\\/]+/g, " ").replace(/\s+/g, " ").trim();
+  return cleaned.slice(0, 100) || "workspace";
+}
+
+export function getDriveFolderUrl(folderId: string): string {
+  return `https://drive.google.com/drive/folders/${encodeURIComponent(folderId)}`;
+}
+
+export function formatWorkspaceMediaRoute(workspaceName: string, fileName: string): string {
+  return `panga/${DRIVE_MEDIA_FOLDER_NAME}/${sanitizeDriveFolderSegment(workspaceName)}/${fileName}`;
+}
 
 async function driveFetch(
   url: string,
@@ -79,6 +97,215 @@ export async function ensureDriveMediaFolder(token: string): Promise<string> {
   }
   const created = (await res.json()) as { id: string };
   return created.id;
+}
+
+export interface DriveWorkspaceFolder {
+  id: string;
+  name: string;
+  url: string;
+}
+
+export async function findDriveWorkspaceMediaFolder(
+  token: string,
+  workspaceId: string
+): Promise<DriveWorkspaceFolder | null> {
+  const mediaRootId = await findDriveMediaFolder(token);
+  if (!mediaRootId) return null;
+  const escapedId = escapeDriveQuery(workspaceId);
+  const params = new URLSearchParams({
+    q: `'${mediaRootId}' in parents and mimeType = '${DRIVE_FOLDER_MIME}' and trashed = false and appProperties has { key='${DRIVE_WORKSPACE_APP_PROP}' and value='${escapedId}' }`,
+    spaces: "drive",
+    orderBy: "createdTime",
+    pageSize: "1",
+    fields: "files(id,name)",
+  });
+  const res = await driveFetch(`${DRIVE_FILES_API}?${params.toString()}`, token);
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Could not inspect workspace Drive folder (${res.status}): ${text || res.statusText}`);
+  }
+  const json = (await res.json()) as { files?: Array<{ id: string; name?: string }> };
+  const match = json.files?.[0];
+  if (!match) return null;
+  return {
+    id: match.id,
+    name: match.name || workspaceId,
+    url: getDriveFolderUrl(match.id),
+  };
+}
+
+export async function ensureDriveWorkspaceMediaFolder(
+  token: string,
+  workspaceId: string,
+  workspaceName: string
+): Promise<DriveWorkspaceFolder> {
+  const existing = await findDriveWorkspaceMediaFolder(token, workspaceId);
+  if (existing) return existing;
+
+  const mediaRootId = await ensureDriveMediaFolder(token);
+  const safeName = sanitizeDriveFolderSegment(workspaceName);
+  const res = await driveFetch(`${DRIVE_FILES_API}?fields=id,name`, token, {
+    method: "POST",
+    headers: { "Content-Type": "application/json; charset=UTF-8" },
+    body: JSON.stringify({
+      name: safeName,
+      mimeType: DRIVE_FOLDER_MIME,
+      parents: [mediaRootId],
+      appProperties: {
+        [DRIVE_WORKSPACE_APP_PROP]: workspaceId,
+      },
+    }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(
+      `Could not create "panga/${DRIVE_MEDIA_FOLDER_NAME}/${safeName}" in Google Drive (${res.status}): ${text || res.statusText}`
+    );
+  }
+  const created = (await res.json()) as { id: string; name?: string };
+  return {
+    id: created.id,
+    name: created.name || safeName,
+    url: getDriveFolderUrl(created.id),
+  };
+}
+
+export async function ensureDriveMediaFolderUrl(
+  token: string,
+  workspace?: { workspaceId: string; workspaceName: string } | null
+): Promise<string> {
+  if (workspace?.workspaceId) {
+    const folder = await ensureDriveWorkspaceMediaFolder(
+      token,
+      workspace.workspaceId,
+      workspace.workspaceName
+    );
+    return folder.url;
+  }
+  const rootMediaId = await ensureDriveMediaFolder(token);
+  return getDriveFolderUrl(rootMediaId);
+}
+
+export async function renameDriveWorkspaceMediaFolder(
+  token: string,
+  workspaceId: string,
+  newWorkspaceName: string
+): Promise<DriveWorkspaceFolder | null> {
+  const existing = await findDriveWorkspaceMediaFolder(token, workspaceId);
+  if (!existing) return null;
+  const safeName = sanitizeDriveFolderSegment(newWorkspaceName);
+  if (existing.name === safeName) return existing;
+  const res = await driveFetch(`${DRIVE_FILES_API}/${encodeURIComponent(existing.id)}?fields=id,name`, token, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json; charset=UTF-8" },
+    body: JSON.stringify({ name: safeName }),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => "");
+    throw new Error(`Could not rename Drive folder (${res.status}): ${text || res.statusText}`);
+  }
+  const updated = (await res.json()) as { id: string; name?: string };
+  return {
+    id: updated.id,
+    name: updated.name || safeName,
+    url: getDriveFolderUrl(updated.id),
+  };
+}
+
+export async function moveDriveMediaFileToWorkspaceFolder(
+  token: string,
+  driveFileId: string,
+  targetWorkspaceId: string,
+  targetWorkspaceName: string
+): Promise<{ folder: DriveWorkspaceFolder; routePrefix: string } | null> {
+  const targetFolder = await ensureDriveWorkspaceMediaFolder(
+    token,
+    targetWorkspaceId,
+    targetWorkspaceName
+  );
+  const metaRes = await driveFetch(
+    `${DRIVE_FILES_API}/${encodeURIComponent(driveFileId)}?fields=id,parents`,
+    token
+  );
+  if (metaRes.status === 404) return null;
+  if (!metaRes.ok) {
+    const text = await metaRes.text().catch(() => "");
+    throw new Error(`Could not read Drive file parents (${metaRes.status}): ${text || metaRes.statusText}`);
+  }
+  const meta = (await metaRes.json()) as { id: string; parents?: string[] };
+  const currentParents = meta.parents ?? [];
+  if (currentParents.length === 1 && currentParents[0] === targetFolder.id) {
+    return {
+      folder: targetFolder,
+      routePrefix: `panga/${DRIVE_MEDIA_FOLDER_NAME}/${targetFolder.name}`,
+    };
+  }
+  const removeParents = currentParents.filter((p) => p !== targetFolder.id);
+  const params = new URLSearchParams({
+    addParents: targetFolder.id,
+    fields: "id,parents",
+  });
+  if (removeParents.length > 0) {
+    params.set("removeParents", removeParents.join(","));
+  }
+  const moveRes = await driveFetch(
+    `${DRIVE_FILES_API}/${encodeURIComponent(driveFileId)}?${params.toString()}`,
+    token,
+    { method: "PATCH" }
+  );
+  if (!moveRes.ok) {
+    const text = await moveRes.text().catch(() => "");
+    throw new Error(`Could not move Drive file (${moveRes.status}): ${text || moveRes.statusText}`);
+  }
+  return {
+    folder: targetFolder,
+    routePrefix: `panga/${DRIVE_MEDIA_FOLDER_NAME}/${targetFolder.name}`,
+  };
+}
+
+/**
+ * One-time migration: moves any Drive file sitting directly inside panga/media
+ * into its owning workspace folder without ever deleting a file.
+ */
+export async function migrateLegacyDriveMediaFilesToWorkspaceFolders(
+  token: string,
+  entries: Array<{
+    workspaceId: string;
+    workspaceName: string;
+    items: Array<{ id: string; driveFileId: string | null; fileName: string }>;
+  }>
+): Promise<Array<{ workspaceId: string; itemId: string; driveRoute: string }>> {
+  const rootMediaId = await findDriveMediaFolder(token);
+  if (!rootMediaId) return [];
+
+  const moved: Array<{ workspaceId: string; itemId: string; driveRoute: string }> = [];
+  for (const ws of entries) {
+    for (const item of ws.items) {
+      if (!item.driveFileId) continue;
+      const metaRes = await driveFetch(
+        `${DRIVE_FILES_API}/${encodeURIComponent(item.driveFileId)}?fields=id,name,parents`,
+        token
+      );
+      if (!metaRes.ok) continue;
+      const meta = (await metaRes.json()) as { id: string; name?: string; parents?: string[] };
+      const parents = meta.parents ?? [];
+      if (!parents.includes(rootMediaId)) continue;
+      const res = await moveDriveMediaFileToWorkspaceFolder(
+        token,
+        item.driveFileId,
+        ws.workspaceId,
+        ws.workspaceName
+      );
+      if (res) {
+        moved.push({
+          workspaceId: ws.workspaceId,
+          itemId: item.id,
+          driveRoute: `${res.routePrefix}/${meta.name || item.fileName}`,
+        });
+      }
+    }
+  }
+  return moved;
 }
 
 export interface UploadedDriveMedia {
@@ -171,12 +398,17 @@ function parseUploadedDriveResponse(
   },
   safeName: string,
   safeMime: string,
-  fallbackSize: number
+  fallbackSize: number,
+  folderName?: string | null
 ): UploadedDriveMedia {
+  const name = uploaded.name || safeName;
+  const route = folderName
+    ? `panga/${DRIVE_MEDIA_FOLDER_NAME}/${folderName}/${name}`
+    : `panga/${DRIVE_MEDIA_FOLDER_NAME}/${name}`;
   return {
     driveFileId: uploaded.id,
     driveUrl: uploaded.webViewLink || `https://drive.google.com/file/d/${encodeURIComponent(uploaded.id)}/view`,
-    driveRoute: `panga/${DRIVE_MEDIA_FOLDER_NAME}/${uploaded.name || safeName}`,
+    driveRoute: route,
     mimeType: uploaded.mimeType || safeMime,
     size: uploaded.size ? Number(uploaded.size) : fallbackSize,
   };
@@ -187,10 +419,13 @@ export async function uploadMediaResumableToDrive(
   blob: Blob,
   safeName: string,
   safeMime: string,
-  opts?: { resumeKey?: string; chunkSizeBytes?: number }
+  opts?: { resumeKey?: string; chunkSizeBytes?: number; workspaceId?: string; workspaceName?: string }
 ): Promise<UploadedDriveMedia> {
   const totalSize = blob.size;
   const chunkSize = Math.max(256 * 1024, opts?.chunkSizeBytes ?? RESUMABLE_CHUNK_BYTES);
+  const resolvedFolderName = opts?.workspaceId
+    ? sanitizeDriveFolderSegment(opts.workspaceName || opts.workspaceId)
+    : null;
 
   let stored = readStoredResumableSession(opts?.resumeKey);
   if (stored && stored.size !== totalSize) {
@@ -212,7 +447,7 @@ export async function uploadMediaResumableToDrive(
         mimeType?: string;
         size?: string;
       };
-      return parseUploadedDriveResponse(uploaded, safeName, safeMime, totalSize);
+      return parseUploadedDriveResponse(uploaded, safeName, safeMime, totalSize, resolvedFolderName);
     }
     if (probed.status === "active") {
       offset = Math.min(totalSize, Math.max(0, probed.nextOffset));
@@ -223,7 +458,10 @@ export async function uploadMediaResumableToDrive(
   }
 
   if (!sessionUri) {
-    const folderId = await ensureDriveMediaFolder(token);
+    const targetFolder = opts?.workspaceId
+      ? await ensureDriveWorkspaceMediaFolder(token, opts.workspaceId, opts.workspaceName || opts.workspaceId)
+      : null;
+    const folderId = targetFolder ? targetFolder.id : await ensureDriveMediaFolder(token);
     const startRes = await driveFetch(
       `${DRIVE_UPLOAD_API}?uploadType=resumable&fields=id,name,webViewLink,mimeType,size`,
       token,
@@ -284,7 +522,7 @@ export async function uploadMediaResumableToDrive(
         mimeType?: string;
         size?: string;
       };
-      return parseUploadedDriveResponse(uploaded, safeName, safeMime, totalSize);
+      return parseUploadedDriveResponse(uploaded, safeName, safeMime, totalSize, resolvedFolderName);
     }
 
     if (res.status === 404 || res.status === 410) {
@@ -305,7 +543,7 @@ export async function uploadMediaFileToDrive(
   blob: Blob,
   fileName: string,
   mimeType: string,
-  opts?: { resumeKey?: string }
+  opts?: { resumeKey?: string; workspaceId?: string; workspaceName?: string }
 ): Promise<UploadedDriveMedia> {
   const safeName = fileName.trim() || `media-${Date.now()}`;
   const safeMime = mimeType || blob.type || "application/octet-stream";
@@ -314,7 +552,10 @@ export async function uploadMediaFileToDrive(
     return uploadMediaResumableToDrive(token, blob, safeName, safeMime, opts);
   }
 
-  const folderId = await ensureDriveMediaFolder(token);
+  const targetFolder = opts?.workspaceId
+    ? await ensureDriveWorkspaceMediaFolder(token, opts.workspaceId, opts.workspaceName || opts.workspaceId)
+    : null;
+  const folderId = targetFolder ? targetFolder.id : await ensureDriveMediaFolder(token);
   const boundary = `panga_media_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
   const metadataPart = JSON.stringify({
@@ -358,7 +599,7 @@ export async function uploadMediaFileToDrive(
     size?: string;
   };
 
-  return parseUploadedDriveResponse(uploaded, safeName, safeMime, blob.size);
+  return parseUploadedDriveResponse(uploaded, safeName, safeMime, blob.size, targetFolder?.name ?? null);
 }
 
 export async function downloadMediaBlobFromDrive(token: string, driveFileId: string): Promise<Blob> {

@@ -17,6 +17,13 @@ import {
   readTextBlobPreview,
   uploadMediaItemToDrive,
 } from "../media";
+import {
+  DRIVE_WORKSPACE_APP_PROP,
+  ensureDriveWorkspaceMediaFolder,
+  migrateLegacyDriveMediaFilesToWorkspaceFolders,
+  moveDriveMediaFileToWorkspaceFolder,
+  renameDriveWorkspaceMediaFolder,
+} from "../../sync/googleDriveMedia";
 
 describe("media routes, Drive upload/hydration & LRU cache", () => {
   beforeEach(async () => {
@@ -51,7 +58,7 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     const mdItem = await createMediaFromFile(new File(["# Title\nBody"], "notes.md", { type: "" }));
     expect(mdItem.kind).toBe("text");
     expect(mdItem.mimeType).toBe("text/markdown");
-    expect(mdItem.driveRoute).toBe("panga/media/notes.md");
+    expect(mdItem.driveRoute).toBe("panga/media/Main/notes.md");
 
     const shItem = await createMediaFromFile(new File(["#!/bin/sh\necho hi"], "deploy.sh", { type: "" }));
     expect(shItem.kind).toBe("text");
@@ -67,20 +74,20 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     const file = new File([new Uint8Array([137, 80, 78, 71])], "sketch.png", { type: "image/png" });
     const item = await createMediaFromFile(file, { title: "Sketch" });
 
-    expect(item.driveRoute).toBe("panga/media/sketch.png");
+    expect(item.driveRoute).toBe("panga/media/Main/sketch.png");
     expect(item.uploadStatus).toBe("pending");
     expect(await db.mediaBlobs.get(item.id)).toBeDefined();
 
     const dbExport = await exportDbState();
     expect(dbExport.mediaItems).toHaveLength(1);
-    expect(dbExport.mediaItems[0].driveRoute).toBe("panga/media/sketch.png");
+    expect(dbExport.mediaItems[0].driveRoute).toBe("panga/media/Main/sketch.png");
     expect(dbExport.mediaBlobs).toBeUndefined();
 
     const snap = await exportSnapshot();
     expect(snap.data.mediaItems).toHaveLength(1);
     expect(snap.data.mediaBlobs).toBeUndefined();
     const jsonString = JSON.stringify(snap);
-    expect(jsonString).toContain("panga/media/sketch.png");
+    expect(jsonString).toContain("panga/media/Main/sketch.png");
   });
 
   it("uploads media multipart to Google Drive, updates route metadata, and re-hydrates cleared preview cache from Drive", async () => {
@@ -94,6 +101,13 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
       }
       if (url.includes("files?") && url.includes("name+%3D+%27media%27")) {
         return new Response(JSON.stringify({ files: [{ id: "media-folder-1" }] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes(DRIVE_WORKSPACE_APP_PROP)) {
+        return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      }
+      if (url.endsWith("/files?fields=id,name") && init?.method === "POST") {
+        const body = JSON.parse(String(init.body || "{}")) as { name?: string };
+        return new Response(JSON.stringify({ id: "ws-folder-1", name: body.name || "Global" }), { status: 200 });
       }
       if (url.includes("upload/drive/v3/files") && init?.method === "POST") {
         return new Response(
@@ -122,7 +136,7 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     expect(uploaded!.uploadStatus).toBe("uploaded");
     expect(uploaded!.driveFileId).toBe("drive-media-99");
     expect(uploaded!.driveUrl).toBe("https://drive.google.com/file/d/drive-media-99/view");
-    expect(uploaded!.driveRoute).toBe("panga/media/clip.ogg");
+    expect(uploaded!.driveRoute).toBe("panga/media/Main/clip.ogg");
 
     // Evict local cached preview blob, then hydrate cleanly from Drive
     await db.mediaBlobs.delete(created.id);
@@ -307,5 +321,91 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     const restored = await getCachedMediaBlob(item.id);
     expect(restored).not.toBeNull();
     expect(restored!.size).toBe(4);
+  });
+
+  it("classifies .xlsx, .xls, .ods, and .pdf files as document kind", async () => {
+    expect(inferMediaKind({ type: "", name: "budget.xlsx" })).toBe("document");
+    expect(inferMediaKind({ type: "", name: "legacy.xls" })).toBe("document");
+    expect(inferMediaKind({ type: "", name: "calc.ods" })).toBe("document");
+    expect(inferMediaKind({ type: "application/pdf", name: "report.pdf" })).toBe("document");
+
+    const xlsxItem = await createMediaFromFile(new File([new Uint8Array([80, 75])], "budget.xlsx", { type: "" }));
+    expect(xlsxItem.kind).toBe("document");
+    expect(xlsxItem.mimeType).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    expect(xlsxItem.driveRoute).toBe("panga/media/Main/budget.xlsx");
+  });
+
+  it("tags, reuses, renames, moves, and migrates per-workspace Drive folders without deleting files", async () => {
+    const patchCalls: Array<{ url: string; body: string }> = [];
+    const deleteCalls: string[] = [];
+    const createCalls: Array<Record<string, unknown>> = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method || "GET";
+      if (method === "DELETE") {
+        deleteCalls.push(url);
+        return new Response(null, { status: 204 });
+      }
+      if (url.includes("files?") && url.includes("name+%3D+%27panga%27")) {
+        return new Response(JSON.stringify({ files: [{ id: "root-1" }] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes("name+%3D+%27media%27")) {
+        return new Response(JSON.stringify({ files: [{ id: "media-1" }] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes("ws-new")) {
+        return new Response(JSON.stringify({ files: [] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes("ws-work")) {
+        return new Response(JSON.stringify({ files: [{ id: "folder-work", name: "Work" }] }), { status: 200 });
+      }
+      if (url.endsWith("/files?fields=id,name") && method === "POST") {
+        const parsed = JSON.parse(String(init?.body || "{}")) as Record<string, unknown>;
+        createCalls.push(parsed);
+        return new Response(JSON.stringify({ id: "folder-new", name: String(parsed.name) }), { status: 200 });
+      }
+      if (url.includes("/files/folder-work?fields=id,name") && method === "PATCH") {
+        patchCalls.push({ url, body: String(init?.body || "") });
+        const parsed = JSON.parse(String(init?.body || "{}")) as { name: string };
+        return new Response(JSON.stringify({ id: "folder-work", name: parsed.name }), { status: 200 });
+      }
+      if (url.includes("/files/file-legacy?fields=id,name,parents") && method === "GET") {
+        return new Response(JSON.stringify({ id: "file-legacy", name: "doc.pdf", parents: ["media-1"] }), {
+          status: 200,
+        });
+      }
+      if (url.includes("/files/file-legacy?fields=id,parents") && method === "GET") {
+        return new Response(JSON.stringify({ id: "file-legacy", parents: ["media-1"] }), { status: 200 });
+      }
+      if (url.includes("/files/file-legacy?") && url.includes("addParents=folder-work") && method === "PATCH") {
+        patchCalls.push({ url, body: "" });
+        return new Response(JSON.stringify({ id: "file-legacy", parents: ["folder-work"] }), { status: 200 });
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const created = await ensureDriveWorkspaceMediaFolder("tok", "ws-new", "Research / Notes");
+    expect(created.name).toBe("Research Notes");
+    expect(createCalls[0].appProperties).toEqual({ [DRIVE_WORKSPACE_APP_PROP]: "ws-new" });
+
+    const renamed = await renameDriveWorkspaceMediaFolder("tok", "ws-work", "Client Work");
+    expect(renamed?.name).toBe("Client Work");
+    expect(patchCalls[0].body).toContain("Client Work");
+
+    const moved = await moveDriveMediaFileToWorkspaceFolder("tok", "file-legacy", "ws-work", "Work");
+    expect(moved?.routePrefix).toBe("panga/media/Work");
+
+    const migrated = await migrateLegacyDriveMediaFilesToWorkspaceFolders("tok", [
+      {
+        workspaceId: "ws-work",
+        workspaceName: "Work",
+        items: [{ id: "m1", driveFileId: "file-legacy", fileName: "doc.pdf" }],
+      },
+    ]);
+    expect(migrated).toEqual([
+      { workspaceId: "ws-work", itemId: "m1", driveRoute: "panga/media/Work/doc.pdf" },
+    ]);
+    expect(deleteCalls).toHaveLength(0);
   });
 });

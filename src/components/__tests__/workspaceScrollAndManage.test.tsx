@@ -231,4 +231,96 @@ describe("WorkspaceSwitcher scrolling chips & management dialog", () => {
     expect(listDeletedWorkspaces()).toHaveLength(0);
     expect(listActiveWorkspaces().map((w) => w.name)).not.toContain("Alpha One");
   });
+
+  it("renders the create workspace form above the list and creates a sub-workspace nested under its parent", async () => {
+    await act(async () => {
+      root.render(
+        <MemoryRouter>
+          <WorkspaceSwitcher compact onChanged={() => {}} />
+        </MemoryRouter>
+      );
+    });
+    await settle();
+
+    // Open manage dialog via + chip while only Global exists
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="workspace-add-chip"]')!.click();
+    });
+    await settle(20);
+    let dlg = document.body.querySelector<HTMLElement>('[data-testid="workspace-manage-dialog"]')!;
+    const createWrap = dlg.querySelector<HTMLElement>(".sk-ws-new-wrap")!;
+    const listWrap = dlg.querySelector<HTMLElement>(".sk-ws-list")!;
+    expect(createWrap).not.toBeNull();
+    expect(listWrap).not.toBeNull();
+    expect(createWrap.compareDocumentPosition(listWrap) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    // With only Global active, Add sub-workspace button is disabled
+    const initialSubBtn = dlg.querySelector<HTMLButtonElement>('[data-testid="workspace-sub-toggle"]')!;
+    expect(initialSubBtn.disabled).toBe(true);
+
+    // Create parent workspace "Client"
+    const input = dlg.querySelector<HTMLInputElement>("#sk-ws-new-input")!;
+    await act(async () => {
+      setInputValue(input, "Client");
+    });
+    await act(async () => {
+      input.closest("form")!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    });
+    await settle(60);
+
+    // Create unrelated workspace "Personal"
+    await createWorkspace("Personal");
+    await switchWorkspace(listActiveWorkspaces().find((w) => w.name === "Client")!.id);
+    await settle(30);
+
+    // Reopen dialog via + chip; Add sub-workspace toggle should now be enabled
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="workspace-add-chip"]')!.click();
+    });
+    await settle(20);
+    dlg = document.body.querySelector<HTMLElement>('[data-testid="workspace-manage-dialog"]')!;
+    const createWrap2 = dlg.querySelector<HTMLElement>(".sk-ws-new-wrap")!;
+    const listWrap2 = dlg.querySelector<HTMLElement>(".sk-ws-list")!;
+    expect(createWrap2.compareDocumentPosition(listWrap2) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const subToggle = dlg.querySelector<HTMLButtonElement>('[data-testid="workspace-sub-toggle"]')!;
+    expect(subToggle.disabled).toBe(false);
+    await act(async () => {
+      subToggle.click();
+    });
+
+    const parentSelect = dlg.querySelector<HTMLSelectElement>('[data-testid="workspace-parent-select"]')!;
+    expect(parentSelect).not.toBeNull();
+    const clientWs = listActiveWorkspaces().find((w) => w.name === "Client")!;
+    expect(parentSelect.value).toBe(clientWs.id);
+    expect(dlg.textContent).toContain("The parent workspace shows items from all its sub-workspaces.");
+
+    const subInput = dlg.querySelector<HTMLInputElement>("#sk-ws-new-input")!;
+    await act(async () => {
+      setInputValue(subInput, "Design");
+    });
+    await act(async () => {
+      subInput.closest("form")!.querySelector<HTMLButtonElement>('button[type="submit"]')!.click();
+    });
+    await settle(60);
+
+    const designWs = listActiveWorkspaces().find((w) => w.name === "Design")!;
+    expect(designWs.parentWorkspaceId).toBe(clientWs.id);
+
+    // Reopen manage dialog and verify "Design" sits immediately beneath "Client" with child indentation
+    await act(async () => {
+      host.querySelector<HTMLButtonElement>('[data-testid="workspace-selector"] .sk-scroll-chip-active')!.click();
+    });
+    await settle(20);
+    dlg = document.body.querySelector<HTMLElement>('[data-testid="workspace-manage-dialog"]')!;
+    const rows = Array.from(dlg.querySelectorAll<HTMLElement>(".sk-ws-list .sk-ws-row"));
+    const ids = rows.map((r) => r.dataset.workspaceId ?? "");
+    const clientIdx = ids.indexOf(clientWs.id);
+    const designIdx = ids.indexOf(designWs.id);
+    expect(clientIdx).toBeGreaterThan(-1);
+    expect(designIdx).toBe(clientIdx + 1);
+    expect(rows[designIdx]!.querySelector(".sk-ws-name-text")?.textContent?.trim()).toContain("Design");
+    expect(rows[designIdx]!.classList.contains("sk-ws-row-child")).toBe(true);
+    expect(rows[clientIdx]!.classList.contains("sk-ws-row-child")).toBe(false);
+  });
 });

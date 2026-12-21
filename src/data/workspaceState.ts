@@ -146,6 +146,29 @@ export function getActiveWorkspace(): WorkspaceInfo {
   );
 }
 
+export function getWorkspaceById(id: string): WorkspaceInfo | undefined {
+  return readList().find((w) => w.id === id);
+}
+
+/** Returns IDs of all descendant sub-workspaces under `parentId` (cycle-safe BFS). */
+export function listDescendantWorkspaceIds(parentId: string, activeOnly = true): string[] {
+  const items = activeOnly ? listActiveWorkspaces() : listWorkspaces();
+  const out: string[] = [];
+  const visited = new Set<string>([parentId]);
+  const queue = [parentId];
+  while (queue.length > 0) {
+    const cur = queue.shift()!;
+    for (const w of items) {
+      if (w.parentWorkspaceId === cur && !visited.has(w.id)) {
+        visited.add(w.id);
+        out.push(w.id);
+        queue.push(w.id);
+      }
+    }
+  }
+  return out;
+}
+
 export function setActiveWorkspaceId(id: string): void {
   if (!hasStorage()) return;
   localStorage.setItem(scoped(ACTIVE_KEY), id);

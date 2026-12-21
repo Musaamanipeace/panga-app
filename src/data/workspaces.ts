@@ -23,6 +23,8 @@ import {
   isAccountSettingKey,
   setAccountSetting,
 } from "./accountSettings";
+import { getDriveAccessToken } from "../sync/googleAuth";
+import { renameDriveWorkspaceMediaFolder } from "../sync/googleDriveMedia";
 import {
   DEFAULT_WORKSPACE_ID,
   DELETED_WORKSPACE_RETENTION_MS,
@@ -199,6 +201,15 @@ export async function createWorkspace(
 export function renameWorkspace(id: string, name: string): void {
   renameWorkspaceEntry(id, name);
   emitWorkspacesChanged();
+  if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+  void getDriveAccessToken()
+    .then((token) => {
+      if (!token) return;
+      return renameDriveWorkspaceMediaFolder(token, id, name);
+    })
+    .catch(() => {
+      // Best-effort Drive folder rename; local rename already succeeded.
+    });
 }
 
 export function setWorkspaceParent(id: string, parentWorkspaceId: string | null): void {

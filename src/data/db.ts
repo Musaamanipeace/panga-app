@@ -476,7 +476,7 @@ export interface PdfDoc {
   updatedAt: number;
 }
 
-export type MediaKind = "image" | "audio" | "text";
+export type MediaKind = "image" | "audio" | "text" | "document";
 
 /** Light media route saved in JSON & synced with Google Drive (never embeds binary data). */
 export interface MediaItem {

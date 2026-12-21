@@ -161,7 +161,7 @@ describe("AppShell header and menus", () => {
     expect(menu!.textContent).not.toContain("Extract link to clipboard");
     expect(menu!.textContent).toContain("Upload JSON");
     expect(menu!.textContent).toContain("Start afresh");
-    expect(menu!.textContent).toMatch(/Sync: (Local only|Synced|Pending sync|Update ready|Syncing…|Sync offline|Reconnect Google Drive|Conflict|Sync error)/);
+    expect(menu!.textContent).toMatch(/Sync: (Local only|Synced|Pending sync|Update ready|Syncing|Syncing…|Sync offline|Reconnect Google Drive|Conflict|Sync error)/);
     const exitBtn = [...menu!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Exit");
     expect(exitBtn).toBeDefined();
 

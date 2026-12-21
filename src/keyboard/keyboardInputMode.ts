@@ -29,12 +29,14 @@ export interface KeyboardDockState {
   open: boolean;
   height: number;
   target: EditableTextElement | null;
+  toolsOpen: boolean;
 }
 
 let currentDockState: KeyboardDockState = {
   open: false,
   height: 0,
   target: null,
+  toolsOpen: false,
 };
 
 let managerRefCount = 0;
@@ -46,10 +48,12 @@ export function getKeyboardDockState(): KeyboardDockState {
 }
 
 export function setKeyboardDockState(patch: Partial<KeyboardDockState>): void {
+  const nextOpen = patch.open ?? currentDockState.open;
   const next: KeyboardDockState = {
-    open: patch.open ?? currentDockState.open,
+    open: nextOpen,
     height: patch.height ?? currentDockState.height,
     target: patch.target !== undefined ? patch.target : currentDockState.target,
+    toolsOpen: nextOpen ? (patch.toolsOpen ?? currentDockState.toolsOpen) : false,
   };
   const safeHeight = next.open && next.height > 0 ? Math.round(next.height) : 0;
   next.height = safeHeight;
@@ -57,7 +61,8 @@ export function setKeyboardDockState(patch: Partial<KeyboardDockState>): void {
   const changed =
     next.open !== currentDockState.open ||
     next.height !== currentDockState.height ||
-    next.target !== currentDockState.target;
+    next.target !== currentDockState.target ||
+    next.toolsOpen !== currentDockState.toolsOpen;
   currentDockState = next;
 
   if (typeof document !== "undefined") {

@@ -1,9 +1,12 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import enPackRaw from "../../wheel/data/en.json";
 import swPackRaw from "../../wheel/data/sw.json";
 import type { Pack } from "../../wheel/predict";
+import * as predictMod from "../../wheel/predict";
 import {
   KEYBOARD_HEIGHT_VAR,
   KEYBOARD_OPEN_ATTR,
@@ -18,6 +21,10 @@ import {
 import KeyboardSettings from "../KeyboardSettings";
 import PangaKeyboard from "../PangaKeyboard";
 import { matchSwipeWord, syntheticSwipePath } from "../swipe";
+import Orb from "../../components/orb/Orb";
+import { updateOrbPrefs } from "../../components/orb/orbPrefs";
+import { publishComposeTarget, clearComposeTarget } from "../../components/orb/orbCompose";
+import { QWERTY_KEY_CENTERS } from "../keyboardLayout";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -260,7 +267,16 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
       });
       expect(ta.value).toBe("HI\n");
 
-      // Switch to 123 symbols and #+= more symbols
+      // Comma works from letters layer
+      const commaBtn = kb!.querySelector<HTMLButtonElement>('[data-testid="panga-kb-comma"]')!;
+      expect(commaBtn).not.toBeNull();
+      expect(kb!.querySelector('[data-testid="panga-kb-native"]')).toBeNull();
+      await act(async () => {
+        firePointer(commaBtn, "pointerdown", 20);
+      });
+      expect(ta.value).toBe("HI\n,");
+
+      // Switch to 123 symbols and verify comma also works there
       const layerBtn = kb!.querySelector<HTMLButtonElement>('[data-testid="panga-kb-layer"]')!;
       await act(async () => {
         firePointer(layerBtn, "pointerdown", 10);
@@ -272,7 +288,10 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
       await act(async () => {
         firePointer(oneBtn, "pointerdown", 10);
       });
-      expect(ta.value).toBe("HI\n1");
+      await act(async () => {
+        firePointer(commaBtn, "pointerdown", 20);
+      });
+      expect(ta.value).toBe("HI\n,1,");
 
       const moreBtn = [...kb!.querySelectorAll<HTMLButtonElement>("button")].find(
         (b) => b.textContent?.trim() === "#+=",
@@ -297,29 +316,17 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
       expect(document.documentElement.getAttribute(KEYBOARD_OPEN_ATTR)).toBeNull();
       expect(document.documentElement.style.getPropertyValue(KEYBOARD_HEIGHT_VAR)).toBe("0px");
 
-      // Refocusing reopens Panga keyboard
+      // Refocusing reopens Panga keyboard with comma and period on bottom row in exact order
       await act(async () => {
         ta.focus();
       });
       const kb2 = host!.querySelector<HTMLElement>('[data-testid="panga-keyboard"]');
       expect(kb2).not.toBeNull();
-
-      // Switch-to-phone-keyboard restores native inputmode and stays closed across refocus
-      const nativeBtn = kb2!.querySelector<HTMLButtonElement>('[data-testid="panga-kb-native"]')!;
-      await act(async () => {
-        firePointer(nativeBtn, "pointerdown", 10);
-      });
-      expect(ta.getAttribute("inputmode")).toBeNull();
-      expect(host!.querySelector('[data-testid="panga-keyboard"]')).toBeNull();
-
-      await act(async () => {
-        ta.blur();
-        ta.focus();
-      });
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 80));
-      });
-      expect(host!.querySelector('[data-testid="panga-keyboard"]')).toBeNull();
+      const bottomLabels = [...kb2!.querySelectorAll<HTMLButtonElement>(".panga-kb-row-bottom button")].map((b) =>
+        b.textContent?.trim(),
+      );
+      expect(bottomLabels).toEqual(["123", "EN", ",", "English", ".", "↵", "⌄"]);
+      expect(kb2!.querySelector('[data-testid="panga-kb-native"]')).toBeNull();
     } finally {
       stop();
     }
@@ -416,9 +423,11 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
         await new Promise((r) => setTimeout(r, 80));
       });
 
-      const slots = [0, 1, 2].map(
+      const slots = [0, 1].map(
         (i) => host!.querySelector<HTMLButtonElement>(`[data-testid="panga-kb-suggestion-${i}"]`)!,
       );
+      expect(host!.querySelector('[data-testid="panga-kb-suggestion-2"]')).toBeNull();
+      expect(host!.querySelector('[data-testid="panga-kb-tools-toggle"]')?.textContent?.trim()).toBe("Tools");
       const texts = slots.map((s) => s.textContent?.trim() ?? "");
       expect(texts.some((t) => t.startsWith("hel") && t.length > 3)).toBe(true);
       // Never rewrites automatically
@@ -430,6 +439,108 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
         firstBtn.click();
       });
       expect(ta.value).toBe(`${firstWord} `);
+    } finally {
+      stop();
+    }
+  });
+
+  it("swaps Suggestions for Tools in place with Customize Orb tools, hides floating bars/mic, and keeps focus & caret", async () => {
+    writeKeyboardPrefs({ mode: "panga", language: "en" });
+    updateOrbPrefs({ typingAssistantItems: ["word_back", "select_word", "undo", "redo"] });
+    const stop = startKeyboardInputModeManager();
+    const ta = document.createElement("textarea");
+    ta.value = "hello world";
+    document.body.appendChild(ta);
+
+    await mountNode(
+      <>
+        <PangaKeyboard />
+        <Orb />
+      </>,
+    );
+    try {
+      await act(async () => {
+        ta.focus();
+        ta.setSelectionRange(5, 5);
+        publishComposeTarget(ta, "Reminder");
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 60));
+      });
+
+      // No floating typing strip or floating compose bar/mic while Panga keyboard is open
+      expect(document.querySelector(".pg-orb-typing-strip")).toBeNull();
+      expect(document.querySelector(".pg-orb-compose-bar")).toBeNull();
+
+      // Open Tools row in place of suggestions
+      const toolsBtn = host!.querySelector<HTMLButtonElement>('[data-testid="panga-kb-tools-toggle"]')!;
+      await act(async () => {
+        toolsBtn.click();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 30));
+      });
+
+      const toolsRow = host!.querySelector<HTMLElement>('[data-testid="panga-kb-tools-row"]')!;
+      expect(toolsRow).not.toBeNull();
+      expect(toolsRow.textContent).toContain("← Word");
+      expect(toolsRow.textContent).toContain("Select");
+      expect(toolsRow.textContent).toContain("Undo");
+      expect(toolsRow.textContent).toContain("Redo");
+      expect(document.activeElement).toBe(ta);
+      expect(ta.selectionStart).toBe(5);
+
+      // Still no floating typing bar or compose bar
+      expect(document.querySelector(".pg-orb-typing-strip")).toBeNull();
+      expect(document.querySelector(".pg-orb-compose-bar")).toBeNull();
+
+      // Close Tools with × -> returns to suggestions with text & caret unchanged
+      const closeBtn = toolsRow.querySelector<HTMLButtonElement>('[data-testid="panga-kb-tools-close"]')!;
+      await act(async () => {
+        closeBtn.click();
+      });
+      expect(host!.querySelector('[data-testid="panga-kb-tools-row"]')).toBeNull();
+      expect(host!.querySelector('[data-testid="panga-kb-tools-toggle"]')).not.toBeNull();
+      expect(document.activeElement).toBe(ta);
+      expect(ta.value).toBe("hello world");
+      expect(ta.selectionStart).toBe(5);
+    } finally {
+      clearComposeTarget();
+      stop();
+    }
+  });
+
+  it("overrides global coarse-pointer 44px min-width inside #panga-keyboard without changing key height", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/styles/panga-ui.css"), "utf8");
+    expect(css).toMatch(/@media\s*\(pointer:\s*coarse\)[\s\S]*?#panga-keyboard\[data-panga-kb="true"\]\s+button[\s\S]*?min-width:\s*0/);
+    expect(css).toMatch(/\.panga-kb-key\s*\{[\s\S]*?min-height:\s*44px/);
+  });
+
+  it("shows Loading words when word pack is unavailable during swipe and retries loading", async () => {
+    vi.spyOn(predictMod, "loadPack").mockImplementation(() => new Promise(() => {}));
+    writeKeyboardPrefs({ mode: "panga", language: "sw" });
+    const stop = startKeyboardInputModeManager();
+    const ta = document.createElement("textarea");
+    document.body.appendChild(ta);
+
+    await mountNode(<PangaKeyboard />);
+    try {
+      await act(async () => {
+        ta.focus();
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      const grid = host!.querySelector<HTMLDivElement>(".panga-kb-alpha-wrap")!;
+      grid.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 360, height: 150, right: 360, bottom: 150, x: 0, y: 0, toJSON: () => {} }) as DOMRect;
+      const hBtn = grid.querySelector<HTMLButtonElement>('button[data-kb-letter="h"]')!;
+      await act(async () => {
+        firePointer(hBtn, "pointerdown", 180, 75, 7);
+        firePointer(grid, "pointermove", 90, 75, 7);
+        firePointer(grid, "pointerup", 250, 75, 7);
+      });
+      expect(host!.querySelector('[data-testid="panga-kb-swipe-notice"]')?.textContent?.trim()).toBe("Loading words");
     } finally {
       stop();
     }
@@ -448,5 +559,29 @@ describe("matchSwipeWord (real EN and SW packs)", () => {
   it("matches common Kiswahili words in top 3", () => {
     const matches = matchSwipeWord(syntheticSwipePath("karibu"), swPack, {}, 3);
     expect(matches).toContain("karibu");
+  });
+
+  it("accepts slightly inaccurate start and end points near neighbour keys while ranking exact matches higher", () => {
+    // Slightly shift the start of "hello" toward "j" and the end toward "p"
+    const shiftedHello = syntheticSwipePath("hello").map((pt, idx, arr) => {
+      if (idx === 0) return { x: pt.x + 0.65, y: pt.y }; // closer to 'j'
+      if (idx === arr.length - 1) return { x: pt.x + 0.65, y: pt.y }; // closer to 'p'
+      return pt;
+    });
+    expect(matchSwipeWord(shiftedHello, enPack, {}, 3)).toContain("hello");
+
+    // Slightly shift start/end of Kiswahili "karibu"
+    const shiftedKaribu = syntheticSwipePath("karibu").map((pt, idx, arr) => {
+      if (idx === 0) return { x: pt.x + 0.62, y: pt.y }; // closer to 'l'
+      if (idx === arr.length - 1) return { x: pt.x + 0.62, y: pt.y }; // closer to 'i'
+      return pt;
+    });
+    expect(matchSwipeWord(shiftedKaribu, swPack, {}, 3)).toContain("karibu");
+
+    // Exact endpoint match ranks first
+    const exactWorld = matchSwipeWord(syntheticSwipePath("world"), enPack, {}, 3);
+    expect(exactWorld[0]).toBe("world");
+    // Sanity check QWERTY center lookup
+    expect(QWERTY_KEY_CENTERS.h).toBeDefined();
   });
 });

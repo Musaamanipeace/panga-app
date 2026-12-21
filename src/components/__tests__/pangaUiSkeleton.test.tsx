@@ -145,8 +145,8 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(host.textContent).toContain("Deploy hotfix");
 
     // Restore from Archived view and go Back to Tasks
-    const archivedCardBtn = [...host.querySelectorAll(".sk-card button.sk-card-body")].find((b) =>
-      b.textContent?.includes("Deploy hotfix")
+    const archivedCardBtn = host.querySelector<HTMLButtonElement>(
+      'button[aria-label="Actions for archived task Deploy hotfix"]'
     );
     await click(archivedCardBtn);
     await click([...document.body.querySelectorAll('[role="menu"] button')].find((b) => b.textContent?.trim() === "Restore"));
@@ -444,7 +444,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
       expect(wsSelector).not.toBeNull();
       expect(tabSelector.querySelector(".sk-scroll-chip-active")?.textContent).toBe("TaskFlow");
       expect(wsSelector.querySelector(".sk-scroll-chip-active")?.textContent).toBe("Client Alpha");
-      expect(tabSelector.compareDocumentPosition(wsSelector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(wsSelector.compareDocumentPosition(tabSelector) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
       await act(async () => {
         await switchWorkspace("main");

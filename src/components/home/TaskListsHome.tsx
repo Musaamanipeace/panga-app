@@ -6,6 +6,7 @@ import {
   collectGlobalWorkspaceSnapshot,
   createTaskInWorkspace,
   deleteTaskInWorkspace,
+  deleteTaskWithRemindersInWorkspace,
   isGodWorkspaceMode,
   toggleTaskCompletionInWorkspace,
   updateTaskInWorkspace,
@@ -21,9 +22,13 @@ import {
   completeReminder,
   createReminder,
   deleteReminder,
+  isReminderOpen,
   isReminderTimed,
   listReminders,
+  resolveLinkedRemindersForCompletedTask,
   startOfLocalDay,
+  tomorrowMorning9Epoch,
+  updateReminder,
   viewOf,
   type Reminder,
   type ReminderRecurrence,
@@ -37,7 +42,7 @@ import {
   showToast,
   useAsync,
 } from "../ui";
-import { withHistory } from "../../data/history";
+import { undo, withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
   MoveWorkspaceModal,
@@ -423,6 +428,9 @@ export default function TaskListsHome({
 
       try {
         await toggleTaskCompletionInWorkspace(workspaceId, task.id);
+        if (nextDone) {
+          await resolveLinkedRemindersForCompletedTask(task.id);
+        }
         await reload();
       } finally {
         setOptimisticCompleted((prev) => {
@@ -501,6 +509,24 @@ export default function TaskListsHome({
   const godMode = data?.godMode ?? false;
   const groups: WorkspaceTaskGroup[] = useMemo(() => data?.groups ?? [], [data]);
   const reminders: Reminder[] = useMemo(() => data?.reminders ?? [], [data]);
+  const linkedReminderByTaskId = useMemo(() => {
+    const map = new Map<string, Reminder>();
+    for (const r of reminders) {
+      if (r.linkedEntityType === "task" && r.linkedEntityId && isReminderOpen(r)) {
+        const existing = map.get(r.linkedEntityId);
+        if (!existing || r.triggerAt < existing.triggerAt) {
+          map.set(r.linkedEntityId, r);
+        }
+      }
+    }
+    return map;
+  }, [reminders]);
+
+  const [bellTarget, setBellTarget] = useState<{ workspaceId: string; task: Task } | null>(null);
+  const [bellCustomOpen, setBellCustomOpen] = useState(false);
+  const [bellCustomDate, setBellCustomDate] = useState(() => toDateInputValue(Date.now()));
+  const [bellCustomTime, setBellCustomTime] = useState("09:00");
+  const [bellBusy, setBellBusy] = useState(false);
 
   useEffect(() => {
     exitSelectMode();
@@ -721,6 +747,114 @@ export default function TaskListsHome({
       window.dispatchEvent(new CustomEvent("panga-data-updated"));
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Could not add subtask.", "error");
+    }
+  }
+
+  const handleDeleteTaskWithUndo = useCallback(
+    async (workspaceId: string, task: Task) => {
+      const { deletedSubtaskCount, deletedReminderCount } =
+        await deleteTaskWithRemindersInWorkspace(workspaceId, task.id, task.title);
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+
+      const extras: string[] = [];
+      if (deletedSubtaskCount > 0) {
+        extras.push(`${deletedSubtaskCount} subtask${deletedSubtaskCount === 1 ? "" : "s"}`);
+      }
+      if (deletedReminderCount > 0) {
+        extras.push(`${deletedReminderCount} reminder${deletedReminderCount === 1 ? "" : "s"}`);
+      }
+      const message =
+        extras.length > 0
+          ? `Deleted "${task.title}" and ${extras.join(" and ")}`
+          : `Deleted "${task.title}"`;
+      showToast(message, "info", 6500, {
+        label: "Undo",
+        onClick: () => {
+          void undo().then(async () => {
+            await reload();
+            window.dispatchEvent(new CustomEvent("panga-data-updated"));
+          });
+        },
+      });
+    },
+    [reload]
+  );
+
+  const openBellSheet = useCallback(
+    (workspaceId: string, task: Task) => {
+      const existing = linkedReminderByTaskId.get(task.id);
+      if (existing) {
+        const dt = new Date(existing.triggerAt);
+        setBellCustomDate(toDateInputValue(existing.triggerAt));
+        setBellCustomTime(
+          `${String(dt.getHours()).padStart(2, "0")}:${String(dt.getMinutes()).padStart(2, "0")}`
+        );
+      } else {
+        setBellCustomDate(toDateInputValue(Date.now()));
+        setBellCustomTime("09:00");
+      }
+      setBellCustomOpen(false);
+      setBellTarget({ workspaceId, task });
+    },
+    [linkedReminderByTaskId]
+  );
+
+  async function saveBellReminderAt(triggerAt: number) {
+    if (!bellTarget || bellBusy) return;
+    setBellBusy(true);
+    try {
+      const existing = linkedReminderByTaskId.get(bellTarget.task.id);
+      if (existing) {
+        await updateReminder(existing.id, {
+          message: bellTarget.task.title,
+          triggerAt,
+          timed: true,
+          status: "pending",
+          lastAlertedAt: null,
+          linkedEntityType: "task",
+          linkedEntityId: bellTarget.task.id,
+        });
+        showToast(`Reminder updated for ${formatShortDate(triggerAt)}`, "success");
+      } else {
+        await createReminder({
+          message: bellTarget.task.title,
+          triggerAt,
+          timed: true,
+          linkedEntityType: "task",
+          linkedEntityId: bellTarget.task.id,
+          workspaceId: bellTarget.workspaceId,
+        });
+        showToast(`Reminder set for ${formatShortDate(triggerAt)}`, "success");
+      }
+      setBellTarget(null);
+      setBellCustomOpen(false);
+      await reload();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not save reminder.", "error");
+    } finally {
+      setBellBusy(false);
+    }
+  }
+
+  async function removeBellReminder() {
+    if (!bellTarget || bellBusy) return;
+    const existing = linkedReminderByTaskId.get(bellTarget.task.id);
+    if (!existing) {
+      setBellTarget(null);
+      return;
+    }
+    setBellBusy(true);
+    try {
+      await deleteReminder(existing.id);
+      showToast("Reminder removed", "info");
+      setBellTarget(null);
+      setBellCustomOpen(false);
+      await reload();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Could not remove reminder.", "error");
+    } finally {
+      setBellBusy(false);
     }
   }
 
@@ -1399,12 +1533,9 @@ export default function TaskListsHome({
             onMoveTask={(wsId, t) =>
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
             }
-            onDeleteTask={async (wsId, t) => {
-              await withHistory(`delete task "${t.title}"`, async () => {
-                await deleteTaskInWorkspace(wsId, t.id);
-              });
-              await reload();
-            }}
+            linkedReminderByTaskId={linkedReminderByTaskId}
+            onRemindTask={openBellSheet}
+            onDeleteTask={(wsId, t) => handleDeleteTaskWithUndo(wsId, t)}
             onCompleteReminder={async (r) => {
               const { undo } = await completeReminder(r.id);
               showToast(`Done: ${r.message}`, "success", 5500, {
@@ -1466,12 +1597,9 @@ export default function TaskListsHome({
             onMoveTask={(wsId, t) =>
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
             }
-            onDeleteTask={async (wsId, t) => {
-              await withHistory(`delete task "${t.title}"`, async () => {
-                await deleteTaskInWorkspace(wsId, t.id);
-              });
-              await reload();
-            }}
+            linkedReminderByTaskId={linkedReminderByTaskId}
+            onRemindTask={openBellSheet}
+            onDeleteTask={(wsId, t) => handleDeleteTaskWithUndo(wsId, t)}
           />
         ) : viewArchived ? (
           <div className="sk-cards-stack">
@@ -1529,6 +1657,8 @@ export default function TaskListsHome({
                           extractLabel={t.title}
                           extractRoute={`/home?tab=TaskFlow&view=archived&task=${encodeURIComponent(t.id)}`}
                           menuTriggerMode="card"
+                          quickDelete
+                          reminderActive={linkedReminderByTaskId.has(t.id)}
                           menuAriaLabel={`Actions for archived task ${t.title}`}
                           menuItems={[
                             {
@@ -1540,6 +1670,11 @@ export default function TaskListsHome({
                               id: "restore",
                               label: "Restore",
                               onSelect: () => void handleArchiveTask(g.workspaceId, t, false),
+                            },
+                            {
+                              id: "remind",
+                              label: linkedReminderByTaskId.has(t.id) ? "Edit reminder" : "Set reminder",
+                              onSelect: () => openBellSheet(g.workspaceId, t),
                             },
                             {
                               id: "extract-link",
@@ -1554,13 +1689,7 @@ export default function TaskListsHome({
                               id: "delete",
                               label: "Delete",
                               danger: true,
-                              onSelect: async () => {
-                                await withHistory(`delete task "${t.title}"`, async () => {
-                                  await deleteTaskInWorkspace(g.workspaceId, t.id);
-                                });
-                                await reload();
-                                window.dispatchEvent(new CustomEvent("panga-data-updated"));
-                              },
+                              onSelect: () => void handleDeleteTaskWithUndo(g.workspaceId, t),
                             },
                             { id: "cancel", label: "Cancel", onSelect: () => {} },
                           ]}
@@ -1595,13 +1724,9 @@ export default function TaskListsHome({
             onMoveTask={(wsId, t) =>
               setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
             }
-            onDeleteTask={async (wsId, t) => {
-              await withHistory(`delete task "${t.title}"`, async () => {
-                await deleteTaskInWorkspace(wsId, t.id);
-              });
-              await reload();
-              window.dispatchEvent(new CustomEvent("panga-data-updated"));
-            }}
+            linkedReminderByTaskId={linkedReminderByTaskId}
+            onRemindTask={openBellSheet}
+            onDeleteTask={(wsId, t) => handleDeleteTaskWithUndo(wsId, t)}
           />
         )}
       </SectionShell>
@@ -2078,6 +2203,143 @@ export default function TaskListsHome({
         </div>
       </BottomPanel>
 
+      {/* Task Bell Reminder Bottom Panel */}
+      <BottomPanel
+        open={Boolean(bellTarget)}
+        title={
+          bellTarget
+            ? linkedReminderByTaskId.has(bellTarget.task.id)
+              ? `Reminder: ${bellTarget.task.title}`
+              : `Remind me: ${bellTarget.task.title}`
+            : "Set reminder"
+        }
+        onClose={() => {
+          setBellTarget(null);
+          setBellCustomOpen(false);
+        }}
+      >
+        {bellTarget && (() => {
+          const existing = linkedReminderByTaskId.get(bellTarget.task.id);
+          const nowDate = new Date();
+          const showEvening = nowDate.getHours() < 18;
+          const eveningEpoch = () => {
+            const d = new Date();
+            d.setHours(18, 0, 0, 0);
+            return d.getTime();
+          };
+          return (
+            <div className="sk-cards-stack">
+              {existing && (
+                <p style={{ fontSize: 13, color: "var(--color-text-muted)", margin: 0 }}>
+                  Currently set for{" "}
+                  <strong>
+                    {new Intl.DateTimeFormat(undefined, {
+                      dateStyle: "medium",
+                      timeStyle: "short",
+                    }).format(existing.triggerAt)}
+                  </strong>
+                </p>
+              )}
+
+              <button
+                type="button"
+                className="btn-secondary clickable"
+                style={{ justifyContent: "flex-start", minHeight: 44 }}
+                disabled={bellBusy}
+                onClick={() => void saveBellReminderAt(Date.now() + 60 * 60 * 1000)}
+              >
+                In 1 hour
+              </button>
+
+              {showEvening && (
+                <button
+                  type="button"
+                  className="btn-secondary clickable"
+                  style={{ justifyContent: "flex-start", minHeight: 44 }}
+                  disabled={bellBusy}
+                  onClick={() => void saveBellReminderAt(eveningEpoch())}
+                >
+                  This evening (18:00)
+                </button>
+              )}
+
+              <button
+                type="button"
+                className="btn-secondary clickable"
+                style={{ justifyContent: "flex-start", minHeight: 44 }}
+                disabled={bellBusy}
+                onClick={() => void saveBellReminderAt(tomorrowMorning9Epoch())}
+              >
+                Tomorrow (09:00)
+              </button>
+
+              <button
+                type="button"
+                className="btn-secondary clickable"
+                style={{ justifyContent: "flex-start", minHeight: 44 }}
+                disabled={bellBusy}
+                onClick={() => setBellCustomOpen((v) => !v)}
+              >
+                Pick date and time
+              </button>
+
+              {bellCustomOpen && (
+                <form
+                  className="sk-cards-stack"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const ts = combineDateAndTime(bellCustomDate, bellCustomTime);
+                    void saveBellReminderAt(ts);
+                  }}
+                >
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 140px" }}>
+                      <span>Date</span>
+                      <input
+                        type="date"
+                        aria-label="Reminder date"
+                        value={bellCustomDate}
+                        onChange={(e) => setBellCustomDate(e.target.value)}
+                      />
+                    </label>
+                    <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 110px" }}>
+                      <span>Time</span>
+                      <input
+                        type="time"
+                        aria-label="Reminder time"
+                        value={bellCustomTime}
+                        onChange={(e) => setBellCustomTime(e.target.value)}
+                      />
+                    </label>
+                  </div>
+                  <div className="panel-foot-row">
+                    <button type="submit" className="btn-primary btn-small clickable" disabled={bellBusy}>
+                      Save reminder
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {existing && (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  style={{ color: "#dc2626", justifyContent: "center", minHeight: 44 }}
+                  disabled={bellBusy}
+                  onClick={() => void removeBellReminder()}
+                >
+                  Remove reminder
+                </button>
+              )}
+
+              <p style={{ fontSize: 12, color: "var(--color-text-muted)", margin: "4px 0 0" }}>
+                Reminders alert only while Panga is open.
+              </p>
+            </div>
+          );
+        })()}
+      </BottomPanel>
+
       {bulkMoveWsKind && (
         <MoveMultipleWorkspacesModal
           open
@@ -2128,6 +2390,8 @@ function TaskTree({
   onArchiveTask,
   onAddSubtask,
   onMoveTask,
+  linkedReminderByTaskId,
+  onRemindTask,
   onDeleteTask,
 }: {
   groups: WorkspaceTaskGroup[];
@@ -2149,6 +2413,8 @@ function TaskTree({
   onArchiveTask: (wsId: string, task: Task) => void;
   onAddSubtask: (wsId: string, parentTask: Task) => void;
   onMoveTask: (wsId: string, task: Task) => void;
+  linkedReminderByTaskId: Map<string, Reminder>;
+  onRemindTask: (wsId: string, task: Task) => void;
   onDeleteTask: (wsId: string, task: Task) => void | Promise<void>;
 }) {
   const renderedGroups = useMemo(
@@ -2214,6 +2480,8 @@ function TaskTree({
                 onArchive={(t) => onArchiveTask(group.workspaceId, t)}
                 onAddSubtask={(t) => onAddSubtask(group.workspaceId, t)}
                 onMove={(t) => onMoveTask(group.workspaceId, t)}
+                linkedReminderByTaskId={linkedReminderByTaskId}
+                onRemind={(t) => onRemindTask(group.workspaceId, t)}
                 onDelete={(t) => onDeleteTask(group.workspaceId, t)}
               />
             ))}
@@ -2241,6 +2509,8 @@ function TaskTreeNode({
   onArchive,
   onAddSubtask,
   onMove,
+  linkedReminderByTaskId,
+  onRemind,
   onDelete,
 }: {
   workspaceId: string;
@@ -2259,6 +2529,8 @@ function TaskTreeNode({
   onArchive: (task: Task) => void;
   onAddSubtask: (parentTask: Task) => void;
   onMove: (task: Task) => void;
+  linkedReminderByTaskId: Map<string, Reminder>;
+  onRemind: (task: Task) => void;
   onDelete: (task: Task) => void | Promise<void>;
 }) {
   const task = node.task;
@@ -2286,12 +2558,14 @@ function TaskTreeNode({
   const hasMeta = Boolean(task.dueDate || prioLabel || task.notes.trim() || stamp);
   const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
 
+  const hasReminder = linkedReminderByTaskId.has(task.id);
   const menuItems: SkeletonMenuItem[] = [
     { id: "copy", label: "Copy", onSelect: () => void onCopy(node) },
     { id: "edit", label: "Edit", onSelect: () => onEdit(task) },
     { id: "due", label: "Due date", onSelect: () => onDue(task) },
     { id: "priority", label: "Priority", onSelect: () => onPriority(task) },
     { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(task) },
+    { id: "remind", label: hasReminder ? "Edit reminder" : "Set reminder", onSelect: () => onRemind(task) },
   ];
 
   if (!task.parentId && canMoveAcrossWorkspaces()) {
@@ -2388,6 +2662,8 @@ function TaskTreeNode({
         extractLabel={task.title}
         extractRoute={`/home?tab=TaskFlow&task=${encodeURIComponent(task.id)}`}
         menuTriggerMode="card"
+        quickDelete
+        reminderActive={hasReminder}
         menuAriaLabel={`Actions for ${task.title}`}
         menuItems={menuItems}
       />
@@ -2413,6 +2689,8 @@ function TaskTreeNode({
               onArchive={onArchive}
               onAddSubtask={onAddSubtask}
               onMove={onMove}
+              linkedReminderByTaskId={linkedReminderByTaskId}
+              onRemind={onRemind}
               onDelete={onDelete}
             />
           ))}
@@ -2470,6 +2748,8 @@ function TasksCalendarView({
   onAddSubtask,
   onArchiveTask,
   onMoveTask,
+  linkedReminderByTaskId,
+  onRemindTask,
   onDeleteTask,
   onCompleteReminder,
   onOpenReminder,
@@ -2498,6 +2778,8 @@ function TasksCalendarView({
   onAddSubtask: (wsId: string, parentTask: Task) => void;
   onArchiveTask: (wsId: string, task: Task) => void;
   onMoveTask: (wsId: string, task: Task) => void;
+  linkedReminderByTaskId: Map<string, Reminder>;
+  onRemindTask: (wsId: string, task: Task) => void;
   onDeleteTask: (wsId: string, task: Task) => Promise<void>;
   onCompleteReminder: (reminder: Reminder) => Promise<void>;
   onOpenReminder: (reminder: Reminder) => void;
@@ -2666,6 +2948,7 @@ function TasksCalendarView({
       { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
       { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
       { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(workspaceId, task) },
+      { id: "remind", label: linkedReminderByTaskId.has(task.id) ? "Edit reminder" : "Set reminder", onSelect: () => onRemindTask(workspaceId, task) },
       ...(!task.parentId && canMoveAcrossWorkspaces()
         ? [{ id: "move", label: "Move", onSelect: () => onMoveTask(workspaceId, task) }]
         : []),
@@ -2712,6 +2995,8 @@ function TasksCalendarView({
         extractLabel={task.title}
         extractRoute={`/home?tab=TaskFlow&view=calendar&task=${encodeURIComponent(task.id)}`}
         menuTriggerMode="card"
+        quickDelete
+        reminderActive={linkedReminderByTaskId.has(task.id)}
         menuAriaLabel={`Actions for ${task.title}`}
         menuItems={menuItems}
       />
@@ -2952,6 +3237,8 @@ function TasksPriorityView({
   onAddSubtask,
   onArchiveTask,
   onMoveTask,
+  linkedReminderByTaskId,
+  onRemindTask,
   onDeleteTask,
 }: {
   groups: WorkspaceTaskGroup[];
@@ -2972,6 +3259,8 @@ function TasksPriorityView({
   onAddSubtask: (wsId: string, parentTask: Task) => void;
   onArchiveTask: (wsId: string, task: Task) => void;
   onMoveTask: (wsId: string, task: Task) => void;
+  linkedReminderByTaskId: Map<string, Reminder>;
+  onRemindTask: (wsId: string, task: Task) => void;
   onDeleteTask: (wsId: string, task: Task) => Promise<void>;
 }) {
   const todayStart = startOfLocalDay(Date.now());
@@ -3074,6 +3363,7 @@ function TasksPriorityView({
       { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
       { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
       { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(workspaceId, task) },
+      { id: "remind", label: linkedReminderByTaskId.has(task.id) ? "Edit reminder" : "Set reminder", onSelect: () => onRemindTask(workspaceId, task) },
       ...(!task.parentId && canMoveAcrossWorkspaces()
         ? [{ id: "move", label: "Move", onSelect: () => onMoveTask(workspaceId, task) }]
         : []),
@@ -3121,6 +3411,8 @@ function TasksPriorityView({
         extractLabel={task.title}
         extractRoute={`/home?tab=TaskFlow&view=priority&task=${encodeURIComponent(task.id)}`}
         menuTriggerMode="card"
+        quickDelete
+        reminderActive={linkedReminderByTaskId.has(task.id)}
         menuAriaLabel={`Actions for ${task.title}`}
         menuItems={menuItems}
       />

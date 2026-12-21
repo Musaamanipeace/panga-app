@@ -4954,8 +4954,6 @@ button.header-menu-profile-slot:hover {
 
 .sk-header-inner {
   width: 100%;
-  max-width: 720px;
-  margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -5172,9 +5170,9 @@ button.header-menu-profile-slot:hover {
   position: sticky;
   top: 56px;
   z-index: var(--z-screen-dropdowns);
-  width: 100vw;
-  max-width: 100vw;
-  margin-inline: calc(50% - 50vw);
+  width: auto;
+  max-width: none;
+  margin-inline: -14px;
   background: var(--color-chrome);
   backdrop-filter: blur(10px);
 }
@@ -5211,6 +5209,9 @@ button.header-menu-profile-slot:hover {
   .page.sk-home-shell,
   .page.pg-home.sk-home-shell {
     padding-inline: 10px;
+  }
+  .sk-section-top {
+    margin-inline: -10px;
   }
   .sk-section-row {
     gap: 4px;
@@ -7619,30 +7620,92 @@ button.sk-card-body:focus-visible {
   min-width: 0;
   width: 100%;
 }
-.sk-ws-stepper-row {
+.sk-ws-stepper-row,
+.sk-tab-stepper-row {
   gap: 0;
 }
-.sk-ws-stepper-row .workspace-bar-compact {
+.sk-ws-stepper-row .workspace-bar-compact,
+.sk-tab-stepper-row > .sk-tab-wrap {
   flex: 1 1 auto;
   min-width: 0;
 }
 .sk-ws-stepper-row .sk-history-actions {
-  padding-left: 6px;
+  padding-left: 4px;
   padding-right: 8px;
+  flex-shrink: 0;
 }
 .sk-undo-inline-only {
   display: flex;
   justify-content: flex-end;
-  padding-inline: 8px;
+  padding-left: 4px;
+  padding-right: 8px;
+  flex-shrink: 0;
 }
 
-/* ---- Scrolling chip selector rows (Tabs & Workspaces) ---------------- */
+/* ---- Scrolling chip selector rows (Spaces & Tabs) -------------------- */
 .sk-scroll-selector {
+  display: flex;
+  align-items: center;
   width: 100%;
   min-width: 0;
   overflow: hidden;
+  padding-left: 8px;
+}
+.sk-scroll-lead {
+  flex: 0 0 108px;
+  width: 108px;
+  min-height: 36px;
+  display: inline-flex;
+  align-items: stretch;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-page);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.sk-scroll-lead-label,
+.sk-scroll-lead-add {
+  appearance: none;
+  -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 36px;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.sk-scroll-lead-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0 10px;
+}
+.sk-scroll-lead-add {
+  flex: 0 0 36px;
+  width: 36px;
+  padding: 0;
+  border-left: 1px solid var(--color-border);
+  color: var(--color-text);
+}
+.sk-scroll-lead-label:hover,
+.sk-scroll-lead-add:hover {
+  background: var(--color-hover);
+}
+.sk-scroll-lead-label:focus-visible,
+.sk-scroll-lead-add:focus-visible {
+  outline: 2px solid var(--color-accent-primary);
+  outline-offset: -2px;
 }
 .sk-scroll-track {
+  flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -7652,10 +7715,30 @@ button.sk-card-body:focus-visible {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  padding: 2px 10px;
+  padding: 2px 10px 2px 8px;
 }
 .sk-scroll-track::-webkit-scrollbar {
   display: none;
+}
+@media (max-width: 480px) {
+  .sk-scroll-selector {
+    padding-left: 6px;
+  }
+  .sk-scroll-lead {
+    flex: 0 0 104px;
+    width: 104px;
+  }
+  .sk-scroll-lead-label {
+    padding: 0 8px;
+    font-size: 12.5px;
+  }
+  .sk-scroll-lead-add {
+    flex: 0 0 34px;
+    width: 34px;
+  }
+  .sk-scroll-track {
+    padding: 2px 8px 2px 6px;
+  }
 }
 .sk-scroll-chip {
   appearance: none;
@@ -7938,6 +8021,36 @@ button.sk-card-body:focus-visible {
   align-items: center;
   gap: 8px;
 }
+.sk-ws-new-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.sk-ws-sub-toggle-active {
+  border-color: var(--color-accent-primary);
+  color: var(--color-accent-primary);
+}
+.sk-ws-parent-select {
+  flex: 1 1 160px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 4px 8px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 8px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+.sk-ws-sub-hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--color-text-muted);
+}
+.sk-ws-row-child {
+  padding-left: 20px;
+}
 .sk-ws-section {
   border-top: 1px solid var(--color-border);
   padding-top: 8px;
@@ -8075,6 +8188,7 @@ button.sk-card-body:focus-visible {
 .sk-card-v2 {
   display: flex;
   flex-direction: column;
+  flex-wrap: nowrap;
   align-items: stretch;
   gap: 2px;
   padding: 10px 12px;
@@ -8116,6 +8230,12 @@ button.sk-card-body:focus-visible {
 .sk-card-v2 .sk-dots-btn {
   min-width: 44px;
   min-height: 44px;
+}
+.sk-card-v2 .sk-quick-btn-active {
+  color: var(--color-accent-primary);
+}
+.sk-card-v2 .sk-quick-btn-danger:hover {
+  color: #dc2626;
 }
 
 .header-menu-item-muted {
@@ -8181,37 +8301,24 @@ button.sk-card-body:focus-visible {
   touch-action: none;
 }
 
-.panga-kb-orb-slot:empty {
-  display: none;
-}
-
-.panga-kb-orb-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  overflow-x: auto;
-  padding: 2px 2px 4px;
-  scrollbar-width: none;
-}
-
-.panga-kb-orb-bar::-webkit-scrollbar {
-  display: none;
-}
-
-.panga-kb-orb-mic {
-  margin-left: auto;
-  flex-shrink: 0;
+.panga-kb-top-bar {
+  height: 36px;
+  min-height: 36px;
+  max-height: 36px;
+  box-sizing: border-box;
 }
 
 .panga-kb-suggestions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 4px;
-  min-height: 36px;
+  align-items: center;
 }
 
 .panga-kb-suggestion {
+  height: 36px;
   min-height: 36px;
+  min-width: 0;
   padding: 0 8px;
   border-radius: 8px;
   border: 1px solid var(--color-border);
@@ -8228,6 +8335,104 @@ button.sk-card-body:focus-visible {
 .panga-kb-suggestion-empty {
   opacity: 0.35;
   cursor: default;
+}
+
+.panga-kb-swipe-notice {
+  grid-column: 1 / 3;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px dashed var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.panga-kb-tools-btn {
+  height: 36px;
+  min-height: 36px;
+  min-width: 0;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-tint);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.panga-kb-tools-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.panga-kb-tools-scroll {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 36px;
+  display: flex;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  touch-action: pan-x;
+}
+
+.panga-kb-tools-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.panga-kb-orb-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  height: 36px;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.panga-kb-orb-tool,
+.panga-kb-orb-mic {
+  flex: 0 0 auto;
+  height: 32px;
+  min-height: 32px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+
+.panga-kb-tools-close {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  min-height: 36px;
+  min-width: 0;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-tint);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
 }
 
 .panga-kb-alpha-wrap,
@@ -8276,7 +8481,7 @@ button.sk-card-body:focus-visible {
 }
 
 .panga-kb-row-bottom {
-  grid-template-columns: 1.15fr 0.9fr minmax(0, 2.7fr) 0.75fr 1.15fr 0.9fr 0.85fr;
+  grid-template-columns: 1.15fr 0.9fr 0.72fr minmax(0, 2.5fr) 0.72fr 1.15fr 0.86fr;
 }
 
 .panga-kb-key {
@@ -8295,6 +8500,22 @@ button.sk-card-body:focus-visible {
   justify-content: center;
   cursor: pointer;
   touch-action: none;
+}
+
+/* Beat global @media (pointer: coarse) 44px min-width rule so keys never overlap at 360px/384px. */
+@media (pointer: coarse) {
+  #panga-keyboard[data-panga-kb="true"] button,
+  #panga-keyboard[data-panga-kb="true"] .clickable {
+    min-width: 0;
+  }
+
+  #panga-keyboard[data-panga-kb="true"] .panga-kb-top-bar button {
+    min-height: 36px;
+  }
+
+  #panga-keyboard[data-panga-kb="true"] .panga-kb-tools-scroll button {
+    min-height: 32px;
+  }
 }
 
 .panga-kb-key:active {

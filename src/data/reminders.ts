@@ -539,3 +539,43 @@ export async function deleteReminder(id: string): Promise<void> {
   emitDataUpdated();
   emitReminderAlertResolved(id);
 }
+
+export async function listRemindersForTaskIds(taskIds: string[]): Promise<Reminder[]> {
+  if (taskIds.length === 0) return [];
+  await ensureAccountDbReady();
+  const idSet = new Set(taskIds);
+  return accountDb.reminders
+    .filter(
+      (r) =>
+        r.linkedEntityType === "task" &&
+        r.linkedEntityId !== null &&
+        idSet.has(r.linkedEntityId)
+    )
+    .toArray();
+}
+
+/**
+ * When a task is marked complete:
+ * - One-off linked reminders are completed (removed from open reminders).
+ * - Repeating linked reminders are removed so they stop firing.
+ * Completing a reminder never ticks its linked task.
+ */
+export async function resolveLinkedRemindersForCompletedTask(taskId: string): Promise<number> {
+  const linked = await listRemindersForTaskIds([taskId]);
+  const openLinked = linked.filter(isReminderOpen);
+  if (openLinked.length === 0) return 0;
+  await accountDb.transaction("rw", accountDb.reminders, async () => {
+    for (const r of openLinked) {
+      await accountDb.reminders.delete(r.id);
+    }
+  });
+  for (const r of openLinked) {
+    if (r.externalUid) {
+      recordImportedDone(r.externalUid, r.externalInstance ?? null);
+    }
+    emitReminderAlertResolved(r.id);
+  }
+  notifyLocalDataMutated();
+  emitDataUpdated();
+  return openLinked.length;
+}

@@ -145,6 +145,21 @@ function TabSelectorView({
         activeId={activeTabId}
         listExpanded={open}
         onSelect={navigateToTab}
+        labelAction={{
+          label: "Tabs",
+          ariaLabel: "Tabs — open tabs list",
+          title: "Open tabs list",
+          testId: "tab-label-chip",
+          onClick: (el) => {
+            triggerElRef.current = el;
+            if (!open) {
+              window.dispatchEvent(
+                new CustomEvent("panga-close-overlays", { detail: { except: "section_tabs" } })
+              );
+            }
+            setOpen(true);
+          },
+        }}
         onActiveClick={(el) => {
           triggerElRef.current = el;
           if (!open) {

@@ -1214,19 +1214,21 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
   const activeCompose = composeTarget && composeTarget.el.isConnected ? composeTarget : null;
   const ringViewportH = Math.min(viewport.h, bounds.maxBottom + 12);
 
+  const hideFloatingForPangaKb = Boolean(pangaKb.open && (activeCompose || pangaKb.target));
   const pangaKbSlot =
-    pangaKb.open && typeof document !== "undefined"
+    pangaKb.open && pangaKb.toolsOpen && typeof document !== "undefined"
       ? document.getElementById("panga-kb-orb-slot")
       : null;
-  const dockTypeBarInKb = Boolean(pangaKbSlot && pangaKb.open && (activeCompose || pangaKb.target));
+  const dockToolsInKb = Boolean(pangaKbSlot && pangaKb.open && pangaKb.toolsOpen && (activeCompose || pangaKb.target));
   const micEligible =
     voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose || pangaKb.target)));
-  const showMicAbove = !keyboardOpen && !dockTypeBarInKb && micEligible;
+  const showMicAbove = !keyboardOpen && !hideFloatingForPangaKb && micEligible;
   const showTypingBar =
-    !dockTypeBarInKb && !ringOpen && activeSheet === null && !highlightActive && typingOpen && Boolean(activeCompose);
-  const showKeyboardTrigger = Boolean(activeCompose) && !dockTypeBarInKb;
+    !hideFloatingForPangaKb && !ringOpen && activeSheet === null && !highlightActive && typingOpen && Boolean(activeCompose);
+  const showKeyboardTrigger = Boolean(activeCompose) && !hideFloatingForPangaKb;
   const showStaticTools = !dragging && prefs.staticTools.length > 0;
   const showComposeBar =
+    !hideFloatingForPangaKb &&
     !ringOpen &&
     activeSheet === null &&
     (showMicAbove || showKeyboardTrigger || showStaticTools);
@@ -2026,53 +2028,33 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
           />
         </Suspense>
       )}
-      {dockTypeBarInKb && pangaKbSlot && createPortal(
+      {dockToolsInKb && pangaKbSlot && createPortal(
         <div
           className="panga-kb-orb-bar"
           data-orb-ui
           data-voice-ui
-          role="toolbar"
-          aria-label="Orb typing bar"
+          role="group"
+          aria-label="Orb typing tools"
         >
-          <button
-            type="button"
-            data-orb-ui
-            data-voice-ui
-            className="pg-orb-tool-pill clickable"
-            aria-label="Undo"
-            title="Undo"
-            onMouseDown={preventFocusLoss}
-            onPointerDown={preventFocusLoss}
-            onClick={() => applyComposeAction("undo")}
-          >
-            Undo
-          </button>
-          <button
-            type="button"
-            data-orb-ui
-            data-voice-ui
-            className="pg-orb-tool-pill clickable"
-            aria-label="Redo"
-            title="Redo"
-            onMouseDown={preventFocusLoss}
-            onPointerDown={preventFocusLoss}
-            onClick={() => applyComposeAction("redo")}
-          >
-            Redo
-          </button>
-          <button
-            type="button"
-            data-orb-ui
-            data-voice-ui
-            className="pg-orb-tool-pill clickable"
-            aria-label="Add link"
-            title="Add link"
-            onMouseDown={preventFocusLoss}
-            onPointerDown={preventFocusLoss}
-            onClick={() => applyComposeAction("add_link")}
-          >
-            Link
-          </button>
+          {prefs.typingAssistantItems.map((toolId) => {
+            const def = TYPING_ITEM_DEFS[toolId];
+            return (
+              <button
+                key={toolId}
+                type="button"
+                data-orb-ui
+                data-voice-ui
+                className="pg-orb-tool-pill panga-kb-orb-tool clickable"
+                aria-label={def.ariaLabel}
+                title={def.label}
+                onMouseDown={preventFocusLoss}
+                onPointerDown={preventFocusLoss}
+                onClick={() => applyComposeAction(toolId)}
+              >
+                {def.shortLabel}
+              </button>
+            );
+          })}
           {micEligible && (
             <button
               type="button"

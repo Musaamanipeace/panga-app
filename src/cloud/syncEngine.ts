@@ -177,8 +177,8 @@ function derivePhaseAndCopy(params: {
   if (syncing) {
     return {
       phase: "syncing",
-      label: "Syncing…",
-      detail: "Syncing changes with Supabase.",
+      label: "Syncing",
+      detail: "",
     };
   }
 

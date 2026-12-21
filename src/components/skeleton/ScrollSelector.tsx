@@ -17,6 +17,14 @@ export interface ScrollSelectorAddAction {
   onClick: (triggerEl: HTMLButtonElement) => void;
 }
 
+export interface ScrollSelectorLabelAction {
+  label: string;
+  ariaLabel?: string;
+  title?: string;
+  testId?: string;
+  onClick: (triggerEl: HTMLButtonElement) => void;
+}
+
 export interface ScrollSelectorProps {
   items: ScrollSelectorItem[];
   activeId: string;
@@ -26,6 +34,7 @@ export interface ScrollSelectorProps {
   className?: string;
   onSelect: (id: string) => void;
   onActiveClick: (triggerEl: HTMLButtonElement) => void;
+  labelAction?: ScrollSelectorLabelAction;
   addAction?: ScrollSelectorAddAction;
 }
 
@@ -42,7 +51,8 @@ function prefersReducedMotion(): boolean {
 
 /**
  * Horizontally scrollable row of chips with free scroll, gentle snapping,
- * centered active chip (respecting prefers-reduced-motion), and no wrap-around.
+ * centered active chip (respecting prefers-reduced-motion), optional fixed
+ * leading label card + pinned add button, and no wrap-around.
  */
 export default function ScrollSelector({
   items,
@@ -53,6 +63,7 @@ export default function ScrollSelector({
   className = "",
   onSelect,
   onActiveClick,
+  labelAction,
   addAction,
 }: ScrollSelectorProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -106,6 +117,38 @@ export default function ScrollSelector({
       role="navigation"
       aria-label={ariaLabel}
     >
+      {(labelAction || addAction) && (
+        <div className={`sk-scroll-lead${addAction ? " sk-scroll-lead-split" : ""}`}>
+          {labelAction && (
+            <button
+              type="button"
+              className="sk-scroll-lead-label clickable"
+              data-testid={labelAction.testId}
+              aria-label={labelAction.ariaLabel ?? labelAction.label}
+              aria-haspopup="dialog"
+              aria-expanded={listExpanded}
+              title={labelAction.title ?? labelAction.label}
+              onClick={(e) => labelAction.onClick(e.currentTarget)}
+            >
+              {labelAction.label}
+            </button>
+          )}
+          {addAction && (
+            <button
+              type="button"
+              className="sk-scroll-lead-add clickable"
+              data-testid={addAction.testId}
+              aria-label={addAction.ariaLabel}
+              aria-haspopup="dialog"
+              title={addAction.title ?? addAction.ariaLabel}
+              onClick={(e) => addAction.onClick(e.currentTarget)}
+            >
+              <IconPlus width={16} height={16} />
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="sk-scroll-track" ref={scrollerRef}>
         {items.map((item) => {
           const isActive = item.id === activeId;
@@ -137,20 +180,6 @@ export default function ScrollSelector({
             </button>
           );
         })}
-
-        {addAction && (
-          <button
-            type="button"
-            className="sk-scroll-chip sk-scroll-chip-add clickable"
-            data-testid={addAction.testId}
-            aria-label={addAction.ariaLabel}
-            aria-haspopup="dialog"
-            title={addAction.title ?? addAction.ariaLabel}
-            onClick={(e) => addAction.onClick(e.currentTarget)}
-          >
-            <IconPlus width={18} height={18} />
-          </button>
-        )}
       </div>
     </div>
   );

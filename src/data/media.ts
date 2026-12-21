@@ -9,8 +9,10 @@ import { getDriveAccessToken } from "../sync/googleAuth";
 import {
   deleteMediaFileFromDrive,
   downloadMediaBlobFromDrive,
+  formatWorkspaceMediaRoute,
   uploadMediaFileToDrive,
 } from "../sync/googleDriveMedia";
+import { getActiveWorkspaceId, getWorkspaceById } from "./workspaceState";
 import { registerDeferredDriveDelete, withHistory } from "./historyCore";
 import { isMediaDriveOnly } from "../sync/selection";
 import { isUserBusy } from "../sync/userIdle";
@@ -107,6 +109,22 @@ export const TEXT_EXTS = new Set([
   "diff",
   "patch",
 ]);
+
+export const DOCUMENT_EXTS = new Set(["xlsx", "xls", "ods", "pdf"]);
+
+const DOCUMENT_MIME_TYPES = new Set([
+  "application/pdf",
+  "application/vnd.ms-excel",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.oasis.opendocument.spreadsheet",
+]);
+
+const DOCUMENT_MIME_BY_EXT: Record<string, string> = {
+  pdf: "application/pdf",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ods: "application/vnd.oasis.opendocument.spreadsheet",
+};
 
 const TEXT_MIME_TYPES = new Set([
   "application/json",
@@ -220,6 +238,8 @@ export const MEDIA_FILE_ACCEPT = [
   ".aif",
   "text/*",
   ...Array.from(TEXT_EXTS, (ext) => `.${ext}`),
+  ...Array.from(DOCUMENT_MIME_TYPES),
+  ...Array.from(DOCUMENT_EXTS, (ext) => `.${ext}`),
 ].join(",");
 
 export function inferTextMimeType(fileName: string): string {
@@ -235,6 +255,7 @@ export function inferMediaKind(file: { type?: string | null; name?: string | nul
   const ext = fileName.includes(".") ? fileName.split(".").pop()?.toLowerCase() ?? "" : "";
   if (mime.startsWith("image/")) return "image";
   if (mime.startsWith("audio/")) return "audio";
+  if (DOCUMENT_MIME_TYPES.has(mime)) return "document";
   if (mime.startsWith("text/") || TEXT_MIME_TYPES.has(mime)) return "text";
   // Mobile browsers often tag voice memos as video/3gpp or omit MIME completely on Android/iOS pickers.
   if (mime === "video/3gpp" || mime === "video/3gp") {
@@ -242,6 +263,7 @@ export function inferMediaKind(file: { type?: string | null; name?: string | nul
   }
   if (IMAGE_EXTS.has(ext)) return "image";
   if (AUDIO_EXTS.has(ext)) return "audio";
+  if (DOCUMENT_EXTS.has(ext)) return "document";
   if (TEXT_EXTS.has(ext)) return "text";
   const baseName = fileName.toLowerCase();
   if (baseName === ".env" || baseName.startsWith(".env.")) return "text";
@@ -462,8 +484,12 @@ export async function uploadMediaItemToDrive(id: string, explicitToken?: string 
   if (!token) return item;
 
   try {
+    const workspaceId = getActiveWorkspaceId();
+    const workspaceName = getWorkspaceById(workspaceId)?.name ?? "Global";
     const uploaded = await uploadMediaFileToDrive(token, cachedBlob, item.fileName, item.mimeType, {
       resumeKey: item.id,
+      workspaceId,
+      workspaceName,
     });
     const updatedAt = now();
     await db.mediaItems.update(id, {
@@ -498,7 +524,7 @@ export async function createMediaFromFile(
 ): Promise<MediaItem> {
   const kind = inferMediaKind({ type: file.type, name: file.name });
   if (!kind) {
-    throw new Error("Unsupported file type. Select an image, audio, or text file.");
+    throw new Error("Unsupported file type. Select an image, audio, text, or document file.");
   }
   if (!db.isOpen()) await db.open();
 
@@ -513,10 +539,14 @@ export async function createMediaFromFile(
         ? MEDIA_MIME_BY_EXT[ext] ?? "image/png"
         : kind === "audio"
           ? MEDIA_MIME_BY_EXT[ext] ?? "audio/mpeg"
-          : inferTextMimeType(fileName);
+          : kind === "document"
+            ? DOCUMENT_MIME_BY_EXT[ext] ?? "application/octet-stream"
+            : inferTextMimeType(fileName);
   const baseTitle = fileName.replace(/\.[^/.]+$/, "");
   const title = opts?.title?.trim() || baseTitle || fileName;
   const durationSeconds = kind === "audio" ? await readAudioDuration(blob) : null;
+  const workspaceId = getActiveWorkspaceId();
+  const workspaceName = getWorkspaceById(workspaceId)?.name ?? "Global";
   const t = now();
 
   const item: MediaItem = {
@@ -529,7 +559,7 @@ export async function createMediaFromFile(
     durationSeconds,
     driveFileId: null,
     driveUrl: null,
-    driveRoute: `panga/media/${fileName}`,
+    driveRoute: formatWorkspaceMediaRoute(workspaceName, fileName),
     uploadStatus: "pending",
     uploadError: null,
     tags: opts?.tags ?? [],

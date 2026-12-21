@@ -60,7 +60,7 @@ export default function HomeDailyInsightsTab() {
     // The briefing cards only need the saved reports and the reference index. The
     // cross-workspace totals scan every workspace database and are much slower, so
     // they must not hold the cards back.
-    const snapshotPromise = collectGlobalWorkspaceSnapshot().catch(() => null);
+    const snapshotPromise = collectGlobalWorkspaceSnapshot(Date.now(), { allWorkspaces: true }).catch(() => null);
     try {
       const [list, index] = await Promise.all([listDailyInsights(), loadReferenceIndex()]);
       setReports(list);
