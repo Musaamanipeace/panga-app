@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { type Action, current, initialState, reduce, type State } from "../../wheel/core";
+import { type Action, current, initialState, LAYERS, reduce, type State } from "../../wheel/core";
 import { isTouchOnly } from "../../wheel/device";
 import { loadPack, predict, type Language, type Pack } from "../../wheel/predict";
 import {
@@ -112,13 +112,26 @@ export default function OrbWheelTyper({
   );
   const [state, setState] = useState<State>(() => stateRef.current);
 
-  const refreshSuggestions = useCallback(() => {
+  const userMovedRef = useRef(false);
+
+  const refreshSuggestions = useCallback((preservePosition = false) => {
     const cur = stateRef.current;
     if (cur.layer !== "abc" && cur.layer !== "ABC") {
       stateRef.current = { ...cur, words: [], pick: 0 };
       return;
     }
     const { words, start } = suggestRef.current(cur.text.slice(0, cur.cursor));
+    if (preservePosition) {
+      const startIndex = start
+        ? LAYERS[cur.layer].findIndex((c) => c.toLowerCase() === start)
+        : -1;
+      stateRef.current = {
+        ...cur,
+        words,
+        ...(startIndex >= 0 ? { start: startIndex } : {}),
+      };
+      return;
+    }
     stateRef.current = reduce(cur, { type: "suggest", words, ...(start ? { start } : {}) });
   }, []);
 
@@ -141,7 +154,11 @@ export default function OrbWheelTyper({
       const before = stateRef.current;
       const next = reduce(before, action);
       stateRef.current = next;
+      if (action.type === "move") {
+        userMovedRef.current = true;
+      }
       if (next.text !== before.text || next.cursor !== before.cursor) {
+        userMovedRef.current = false;
         recordComposeSnapshot(target, before.text, before.cursor);
         setElementValueAndCaret(target, next.text, next.cursor, next.cursor);
         recordComposeSnapshot(target, next.text, next.cursor);
@@ -154,6 +171,7 @@ export default function OrbWheelTyper({
         }
         refreshSuggestions();
       } else if (action.type === "layer") {
+        userMovedRef.current = false;
         refreshSuggestions();
       }
       setState(stateRef.current);
@@ -163,14 +181,15 @@ export default function OrbWheelTyper({
 
   // Re-initialize state whenever the target element changes.
   useEffect(() => {
+    userMovedRef.current = false;
     stateRef.current = initialState(target.value, target.selectionStart ?? target.value.length);
     refreshSuggestions();
     setState(stateRef.current);
   }, [target, refreshSuggestions]);
 
-  // Recompute suggestions when language / pack loads.
+  // Recompute suggestions when language / pack loads without jumping if the user already scrolled.
   useEffect(() => {
-    refreshSuggestions();
+    refreshSuggestions(userMovedRef.current);
     setState(stateRef.current);
   }, [suggest, refreshSuggestions]);
 
@@ -178,6 +197,7 @@ export default function OrbWheelTyper({
   useEffect(() => {
     const onExternal = () => {
       if (syncFromTarget()) {
+        userMovedRef.current = false;
         refreshSuggestions();
         setState(stateRef.current);
       }
