@@ -339,7 +339,7 @@ export async function buildAgentSystemInstruction(
     : selectToolGroups(currentRoute, opts?.userMessage ?? "");
 
   const [snap, reminderFolders, reminders, appsDigest] = await Promise.all([
-    collectGlobalWorkspaceSnapshot(),
+    collectGlobalWorkspaceSnapshot(Date.now(), { allWorkspaces: true }),
     activeGroups.has("reminders") ? listReminderFolders() : Promise.resolve([]),
     listReminders(),
     getPangaAppsDigest().catch(() => ({
@@ -970,7 +970,7 @@ export async function runAgentTurn(
 
 export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
   const sections: string[] = [];
-  const snap = await collectGlobalWorkspaceSnapshot();
+  const snap = await collectGlobalWorkspaceSnapshot(Date.now(), { allWorkspaces: true });
 
   const filterGroups = (call: ReadCall) => {
     if (!call.workspaceId && !call.workspaceName) return snap.groups;
