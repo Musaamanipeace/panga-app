@@ -510,6 +510,61 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
     }
   });
 
+  it("populates and runs the Tools row even when the Orb is hidden", async () => {
+    writeKeyboardPrefs({ mode: "panga", language: "en" });
+    updateOrbPrefs({
+      hidden: true,
+      typingAssistantItems: ["word_back", "word_forward", "undo", "redo"],
+    });
+    const stop = startKeyboardInputModeManager();
+    const ta = document.createElement("textarea");
+    ta.value = "hello world";
+    document.body.appendChild(ta);
+
+    await mountNode(
+      <>
+        <Orb />
+        <PangaKeyboard />
+      </>,
+    );
+
+    try {
+      await act(async () => {
+        ta.focus();
+        ta.setSelectionRange(11, 11);
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      // Orb itself stays hidden
+      expect(document.querySelector(".pg-orb")).toBeNull();
+
+      // Open Tools row -> tools must still render and work
+      const toolsBtn = host!.querySelector<HTMLButtonElement>('[data-testid="panga-kb-tools-toggle"]')!;
+      await act(async () => {
+        toolsBtn.click();
+      });
+      const toolsRow = host!.querySelector<HTMLElement>('[data-testid="panga-kb-tools-row"]')!;
+      expect(toolsRow).not.toBeNull();
+      expect(toolsRow.textContent).toContain("← Word");
+      expect(toolsRow.textContent).toContain("Word →");
+      expect(toolsRow.textContent).toContain("Undo");
+      expect(toolsRow.textContent).toContain("Redo");
+
+      const wordBackBtn = toolsRow.querySelector<HTMLButtonElement>('button[aria-label="Move cursor one word back"]')!;
+      await act(async () => {
+        wordBackBtn.click();
+      });
+      expect(document.activeElement).toBe(ta);
+      expect(ta.selectionStart).toBe(6);
+    } finally {
+      clearComposeTarget();
+      updateOrbPrefs({ hidden: false });
+      stop();
+    }
+  });
+
   it("overrides global coarse-pointer 44px min-width inside #panga-keyboard without changing key height", () => {
     const css = readFileSync(resolve(process.cwd(), "src/styles/panga-ui.css"), "utf8");
     expect(css).toMatch(/@media\s*\(pointer:\s*coarse\)[\s\S]*?#panga-keyboard\[data-panga-kb="true"\]\s+button[\s\S]*?min-width:\s*0/);

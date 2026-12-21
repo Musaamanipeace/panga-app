@@ -1215,11 +1215,6 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
   const ringViewportH = Math.min(viewport.h, bounds.maxBottom + 12);
 
   const hideFloatingForPangaKb = Boolean(pangaKb.open && (activeCompose || pangaKb.target));
-  const pangaKbSlot =
-    pangaKb.open && pangaKb.toolsOpen && typeof document !== "undefined"
-      ? document.getElementById("panga-kb-orb-slot")
-      : null;
-  const dockToolsInKb = Boolean(pangaKbSlot && pangaKb.open && pangaKb.toolsOpen && (activeCompose || pangaKb.target));
   const micEligible =
     voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(activeCompose || pangaKb.target)));
   const showMicAbove = !keyboardOpen && !hideFloatingForPangaKb && micEligible;
@@ -2027,62 +2022,6 @@ function OrbContent({ prefs }: { prefs: OrbPrefs }) {
             onClose={() => setWheelTargetEl(null)}
           />
         </Suspense>
-      )}
-      {dockToolsInKb && pangaKbSlot && createPortal(
-        <div
-          className="panga-kb-orb-bar"
-          data-orb-ui
-          data-voice-ui
-          role="group"
-          aria-label="Orb typing tools"
-        >
-          {prefs.typingAssistantItems.map((toolId) => {
-            const def = TYPING_ITEM_DEFS[toolId];
-            return (
-              <button
-                key={toolId}
-                type="button"
-                data-orb-ui
-                data-voice-ui
-                className="pg-orb-tool-pill panga-kb-orb-tool clickable"
-                aria-label={def.ariaLabel}
-                title={def.label}
-                onMouseDown={preventFocusLoss}
-                onPointerDown={preventFocusLoss}
-                onClick={() => applyComposeAction(toolId)}
-              >
-                {def.shortLabel}
-              </button>
-            );
-          })}
-          {micEligible && (
-            <button
-              type="button"
-              data-voice-ui
-              data-orb-ui
-              className={`pg-orb-voice-pill panga-kb-orb-mic clickable${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`}
-              aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
-              aria-pressed={voiceState.listening}
-              onMouseDown={preventFocusLoss}
-              onPointerDown={preventFocusLoss}
-              onClick={() =>
-                window.dispatchEvent(
-                  new CustomEvent("panga-voice-toggle", {
-                    detail: { target: activeCompose?.el ?? pangaKb.target ?? undefined },
-                  }),
-                )
-              }
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <rect x="9" y="2" width="6" height="12" rx="3" />
-                <path d="M5 11a7 7 0 0 0 14 0" />
-                <line x1="12" y1="18" x2="12" y2="22" />
-              </svg>
-              <span>{voiceState.listening ? voiceState.label || "Listening…" : "Mic"}</span>
-            </button>
-          )}
-        </div>,
-        pangaKbSlot,
       )}
     </div>
   );

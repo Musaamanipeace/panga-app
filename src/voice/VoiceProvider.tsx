@@ -8,6 +8,25 @@ import { WHISPER_MODELS } from "./models";
 import type { EngineEvents, EngineStatus, VoiceEngine } from "./types";
 import { getComposeTarget } from "../components/orb/orbCompose";
 import { isOrbVoiceHosted } from "../components/orb/orbHostState";
+import { getKeyboardDockState, KEYBOARD_STATE_EVENT } from "../keyboard/keyboardInputMode";
+
+export interface VoiceStateSnapshot {
+  listening: boolean;
+  label: string;
+  available: boolean;
+  hasTarget: boolean;
+}
+
+let lastVoiceState: VoiceStateSnapshot = {
+  listening: false,
+  label: "",
+  available: false,
+  hasTarget: false,
+};
+
+export function getLastVoiceState(): VoiceStateSnapshot {
+  return lastVoiceState;
+}
 
 interface Props {
   children: ReactNode;
@@ -73,6 +92,10 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   const [interim, setInterim] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [orbHosted, setOrbHosted] = useState(() => isOrbVoiceHosted());
+  const [kbToolsOpen, setKbToolsOpen] = useState(() => {
+    const s = getKeyboardDockState();
+    return s.open && s.toolsOpen;
+  });
 
   const listeningRef = useRef(false);
   const engineRef = useRef<VoiceEngine | null>(null);
@@ -178,16 +201,23 @@ export default function VoiceProvider({ children, testEngine }: Props) {
       const hosted = Boolean((e as CustomEvent<boolean>).detail);
       setOrbHosted(hosted);
     };
+    const onKbState = () => {
+      const s = getKeyboardDockState();
+      setKbToolsOpen(s.open && s.toolsOpen);
+    };
     window.addEventListener("panga-voice-toggle", onToggle);
     window.addEventListener("panga-voice-start", onStart);
     window.addEventListener("panga-voice-stop", onStop);
     window.addEventListener("panga-orb-voice-host", onOrbHost);
+    window.addEventListener(KEYBOARD_STATE_EVENT, onKbState);
     setOrbHosted(isOrbVoiceHosted());
+    onKbState();
     return () => {
       window.removeEventListener("panga-voice-toggle", onToggle);
       window.removeEventListener("panga-voice-start", onStart);
       window.removeEventListener("panga-voice-stop", onStop);
       window.removeEventListener("panga-orb-voice-host", onOrbHost);
+      window.removeEventListener(KEYBOARD_STATE_EVENT, onKbState);
     };
   }, [startDictation, stopDictation, toggle]);
 
@@ -265,6 +295,12 @@ export default function VoiceProvider({ children, testEngine }: Props) {
 
   useEffect(() => {
     if (typeof window === "undefined") return;
+    lastVoiceState = {
+      listening,
+      label,
+      available: Boolean(engineId),
+      hasTarget: Boolean(target),
+    };
     window.dispatchEvent(
       new CustomEvent("panga-voice-state", {
         detail: {
@@ -280,7 +316,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   }, [listening, status, error, label, engineId, target]);
 
   let overlay: ReactNode = null;
-  if (!orbHosted && engineId && target && rect && rect.bottom >= 0 && rect.top <= window.innerHeight) {
+  if (!orbHosted && !kbToolsOpen && engineId && target && rect && rect.bottom >= 0 && rect.top <= window.innerHeight) {
     const inOverlay = !!target.closest(".modal, .drawer-panel, .thought-panel, .thought-editor-sheet, .assistant-sheet");
     const headerRect = !inOverlay ? document.querySelector(".app-header")?.getBoundingClientRect() : null;
     const minTop = headerRect && headerRect.bottom > 0 ? Math.max(8, headerRect.bottom + 6) : 8;

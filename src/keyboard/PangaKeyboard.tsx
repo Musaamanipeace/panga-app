@@ -3,10 +3,16 @@ import { loadPack, predict, type Language, type Learned, type Pack } from "../wh
 import { learnWord, loadLearned } from "../wheel/storage";
 import { prevWordOffset } from "../components/thoughtTokens";
 import {
+  applyComposeAction,
+  getComposeTarget,
+  publishComposeTarget,
   recordComposeSnapshot,
   setElementValueAndCaret,
   triggerSaveForTarget,
 } from "../components/orb/orbCompose";
+import { useOrbPrefs } from "../components/orb/orbPrefs";
+import { TYPING_ITEM_DEFS } from "../components/orb/remoteItems";
+import { getLastVoiceState, type VoiceStateSnapshot } from "../voice/VoiceProvider";
 import {
   hasNativeKeyboardOverride,
   isEligibleForPangaKeyboard,
@@ -166,6 +172,25 @@ export default function PangaKeyboard() {
   const swipePointerIdRef = useRef<number | null>(null);
 
   const open = Boolean(enabled && target && target.isConnected && target !== hiddenForEl);
+
+  const orbPrefs = useOrbPrefs();
+  const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>(() => getLastVoiceState());
+
+  useEffect(() => {
+    const onVoice = (e: Event) => {
+      const detail = (e as CustomEvent<Partial<VoiceStateSnapshot>>).detail;
+      if (!detail) return;
+      setVoiceState({
+        listening: Boolean(detail.listening),
+        label: detail.label ?? "",
+        available: Boolean(detail.available),
+        hasTarget: Boolean(detail.hasTarget),
+      });
+    };
+    setVoiceState(getLastVoiceState());
+    window.addEventListener("panga-voice-state", onVoice);
+    return () => window.removeEventListener("panga-voice-state", onVoice);
+  }, []);
 
   const refreshCaretContext = useCallback((el: EditableTextElement | null) => {
     if (!el || !el.isConnected) {
@@ -779,7 +804,71 @@ export default function PangaKeyboard() {
             className="panga-kb-tools-scroll"
             data-orb-ui
             data-voice-ui
-          />
+          >
+            <div
+              className="panga-kb-orb-bar"
+              data-orb-ui
+              data-voice-ui
+              role="group"
+              aria-label="Orb typing tools"
+            >
+              {orbPrefs.typingAssistantItems.map((toolId) => {
+                const def = TYPING_ITEM_DEFS[toolId];
+                return (
+                  <button
+                    key={toolId}
+                    type="button"
+                    data-orb-ui
+                    data-voice-ui
+                    className="pg-orb-tool-pill panga-kb-orb-tool clickable"
+                    aria-label={def.ariaLabel}
+                    title={def.label}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onPointerDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      vibrateKey(prefs.haptics);
+                      if (target && target.isConnected && getComposeTarget()?.el !== target) {
+                        publishComposeTarget(
+                          target,
+                          target.getAttribute("aria-label") || target.placeholder || "Text field",
+                        );
+                      }
+                      applyComposeAction(toolId);
+                      refreshCaretContext(target);
+                    }}
+                  >
+                    {def.shortLabel}
+                  </button>
+                );
+              })}
+              {(voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(target)))) && (
+                <button
+                  type="button"
+                  data-voice-ui
+                  data-orb-ui
+                  className={`pg-orb-voice-pill panga-kb-orb-mic clickable${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`}
+                  aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
+                  aria-pressed={voiceState.listening}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onPointerDown={(e) => e.preventDefault()}
+                  onClick={() =>
+                    window.dispatchEvent(
+                      new CustomEvent("panga-voice-toggle", {
+                        detail: { target: target ?? undefined },
+                      }),
+                    )
+                  }
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <rect x="9" y="2" width="6" height="12" rx="3" />
+                    <path d="M5 11a7 7 0 0 0 14 0" />
+                    <line x1="12" y1="18" x2="12" y2="22" />
+                  </svg>
+                  <span>{voiceState.listening ? voiceState.label || "Listening…" : "Mic"}</span>
+                </button>
+              )}
+            </div>
+          </div>
           <button
             type="button"
             className="panga-kb-tools-close clickable"
