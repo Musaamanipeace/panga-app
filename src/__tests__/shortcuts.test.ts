@@ -12,6 +12,7 @@ describe("home tabs & routes registry", () => {
     expect(HOME_TABS.map((t) => t.id)).toEqual([
       "TaskFlow",
       "Notes",
+      "Thoughts",
       "Lists",
       "Links",
       "Clipboard",
@@ -27,11 +28,13 @@ describe("home tabs & routes registry", () => {
     expect(homeTabRoute("TaskFlow")).toBe("/home?tab=TaskFlow");
     expect(homeTabRoute("Task lists")).toBe("/home?tab=TaskFlow");
     expect(homeTabRoute("Reminders")).toBe("/home?tab=TaskFlow&view=reminders");
+    expect(homeTabRoute("Thoughts")).toBe("/home?tab=Thoughts");
     expect(homeTabRoute("Lists")).toBe("/home?tab=Lists");
     expect(homeTabRoute("Links")).toBe("/home?tab=Links");
     expect(homeTabRoute("Notes")).toBe("/home?tab=Notes");
     expect(normalizeHomeTabId("Task lists")).toBe("TaskFlow");
     expect(normalizeHomeTabId("Reminders")).toBe("TaskFlow");
+    expect(normalizeHomeTabId("thought train")).toBe("Thoughts");
     expect(normalizeHomeTabId("Lists")).toBe("Lists");
   });
 
@@ -41,6 +44,7 @@ describe("home tabs & routes registry", () => {
     expect(resolveHomeTab(new URLSearchParams("tab=Home"))).toBe("Home");
     expect(resolveHomeTab(new URLSearchParams("tab=TaskFlow"))).toBe("TaskFlow");
     expect(resolveHomeTab(new URLSearchParams("tab=Notes&note=n1"))).toBe("Notes");
+    expect(resolveHomeTab(new URLSearchParams("thought=t1"))).toBe("Thoughts");
     for (const key of ["task", "note", "link", "reminder", "list", "folder", "media", "clip", "vocab", "id", "view"]) {
       expect(resolveHomeTab(new URLSearchParams(`${key}=123`))).toBe("TaskFlow");
     }

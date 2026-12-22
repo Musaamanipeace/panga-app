@@ -262,7 +262,32 @@ export function SeverityMark({ severity }: { severity: "low" | "medium" | "high"
    "Loading..." forever.
    ------------------------------------------------------------------------- */
 
+let activeLoadingCount = 0;
+
+function syncLoadingCardsAttr() {
+  if (typeof document === "undefined") return;
+  if (activeLoadingCount > 0) {
+    document.documentElement.dataset.loadingCards = "true";
+  } else {
+    delete document.documentElement.dataset.loadingCards;
+  }
+}
+
+/** Signals that a loading state is active so currently rendered cards flash bright orange borders. */
+export function useLoadingBorderSignal(active: boolean) {
+  useEffect(() => {
+    if (!active) return;
+    activeLoadingCount += 1;
+    syncLoadingCardsAttr();
+    return () => {
+      activeLoadingCount = Math.max(0, activeLoadingCount - 1);
+      syncLoadingCardsAttr();
+    };
+  }, [active]);
+}
+
 export function Loading({ label = "Loading..." }: { label?: string }) {
+  useLoadingBorderSignal(true);
   return <p className="empty-state">{label}</p>;
 }
 
@@ -286,6 +311,7 @@ export function useAsync<T>(load: () => Promise<T>, deps: unknown[]) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [loading, setLoading] = useState(true);
+  useLoadingBorderSignal(loading);
 
   async function run() {
     setLoading(true);

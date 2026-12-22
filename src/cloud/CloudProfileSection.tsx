@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getUserProfile } from "../data/accountSettings";
+import { useLoadingBorderSignal } from "../components/ui";
 import {
   deleteMyCloudAccountAndStorage,
   fetchMyCloudProfile,
@@ -31,6 +32,7 @@ export default function CloudProfileSection() {
   const [profile, setProfile] = useState<PublicProfileRow | null>(null);
   const [posts, setPosts] = useState<MyPublishedWorkspace[]>([]);
   const [loading, setLoading] = useState(false);
+  useLoadingBorderSignal(loading);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);

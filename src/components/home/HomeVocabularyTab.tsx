@@ -19,6 +19,7 @@ import {
 import VocabDictionaryPanel from "../apps/VocabDictionaryPanel";
 import { SectionShell, type SkeletonMenuItem } from "../skeleton";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
+import { useLoadingBorderSignal } from "../ui";
 
 interface Props {
   initialVocabId?: string | null;
@@ -31,6 +32,7 @@ export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
   const [focusWordSignal, setFocusWordSignal] = useState(0);
   const [focusDictSearchSignal, setFocusDictSearchSignal] = useState(0);
   const [loading, setLoading] = useState(true);
+  useLoadingBorderSignal(loading);
 
   const reload = useCallback(async () => {
     if (isGodWorkspaceMode()) {

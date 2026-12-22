@@ -6,7 +6,7 @@ import { ensureSeedData } from "./data/db";
 import { startReminderScheduler } from "./data/reminders";
 import { canUseApp, restoreSession } from "./auth/session";
 import { WHEEL_WINDOW_PATH } from "./wheel/openWindow";
-import { ToastContainer, ConfirmDialogHost, Loading } from "./components/ui";
+import { ToastContainer, ConfirmDialogHost, Loading, useLoadingBorderSignal } from "./components/ui";
 import PangaLogo from "./components/PangaLogo";
 import "./index.css";
 
@@ -43,6 +43,7 @@ function LegacyAppsRedirect() {
 
 function App() {
   const [ready, setReady] = useState(false);
+  useLoadingBorderSignal(!ready);
   // The Wheel Typer window is a second copy of the app: it must not schedule
   // reminders twice, load the speech model or show the floating mic.
   const [isWheelWindow] = useState(

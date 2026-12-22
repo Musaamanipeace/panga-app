@@ -10,6 +10,7 @@ import {
   toggleSavedPublicPost,
 } from "../data/accountSettings";
 import { isCloudConfigured } from "./client";
+import { useLoadingBorderSignal } from "../components/ui";
 import {
   discoverPeople,
   fetchPublicPostsByOwner,
@@ -77,6 +78,7 @@ export default function PeopleTab() {
   const [selectedPerson, setSelectedPerson] = useState<(DiscoverPerson | SearchPerson) | null>(null);
   const [personPosts, setPersonPosts] = useState<PublicPostSummary[]>([]);
   const [loadingPerson, setLoadingPerson] = useState(false);
+  useLoadingBorderSignal(loading || loadingPerson);
   const [viewerPost, setViewerPost] = useState<PublicPostSummary | null>(null);
   const [savedIds, setSavedIds] = useState<Set<string>>(() => new Set(getSavedPublicPostIds()));
 

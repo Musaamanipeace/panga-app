@@ -24,6 +24,7 @@ import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 
 const HomeLinksTab = lazy(() => import("../components/home/HomeLinksTab"));
 const NotesPanel = lazy(() => import("../components/home/NotesPanel"));
+const HomeThoughtsTab = lazy(() => import("../components/home/HomeThoughtsTab"));
 const ListsHome = lazy(() => import("../components/home/ListsHome"));
 const ClipboardPanel = lazy(() => import("../components/home/ClipboardPanel"));
 const HomeMediaTab = lazy(() => import("../components/home/HomeMediaTab"));
@@ -36,6 +37,7 @@ const PeopleTab = lazy(() => import("../cloud/PeopleTab"));
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
   TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
   Notes: "Notes, folders, proofreading, read-aloud, and export.",
+  Thoughts: "Capture, edit, link, and organize quick thoughts.",
   Lists: "Reusable plain lists and quick-copy items.",
   Links: "Saved bookmarks and web references by folder.",
   Clipboard: "Captured clipboard snippets to copy or convert.",
@@ -321,7 +323,7 @@ export default function PangaHome() {
           <ShortcutsBar />
         </SectionShell>
       ) : (
-        <div className="sweep-on-mount" key={tab}>
+        <div key={tab}>
           <Suspense fallback={<Loading label="Loading…" />}>
             {tab === "TaskFlow" && (
               <TaskListsHome
@@ -356,6 +358,7 @@ export default function PangaHome() {
                 initialBrowse={browseParam}
               />
             )}
+            {tab === "Thoughts" && <HomeThoughtsTab />}
             {tab === "Lists" && <ListsHome initialListId={listId} />}
             {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
             {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}

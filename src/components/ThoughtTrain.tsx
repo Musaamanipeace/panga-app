@@ -40,9 +40,11 @@ import { useModalScrollLock } from "../utils/modalScrollLock";
 interface Props {
   open: boolean;
   onClose: () => void;
+  variant?: "drawer" | "tab";
 }
 
-export default function ThoughtTrain({ open, onClose }: Props) {
+export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Props) {
+  const isTab = variant === "tab";
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [entries, setEntries] = useState<GlobalThoughtEntry[]>([]);
@@ -68,7 +70,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   const [moveBusy, setMoveBusy] = useState(false);
   const draftInputRef = useRef<HTMLTextAreaElement>(null);
 
-  useModalScrollLock(open);
+  useModalScrollLock(open && !isTab);
 
   const refreshWorkspaces = useCallback(() => {
     setAllWorkspaces(listActiveWorkspaces());
@@ -116,7 +118,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
   }, []);
 
   useEffect(() => {
-    setOverlayOpen("thoughtTrain", open);
+    if (!isTab) setOverlayOpen("thoughtTrain", open);
     if (open) {
       void reload();
       const armTimer = window.setTimeout(() => {
@@ -133,7 +135,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
       }, 0);
       return () => {
         window.clearTimeout(armTimer);
-        setOverlayOpen("thoughtTrain", false);
+        if (!isTab) setOverlayOpen("thoughtTrain", false);
       };
     }
     clearComposeTarget(draftInputRef.current);
@@ -141,11 +143,13 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     setExpandedCreate(false);
     setInlineLinkPickerOpen(false);
     setMovingEntry(null);
-    return () => setOverlayOpen("thoughtTrain", false);
-  }, [open, reload, openDraftLinkPicker]);
+    return () => {
+      if (!isTab) setOverlayOpen("thoughtTrain", false);
+    };
+  }, [open, isTab, reload, openDraftLinkPicker]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || isTab) return;
     function onKey(e: KeyboardEvent) {
       if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
@@ -160,7 +164,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose, editingState, expandedCreate, inlineLinkPickerOpen, movingEntry, moveBusy]);
+  }, [open, isTab, onClose, editingState, expandedCreate, inlineLinkPickerOpen, movingEntry, moveBusy]);
 
   useEffect(() => {
     if (!editingState?.thought.id) return;
@@ -180,6 +184,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
       }
     };
     const onCloseOverlays = (e: Event) => {
+      if (isTab) return;
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
       if (except === "thought" || except === "this_screen") return;
       if (open) onClose();
@@ -196,7 +201,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
       window.removeEventListener("panga-workspace-switched", h);
       window.removeEventListener("panga-close-overlays", onCloseOverlays);
     };
-  }, [reload, open, onClose]);
+  }, [reload, open, isTab, onClose]);
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
@@ -343,38 +348,25 @@ export default function ThoughtTrain({ open, onClose }: Props) {
 
   if (!open) return null;
 
-  return (
-    <div
-      className="thought-panel-overlay"
-      onClick={(e) => {
-        if (isScreenLinkExtractActive()) return;
-        if (isOrbUiTarget(e.target)) return;
-        onClose();
-      }}
-      role="presentation"
-    >
-      <aside
-        className="thought-panel slide-enter"
-        onClick={(e) => e.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="Thought train"
-      >
-        <header className="thought-panel-header">
-          <div className="thought-panel-header-main">
+  const bodyContent = (
+    <>
+      <header className="thought-panel-header">
+        <div className="thought-panel-header-main">
+          {!isTab && (
             <div className="thought-panel-title-row">
               <h2>Thought train</h2>
               <button type="button" className="modal-close-x clickable" onClick={onClose} aria-label="Close">
                 ×
               </button>
             </div>
-            <p className="thought-panel-sub">
-              {godMode
-                ? "Showing thoughts across all workspaces. Tap any word to edit at that spot."
-                : "Saved per workspace. Tap any word to edit at that spot."}
-            </p>
-          </div>
-          {godMode && (
+          )}
+          <p className="thought-panel-sub">
+            {godMode
+              ? "Showing thoughts across all workspaces. Tap any word to edit at that spot."
+              : "Saved per workspace. Tap any word to edit at that spot."}
+          </p>
+        </div>
+        {godMode && (
             <div className="thought-panel-header-filter">
               <select
                 aria-label="Filter thoughts by workspace"
@@ -451,7 +443,7 @@ export default function ThoughtTrain({ open, onClose }: Props) {
                   text={th.text}
                   isEditing={editingThis}
                   onOpenEditor={(offset) => openEditorAt(entry, offset)}
-                  onNavigateClose={onClose}
+                  onNavigateClose={isTab ? undefined : onClose}
                 />
                 <div className="thought-row-actions">
                   {godMode && (
@@ -574,82 +566,115 @@ export default function ThoughtTrain({ open, onClose }: Props) {
           }}
         />
 
+        {!isTab && (
+          <div className="panel-foot-row">
+            <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+              Close
+            </button>
+          </div>
+        )}
+    </>
+  );
+
+  const moveModal = movingEntry && (
+    <div
+      className="modal-backdrop move-workspace-backdrop"
+      onClick={(e) => {
+        e.stopPropagation();
+        if (isScreenLinkExtractActive()) return;
+        if (isOrbUiTarget(e.target)) return;
+        if (!moveBusy) setMovingEntry(null);
+      }}
+      role="presentation"
+    >
+      <div
+        className="modal-card move-workspace-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Move thought to workspace"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="panel-head-row" style={{ marginBottom: 8 }}>
+          <h3 style={{ margin: 0, fontSize: 15 }}>Move to workspace</h3>
+          <button
+            type="button"
+            className="modal-close-x clickable"
+            aria-label="Cancel move"
+            disabled={moveBusy}
+            onClick={() => setMovingEntry(null)}
+          >
+            ×
+          </button>
+        </div>
+        {movingEntry.thought.text.trim() && (
+          <p className="move-workspace-sub">
+            Choose destination for &ldquo;
+            {movingEntry.thought.text.trim().slice(0, 48)}
+            {movingEntry.thought.text.trim().length > 48 ? "…" : ""}&rdquo;
+          </p>
+        )}
+        <div className="move-workspace-list">
+          {moveDestinations.length === 0 ? (
+            <p className="tl-empty">
+              Create another workspace first to move thoughts across workspaces.
+            </p>
+          ) : (
+            moveDestinations.map((w) => (
+              <button
+                key={w.id}
+                type="button"
+                className="btn-secondary clickable move-workspace-option"
+                disabled={moveBusy}
+                onClick={() => void handleMoveToWorkspace(w)}
+              >
+                {formatWorkspaceLabel(w, allWorkspaces)}
+              </button>
+            ))
+          )}
+        </div>
         <div className="panel-foot-row">
-          <button type="button" className="btn-secondary btn-small clickable" onClick={onClose}>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            disabled={moveBusy}
+            onClick={() => setMovingEntry(null)}
+          >
             Close
           </button>
         </div>
-      </aside>
+      </div>
+    </div>
+  );
 
-      {movingEntry && (
-        <div
-          className="modal-backdrop move-workspace-backdrop"
-          onClick={(e) => {
-            e.stopPropagation();
-            if (isScreenLinkExtractActive()) return;
-            if (isOrbUiTarget(e.target)) return;
-            if (!moveBusy) setMovingEntry(null);
-          }}
-          role="presentation"
-        >
-          <div
-            className="modal-card move-workspace-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-label="Move thought to workspace"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="panel-head-row" style={{ marginBottom: 8 }}>
-              <h3 style={{ margin: 0, fontSize: 15 }}>Move to workspace</h3>
-              <button
-                type="button"
-                className="modal-close-x clickable"
-                aria-label="Cancel move"
-                disabled={moveBusy}
-                onClick={() => setMovingEntry(null)}
-              >
-                ×
-              </button>
-            </div>
-            {movingEntry.thought.text.trim() && (
-              <p className="move-workspace-sub">
-                Choose destination for &ldquo;
-                {movingEntry.thought.text.trim().slice(0, 48)}
-                {movingEntry.thought.text.trim().length > 48 ? "…" : ""}&rdquo;
-              </p>
-            )}
-            <div className="move-workspace-list">
-              {moveDestinations.length === 0 ? (
-                <p className="tl-empty">
-                  Create another workspace first to move thoughts across workspaces.
-                </p>
-              ) : (
-                moveDestinations.map((w) => (
-                  <button
-                    key={w.id}
-                    type="button"
-                    className="btn-secondary clickable move-workspace-option"
-                    disabled={moveBusy}
-                    onClick={() => void handleMoveToWorkspace(w)}
-                  >
-                    {formatWorkspaceLabel(w, allWorkspaces)}
-                  </button>
-                ))
-              )}
-            </div>
-            <div className="panel-foot-row">
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                disabled={moveBusy}
-                onClick={() => setMovingEntry(null)}
-              >
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+  if (isTab) {
+    return (
+      <section className="pg-card thoughts-tab-surface" aria-label="Thoughts">
+        {bodyContent}
+        {moveModal}
+      </section>
+    );
+  }
+
+  return (
+    <div
+      className="thought-panel-overlay"
+      onClick={(e) => {
+        if (isScreenLinkExtractActive()) return;
+        if (isOrbUiTarget(e.target)) return;
+        onClose();
+      }}
+      role="presentation"
+    >
+      <aside
+        className="thought-panel slide-enter"
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Thought train"
+      >
+        {bodyContent}
+      </aside>
+      {moveModal}
     </div>
   );
 }

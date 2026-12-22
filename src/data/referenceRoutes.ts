@@ -131,8 +131,9 @@ function inferTabFromType(type?: ReferenceEntityType | null): HomeTabId {
     case "task":
     case "task_list":
     case "reminder":
-    case "thought":
       return "TaskFlow";
+    case "thought":
+      return "Thoughts";
     case "list":
       return "Lists";
     case "note":

@@ -7,7 +7,7 @@ import { clearAllLocalData } from "../data/db";
 import { importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { guardUnsyncedOverwrite } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness } from "../sync/syncStatus";
-import { confirmAction } from "../components/ui";
+import { confirmAction, useLoadingBorderSignal } from "../components/ui";
 import PangaLogo from "../components/PangaLogo";
 import { shareApp } from "../utils/shareApp";
 import {
@@ -39,6 +39,7 @@ export default function Landing() {
   const navigate = useNavigate();
   const [loading, setLoading] = useState(false);
   const [googleBusy, setGoogleBusy] = useState(false);
+  useLoadingBorderSignal(loading || googleBusy);
   const [error, setError] = useState<string | null>(null);
   const [successNotice, setSuccessNotice] = useState<string | null>(null);
   const [otherWaysOpen, setOtherWaysOpen] = useState(false);

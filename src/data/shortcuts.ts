@@ -377,6 +377,7 @@ export async function listAvailableShortcutTargets(): Promise<ShortcutTargetOpti
     { id: "tab:Reminders", label: "Reminders", route: "/home?tab=TaskFlow&view=reminders" },
     { id: "tab:Priority", label: "Priority", route: "/home?tab=TaskFlow&view=priority", sub: "TaskFlow view" },
     { id: "tab:Notes", label: "Notes", route: "/home?tab=Notes" },
+    { id: "tab:Thoughts", label: "Thoughts", route: "/home?tab=Thoughts", sub: "Quick thoughts & thought train" },
     { id: "tab:Lists", label: "Lists", route: "/home?tab=Lists" },
     { id: "tab:Links", label: "Links", route: "/home?tab=Links" },
     { id: "tab:Clipboard", label: "Clipboard", route: "/home?tab=Clipboard" },

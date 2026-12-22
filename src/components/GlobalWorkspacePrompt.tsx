@@ -91,7 +91,7 @@ export default function GlobalWorkspacePrompt() {
 
   return (
     <aside
-      className="global-prompt-banner sweep-on-mount"
+      className="global-prompt-banner"
       role="region"
       aria-label="Move item from Global workspace"
     >

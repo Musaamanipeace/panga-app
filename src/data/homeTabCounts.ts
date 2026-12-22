@@ -42,6 +42,7 @@ export async function collectHomeTabCounts(): Promise<HomeTabCounts> {
 
   let taskFlow = 0;
   let notes = 0;
+  let thoughts = 0;
   let lists = 0;
   let links = 0;
   let clipboard = 0;
@@ -55,6 +56,7 @@ export async function collectHomeTabCounts(): Promise<HomeTabCounts> {
     const activeTasks = tables.tasks.filter((t) => !isTaskArchived(t, archivedListIds));
     taskFlow += activeTasks.length;
     notes += tables.notes.length;
+    thoughts += tables.thoughts.length;
     lists += tables.lists.length;
     links += tables.links.length;
     clipboard += tables.clips.length;
@@ -72,6 +74,7 @@ export async function collectHomeTabCounts(): Promise<HomeTabCounts> {
   return {
     TaskFlow: taskFlow + openRemindersCount,
     Notes: notes,
+    Thoughts: thoughts,
     Lists: lists,
     Links: links,
     Clipboard: clipboard,

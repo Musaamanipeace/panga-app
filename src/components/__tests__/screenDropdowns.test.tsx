@@ -111,6 +111,7 @@ describe("Top-left Tabs selector", () => {
       "Home",
       "TaskFlow",
       "Notes",
+      "Thoughts",
       "Lists",
       "Links",
       "Clipboard",

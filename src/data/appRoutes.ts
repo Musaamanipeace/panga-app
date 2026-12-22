@@ -221,6 +221,14 @@ export const APP_TAB_ROUTES: ReadonlyArray<AppTabRouteMeta> = [
     keywords: "notes folders categories",
   },
   {
+    id: "Thoughts",
+    label: "Thoughts",
+    description: "Quick thoughts and thought train",
+    route: "/home?tab=Thoughts",
+    targetTab: "Thoughts",
+    keywords: "thoughts thought train ideas capture stream",
+  },
+  {
     id: "Lists",
     label: "Lists",
     description: "Reusable checklists and quick-copy lists",

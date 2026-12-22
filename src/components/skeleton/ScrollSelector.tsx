@@ -69,6 +69,7 @@ export default function ScrollSelector({
   const scrollerRef = useRef<HTMLDivElement>(null);
   const chipRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
   const prevActiveIdRef = useRef<string | null>(null);
+  const userScrolledRef = useRef(false);
 
   const centerActiveChip = useCallback(
     (forceInstant = false) => {
@@ -77,13 +78,20 @@ export default function ScrollSelector({
       if (!container || !activeChip) return;
 
       const containerWidth = container.clientWidth;
-      const chipLeft = activeChip.offsetLeft;
-      const chipWidth = activeChip.offsetWidth;
+      const containerRect = container.getBoundingClientRect();
+      const chipRect = activeChip.getBoundingClientRect();
+      const hasLayoutRects = containerRect.width > 0 && chipRect.width > 0;
+      const chipLeft = hasLayoutRects
+        ? chipRect.left - containerRect.left + container.scrollLeft
+        : activeChip.offsetLeft;
+      const chipWidth = hasLayoutRects ? chipRect.width : activeChip.offsetWidth;
       const maxScroll = Math.max(0, container.scrollWidth - containerWidth);
-      const targetLeft = Math.max(
-        0,
-        Math.min(maxScroll, chipLeft + chipWidth / 2 - containerWidth / 2)
-      );
+      let targetLeft = chipLeft + chipWidth / 2 - containerWidth / 2;
+      if (chipWidth <= containerWidth) {
+        targetLeft = Math.min(targetLeft, Math.max(0, chipLeft - 8));
+        targetLeft = Math.max(targetLeft, chipLeft + chipWidth - containerWidth + 8);
+      }
+      targetLeft = Math.max(0, Math.min(maxScroll, targetLeft));
 
       const behavior: ScrollBehavior =
         forceInstant || prefersReducedMotion() ? "auto" : "smooth";
@@ -101,13 +109,55 @@ export default function ScrollSelector({
   useLayoutEffect(() => {
     const isInitial = prevActiveIdRef.current === null;
     prevActiveIdRef.current = activeId;
+    userScrolledRef.current = false;
     centerActiveChip(isInitial);
   }, [activeId, items.length, centerActiveChip]);
 
   useEffect(() => {
+    const container = scrollerRef.current;
+    if (!container) return;
+
+    const markUserScrolled = () => {
+      userScrolledRef.current = true;
+    };
     const onResize = () => centerActiveChip(true);
+    const rafId =
+      typeof window.requestAnimationFrame === "function"
+        ? window.requestAnimationFrame(() => {
+            if (!userScrolledRef.current) centerActiveChip(true);
+          })
+        : null;
+
+    let cancelled = false;
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled && !userScrolledRef.current) centerActiveChip(true);
+      });
+    }
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => {
+            if (!userScrolledRef.current) centerActiveChip(true);
+          })
+        : null;
+    resizeObserver?.observe(container);
+
+    container.addEventListener("pointerdown", markUserScrolled, { passive: true });
+    container.addEventListener("touchstart", markUserScrolled, { passive: true });
+    container.addEventListener("wheel", markUserScrolled, { passive: true });
     window.addEventListener("resize", onResize);
-    return () => window.removeEventListener("resize", onResize);
+    return () => {
+      cancelled = true;
+      if (rafId !== null && typeof window.cancelAnimationFrame === "function") {
+        window.cancelAnimationFrame(rafId);
+      }
+      resizeObserver?.disconnect();
+      container.removeEventListener("pointerdown", markUserScrolled);
+      container.removeEventListener("touchstart", markUserScrolled);
+      container.removeEventListener("wheel", markUserScrolled);
+      window.removeEventListener("resize", onResize);
+    };
   }, [centerActiveChip]);
 
   return (

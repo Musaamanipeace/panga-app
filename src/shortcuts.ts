@@ -8,6 +8,7 @@ export interface HomeTabDef {
 export const HOME_TABS: readonly HomeTabDef[] = [
   { id: "TaskFlow", description: "TaskFlow" },
   { id: "Notes", description: "Notes" },
+  { id: "Thoughts", description: "Thoughts" },
   { id: "Lists", description: "Lists" },
   { id: "Links", description: "Links" },
   { id: "Clipboard", description: "Clipboard" },
@@ -32,6 +33,9 @@ export function normalizeHomeTabId(raw?: string | null): HomeTabId | null {
   }
   if (lower === "vocab" || lower === "vocabulary" || lower === "vocabulary & dictionary" || lower === "dictionary") {
     return "Vocabulary";
+  }
+  if (lower === "thought" || lower === "thoughts" || lower === "thought train" || lower === "train of thought") {
+    return "Thoughts";
   }
   if (lower === "wheel" || lower === "wheel typer" || lower === "wheeltyper") {
     return "Wheel Typer";
@@ -60,6 +64,9 @@ export function resolveHomeTab(params: URLSearchParams): "Home" | HomeTabId {
     if (raw.toLowerCase() === "home") return "Home";
     const normalized = normalizeHomeTabId(raw);
     if (normalized) return normalized;
+  }
+  if (params.get("thought")) {
+    return "Thoughts";
   }
   if (HOME_DEEP_LINK_PARAMS.some((key) => Boolean(params.get(key)))) {
     return "TaskFlow";

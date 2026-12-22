@@ -7,6 +7,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getProfileInitials } from "../utils/profileUtils";
+import { useLoadingBorderSignal } from "../components/ui";
 import {
   isPublicPostSaved,
   setPublicPostSaved,
@@ -113,6 +114,7 @@ export default function PublicWorkspaceViewer({
   // Comments state
   const [comments, setComments] = useState<PublicCommentRow[]>([]);
   const [loadingComments, setLoadingComments] = useState(false);
+  useLoadingBorderSignal(open && (loadingBundle || loadingComments));
   const [hasMoreComments, setHasMoreComments] = useState(false);
   const [commentDraft, setCommentDraft] = useState("");
   const [postingComment, setPostingComment] = useState(false);

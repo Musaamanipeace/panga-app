@@ -141,6 +141,70 @@ describe("ScrollSelector", () => {
     // center = 180 + 40 - 100 = 120
     expect(scrollToSpy).toHaveBeenCalledWith({ left: 120, behavior: "auto" });
   });
+
+  it("uses track-relative bounding rects so short chips like Lists are never scrolled behind the leading label card", async () => {
+    const scrollToSpy = vi.fn();
+    Object.defineProperty(window, "matchMedia", {
+      writable: true,
+      configurable: true,
+      value: vi.fn(() => ({
+        matches: false,
+        media: "",
+        onchange: null,
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      })),
+    });
+    await act(async () => {
+      root.render(
+        <ScrollSelector
+          items={items}
+          activeId="home"
+          ariaLabel="Tabs"
+          testId="test-scroll"
+          labelAction={{ label: "Tabs", testId: "tab-label", onClick: vi.fn() }}
+          onSelect={() => {}}
+          onActiveClick={() => {}}
+        />
+      );
+    });
+
+    const track = host.querySelector<HTMLDivElement>(".sk-scroll-track")!;
+    Object.defineProperty(track, "clientWidth", { value: 260, configurable: true });
+    Object.defineProperty(track, "scrollWidth", { value: 600, configurable: true });
+    Object.defineProperty(track, "scrollLeft", { value: 0, configurable: true, writable: true });
+    track.scrollTo = scrollToSpy;
+    track.getBoundingClientRect = () =>
+      ({ left: 116, right: 376, width: 260, top: 0, bottom: 48, height: 48, x: 116, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+    const listsChip = host.querySelector<HTMLButtonElement>('[data-chip-id="lists"]')!;
+    // Simulate broken offsetParent offset that includes the 116px leading label card.
+    Object.defineProperty(listsChip, "offsetLeft", { value: 200, configurable: true });
+    Object.defineProperty(listsChip, "offsetWidth", { value: 64, configurable: true });
+    listsChip.getBoundingClientRect = () =>
+      ({ left: 200, right: 264, width: 64, top: 0, bottom: 44, height: 44, x: 200, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+    scrollToSpy.mockClear();
+    await act(async () => {
+      root.render(
+        <ScrollSelector
+          items={items}
+          activeId="lists"
+          ariaLabel="Tabs"
+          testId="test-scroll"
+          labelAction={{ label: "Tabs", testId: "tab-label", onClick: vi.fn() }}
+          onSelect={() => {}}
+          onActiveClick={() => {}}
+        />
+      );
+    });
+
+    // Track-relative left is 200 - 116 = 84, width 64 inside 260px track -> targetLeft clamps to 0 (fully visible).
+    expect(scrollToSpy).toHaveBeenCalledWith({ left: 0, behavior: "smooth" });
+  });
 });
 
 describe("ManageDialog", () => {

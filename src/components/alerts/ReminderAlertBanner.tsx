@@ -80,7 +80,7 @@ export default function ReminderAlertBanner() {
   return (
     <div className="rem-alert-stack" role="region" aria-label="Due reminder alerts">
       {alerts.map((r) => (
-        <div key={r.id} className="rem-alert-banner sweep-on-mount" role="alert" aria-live="assertive">
+        <div key={r.id} className="rem-alert-banner" role="alert" aria-live="assertive">
           <div className="rem-alert-head">
             <div className="rem-alert-text">
               <strong className="rem-alert-title">{r.message}</strong>

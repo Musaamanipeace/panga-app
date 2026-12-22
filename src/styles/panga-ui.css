@@ -1,5 +1,5 @@
 /* =====================================================================
-   Panga UI layer: themes, per-component light sweep, mobile spacing,
+   Panga UI layer: themes, loading border flash, mobile spacing,
    z-index layers, workspace switcher, flat task lists, notes editor.
    Loaded after index.css so it can refine every existing component.
    ===================================================================== */
@@ -39,8 +39,9 @@
   --color-orb-execute-bg: #15803d;
   --color-orb-execute-hover: #166534;
   --color-orb-execute-fg: #ffffff;
-  --sweep-color: rgba(255, 255, 255, 0.95);
-  --sweep-edge: rgba(109, 40, 217, 0.1);
+  --loading-border-orange: #ff6a00;
+  --loading-border-orange-bright: #ff9e00;
+  --loading-border-glow: rgba(255, 106, 0, 0.45);
   --shadow-pop: 0 14px 34px rgba(40, 20, 110, 0.18);
 
   /* Stacking layers */
@@ -88,8 +89,9 @@
   --color-orb-execute-bg: #15803d;
   --color-orb-execute-hover: #16a34a;
   --color-orb-execute-fg: #ffffff;
-  --sweep-color: rgba(255, 255, 255, 0.34);
-  --sweep-edge: rgba(255, 255, 255, 0.07);
+  --loading-border-orange: #ff7a00;
+  --loading-border-orange-bright: #ffb020;
+  --loading-border-glow: rgba(255, 122, 0, 0.55);
   --shadow-pop: 0 18px 40px rgba(0, 0, 0, 0.55);
 }
 
@@ -286,11 +288,8 @@ body {
   box-shadow: var(--shadow-pop);
 }
 
-/* ---- 4. Per-component diagonal light sweep --------------------------- */
-/* Each surface carries its own beam. It plays once on hover, keyboard focus and
-   press (touch), and on mount for panels that appear on a state change. The
-   beam sits behind the text (z-index -1 inside an isolated stack) so labels
-   never wash out, and it is clipped by the element's own radius. */
+/* ---- 4. Stacking & bright orange card border loading flash ------------ */
+/* Keep surfaces isolated and hovered/focused controls above neighbours. */
 .btn-primary, .btn-secondary, .btn-icon, .chip,
 .workspace-trigger, .workspace-item, .notes-folders-trigger, .notes-folder-item,
 .tl-row, .notes-card, .notes-tool, .shortcuts-tile-link, .header-menu-item, .pg-row {
@@ -298,46 +297,34 @@ body {
   isolation: isolate;
 }
 .pg-card, .notes-editor-pane, .tl-tasks-pane, .notes-list-pane, .tl-lists-pane { position: relative; }
-.header-popover, .workspace-menu, .sk-tab-menu, .notes-folders-panel, .modal, .sweep-on-mount,
+.header-popover, .workspace-menu, .sk-tab-menu, .notes-folders-panel, .modal,
 .pg-card, .notes-editor-pane, .tl-tasks-pane, .notes-list-pane, .tl-lists-pane { isolation: isolate; }
 .modal { position: relative; }
 
-:is(
-  .btn-primary, .btn-secondary, .btn-icon, .chip,
-  .workspace-trigger, .workspace-item, .notes-folders-trigger, .notes-folder-item,
-  .tl-row, .notes-card, .notes-tool, .shortcuts-tile-link, .header-menu-item, .pg-row,
-  .header-popover, .workspace-menu, .notes-folders-panel, .modal, .sweep-on-mount
-)::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  pointer-events: none;
-  z-index: -1;
-  opacity: 0;
-  background-image: linear-gradient(
-    115deg,
-    transparent 36%,
-    var(--sweep-edge) 44%,
-    var(--sweep-color) 50%,
-    var(--sweep-edge) 56%,
-    transparent 64%
-  );
-  background-repeat: no-repeat;
-  background-size: 260% 100%;
-  background-position: 100% 0;
+/* While any loading screen or busy container is active, flash a bright orange
+   light through the borders of all visible cards. */
+@keyframes panga-loading-border-flash {
+  0%, 100% {
+    border-color: var(--loading-border-orange);
+    box-shadow: 0 0 0 1px var(--loading-border-orange), 0 0 10px 0 var(--loading-border-glow);
+  }
+  50% {
+    border-color: var(--loading-border-orange-bright);
+    box-shadow: 0 0 0 2px var(--loading-border-orange-bright), 0 0 18px 2px var(--loading-border-glow);
+  }
 }
 
-:is(
-  .btn-primary, .btn-secondary, .btn-icon, .chip,
-  .workspace-trigger, .workspace-item, .notes-folders-trigger, .notes-folder-item,
-  .tl-row, .notes-card, .notes-tool, .shortcuts-tile-link, .header-menu-item, .pg-row
-):is(:hover, :focus-visible, :active):not(:disabled)::before {
-  animation: panga-sweep 0.7s ease-out both;
+:is(html[data-loading-cards="true"], [aria-busy="true"], .is-loading) :is(
+  .card, .pg-card, .sk-card, .sk-card-v2, .sk-home-grid > *,
+  .tl-row, .notes-card, .summary-card, .project-card, .folder-card,
+  .settings-section, .drive-sync-section, .drive-compare-card, .dict-pack-card,
+  .lp-card, .pa-word-card, .search-card, .assistant-plan-card,
+  .insights-stat-card, .insights-headline, .wt-ext-steps-card,
+  .modal, .modal-card, [data-testid^="people-post-card-"]
+) {
+  animation: panga-loading-border-flash 1.05s ease-in-out infinite;
 }
-:is(.header-popover, .workspace-menu, .notes-folders-panel, .modal, .sweep-on-mount)::before {
-  animation: panga-sweep 0.85s ease-out 0.05s both;
-}
+
 /* Keep a hovered or focused control (and its tooltip) above its neighbours,
    without lowering fixed chrome/floating buttons below their layer. */
 :is(
@@ -354,13 +341,19 @@ body {
   position: relative;
   z-index: var(--z-raised);
 }
-@keyframes panga-sweep {
-  0% { background-position: 100% 0; opacity: 1; }
-  80% { opacity: 1; }
-  100% { background-position: 0 0; opacity: 0; }
-}
 @media (prefers-reduced-motion: reduce) {
-  :is(*)::before { animation: none !important; }
+  :is(html[data-loading-cards="true"], [aria-busy="true"], .is-loading) :is(
+    .card, .pg-card, .sk-card, .sk-card-v2, .sk-home-grid > *,
+    .tl-row, .notes-card, .summary-card, .project-card, .folder-card,
+    .settings-section, .drive-sync-section, .drive-compare-card, .dict-pack-card,
+    .lp-card, .pa-word-card, .search-card, .assistant-plan-card,
+    .insights-stat-card, .insights-headline, .wt-ext-steps-card,
+    .modal, .modal-card, [data-testid^="people-post-card-"]
+  ) {
+    animation: none;
+    border-color: var(--loading-border-orange);
+    box-shadow: 0 0 0 1px var(--loading-border-orange);
+  }
 }
 
 /* ---- 5. Workspace switcher ------------------------------------------ */
@@ -3163,8 +3156,7 @@ button.header-menu-profile-slot:hover {
   .pg-orb-spinner,
   .thought-word-token,
   .pg-orb-sheet,
-  .pg-orb-hint,
-  .sweep-on-mount {
+  .pg-orb-hint {
     transition: none;
     animation: none;
   }
@@ -7704,6 +7696,7 @@ button.sk-card-body:focus-visible {
   outline-offset: -2px;
 }
 .sk-scroll-track {
+  position: relative;
   flex: 1 1 auto;
   min-width: 0;
   display: flex;
@@ -8551,3 +8544,21 @@ button.sk-card-body:focus-visible {
 .panga-kb-key-icon {
   font-size: 16px;
 }
+
+.thoughts-tab-surface {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid var(--color-border);
+}
+
+.thoughts-tab-surface .thought-panel-header {
+  margin-bottom: 0;
+}
+
+.thoughts-tab-surface .thought-list {
+  max-height: none;
+  overflow: visible;
+  padding-bottom: 4px;
+}
+

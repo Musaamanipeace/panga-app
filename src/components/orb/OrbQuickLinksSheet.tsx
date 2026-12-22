@@ -323,7 +323,7 @@ export default function OrbQuickLinksSheet({ open, side, onClose, onBack }: Prop
           }}
         />
       )}
-      <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet sweep-on-mount" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} tabIndex={-1} className="pg-orb-sheet" onClick={(e) => e.stopPropagation()}>
         <header className="pg-orb-sheet-header">
           <h2>Quick links</h2>
           {!onBack && (

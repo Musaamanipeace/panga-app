@@ -20,7 +20,7 @@ import {
 } from "../../data/globalWorkspace";
 import { getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
-import { showToast } from "../ui";
+import { showToast, useLoadingBorderSignal } from "../ui";
 import { SectionShell, SkeletonCard, type SkeletonMenuItem } from "../skeleton";
 import { descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 import { ModelNotFoundError } from "../../ai/providers";
@@ -49,6 +49,7 @@ export default function HomeDailyInsightsTab() {
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
   const [snapshot, setSnapshot] = useState<GlobalWorkspaceSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
+  useLoadingBorderSignal(loading);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [isModelError, setIsModelError] = useState(false);

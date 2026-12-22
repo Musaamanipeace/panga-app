@@ -258,3 +258,13 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - **Local use stays available** without any account (Download JSON, Upload JSON, Start afresh stay).
 - Signing in gives **autosync** across devices; AI API keys never leave the device.
 - Use the orange accent (`--color-accent-warm`) on the **tab names in the scroller** and on the **workspace names** only.
+
+## 2026-12-21 — Bright Orange Loading Card Border Flash
+- "The loasing animation where light flashes. Remove it . Instead, let a light flash throught the borders of all current cards available for any losding screen. A bright orange"
+
+## 2026-12-21 — Thoughts in Tabs
+- "Thoughts must be a part of tabs"
+
+## 2026-12-21 — Selected Scroller Title Fully Visible by Default
+- "Now shorter names like lists, when selected, the title on the scroller is still hidden. Ny default it must be fully visible"
+

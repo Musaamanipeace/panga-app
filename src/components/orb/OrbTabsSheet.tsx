@@ -105,7 +105,7 @@ export default function OrbTabsSheet({ open, side, onClose }: Props) {
       <div
         ref={sheetRef}
         tabIndex={-1}
-        className="pg-orb-sheet pg-orb-sheet-half sweep-on-mount"
+        className="pg-orb-sheet pg-orb-sheet-half"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="pg-orb-sheet-header">
