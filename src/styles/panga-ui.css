@@ -1479,9 +1479,9 @@ body {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 8px;
-  padding-top: 8px;
-  margin-top: 8px;
+  gap: 10px;
+  padding-top: 12px;
+  margin-top: 12px;
   border-top: 1px solid var(--color-border);
 }
 /* ---- Unified Header Popover & Menu (single owner) -------------------- */
@@ -2557,17 +2557,23 @@ button.header-menu-profile-slot:hover {
 }
 
 /* ---- Phase 1B: Thought reading tokens & full-height ThoughtEditorSheet ---- */
-.thought-panel .thought-list {
+.thought-panel .thought-list,
+.thoughts-tab-surface .thought-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  margin: 0;
+  padding: 2px 0 4px;
+}
+.thought-panel > .panel-foot-row {
+  margin-top: 0;
 }
 .thought-list .thought-list-row,
 .thought-list-row {
   display: flex;
   flex-direction: column;
   align-items: stretch;
-  gap: 8px;
+  gap: 12px;
   padding: 14px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -2599,9 +2605,22 @@ button.header-menu-profile-slot:hover {
 }
 .thought-row-actions {
   display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-border);
+}
+.thought-row-meta {
+  display: flex;
   align-items: center;
-  gap: 8px;
   flex-wrap: wrap;
+  gap: 8px 10px;
+}
+.thought-show-more-row {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
 }
 .thought-editor-backdrop {
   position: fixed;
@@ -3841,7 +3860,7 @@ button.header-menu-profile-slot:hover {
   align-items: center;
   justify-content: flex-start;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
 }
 .thought-input-actions button {
@@ -8897,12 +8916,14 @@ button.sk-card-body:focus-visible {
 .thoughts-tab-surface {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
   border: 1px solid var(--color-border);
 }
 
 .thoughts-tab-surface .thought-panel-header {
   margin-bottom: 0;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-border);
 }
 
 .thoughts-tab-surface .thought-list {
@@ -8914,9 +8935,10 @@ button.sk-card-body:focus-visible {
 .thought-free-filter {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
-  margin-bottom: 8px;
+  margin: 0;
+  padding: 2px 0 4px;
 }
 
 /* Step 4: shared CardActionsBar (Notes, Clipboard, Thoughts) */
@@ -8924,8 +8946,12 @@ button.sk-card-body:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: 8px;
+}
+
+.thought-row-actions .card-actions-bar {
+  margin-top: 0;
 }
 
 .card-action-btn {
@@ -9217,7 +9243,7 @@ button.sk-card-body:focus-visible {
 .offline-row-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }
 
@@ -9269,6 +9295,6 @@ button.sk-card-body:focus-visible {
 .offline-banner-actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-wrap: wrap;
 }

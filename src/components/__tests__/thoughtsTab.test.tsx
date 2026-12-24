@@ -1,4 +1,6 @@
 import "fake-indexeddb/auto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
@@ -251,5 +253,36 @@ describe("Thoughts tab", () => {
       showMoreBtn!.click();
     });
     expect(host.querySelectorAll(".thought-list-row")).toHaveLength(30);
+  });
+
+  it("keeps Thought train sections, filter bar, cards, and meta/actions clearly divided", async () => {
+    await addThought("Check visual separation");
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Thoughts"]}>
+          <Routes>
+            <Route path="/home" element={<PangaHome />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle(160);
+
+    const row = host.querySelector(".thought-list-row")!;
+    const meta = row.querySelector(".thought-row-meta");
+    const actionsBar = row.querySelector(".card-actions-bar");
+    expect(meta).not.toBeNull();
+    expect(actionsBar).not.toBeNull();
+    expect(meta!.contains(actionsBar)).toBe(false);
+
+    const indexCss = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8");
+    const pangaCss = readFileSync(resolve(process.cwd(), "src/styles/panga-ui.css"), "utf8");
+    expect(indexCss).toMatch(/\.thought-panel\s*\{[^}]*gap:\s*14px;/);
+    expect(indexCss).toMatch(/\.thought-input-row\s*\{[^}]*border-bottom:\s*1px solid/);
+    expect(pangaCss).toMatch(/\.thoughts-tab-surface\s+\.thought-list\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*gap:\s*12px;/);
+    expect(pangaCss).toMatch(/\.thought-row-actions\s*\{[^}]*border-top:\s*1px solid/);
   });
 });

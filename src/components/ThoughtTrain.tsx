@@ -524,27 +524,29 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
                   onNavigateClose={isTab ? undefined : onClose}
                 />
                 <div className="thought-row-actions">
-                  {godMode && (
-                    <span className="thought-ws-label">{entry.workspaceLabel}</span>
-                  )}
-                  <time dateTime={new Date(th.createdAt).toISOString()}>
-                    {new Date(th.createdAt).toLocaleString(undefined, {
-                      month: "short",
-                      day: "numeric",
-                      hour: "2-digit",
-                      minute: "2-digit",
-                    })}
-                  </time>
-                  {th.taskId && <span className="chip-small">In tasks</span>}
-                  <button
-                    type="button"
-                    className={`btn-secondary btn-small clickable${th.workWhenFree ? " chip-active" : ""}`}
-                    aria-pressed={Boolean(th.workWhenFree)}
-                    title="Show this thought in Free now? when you have spare time"
-                    onClick={() => void toggleWorkWhenFree(entry)}
-                  >
-                    Work on this when free
-                  </button>
+                  <div className="thought-row-meta">
+                    {godMode && (
+                      <span className="thought-ws-label">{entry.workspaceLabel}</span>
+                    )}
+                    <time dateTime={new Date(th.createdAt).toISOString()}>
+                      {new Date(th.createdAt).toLocaleString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </time>
+                    {th.taskId && <span className="chip-small">In tasks</span>}
+                    <button
+                      type="button"
+                      className={`btn-secondary btn-small clickable${th.workWhenFree ? " chip-active" : ""}`}
+                      aria-pressed={Boolean(th.workWhenFree)}
+                      title="Show this thought in Free now? when you have spare time"
+                      onClick={() => void toggleWorkWhenFree(entry)}
+                    >
+                      Work on this when free
+                    </button>
+                  </div>
                   <CardActionsBar
                     text={th.text}
                     workspaceId={entry.workspaceId}
@@ -594,7 +596,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
         </ul>
 
         {hiddenCount > 0 && (
-          <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}>
+          <div className="thought-show-more-row">
             <button
               type="button"
               className="btn-secondary btn-small clickable"

@@ -35,6 +35,7 @@ Whenever a CI job or build fails, fix the root cause **and** add the prevention 
 - **UI/message refactors break older test assertions & error meanings**: When moving card buttons (e.g., `Copy` / `Edit` / `Make ▾`) or changing error copy in `userMessages.ts`, grep and update every affected test immediately, and keep distinct user cases separate (e.g., `"No AI key is saved yet"` vs `"Your AI key wasn't accepted"`).
 - **Unhandled IndexedDB rejections in jsdom / blocked-IDB browsers**: Always attach `.catch(() => {})` on fire-and-forget IndexedDB calls (e.g., `refreshInstalledPacksState()`).
 - **In-memory TTL caches missing mutation events**: When caching cross-table reads like `loadReferenceIndex()` (`src/data/referenceRoutes.ts`), invalidate on **every** mutation event (including `panga-clips-updated` and `panga-local-mutated`, not just `panga-data-updated`) and guard writes with a version counter so in-flight requests started before an invalidation cannot overwrite fresh state.
+- **Borderline 5000ms Vitest timeouts on multi-tab jsdom integration tests**: Give multi-tab end-to-end tests that already run near 4–5s solo (e.g., `globalGodWorkspace.test.tsx:206`) an explicit timeout (`15000`) so parallel CI workers don't flake.
 - **New `HOME_TABS` entries**: Update `src/components/__tests__/screenDropdowns.test.tsx` and `src/__tests__/shortcuts.test.ts` whenever adding or reordering Home tabs.
 
 ## Skill index
@@ -67,5 +68,6 @@ MUST: open and follow the matching skill BEFORE starting any task that matches i
 - Whenever a new CI/build failure or recurring mistake is found, document the fix and add a prevention check to `AGENTS.md` as part of the standard workflow.
 - Propose anything that restricts or freezes development; wait for my approval (approval-for-locks).
 - UI/frontend: each fact shown on a screen appears once, in the best place (ui-no-redundancy).
+- UI/frontend layout division: separate every major section, button row, card, and footer with visible spacing (`>= 8px` between buttons/controls, `12px` between sibling cards, `14px` between stacked sections) and subtle `1px` dividers between logical zones. Never leave flex-column panels/lists without `gap`, so components and cards never touch.
 - End every task with the completion report; state skills used (completion-report).
 - External PRs: check `Closes #N`, CONTRIBUTING.md, small focused commits, no unrequested scope; summarize findings; don't merge without my approval (contribution-review).

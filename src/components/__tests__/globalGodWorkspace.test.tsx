@@ -359,7 +359,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(latestLocation).toContain("view=overdue");
       expect(host.textContent).toContain("Overdue renewal check");
     });
-  });
+  }, 15000);
 
   it("blocks duplicate sibling workspace names, allows same name under different parents, and lists workspaces in WorkspaceSwitcher", async () => {
     const work = await createWorkspace("Work");

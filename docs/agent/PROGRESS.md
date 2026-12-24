@@ -1,5 +1,14 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-23 — Clearly Divided Layout Rule & Thought Train Spacing Fixes
+- **Documented rule (`docs/agent/USER_RULES.md`, `AGENTS.md`)**: Recorded the owner's rule that layouts must be clearly divided with visible spacing (`>= 8px` between buttons/controls, `12px` between sibling cards, `14px` between major stacked sections) and subtle `1px` dividers between logical zones so no cards or components touch.
+- **Fixed touching components & cards (`src/index.css`, `src/styles/panga-ui.css`, `src/components/ThoughtTrain.tsx`)**:
+  - Added `gap: 14px` on `.thought-panel` and `.thoughts-tab-surface` (fixes `Add`/`Expand` touching `All (63)`/`Free now? (0)` in the Galaxy A07 screenshot).
+  - Added `1px` bottom dividers and padding on `.thought-panel-header` and `.thought-input-row`, and `gap: 12px` on `.thought-panel-title-row` (keeping `×` next to the label).
+  - Added `display: flex; flex-direction: column; gap: 12px;` to `.thoughts-tab-surface .thought-list` (tab mode previously lacked flex gap between cards) and bumped `.thought-list-row` gap to `12px`.
+  - Split thought card footer cleanly into `.thought-row-meta` (workspace badge, timestamp, `In tasks`, `Work on this when free`) above `.card-actions-bar` (`Copy`, `Edit`, `Make ▾`, `Move`, `Read`, `Delete`) with a top divider inside `.thought-row-actions`.
+  - Replaced inline `Show more` margin with `.thought-show-more-row` and bumped button gaps in `.thought-input-actions`, `.thought-free-filter`, `.card-actions-bar`, `.panel-foot-row`, `.offline-row-actions`, and `.offline-banner-actions` to `8px–10px`.
+
 ## 2026-12-23 — Fix CI `web` (push) Failures & Add `AGENTS.md` Failure-Prevention Workflow
 - **Lockfile check**: Verified `package-lock.json` matches `package.json` (`lockfileVersion: 3`, `671` packages, `0` missing `resolved`/`integrity`, no root `engines` block, `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund` exited `0`).
 - **Fixed all 5 failing tests from full `npm test` run**:

@@ -277,3 +277,7 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-23 — CI Failure Prevention & Documentation Workflow
 - "Fix cl webpush fail. One common mistake is outdated json. Add such a measure to agents.md. if you find another problem add it to documentation to avoid it in future. Add a rule to be doing this as a part of workflow"
 
+## 2026-12-23 — Clearly Divided Layout (No Touching Components or Cards)
+- "The layout should be clearly devided. Document this. Componets, cards, shouldt be touching re each other"
+- Every screen, drawer, and card must separate distinct sections (header, composer/controls, filter bar, card list, pagination, footer) with clear spacing (`>= 8px` between sibling buttons/controls, `12px` between cards, `14px` between major stacked sections) and subtle `1px` dividers where logical zones change. No sibling cards, button rows, or components may touch each other.
+
