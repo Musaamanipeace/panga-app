@@ -9,6 +9,7 @@ export type EditableTextElement = HTMLInputElement | HTMLTextAreaElement;
 export const KEYBOARD_STATE_EVENT = "panga-keyboard-state";
 export const KEYBOARD_HEIGHT_VAR = "--panga-kb-height";
 export const KEYBOARD_OPEN_ATTR = "data-panga-kb-open";
+export const NATIVE_KEYBOARD_OPEN_ATTR = "data-native-kb-open";
 
 const SAVED_INPUTMODE_ATTR = "data-panga-orig-inputmode";
 const SAVED_AUTOCORRECT_ATTR = "data-panga-orig-autocorrect";
@@ -30,6 +31,7 @@ export interface KeyboardDockState {
   height: number;
   target: EditableTextElement | null;
   toolsOpen: boolean;
+  floating?: boolean;
 }
 
 let currentDockState: KeyboardDockState = {
@@ -37,6 +39,7 @@ let currentDockState: KeyboardDockState = {
   height: 0,
   target: null,
   toolsOpen: false,
+  floating: false,
 };
 
 let managerRefCount = 0;
@@ -49,25 +52,28 @@ export function getKeyboardDockState(): KeyboardDockState {
 
 export function setKeyboardDockState(patch: Partial<KeyboardDockState>): void {
   const nextOpen = patch.open ?? currentDockState.open;
+  const nextFloating = nextOpen ? (patch.floating ?? currentDockState.floating ?? false) : false;
   const next: KeyboardDockState = {
     open: nextOpen,
     height: patch.height ?? currentDockState.height,
     target: patch.target !== undefined ? patch.target : currentDockState.target,
     toolsOpen: nextOpen ? (patch.toolsOpen ?? currentDockState.toolsOpen) : false,
+    floating: nextFloating,
   };
-  const safeHeight = next.open && next.height > 0 ? Math.round(next.height) : 0;
+  const safeHeight = next.open && !nextFloating && next.height > 0 ? Math.round(next.height) : 0;
   next.height = safeHeight;
 
   const changed =
     next.open !== currentDockState.open ||
     next.height !== currentDockState.height ||
     next.target !== currentDockState.target ||
-    next.toolsOpen !== currentDockState.toolsOpen;
+    next.toolsOpen !== currentDockState.toolsOpen ||
+    next.floating !== currentDockState.floating;
   currentDockState = next;
 
   if (typeof document !== "undefined") {
     const root = document.documentElement;
-    if (next.open && safeHeight > 0) {
+    if (next.open) {
       root.style.setProperty(KEYBOARD_HEIGHT_VAR, `${safeHeight}px`);
       root.setAttribute(KEYBOARD_OPEN_ATTR, "true");
     } else {
@@ -244,7 +250,27 @@ export function startKeyboardInputModeManager(): () => void {
     attributeFilter: ["type", "autocomplete", "readonly", "disabled"],
   });
 
+  const updateNativeKeyboardOpen = () => {
+    if (typeof document === "undefined" || typeof window === "undefined") return;
+    const root = document.documentElement;
+    const active = document.activeElement;
+    const isEditableFocused =
+      active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+    const vv = window.visualViewport;
+    const shrunk = Boolean(vv && window.innerHeight - vv.height >= 120);
+    if (isEditableFocused && shrunk && !currentDockState.open) {
+      root.setAttribute(NATIVE_KEYBOARD_OPEN_ATTR, "true");
+    } else {
+      root.removeAttribute(NATIVE_KEYBOARD_OPEN_ATTR);
+    }
+  };
+
+  let nativeBlurTimer: number | null = null;
   const onFocusIn = (e: FocusEvent) => {
+    if (nativeBlurTimer !== null) {
+      window.clearTimeout(nativeBlurTimer);
+      nativeBlurTimer = null;
+    }
     const target = e.target as Element | null;
     if (!target || target.closest("[data-panga-kb]")) return;
     if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) {
@@ -254,6 +280,15 @@ export function startKeyboardInputModeManager(): () => void {
         restoreFieldAttributes(target);
       }
     }
+    updateNativeKeyboardOpen();
+  };
+
+  const onFocusOut = () => {
+    if (nativeBlurTimer !== null) window.clearTimeout(nativeBlurTimer);
+    nativeBlurTimer = window.setTimeout(() => {
+      nativeBlurTimer = null;
+      updateNativeKeyboardOpen();
+    }, 80);
   };
 
   const onPrefsChanged = () => {
@@ -262,23 +297,39 @@ export function startKeyboardInputModeManager(): () => void {
     if (!isPangaKeyboardEnabled()) {
       setKeyboardDockState({ open: false, height: 0, target: null });
     }
+    updateNativeKeyboardOpen();
   };
 
   const onSettingsUpdated = () => {
     syncAllKeyboardFields();
   };
 
+  const vv = typeof window !== "undefined" ? window.visualViewport : null;
   document.addEventListener("focusin", onFocusIn, true);
+  document.addEventListener("focusout", onFocusOut, true);
+  vv?.addEventListener("resize", updateNativeKeyboardOpen);
+  window.addEventListener(KEYBOARD_STATE_EVENT, updateNativeKeyboardOpen);
   window.addEventListener(KEYBOARD_PREFS_EVENT, onPrefsChanged);
   window.addEventListener("panga-settings-updated", onSettingsUpdated);
   window.addEventListener("storage", onPrefsChanged);
+  updateNativeKeyboardOpen();
 
   teardownManager = () => {
+    if (nativeBlurTimer !== null) {
+      window.clearTimeout(nativeBlurTimer);
+      nativeBlurTimer = null;
+    }
     observer?.disconnect();
     document.removeEventListener("focusin", onFocusIn, true);
+    document.removeEventListener("focusout", onFocusOut, true);
+    vv?.removeEventListener("resize", updateNativeKeyboardOpen);
+    window.removeEventListener(KEYBOARD_STATE_EVENT, updateNativeKeyboardOpen);
     window.removeEventListener(KEYBOARD_PREFS_EVENT, onPrefsChanged);
     window.removeEventListener("panga-settings-updated", onSettingsUpdated);
     window.removeEventListener("storage", onPrefsChanged);
+    if (typeof document !== "undefined") {
+      document.documentElement.removeAttribute(NATIVE_KEYBOARD_OPEN_ATTR);
+    }
     setKeyboardDockState({ open: false, height: 0, target: null });
   };
 

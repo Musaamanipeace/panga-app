@@ -45,7 +45,10 @@ export async function clearThoughts(): Promise<void> {
   window.dispatchEvent(new CustomEvent("panga-data-updated"));
 }
 
-export async function updateThought(id: string, changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId">>): Promise<void> {
+export async function updateThought(
+  id: string,
+  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId" | "workWhenFree">>,
+): Promise<void> {
   if (!db.isOpen()) await db.open();
   const next: Partial<ThoughtEntry> & { updatedAt: number } = { ...changes, updatedAt: Date.now() };
   if (changes.text !== undefined) {

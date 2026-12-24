@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   extractExplicitHypertextSegments,
@@ -20,6 +20,7 @@ interface Props {
   thoughtId: string;
   text: string;
   isEditing: boolean;
+  refIndex?: ReferenceIndex | null;
   onOpenEditor: (caretOffset: number) => void;
   onNavigateClose?: () => void;
 }
@@ -71,16 +72,17 @@ function resolvePointOffset(
   }
 }
 
-export default function ThoughtReadingView({
+function ThoughtReadingViewInner({
   thoughtId,
   text,
   isEditing,
+  refIndex: externalRefIndex,
   onOpenEditor,
   onNavigateClose,
 }: Props) {
   const navigate = useSafeNavigate();
   const [highlightedStart, setHighlightedStart] = useState<number | null>(null);
-  const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
+  const [loadedRefIndex, setLoadedRefIndex] = useState<ReferenceIndex | null>(null);
   const pointerDownRef = useRef<{ x: number; y: number; time: number } | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -90,15 +92,17 @@ export default function ThoughtReadingView({
   );
 
   useEffect(() => {
-    if (!hasExplicitMarkup) return;
+    if (!hasExplicitMarkup || externalRefIndex !== undefined) return;
     let cancelled = false;
     void loadReferenceIndex().then((idx) => {
-      if (!cancelled) setRefIndex(idx);
+      if (!cancelled) setLoadedRefIndex(idx);
     });
     return () => {
       cancelled = true;
     };
-  }, [hasExplicitMarkup]);
+  }, [hasExplicitMarkup, externalRefIndex]);
+
+  const refIndex = externalRefIndex !== undefined ? externalRefIndex : loadedRefIndex;
 
   const overWordLimit = useMemo(
     () => !hasExplicitMarkup && countWords(text) > MAX_TOKENIZED_THOUGHT_WORDS,
@@ -327,3 +331,5 @@ export default function ThoughtReadingView({
     </div>
   );
 }
+
+export default memo(ThoughtReadingViewInner);

@@ -268,3 +268,8 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-21 — Selected Scroller Title Fully Visible by Default
 - "Now shorter names like lists, when selected, the title on the scroller is still hidden. Ny default it must be fully visible"
 
+## 2026-12-23 — Samsung-Style Keyboard, Swipe Default On, Notes Save Button & Google Tasks Parity
+- "The keyboard is this samsung keyboard, but with all additions. The normal mode is basically thus, and theres a tools toggle, and dev mode. Toggle. Dev mode just gives you tools for dev. If you want to go back and type words go to norm."
+- "Swipe on by default." (Supersedes 2026-12-19 decision `Backspace swipe-delete off by default`.)
+- "Notes tab saving should be such that i dont havr to close keyboard to save, hence a save button on the keyboard tools."
+- "Add to the plan that a task should aim to mimic googles tasks app. In layout and logic. As in what a task 'has'."

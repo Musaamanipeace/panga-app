@@ -516,6 +516,8 @@ export interface ThoughtEntry {
   taskId?: string | null;
   /** Set once the thought has been turned into a note. */
   noteId?: string | null;
+  /** Marked "Work on this when free" so it appears in the "Free now?" list. */
+  workWhenFree?: boolean;
   projectContext: string | null;
   createdAt: number;
   updatedAt: number;

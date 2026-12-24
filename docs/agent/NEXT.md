@@ -1,13 +1,28 @@
 # NEXT.md — next phase
 
-## Stage H — Built-In Mobile Panga Keyboard (`docs/agent/PLAN_MASTER_2026-12.md` §15, 2026-12-20)
-- [x] Implemented `src/keyboard/*` (`keyboardPrefs.ts`, `keyboardInputMode.ts`, `keyboardLayout.ts`, `swipe.ts`, `KeyboardSettings.tsx`, `PangaKeyboard.tsx`, `keyboard.test.tsx`), `interactive-widget=resizes-content` in `index.html`, `Settings → Keyboard` toggle, `AppShell.tsx` lazy mount, `Orb.tsx` `#panga-kb-orb-slot` docked Type bar + single Mic portal, and `--panga-kb-height` docking styles in `src/styles/panga-ui.css`.
-- [ ] **Real-device check (Galaxy A07 — Chrome & installed PWA)**:
-  - [ ] Confirm eligible text fields keep the phone's native keyboard closed when **Panga keyboard** is enabled, while email/password sign-in fields still open the native keyboard for password managers.
-  - [ ] Confirm tapping **Settings → Keyboard → Phone keyboard** restores the native keyboard.
-  - [ ] Confirm at 360px and 384px no key overlaps its neighbour on all three layers, and one tap types `,` from letters and from numbers.
-  - [ ] Confirm the top row shows 2 suggestions + **Tools**, tapping **Tools** swaps in the Customize Orb tools + **Mic** + fixed **×** without growing the keyboard or showing floating buttons/mic over the Edit reminder form, and **×** returns to suggestions with text and cursor unchanged.
-  - [ ] Confirm Space drag cursor, Shift double-tap Caps Lock, `123`/`#+=` symbols, EN/SW suggestions (zero autocorrect), optional Backspace swipe-left word delete, and 8/10 ordinary swiped words matching in English and Kiswahili.
+## Step 2 — Thoughts Tab (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
+- [x] Reused shared `src/components/home/NoteRichEditor.tsx` inside both `NotesPanel.tsx` and `ThoughtEditorSheet.tsx` (no duplicated file; single `ProofreadTrigger` in `ThoughtEditorSheet` header; stacked toolbar/editor layout).
+- [x] Added optional `workWhenFree?: boolean` on `ThoughtEntry` (no schema bump or SQL changes; existing thoughts untouched), `"Work on this when free"` toggle on each thought card, and `"All (N)"` / `"Free now? (N)"` filter with empty state.
+- [x] Sped up tab opening (`referenceRoutes.ts`, `ThoughtTrain.tsx`, `ThoughtReadingView.tsx`): deduplicated & cached `loadReferenceIndex()`, loaded it once only when visible thoughts contain links/refs, memoized `ThoughtReadingView`, rendered the newest 25 thoughts first with **Show more**, and only mounted `ThoughtEditorSheet` / lazy `ResourceLinkPickerModal` when opened.
+- [x] Verified tap-a-word cursor placement after the tapped word, Bold formatting, and Preview rendering in unit tests (`thoughtEditor.test.tsx`, `thoughtsTab.test.tsx`).
+- [ ] **Waiting for owner test (Galaxy A07 & PC)**:
+  - [ ] Confirm Thoughts opens noticeably faster with your real list and **Show more** reveals older thoughts cleanly.
+  - [ ] Capture takes one tap, existing thoughts open unchanged, and the Thought editor formatting/preview matches Notes cleanly on phone and PC.
+  - [ ] Tap a word on a real phone to confirm the cursor lands right after it when the editor opens.
+  - [ ] Mark a couple of thoughts with `"Work on this when free"` and verify `"Free now?"` shows them cleanly.
+- [ ] **Next in release order:** Step 3 (Production error and success messages — one helper turning any error into what happened, whether work is safe, and what to do next; remove raw technical variable names from user UI).
+
+## Step 1 — Samsung-Style Panga Keyboard (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
+- [x] Implemented Samsung Galaxy A07 layout (`src/keyboard/*`, `src/styles/panga-ui.css`, `src/components/home/NotesPanel.tsx`): toolbar (**Tools · Dev · Suggest · Settings · Mic · Float · Hide `⌄`**), 3 non-autocorrect suggestions, `1–0` number row (on by default), Dev mode coding keys (`Tab`, `Esc`, `Ctrl`, arrows, `{ } [ ] ( ) < > : ; ~ = / \ | _ & ' "`), dedicated **Save** button (saves the active file/field and closes the keyboard) and **Paste** tool in Tools, swipe gestures **on by default**, quick settings drawer, fast two-thumb multi-pointer typing, and floating/resizable mode saved per orientation.
+- [x] Keep typing area visible whenever keyboard is open (`PangaKeyboard.tsx`, `keyboardInputMode.ts`, `panga-ui.css`): hides tab & workspace scrollers (`.sk-stacked-steppers`) for both Panga and native mobile keyboards, keeps `.notes-toolbar` single-row scrollable, caps `.notes-body-input` to remaining height, sets dynamic `scroll-padding`, and scrolls the exact caret line into the visible band between header and keyboard.
+- [x] Saved `docs/agent/PLAN_PANGA_BUILD.md` and added Google Tasks parity target (layout and logic — what a task "has").
+- [ ] **Waiting for owner test (Galaxy A07 — Chrome & installed PWA)**:
+  - [ ] Confirm tab and workspace scrollers hide immediately when typing starts (with both Panga and phone keyboards) and your active line stays clearly visible above the keyboard, including in long Notes and Thoughts.
+  - [ ] No overlap at 360px and 384px, docked and floating; key height, gaps, and row inset match your Samsung keyboard feel.
+  - [ ] Tools **Save** saves a Note cleanly from both title and body and closes the keyboard; **Paste** inserts clipboard text cleanly.
+  - [ ] **Dev** mode toggles coding keys (including `~`) cleanly and returns to Normal typing; fast two-thumb typing drops no letters; survives rotation, tab switches, and modals.
+  - [ ] Floating drag, resize (min width/height floor), bottom dock snap-back, reset, and per-orientation memory behave smoothly without triggering swipe typing.
+  - [ ] Eligible text fields keep native keyboard closed while email/password sign-in fields stay native; **Settings → Keyboard → Phone keyboard** restores native keyboard; 8/10 swiped words match in English and Kiswahili.
 - [ ] Stage I cleanup (Drive non-media trim pending approval after two-device trial, `privacy.html`, `README.md`, `SETUP.md`, `.env.example`).
 - [ ] Git / PR follow-up (blocked in sandbox without `.git` or `gh` CLI).
 

@@ -10,6 +10,7 @@ import * as predictMod from "../../wheel/predict";
 import {
   KEYBOARD_HEIGHT_VAR,
   KEYBOARD_OPEN_ATTR,
+  NATIVE_KEYBOARD_OPEN_ATTR,
   startKeyboardInputModeManager,
 } from "../keyboardInputMode";
 import {
@@ -90,6 +91,7 @@ afterEach(async () => {
   await unmountNode();
   document.body.innerHTML = "";
   document.documentElement.removeAttribute(KEYBOARD_OPEN_ATTR);
+  document.documentElement.removeAttribute(NATIVE_KEYBOARD_OPEN_ATTR);
   document.documentElement.style.removeProperty(KEYBOARD_HEIGHT_VAR);
   localStorage.clear();
   if (origMatchMedia) {
@@ -133,12 +135,12 @@ describe("Panga keyboard preferences & Settings toggle", () => {
     });
     expect(readKeyboardPrefs().language).toBe("sw");
 
-    const checkboxes = [...host!.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
-    expect(checkboxes[0].checked).toBe(false); // backspace swipe-left delete word off by default
+    const bsSwipeCheckbox = host!.querySelector<HTMLInputElement>('input[data-kb-setting="backspaceSwipeDeleteWord"]')!;
+    expect(bsSwipeCheckbox.checked).toBe(true); // swipe gestures ON by default (2026-12-23)
     await act(async () => {
-      checkboxes[0].click();
+      bsSwipeCheckbox.click();
     });
-    expect(readKeyboardPrefs().backspaceSwipeDeleteWord).toBe(true);
+    expect(readKeyboardPrefs().backspaceSwipeDeleteWord).toBe(false);
     expect(JSON.parse(localStorage.getItem(KEYBOARD_PREFS_STORAGE_KEY)!).mode).toBe("panga");
   });
 });
@@ -325,8 +327,9 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
       const bottomLabels = [...kb2!.querySelectorAll<HTMLButtonElement>(".panga-kb-row-bottom button")].map((b) =>
         b.textContent?.trim(),
       );
-      expect(bottomLabels).toEqual(["123", "EN", ",", "English", ".", "↵", "⌄"]);
+      expect(bottomLabels).toEqual(["!#1", ",", "English", ".", "↵"]);
       expect(kb2!.querySelector('[data-testid="panga-kb-native"]')).toBeNull();
+      expect(kb2!.querySelector('[data-testid="panga-kb-number-row"]')).not.toBeNull();
     } finally {
       stop();
     }
@@ -423,10 +426,10 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
         await new Promise((r) => setTimeout(r, 80));
       });
 
-      const slots = [0, 1].map(
+      const slots = [0, 1, 2].map(
         (i) => host!.querySelector<HTMLButtonElement>(`[data-testid="panga-kb-suggestion-${i}"]`)!,
       );
-      expect(host!.querySelector('[data-testid="panga-kb-suggestion-2"]')).toBeNull();
+      expect(slots.every(Boolean)).toBe(true);
       expect(host!.querySelector('[data-testid="panga-kb-tools-toggle"]')?.textContent?.trim()).toBe("Tools");
       const texts = slots.map((s) => s.textContent?.trim() ?? "");
       expect(texts.some((t) => t.startsWith("hel") && t.length > 3)).toBe(true);
@@ -598,6 +601,226 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
       expect(host!.querySelector('[data-testid="panga-kb-swipe-notice"]')?.textContent?.trim()).toBe("Loading words");
     } finally {
       stop();
+    }
+  });
+
+  it("toggles Dev mode coding keys, supports Tools Save closing keyboard, and handles fast two-thumb typing", async () => {
+    writeKeyboardPrefs({ mode: "panga", language: "en", numberRow: true, showSuggestions: true });
+    const stop = startKeyboardInputModeManager();
+    const ta = document.createElement("textarea");
+    ta.value = "note";
+    document.body.appendChild(ta);
+    const onSave = vi.fn();
+
+    await mountNode(<PangaKeyboard />);
+    try {
+      await act(async () => {
+        ta.focus();
+        ta.setSelectionRange(4, 4);
+        publishComposeTarget(ta, "Note", { onSave });
+      });
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 40));
+      });
+
+      let kb = host!.querySelector<HTMLElement>('[data-testid="panga-keyboard"]')!;
+
+      // Fast two-thumb tap: second pointerdown before first pointerup emits BOTH letters
+      const aBtn = kb.querySelector<HTMLButtonElement>('button[data-kb-letter="a"]')!;
+      const bBtn = kb.querySelector<HTMLButtonElement>('button[data-kb-letter="b"]')!;
+      await act(async () => {
+        firePointer(aBtn, "pointerdown", 30, 80, 1);
+        firePointer(bBtn, "pointerdown", 180, 120, 2);
+        firePointer(bBtn, "pointerup", 180, 120, 2);
+      });
+      expect(ta.value).toBe("noteab");
+
+      // Tools Save calls target onSave and closes the keyboard
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-tools-toggle"]')!.click();
+      });
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-save"]')!.click();
+      });
+      expect(onSave).toHaveBeenCalledTimes(1);
+      expect(host!.querySelector('[data-testid="panga-keyboard"]')).toBeNull();
+      expect(document.activeElement).not.toBe(ta);
+
+      // Re-focus textarea and open Tools to verify Paste and Dev mode
+      await act(async () => {
+        ta.focus();
+        await new Promise((r) => setTimeout(r, 20));
+      });
+      kb = host!.querySelector<HTMLElement>('[data-testid="panga-keyboard"]')!;
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-tools-toggle"]')!.click();
+      });
+
+      // Tools Paste inserts clipboard text at caret without closing the keyboard
+      const readText = vi.fn().mockResolvedValue("!");
+      Object.defineProperty(navigator, "clipboard", {
+        value: { readText },
+        configurable: true,
+      });
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-paste"]')!.click();
+        await new Promise((r) => setTimeout(r, 15));
+      });
+      expect(readText).toHaveBeenCalledTimes(1);
+      expect(ta.value).toBe("noteab!");
+      expect(host!.querySelector('[data-testid="panga-keyboard"]')).not.toBeNull();
+
+      // Dev mode toggle exposes coding keys (including ~) and toggles back to Normal
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-dev-toggle"]')!.click();
+      });
+      expect(kb.getAttribute("data-layer")).toBe("dev");
+      const openBrace = kb.querySelector<HTMLButtonElement>('button[data-kb-dev-key="{"]')!;
+      const tildeBtn = kb.querySelector<HTMLButtonElement>('button[data-kb-dev-key="~"]')!;
+      const tabBtn = kb.querySelector<HTMLButtonElement>('button[data-kb-dev-key="Tab"]')!;
+      await act(async () => {
+        firePointer(openBrace, "pointerdown", 10);
+        firePointer(tildeBtn, "pointerdown", 10);
+        firePointer(tabBtn, "pointerdown", 10);
+      });
+      expect(ta.value).toBe("noteab!{~\t");
+
+      // Toggle Dev back to Normal typing
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-dev-toggle"]')!.click();
+      });
+      expect(kb.getAttribute("data-layer")).toBe("alpha");
+
+      // Suggest toggle hides/shows suggestion bar
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-tools-close"]')!.click();
+      });
+      expect(kb.querySelector('[data-testid="panga-kb-suggestion-0"]')).not.toBeNull();
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-suggest-toggle"]')!.click();
+      });
+      expect(kb.querySelector('[data-testid="panga-kb-suggestion-0"]')).toBeNull();
+
+      // Quick settings drawer toggles number row without closing keyboard
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-settings-toggle"]')!.click();
+      });
+      const qs = kb.querySelector<HTMLElement>('[data-testid="panga-kb-quick-settings"]')!;
+      expect(qs).not.toBeNull();
+      const numbersToggle = [...qs.querySelectorAll<HTMLButtonElement>("button")].find(
+        (b) => b.textContent?.trim() === "Numbers",
+      )!;
+      await act(async () => {
+        numbersToggle.click();
+      });
+      expect(kb.querySelector('[data-testid="panga-kb-number-row"]')).toBeNull();
+      expect(document.activeElement).toBe(ta);
+
+      // Floating mode: toggle on, clamp inside screen, resize floor, and dock back
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-float-toggle"]')!.click();
+      });
+      expect(kb.getAttribute("data-floating")).toBe("true");
+      expect(document.documentElement.style.getPropertyValue(KEYBOARD_HEIGHT_VAR)).toBe("0px");
+      expect(kb.querySelector('[data-testid="panga-kb-drag-handle"]')).not.toBeNull();
+      expect(kb.querySelector('[data-testid="panga-kb-resize-handle"]')).not.toBeNull();
+
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-dock-btn"]')!.click();
+      });
+      expect(kb.getAttribute("data-floating")).toBe("false");
+    } finally {
+      clearComposeTarget();
+      stop();
+    }
+  });
+
+  it("hides tab and workspace scrollers while keyboard is open, tracks native keyboard shrink, and scrolls occluded fields above keyboard", async () => {
+    const css = readFileSync(resolve("src/styles/panga-ui.css"), "utf8");
+    expect(css).toContain(':root[data-panga-kb-open="true"] .sk-stacked-steppers');
+    expect(css).toContain(':root[data-native-kb-open="true"] .sk-stacked-steppers');
+    expect(css).toContain("scroll-padding-bottom: calc(var(--panga-kb-height, 0px) + 28px);");
+    expect(css).toContain(':root[data-panga-kb-open="true"] .notes-toolbar');
+
+    // Native keyboard detection via visualViewport shrink when Panga keyboard is disabled
+    writeKeyboardPrefs({ mode: "native" });
+    const origVv = Object.getOwnPropertyDescriptor(window, "visualViewport");
+    const origInnerH = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    const listeners = new Map<string, () => void>();
+    const fakeVv = {
+      height: 760,
+      offsetTop: 0,
+      addEventListener: (ev: string, fn: () => void) => listeners.set(ev, fn),
+      removeEventListener: (ev: string) => listeners.delete(ev),
+    };
+    Object.defineProperty(window, "visualViewport", { value: fakeVv, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 760, configurable: true });
+
+    const input = document.createElement("input");
+    input.type = "text";
+    document.body.appendChild(input);
+
+    const stop = startKeyboardInputModeManager();
+    try {
+      input.focus();
+      expect(document.documentElement.getAttribute(NATIVE_KEYBOARD_OPEN_ATTR)).toBeNull();
+
+      fakeVv.height = 420;
+      listeners.get("resize")?.();
+      expect(document.documentElement.getAttribute(NATIVE_KEYBOARD_OPEN_ATTR)).toBe("true");
+
+      fakeVv.height = 760;
+      listeners.get("resize")?.();
+      expect(document.documentElement.getAttribute(NATIVE_KEYBOARD_OPEN_ATTR)).toBeNull();
+    } finally {
+      stop();
+    }
+
+    // Caret-aware scrolling keeps an occluded field above the docked Panga keyboard
+    writeKeyboardPrefs({ mode: "panga", language: "en" });
+    fakeVv.height = 760;
+    const scrollBySpy = vi.spyOn(window, "scrollBy").mockImplementation(() => {});
+    const stop2 = startKeyboardInputModeManager();
+    await mountNode(<PangaKeyboard />);
+    try {
+      vi.spyOn(input, "getBoundingClientRect").mockReturnValue({
+        top: 620,
+        bottom: 664,
+        left: 16,
+        right: 344,
+        width: 328,
+        height: 44,
+        x: 16,
+        y: 620,
+        toJSON: () => ({}),
+      });
+      await act(async () => {
+        input.focus();
+      });
+      const kb = host!.querySelector<HTMLElement>('[data-testid="panga-keyboard"]')!;
+      vi.spyOn(kb, "getBoundingClientRect").mockReturnValue({
+        top: 448,
+        bottom: 760,
+        left: 0,
+        right: 360,
+        width: 360,
+        height: 312,
+        x: 0,
+        y: 448,
+        toJSON: () => ({}),
+      });
+      await act(async () => {
+        input.dispatchEvent(new Event("click", { bubbles: true }));
+        await new Promise((r) => setTimeout(r, 40));
+      });
+      expect(scrollBySpy).toHaveBeenCalled();
+      const firstArg = scrollBySpy.mock.calls.at(-1)?.[0] as ScrollToOptions | undefined;
+      expect(firstArg?.top).toBeGreaterThan(150);
+    } finally {
+      stop2();
+      if (origVv) Object.defineProperty(window, "visualViewport", origVv);
+      else delete (window as { visualViewport?: unknown }).visualViewport;
+      if (origInnerH) Object.defineProperty(window, "innerHeight", origInnerH);
     }
   });
 });

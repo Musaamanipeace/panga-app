@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadPack, predict, type Language, type Learned, type Pack } from "../wheel/predict";
 import { learnWord, loadLearned } from "../wheel/storage";
 import { prevWordOffset } from "../components/thoughtTokens";
+import { showToast } from "../components/ui";
 import {
   applyComposeAction,
   getComposeTarget,
@@ -21,11 +22,27 @@ import {
 } from "./keyboardInputMode";
 import {
   ALPHA_ROWS,
+  DEV_BRACKET_ROW,
+  DEV_CONTROL_ROW,
+  DEV_OPERATOR_ROW,
   MORE_SYMBOL_ROWS,
+  NUMBER_ROW,
   SYMBOL_ROWS,
   type KeyboardLayer,
 } from "./keyboardLayout";
-import { useKeyboardPrefs } from "./keyboardPrefs";
+import {
+  FLOATING_DOCK_SNAP_PX,
+  KEY_HEIGHT_BY_SCALE,
+  clampFloatingLayout,
+  createDefaultFloatingLayout,
+  getKeyboardOrientation,
+  resetAllFloatingLayouts,
+  saveFloatingLayoutForOrientation,
+  useKeyboardPrefs,
+  type FloatingKeyboardLayout,
+  type KeyboardHeightScale,
+  type KeyboardOrientation,
+} from "./keyboardPrefs";
 import { matchSwipeWord, type SwipeSample } from "./swipe";
 
 type ShiftMode = "off" | "once" | "lock";
@@ -86,6 +103,38 @@ function moveCaret(el: EditableTextElement, pos: number): void {
   }
 }
 
+function moveCaretVertical(el: EditableTextElement, direction: -1 | 1): void {
+  const { start, end } = getCaretRange(el);
+  const pos = direction < 0 ? start : end;
+  const text = el.value;
+  if (!(el instanceof HTMLTextAreaElement)) {
+    moveCaret(el, direction < 0 ? 0 : text.length);
+    return;
+  }
+  const lineStart = text.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
+  const col = pos - lineStart;
+  if (direction < 0) {
+    if (lineStart === 0) {
+      moveCaret(el, 0);
+      return;
+    }
+    const prevEnd = lineStart - 1;
+    const prevStart = text.lastIndexOf("\n", Math.max(0, prevEnd - 1)) + 1;
+    const prevLen = prevEnd - prevStart;
+    moveCaret(el, prevStart + Math.min(col, prevLen));
+    return;
+  }
+  const nextBreak = text.indexOf("\n", pos);
+  if (nextBreak === -1) {
+    moveCaret(el, text.length);
+    return;
+  }
+  const nextStart = nextBreak + 1;
+  const nextEndRaw = text.indexOf("\n", nextStart);
+  const nextEnd = nextEndRaw === -1 ? text.length : nextEndRaw;
+  moveCaret(el, nextStart + Math.min(col, nextEnd - nextStart));
+}
+
 function insertText(el: EditableTextElement, text: string): { start: number; end: number } {
   const { start, end } = getCaretRange(el);
   recordComposeSnapshot(el, el.value, end);
@@ -131,6 +180,35 @@ function deletePreviousWord(el: EditableTextElement): void {
   recordComposeSnapshot(el, next, wordStart);
 }
 
+function dispatchCtrlShortcut(el: EditableTextElement, key: string): void {
+  const lower = key.toLowerCase();
+  const ev = new KeyboardEvent("keydown", {
+    key: lower,
+    code: lower.length === 1 ? `Key${lower.toUpperCase()}` : key,
+    ctrlKey: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  const notPrevented = el.dispatchEvent(ev);
+  if (!notPrevented) return;
+  if (lower === "a") {
+    try {
+      el.focus();
+      el.setSelectionRange?.(0, el.value.length);
+    } catch {
+      // ignore unsupported inputs
+    }
+    return;
+  }
+  if (lower === "z") {
+    applyComposeAction("undo");
+    return;
+  }
+  if (lower === "y") {
+    applyComposeAction("redo");
+  }
+}
+
 export default function PangaKeyboard() {
   const { prefs, enabled, updatePrefs } = useKeyboardPrefs();
   const [target, setTarget] = useState<EditableTextElement | null>(null);
@@ -143,7 +221,12 @@ export default function PangaKeyboard() {
   const [lastSwipe, setLastSwipe] = useState<LastSwipeInfo | null>(null);
   const [trail, setTrail] = useState<TrailPoint[]>([]);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [devOpen, setDevOpen] = useState(false);
+  const [ctrlActive, setCtrlActive] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const [swipeNotice, setSwipeNotice] = useState<"No match" | "Loading words" | null>(null);
+  const [orientation, setOrientation] = useState<KeyboardOrientation>(() => getKeyboardOrientation());
+  const [liveFloat, setLiveFloat] = useState<FloatingKeyboardLayout | null>(null);
 
   const dockRef = useRef<HTMLDivElement | null>(null);
   const alphaGridRef = useRef<HTMLDivElement | null>(null);
@@ -162,7 +245,7 @@ export default function PangaKeyboard() {
   const spaceAccumPxRef = useRef(0);
   const spaceDraggedRef = useRef(false);
 
-  // Swipe typing gesture refs
+  // Swipe typing gesture refs (with multi-touch commit so fast two-thumb typing drops no letters)
   const swipeActiveRef = useRef(false);
   const swipeMovedRef = useRef(false);
   const swipeStartPxRef = useRef<TrailPoint | null>(null);
@@ -171,10 +254,57 @@ export default function PangaKeyboard() {
   const swipeTrailRef = useRef<TrailPoint[]>([]);
   const swipePointerIdRef = useRef<number | null>(null);
 
-  const open = Boolean(enabled && target && target.isConnected && target !== hiddenForEl);
+  // Floating drag/resize refs
+  const draggingRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originX: number;
+    originY: number;
+  } | null>(null);
+  const resizingRef = useRef<{
+    pointerId: number;
+    startX: number;
+    startY: number;
+    originWidth: number;
+    originKeyHeight: number;
+  } | null>(null);
 
+  const open = Boolean(enabled && target && target.isConnected && target !== hiddenForEl);
   const orbPrefs = useOrbPrefs();
   const [voiceState, setVoiceState] = useState<VoiceStateSnapshot>(() => getLastVoiceState());
+
+  const savedFloatLayout = prefs.floatingLayouts[orientation];
+  const activeFloat: FloatingKeyboardLayout | null = useMemo(() => {
+    const base = liveFloat ?? (savedFloatLayout?.floating ? savedFloatLayout : null);
+    if (!base || !base.floating) return null;
+    if (typeof window === "undefined") return base;
+    return clampFloatingLayout(
+      base,
+      window.innerWidth,
+      window.innerHeight,
+      dockRef.current?.getBoundingClientRect().height || 330,
+    );
+  }, [liveFloat, savedFloatLayout]);
+
+  const isFloating = Boolean(activeFloat?.floating);
+  const effectiveKeyHeight = isFloating
+    ? activeFloat!.keyHeight
+    : KEY_HEIGHT_BY_SCALE[prefs.heightScale];
+
+  useEffect(() => {
+    const onResize = () => {
+      const nextOrientation = getKeyboardOrientation();
+      setOrientation(nextOrientation);
+      setLiveFloat(null);
+    };
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+    };
+  }, []);
 
   useEffect(() => {
     const onVoice = (e: Event) => {
@@ -200,6 +330,108 @@ export default function PangaKeyboard() {
     const { start } = getCaretRange(el);
     setBeforeCaret(el.value.slice(0, start));
   }, []);
+
+  const ensureTargetVisible = useCallback((el: EditableTextElement | null) => {
+    if (!el || !el.isConnected) return;
+    requestAnimationFrame(() => {
+      if (!el.isConnected) return;
+      try {
+        const vv = window.visualViewport;
+        const viewTop = vv?.offsetTop ?? 0;
+        const viewBottom = viewTop + (vv?.height ?? window.innerHeight);
+        const header = document.querySelector<HTMLElement>(".app-header.sk-header, .app-header");
+        const headerRect = header?.getBoundingClientRect();
+        const headerBottom = headerRect && headerRect.height > 0 && headerRect.top <= viewTop + 8 ? headerRect.bottom : viewTop;
+        const safeTop = Math.max(viewTop, headerBottom) + 12;
+
+        const elRect = el.getBoundingClientRect();
+        const dockRect = dockRef.current?.getBoundingClientRect();
+        let kbTop = viewBottom;
+        if (dockRect && dockRect.height > 0) {
+          const overlapsHoriz = dockRect.left < elRect.right && dockRect.right > elRect.left;
+          if (!isFloating || overlapsHoriz) {
+            kbTop = Math.min(kbTop, dockRect.top);
+          }
+        }
+        const safeBottom = Math.max(safeTop + 44, kbTop - 12);
+
+        // If layout hasn't given dimensions (e.g. jsdom), fall back safely.
+        if (elRect.height === 0 && elRect.width === 0) {
+          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          return;
+        }
+
+        let targetTop = elRect.top;
+        let targetBottom = elRect.bottom;
+
+        // Inside a textarea, keep the exact caret line visible inside the textarea AND the viewport.
+        if (el instanceof HTMLTextAreaElement) {
+          const style = window.getComputedStyle(el);
+          const fontSize = Number.parseFloat(style.fontSize) || 15;
+          const rawLh = Number.parseFloat(style.lineHeight);
+          const lineHeight = Number.isFinite(rawLh) && rawLh > 0 ? rawLh : fontSize * 1.5;
+          const padTop = Number.parseFloat(style.paddingTop) || 0;
+          const padX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+          const innerWidth = Math.max(80, el.clientWidth - padX);
+          const charsPerLine = Math.max(10, Math.floor(innerWidth / (fontSize * 0.56)));
+          const caretEnd = getCaretRange(el).end;
+          const lines = el.value.slice(0, caretEnd).split("\n");
+          let visualLine = 0;
+          for (let i = 0; i < lines.length; i += 1) {
+            if (i > 0) visualLine += 1;
+            const len = lines[i].length;
+            if (len > 0) visualLine += Math.floor(len / charsPerLine);
+          }
+          const lineTopInEl = padTop + visualLine * lineHeight;
+          const lineBottomInEl = lineTopInEl + lineHeight;
+          const innerMargin = Math.min(lineHeight * 0.75, Math.max(0, (el.clientHeight - lineHeight) / 2));
+          if (el.clientHeight > 0) {
+            if (lineTopInEl < el.scrollTop + innerMargin) {
+              el.scrollTop = Math.max(0, lineTopInEl - innerMargin);
+            } else if (lineBottomInEl > el.scrollTop + el.clientHeight - innerMargin) {
+              el.scrollTop = Math.max(0, lineBottomInEl - el.clientHeight + innerMargin);
+            }
+          }
+          targetTop = elRect.top + (lineTopInEl - el.scrollTop);
+          targetBottom = elRect.top + (lineBottomInEl - el.scrollTop);
+        }
+
+        let delta = 0;
+        if (targetBottom > safeBottom) {
+          delta = targetBottom - safeBottom;
+        } else if (targetTop < safeTop) {
+          delta = targetTop - safeTop;
+        }
+        if (Math.abs(delta) < 2) return;
+
+        // Scroll nearest scrollable ancestor first; otherwise scroll window.
+        let scrolled = false;
+        let node = el.parentElement;
+        while (node && node !== document.body && node !== document.documentElement) {
+          const cs = window.getComputedStyle(node);
+          const canScrollY =
+            (cs.overflowY === "auto" || cs.overflowY === "scroll") &&
+            node.scrollHeight > node.clientHeight + 2;
+          if (canScrollY) {
+            const before = node.scrollTop;
+            node.scrollTop = Math.max(0, before + delta);
+            const applied = node.scrollTop - before;
+            delta -= applied;
+            if (Math.abs(applied) >= 1) scrolled = true;
+            if (Math.abs(delta) < 2) break;
+          }
+          node = node.parentElement;
+        }
+        if (Math.abs(delta) >= 2 && typeof window.scrollBy === "function") {
+          window.scrollBy({ top: delta, behavior: "auto" });
+        } else if (!scrolled && (targetBottom > safeBottom || targetTop < safeTop)) {
+          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        }
+      } catch {
+        // ignore unsupported layout options
+      }
+    });
+  }, [isFloating]);
 
   const showSwipeNotice = useCallback((msg: "No match" | "Loading words") => {
     if (swipeNoticeTimerRef.current !== null) {
@@ -285,13 +517,7 @@ export default function PangaKeyboard() {
         setHiddenForEl(null);
         setLastSwipe(null);
         refreshCaretContext(el);
-        requestAnimationFrame(() => {
-          try {
-            el.scrollIntoView?.({ block: "center", inline: "nearest" });
-          } catch {
-            // ignore unsupported options
-          }
-        });
+        ensureTargetVisible(el);
       } else {
         setTarget(null);
         setLastSwipe(null);
@@ -322,6 +548,9 @@ export default function PangaKeyboard() {
       if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
         if (isEligibleForPangaKeyboard(el)) {
           refreshCaretContext(el);
+          if (el === document.activeElement) {
+            ensureTargetVisible(el);
+          }
         }
       }
     };
@@ -340,19 +569,21 @@ export default function PangaKeyboard() {
       document.removeEventListener("keyup", onInputOrSelect, true);
       document.removeEventListener("click", onInputOrSelect, true);
     };
-  }, [enabled, refreshCaretContext]);
+  }, [enabled, refreshCaretContext, ensureTargetVisible]);
 
-  // Publish exact docked height so .app-shell, modals, sheets, and Orb sit strictly above the keyboard.
+  // Publish exact docked height (or floating flag) so .app-shell, modals, sheets, and Orb behave cleanly.
   useEffect(() => {
     if (!open || !target) {
       setToolsOpen(false);
-      setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false });
+      setSettingsOpen(false);
+      setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false, floating: false });
       return;
     }
 
     const publishHeight = () => {
-      const h = dockRef.current?.getBoundingClientRect().height || 268;
-      setKeyboardDockState({ open: true, height: h, target, toolsOpen });
+      const h = dockRef.current?.getBoundingClientRect().height || 312;
+      setKeyboardDockState({ open: true, height: h, target, toolsOpen, floating: isFloating });
+      ensureTargetVisible(target);
     };
 
     publishHeight();
@@ -362,25 +593,17 @@ export default function PangaKeyboard() {
         : null;
     if (dockRef.current) ro?.observe(dockRef.current);
 
-    requestAnimationFrame(() => {
-      try {
-        target.scrollIntoView?.({ block: "center", inline: "nearest" });
-      } catch {
-        // ignore unsupported scrollIntoView options
-      }
-    });
-
     return () => {
       ro?.disconnect();
     };
-  }, [open, target, toolsOpen]);
+  }, [open, target, toolsOpen, settingsOpen, devOpen, isFloating, ensureTargetVisible]);
 
   useEffect(() => {
     return () => {
       if (bsHoldTimerRef.current !== null) window.clearTimeout(bsHoldTimerRef.current);
       if (bsRepeatTimerRef.current !== null) window.clearInterval(bsRepeatTimerRef.current);
       if (swipeNoticeTimerRef.current !== null) window.clearTimeout(swipeNoticeTimerRef.current);
-      setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false });
+      setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false, floating: false });
     };
   }, []);
 
@@ -395,20 +618,26 @@ export default function PangaKeyboard() {
     }
   }, []);
 
-  // Compute up to 2 suggestions strictly without autocorrect.
+  // Compute up to 3 suggestions strictly without autocorrect.
   const suggestions = useMemo(() => {
     if (lastSwipe && lastSwipe.alternates.length > 0) {
-      return lastSwipe.alternates.slice(0, 2);
+      return lastSwipe.alternates.slice(0, 3);
     }
     if (!pack) return [];
     const { words } = predict(pack, beforeCaret, learned);
-    return words.slice(0, 2);
+    return words.slice(0, 3);
   }, [lastSwipe, pack, beforeCaret, learned]);
 
   const handleCharKey = useCallback(
     (rawChar: string) => {
       if (!target || !target.isConnected) return;
       vibrateKey(prefs.haptics);
+      if (ctrlActive && /^[a-z]$/i.test(rawChar)) {
+        dispatchCtrlShortcut(target, rawChar);
+        setCtrlActive(false);
+        refreshCaretContext(target);
+        return;
+      }
       const isAlpha = /^[a-z]$/i.test(rawChar);
       const out = isAlpha && shift !== "off" ? rawChar.toUpperCase() : rawChar;
       insertText(target, out);
@@ -417,7 +646,47 @@ export default function PangaKeyboard() {
       setLastSwipe(null);
       refreshCaretContext(target);
     },
-    [target, prefs.haptics, shift, refreshCaretContext],
+    [target, prefs.haptics, shift, ctrlActive, refreshCaretContext],
+  );
+
+  const handleDevKey = useCallback(
+    (key: string) => {
+      if (!target || !target.isConnected) return;
+      vibrateKey(prefs.haptics);
+      if (key === "Ctrl") {
+        setCtrlActive((prev) => !prev);
+        return;
+      }
+      if (key === "Tab") {
+        insertText(target, "\t");
+        setCtrlActive(false);
+        refreshCaretContext(target);
+        return;
+      }
+      if (key === "Esc") {
+        target.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", code: "Escape", bubbles: true, cancelable: true }));
+        setCtrlActive(false);
+        return;
+      }
+      if (key === "←" || key === "→") {
+        const { start, end } = getCaretRange(target);
+        const nextPos = key === "←" ? start - 1 : end + 1;
+        moveCaret(target, nextPos);
+        setCtrlActive(false);
+        refreshCaretContext(target);
+        return;
+      }
+      if (key === "↑" || key === "↓") {
+        moveCaretVertical(target, key === "↑" ? -1 : 1);
+        setCtrlActive(false);
+        refreshCaretContext(target);
+        return;
+      }
+      insertText(target, key);
+      setCtrlActive(false);
+      refreshCaretContext(target);
+    },
+    [target, prefs.haptics, refreshCaretContext],
   );
 
   const handleSuggestionTap = useCallback(
@@ -434,7 +703,7 @@ export default function PangaKeyboard() {
           const caret = lastSwipe.wordStart + word.length;
           const after = cur.slice(lastSwipe.wordEnd);
           const withSpace = after.startsWith(" ") ? next : next.slice(0, caret) + " " + after;
-          const finalCaret = after.startsWith(" ") ? caret + 1 : caret + 1;
+          const finalCaret = caret + 1;
           setElementValueAndCaret(target, withSpace, finalCaret, finalCaret);
           recordComposeSnapshot(target, withSpace, finalCaret);
           learnWord(prefs.language, word.toLowerCase());
@@ -449,7 +718,10 @@ export default function PangaKeyboard() {
       const before = target.value.slice(0, start);
       const partial = before.match(/[\p{L}']+$/u)?.[0] ?? "";
       const replaceStart = start - partial.length;
-      const isCapitalized = partial.length > 0 && partial[0] === partial[0].toUpperCase() && partial[0] !== partial[0].toLowerCase();
+      const isCapitalized =
+        partial.length > 0 &&
+        partial[0] === partial[0].toUpperCase() &&
+        partial[0] !== partial[0].toLowerCase();
       const formatted = isCapitalized ? word.charAt(0).toUpperCase() + word.slice(1) : word;
       const after = target.value.slice(end);
       const trailSpace = after.startsWith(" ") ? "" : " ";
@@ -489,7 +761,6 @@ export default function PangaKeyboard() {
     }
     const saved = triggerSaveForTarget(target);
     if (!saved) {
-      // Fallback: dispatch synthetic Enter keydown so search boxes / single-line forms respond.
       target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
     }
   }, [target, prefs.haptics, refreshCaretContext]);
@@ -501,19 +772,234 @@ export default function PangaKeyboard() {
       target.blur();
     }
     setToolsOpen(false);
+    setSettingsOpen(false);
     setLastSwipe(null);
     setSwipeNotice(null);
-    setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false });
+    setKeyboardDockState({ open: false, height: 0, target: null, toolsOpen: false, floating: false });
   }, [target, prefs.haptics]);
 
-  const handleToggleLanguage = useCallback(() => {
-    vibrateKey(prefs.haptics);
-    setLastSwipe(null);
-    const nextLang: Language = prefs.language === "en" ? "sw" : "en";
-    updatePrefs({ language: nextLang });
-  }, [prefs.haptics, prefs.language, updatePrefs]);
+  const handleSaveFromTools = useCallback(() => {
+    if (!target || !target.isConnected) return;
+    vibrateKey(prefs.haptics, 10);
+    if (getComposeTarget()?.el !== target) {
+      publishComposeTarget(
+        target,
+        target.getAttribute("aria-label") || target.placeholder || "Text field",
+      );
+    }
+    triggerSaveForTarget(target);
+    handleHide();
+  }, [target, prefs.haptics, handleHide]);
 
-  // --- Backspace handlers (tap, hold-repeat, optional swipe-left delete word) ---
+  const handlePasteFromTools = useCallback(async () => {
+    if (!target || !target.isConnected) return;
+    vibrateKey(prefs.haptics, 8);
+    if (!navigator.clipboard?.readText) {
+      showToast("Clipboard paste is not available in this browser.", "info");
+      return;
+    }
+    try {
+      const clip = await navigator.clipboard.readText();
+      if (!clip) {
+        showToast("Clipboard is empty.", "info");
+        return;
+      }
+      insertText(target, clip);
+      setLastSwipe(null);
+      refreshCaretContext(target);
+    } catch {
+      showToast("Allow clipboard access to paste.", "info");
+    }
+  }, [target, prefs.haptics, refreshCaretContext]);
+
+  const handleToggleFloat = useCallback(() => {
+    vibrateKey(prefs.haptics);
+    const curOrientation = getKeyboardOrientation();
+    if (isFloating) {
+      setLiveFloat(null);
+      saveFloatingLayoutForOrientation(curOrientation, null);
+      return;
+    }
+    const nextLayout =
+      savedFloatLayout && savedFloatLayout.width > 0
+        ? clampFloatingLayout(
+            { ...savedFloatLayout, floating: true },
+            window.innerWidth,
+            window.innerHeight,
+            dockRef.current?.getBoundingClientRect().height || 330,
+          )
+        : createDefaultFloatingLayout(
+            window.innerWidth,
+            window.innerHeight,
+            KEY_HEIGHT_BY_SCALE[prefs.heightScale],
+          );
+    setLiveFloat(nextLayout);
+    saveFloatingLayoutForOrientation(curOrientation, nextLayout);
+  }, [prefs.haptics, prefs.heightScale, isFloating, savedFloatLayout]);
+
+  const handleResetFloat = useCallback(() => {
+    vibrateKey(prefs.haptics);
+    setLiveFloat(null);
+    resetAllFloatingLayouts();
+  }, [prefs.haptics]);
+
+  // --- Floating drag handle handlers ---
+  const onDragHandlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if ((e.target as Element | null)?.closest("button")) return;
+      if (!isFloating || !activeFloat) return;
+      e.stopPropagation();
+      e.preventDefault();
+      draggingRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        originX: activeFloat.x,
+        originY: activeFloat.y,
+      };
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore capture errors in synthetic DOM
+      }
+    },
+    [isFloating, activeFloat],
+  );
+
+  const onDragHandlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const drag = draggingRef.current;
+    if (!drag || drag.pointerId !== e.pointerId) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const kbH = dockRef.current?.getBoundingClientRect().height || 330;
+    const dx = e.clientX - drag.startX;
+    const dy = e.clientY - drag.startY;
+    setLiveFloat((prev) => {
+      const base = prev ?? activeFloat;
+      if (!base) return prev;
+      return clampFloatingLayout(
+        { ...base, floating: true, x: drag.originX + dx, y: drag.originY + dy },
+        window.innerWidth,
+        window.innerHeight,
+        kbH,
+      );
+    });
+  }, [activeFloat]);
+
+  const onDragHandlePointerEnd = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      const drag = draggingRef.current;
+      if (!drag || drag.pointerId !== e.pointerId) return;
+      e.stopPropagation();
+      e.preventDefault();
+      draggingRef.current = null;
+      const curOrientation = getKeyboardOrientation();
+      const kbH = dockRef.current?.getBoundingClientRect().height || 330;
+      const nextRaw = clampFloatingLayout(
+        {
+          floating: true,
+          x: drag.originX + (e.clientX - drag.startX),
+          y: drag.originY + (e.clientY - drag.startY),
+          width: activeFloat?.width ?? 344,
+          keyHeight: activeFloat?.keyHeight ?? KEY_HEIGHT_BY_SCALE[prefs.heightScale],
+        },
+        window.innerWidth,
+        window.innerHeight,
+        kbH,
+      );
+      const distanceFromBottom = window.innerHeight - (nextRaw.y + kbH);
+      if (distanceFromBottom <= FLOATING_DOCK_SNAP_PX) {
+        setLiveFloat(null);
+        saveFloatingLayoutForOrientation(curOrientation, null);
+        ensureTargetVisible(target);
+        return;
+      }
+      setLiveFloat(nextRaw);
+      saveFloatingLayoutForOrientation(curOrientation, nextRaw);
+      ensureTargetVisible(target);
+    },
+    [activeFloat, prefs.heightScale, target, ensureTargetVisible],
+  );
+
+  // --- Floating corner resize handle handlers ---
+  const onResizeHandlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (!isFloating || !activeFloat) return;
+      e.stopPropagation();
+      e.preventDefault();
+      resizingRef.current = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        originWidth: activeFloat.width,
+        originKeyHeight: activeFloat.keyHeight,
+      };
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore capture errors in synthetic DOM
+      }
+    },
+    [isFloating, activeFloat],
+  );
+
+  const onResizeHandlePointerMove = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const res = resizingRef.current;
+      if (!res || res.pointerId !== e.pointerId) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const dx = e.clientX - res.startX;
+      const dy = e.clientY - res.startY;
+      const kbH = dockRef.current?.getBoundingClientRect().height || 330;
+      setLiveFloat((prev) => {
+        const base = prev ?? activeFloat;
+        if (!base) return prev;
+        return clampFloatingLayout(
+          {
+            ...base,
+            floating: true,
+            width: res.originWidth + dx,
+            keyHeight: res.originKeyHeight + Math.round(dy / 4),
+          },
+          window.innerWidth,
+          window.innerHeight,
+          kbH,
+        );
+      });
+    },
+    [activeFloat],
+  );
+
+  const onResizeHandlePointerEnd = useCallback(
+    (e: React.PointerEvent<HTMLButtonElement>) => {
+      const res = resizingRef.current;
+      if (!res || res.pointerId !== e.pointerId) return;
+      e.stopPropagation();
+      e.preventDefault();
+      resizingRef.current = null;
+      const curOrientation = getKeyboardOrientation();
+      const kbH = dockRef.current?.getBoundingClientRect().height || 330;
+      const nextLayout = clampFloatingLayout(
+        {
+          floating: true,
+          x: activeFloat?.x ?? 8,
+          y: activeFloat?.y ?? 200,
+          width: res.originWidth + (e.clientX - res.startX),
+          keyHeight: res.originKeyHeight + Math.round((e.clientY - res.startY) / 4),
+        },
+        window.innerWidth,
+        window.innerHeight,
+        kbH,
+      );
+      setLiveFloat(nextLayout);
+      saveFloatingLayoutForOrientation(curOrientation, nextLayout);
+      ensureTargetVisible(target);
+    },
+    [activeFloat, target, ensureTargetVisible],
+  );
+
+  // --- Backspace handlers (tap, hold-repeat, swipe-left delete word on by default) ---
   const onBackspacePointerDown = useCallback(
     (e: React.PointerEvent<HTMLButtonElement>) => {
       e.preventDefault();
@@ -622,7 +1108,6 @@ export default function PangaKeyboard() {
       spaceDraggedRef.current = false;
       if (!dragged && target && target.isConnected) {
         vibrateKey(prefs.haptics);
-        // Never autocorrect on Space; strictly insert a space character.
         insertText(target, " ");
         setLastSwipe(null);
         refreshCaretContext(target);
@@ -650,11 +1135,19 @@ export default function PangaKeyboard() {
 
   const onAlphaGridPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (draggingRef.current || resizingRef.current) return;
       const btn = (e.target as Element | null)?.closest<HTMLButtonElement>("button[data-kb-letter]");
       if (!btn) return;
       e.preventDefault();
       const letter = btn.getAttribute("data-kb-letter");
       if (!letter) return;
+
+      // Fast two-thumb typing: if a previous thumb hasn't lifted yet and wasn't swiping,
+      // commit its letter immediately so zero taps are ever dropped.
+      if (swipeActiveRef.current && !swipeMovedRef.current && swipeStartKeyRef.current) {
+        handleCharKey(swipeStartKeyRef.current);
+      }
+
       const sample = clientToNormalized(e.clientX, e.clientY);
       swipeActiveRef.current = true;
       swipeMovedRef.current = false;
@@ -670,11 +1163,13 @@ export default function PangaKeyboard() {
         // ignore capture errors in synthetic DOM
       }
     },
-    [clientToNormalized],
+    [clientToNormalized, handleCharKey],
   );
 
   const onAlphaGridPointerMove = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!prefs.swipeTyping) return;
+      if (draggingRef.current || resizingRef.current) return;
       if (!swipeActiveRef.current || swipePointerIdRef.current !== e.pointerId) return;
       const startPx = swipeStartPxRef.current;
       if (!startPx) return;
@@ -690,7 +1185,7 @@ export default function PangaKeyboard() {
       swipeTrailRef.current.push(sample.px);
       setTrail([...swipeTrailRef.current]);
     },
-    [clientToNormalized],
+    [clientToNormalized, prefs.swipeTyping],
   );
 
   const onAlphaGridPointerEnd = useCallback(
@@ -720,7 +1215,7 @@ export default function PangaKeyboard() {
         ensurePackLoaded(prefs.language);
         return;
       }
-      const matches = matchSwipeWord(samples, pack, learned, 3);
+      const matches = matchSwipeWord(samples, pack, learned, 4);
       if (matches.length === 0) {
         showSwipeNotice("No match");
         return;
@@ -732,7 +1227,7 @@ export default function PangaKeyboard() {
         shift !== "off"
           ? bestRaw.charAt(0).toUpperCase() + bestRaw.slice(1)
           : bestRaw;
-      const alternates = matches.slice(1, 3).map((w) =>
+      const alternates = matches.slice(1, 4).map((w) =>
         shift !== "off" ? w.charAt(0).toUpperCase() + w.slice(1) : w,
       );
 
@@ -771,18 +1266,34 @@ export default function PangaKeyboard() {
 
   const trailPoints = trail.map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
   const rows = layer === "alpha" ? ALPHA_ROWS : layer === "symbols" ? SYMBOL_ROWS : MORE_SYMBOL_ROWS;
+  const showMic = voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(target)));
+
+  const kbStyle: React.CSSProperties = {
+    ["--panga-kb-key-h" as string]: `${effectiveKeyHeight}px`,
+    ...(isFloating && activeFloat
+      ? {
+          left: `${activeFloat.x}px`,
+          top: `${activeFloat.y}px`,
+          width: `${activeFloat.width}px`,
+          right: "auto",
+          bottom: "auto",
+        }
+      : {}),
+  };
 
   return (
     <div
       ref={dockRef}
       id="panga-keyboard"
-      className="panga-kb"
+      className={`panga-kb${isFloating ? " panga-kb-floating" : ""}`}
+      style={kbStyle}
       data-testid="panga-keyboard"
       data-panga-kb="true"
       data-orb-ui
       data-voice-ui
-      data-layer={layer}
+      data-layer={devOpen ? "dev" : layer}
       data-shift={shift}
+      data-floating={isFloating ? "true" : "false"}
       role="region"
       aria-label="Panga keyboard"
       onMouseDown={(e) => e.preventDefault()}
@@ -791,7 +1302,275 @@ export default function PangaKeyboard() {
         e.preventDefault();
       }}
     >
-      {/* Top row: switches in place between Suggestions (2 words + Tools) and Tools (scrollable Orb tools + Mic + ×). */}
+      {/* Floating mode drag handle & dock/reset controls */}
+      {isFloating && (
+        <div
+          className="panga-kb-drag-handle"
+          data-testid="panga-kb-drag-handle"
+          role="group"
+          aria-label="Move floating keyboard"
+          onPointerDown={onDragHandlePointerDown}
+          onPointerMove={onDragHandlePointerMove}
+          onPointerUp={onDragHandlePointerEnd}
+          onPointerCancel={onDragHandlePointerEnd}
+        >
+          <span className="panga-kb-drag-grip" aria-hidden="true" />
+          <div className="panga-kb-drag-actions">
+            <button
+              type="button"
+              className="panga-kb-mini-btn clickable"
+              data-testid="panga-kb-reset-float"
+              aria-label="Reset keyboard position"
+              title="Reset position"
+              onClick={handleResetFloat}
+            >
+              Reset
+            </button>
+            <button
+              type="button"
+              className="panga-kb-mini-btn clickable"
+              data-testid="panga-kb-dock-btn"
+              aria-label="Dock keyboard to bottom"
+              title="Dock to bottom"
+              onClick={handleToggleFloat}
+            >
+              Dock
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Samsung-style top toolbar: Tools · Dev · Suggest · Settings (+ Mic, Float, Hide). */}
+      <div
+        className="panga-kb-toolbar"
+        data-testid="panga-kb-toolbar"
+        role="toolbar"
+        aria-label="Keyboard toolbar"
+      >
+        <button
+          type="button"
+          className={`panga-kb-tb-btn clickable${toolsOpen ? " panga-kb-tb-btn-on" : ""}`}
+          data-testid="panga-kb-tools-toggle"
+          aria-label="Toggle keyboard tools"
+          aria-pressed={toolsOpen}
+          aria-expanded={toolsOpen}
+          onClick={() => {
+            vibrateKey(prefs.haptics);
+            setSettingsOpen(false);
+            setToolsOpen((prev) => !prev);
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+          </svg>
+          <span>Tools</span>
+        </button>
+
+        <button
+          type="button"
+          className={`panga-kb-tb-btn clickable${devOpen ? " panga-kb-tb-btn-on" : ""}`}
+          data-testid="panga-kb-dev-toggle"
+          aria-label={devOpen ? "Return to normal keyboard" : "Switch to Dev mode keys"}
+          aria-pressed={devOpen}
+          onClick={() => {
+            vibrateKey(prefs.haptics);
+            setDevOpen((prev) => {
+              const next = !prev;
+              if (!next) setCtrlActive(false);
+              return next;
+            });
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <polyline points="8 7 3 12 8 17" />
+            <polyline points="16 7 21 12 16 17" />
+            <line x1="14" y1="4" x2="10" y2="20" />
+          </svg>
+          <span>Dev</span>
+        </button>
+
+        <button
+          type="button"
+          className={`panga-kb-tb-btn clickable${prefs.showSuggestions ? " panga-kb-tb-btn-on" : ""}`}
+          data-testid="panga-kb-suggest-toggle"
+          aria-label="Toggle word suggestions"
+          aria-pressed={prefs.showSuggestions}
+          onClick={() => {
+            vibrateKey(prefs.haptics);
+            updatePrefs({ showSuggestions: !prefs.showSuggestions });
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+          </svg>
+          <span>Suggest</span>
+        </button>
+
+        <button
+          type="button"
+          className={`panga-kb-tb-btn clickable${settingsOpen ? " panga-kb-tb-btn-on" : ""}`}
+          data-testid="panga-kb-settings-toggle"
+          aria-label="Keyboard quick settings"
+          aria-pressed={settingsOpen}
+          onClick={() => {
+            vibrateKey(prefs.haptics);
+            setToolsOpen(false);
+            setSettingsOpen((prev) => !prev);
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
+
+        {showMic && (
+          <button
+            type="button"
+            data-voice-ui
+            data-orb-ui
+            data-testid="panga-kb-mic"
+            className={`panga-kb-tb-btn clickable${voiceState.listening ? " panga-kb-tb-btn-mic-on" : ""}`}
+            aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
+            aria-pressed={voiceState.listening}
+            onClick={() =>
+              window.dispatchEvent(
+                new CustomEvent("panga-voice-toggle", {
+                  detail: { target: target ?? undefined },
+                }),
+              )
+            }
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="9" y="2" width="6" height="12" rx="3" />
+              <path d="M5 11a7 7 0 0 0 14 0" />
+              <line x1="12" y1="18" x2="12" y2="22" />
+            </svg>
+          </button>
+        )}
+
+        <button
+          type="button"
+          className={`panga-kb-tb-btn clickable${isFloating ? " panga-kb-tb-btn-on" : ""}`}
+          data-testid="panga-kb-float-toggle"
+          aria-label={isFloating ? "Dock keyboard" : "Float keyboard"}
+          aria-pressed={isFloating}
+          title={isFloating ? "Dock keyboard" : "Float keyboard"}
+          onClick={handleToggleFloat}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="5" width="18" height="14" rx="2" />
+            <rect x="7" y="9" width="10" height="6" rx="1" />
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          className="panga-kb-tb-btn clickable"
+          data-testid="panga-kb-hide"
+          aria-label="Hide keyboard"
+          title="Hide keyboard"
+          onPointerDown={(e) => {
+            e.preventDefault();
+            handleHide();
+          }}
+        >
+          <span aria-hidden="true">⌄</span>
+        </button>
+      </div>
+
+      {/* Inline quick settings panel (never closes keyboard or blurs input) */}
+      {settingsOpen && (
+        <div
+          className="panga-kb-quick-settings"
+          data-testid="panga-kb-quick-settings"
+          role="group"
+          aria-label="Keyboard settings"
+        >
+          <div className="panga-kb-qs-row">
+            <span className="panga-kb-qs-label">Height</span>
+            <div className="panga-kb-qs-pills">
+              {(["compact", "normal", "tall"] as KeyboardHeightScale[]).map((sc) => (
+                <button
+                  key={sc}
+                  type="button"
+                  className={`panga-kb-qs-pill clickable${prefs.heightScale === sc ? " panga-kb-qs-pill-on" : ""}`}
+                  aria-pressed={prefs.heightScale === sc}
+                  onClick={() => updatePrefs({ heightScale: sc })}
+                >
+                  {sc === "compact" ? "Compact" : sc === "tall" ? "Tall" : "Normal"}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="panga-kb-qs-row">
+            <span className="panga-kb-qs-label">Language</span>
+            <div className="panga-kb-qs-pills">
+              <button
+                type="button"
+                className={`panga-kb-qs-pill clickable${prefs.language === "en" ? " panga-kb-qs-pill-on" : ""}`}
+                aria-pressed={prefs.language === "en"}
+                onClick={() => {
+                  setLastSwipe(null);
+                  updatePrefs({ language: "en" });
+                }}
+              >
+                English
+              </button>
+              <button
+                type="button"
+                className={`panga-kb-qs-pill clickable${prefs.language === "sw" ? " panga-kb-qs-pill-on" : ""}`}
+                aria-pressed={prefs.language === "sw"}
+                onClick={() => {
+                  setLastSwipe(null);
+                  updatePrefs({ language: "sw" });
+                }}
+              >
+                Kiswahili
+              </button>
+            </div>
+          </div>
+          <div className="panga-kb-qs-toggles">
+            <button
+              type="button"
+              className={`panga-kb-qs-pill clickable${prefs.numberRow ? " panga-kb-qs-pill-on" : ""}`}
+              aria-pressed={prefs.numberRow}
+              onClick={() => updatePrefs({ numberRow: !prefs.numberRow })}
+            >
+              Numbers
+            </button>
+            <button
+              type="button"
+              className={`panga-kb-qs-pill clickable${prefs.swipeTyping ? " panga-kb-qs-pill-on" : ""}`}
+              aria-pressed={prefs.swipeTyping}
+              onClick={() => updatePrefs({ swipeTyping: !prefs.swipeTyping })}
+            >
+              Swipe type
+            </button>
+            <button
+              type="button"
+              className={`panga-kb-qs-pill clickable${prefs.backspaceSwipeDeleteWord ? " panga-kb-qs-pill-on" : ""}`}
+              aria-pressed={prefs.backspaceSwipeDeleteWord}
+              onClick={() => updatePrefs({ backspaceSwipeDeleteWord: !prefs.backspaceSwipeDeleteWord })}
+            >
+              Swipe delete
+            </button>
+            <button
+              type="button"
+              className={`panga-kb-qs-pill clickable${prefs.haptics ? " panga-kb-qs-pill-on" : ""}`}
+              aria-pressed={prefs.haptics}
+              onClick={() => updatePrefs({ haptics: !prefs.haptics })}
+            >
+              Haptics
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Tools row (Orb typing tools + dedicated Save button) OR 3 word suggestions */}
       {toolsOpen ? (
         <div
           className="panga-kb-top-bar panga-kb-tools-row"
@@ -812,6 +1591,26 @@ export default function PangaKeyboard() {
               role="group"
               aria-label="Orb typing tools"
             >
+              <button
+                type="button"
+                data-testid="panga-kb-save"
+                className="pg-orb-tool-pill panga-kb-orb-tool panga-kb-save-pill clickable"
+                aria-label="Save and close keyboard"
+                title="Save and close keyboard"
+                onClick={handleSaveFromTools}
+              >
+                Save
+              </button>
+              <button
+                type="button"
+                data-testid="panga-kb-paste"
+                className="pg-orb-tool-pill panga-kb-orb-tool clickable"
+                aria-label="Paste from clipboard"
+                title="Paste"
+                onClick={() => void handlePasteFromTools()}
+              >
+                Paste
+              </button>
               {orbPrefs.typingAssistantItems.map((toolId) => {
                 const def = TYPING_ITEM_DEFS[toolId];
                 return (
@@ -823,8 +1622,6 @@ export default function PangaKeyboard() {
                     className="pg-orb-tool-pill panga-kb-orb-tool clickable"
                     aria-label={def.ariaLabel}
                     title={def.label}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onPointerDown={(e) => e.preventDefault()}
                     onClick={() => {
                       vibrateKey(prefs.haptics);
                       if (target && target.isConnected && getComposeTarget()?.el !== target) {
@@ -841,32 +1638,6 @@ export default function PangaKeyboard() {
                   </button>
                 );
               })}
-              {(voiceState.listening || (voiceState.available && (voiceState.hasTarget || Boolean(target)))) && (
-                <button
-                  type="button"
-                  data-voice-ui
-                  data-orb-ui
-                  className={`pg-orb-voice-pill panga-kb-orb-mic clickable${voiceState.listening ? " pg-orb-voice-pill-on" : ""}`}
-                  aria-label={voiceState.listening ? "Stop voice dictation" : "Dictate into active field"}
-                  aria-pressed={voiceState.listening}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onPointerDown={(e) => e.preventDefault()}
-                  onClick={() =>
-                    window.dispatchEvent(
-                      new CustomEvent("panga-voice-toggle", {
-                        detail: { target: target ?? undefined },
-                      }),
-                    )
-                  }
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <rect x="9" y="2" width="6" height="12" rx="3" />
-                    <path d="M5 11a7 7 0 0 0 14 0" />
-                    <line x1="12" y1="18" x2="12" y2="22" />
-                  </svg>
-                  <span>{voiceState.listening ? voiceState.label || "Listening…" : "Mic"}</span>
-                </button>
-              )}
             </div>
           </div>
           <button
@@ -875,8 +1646,6 @@ export default function PangaKeyboard() {
             data-testid="panga-kb-tools-close"
             aria-label="Close tools"
             title="Back to suggestions"
-            onMouseDown={(e) => e.preventDefault()}
-            onPointerDown={(e) => e.preventDefault()}
             onClick={() => {
               vibrateKey(prefs.haptics);
               setToolsOpen(false);
@@ -885,7 +1654,7 @@ export default function PangaKeyboard() {
             ×
           </button>
         </div>
-      ) : (
+      ) : prefs.showSuggestions ? (
         <div
           className="panga-kb-top-bar panga-kb-suggestions"
           role="group"
@@ -901,7 +1670,7 @@ export default function PangaKeyboard() {
               {swipeNotice}
             </div>
           ) : (
-            [0, 1].map((i) => {
+            [0, 1, 2].map((i) => {
               const word = suggestions[i];
               return (
                 <button
@@ -910,8 +1679,6 @@ export default function PangaKeyboard() {
                   className={`panga-kb-suggestion clickable${word ? "" : " panga-kb-suggestion-empty"}`}
                   disabled={!word}
                   data-testid={`panga-kb-suggestion-${i}`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onPointerDown={(e) => e.preventDefault()}
                   onClick={() => {
                     if (word) handleSuggestionTap(word);
                   }}
@@ -921,123 +1688,200 @@ export default function PangaKeyboard() {
               );
             })
           )}
-          <button
-            type="button"
-            className="panga-kb-tools-btn clickable"
-            data-testid="panga-kb-tools-toggle"
-            aria-label="Open keyboard tools"
-            aria-expanded={false}
-            onMouseDown={(e) => e.preventDefault()}
-            onPointerDown={(e) => e.preventDefault()}
-            onClick={() => {
-              vibrateKey(prefs.haptics);
-              setToolsOpen(true);
-            }}
-          >
-            Tools
-          </button>
         </div>
-      )}
+      ) : null}
 
-      {layer === "alpha" ? (
-        <div
-          ref={alphaGridRef}
-          className="panga-kb-alpha-wrap"
-          onPointerDown={onAlphaGridPointerDown}
-          onPointerMove={onAlphaGridPointerMove}
-          onPointerUp={onAlphaGridPointerEnd}
-          onPointerCancel={onAlphaGridPointerEnd}
-        >
-          {trailPoints && (
-            <svg className="panga-kb-swipe-trail" aria-hidden="true">
-              <polyline points={trailPoints} />
-            </svg>
-          )}
+      {/* Main key area: Dev mode coding keys OR Normal QWERTY (with optional number row) OR Symbol layers */}
+      {devOpen ? (
+        <div className="panga-kb-dev-wrap" data-testid="panga-kb-dev-panel" role="group" aria-label="Dev mode keys">
+          <div className="panga-kb-row panga-kb-row-dev-ctrl">
+            {DEV_CONTROL_ROW.map((k) => {
+              const active = k === "Ctrl" && ctrlActive;
+              return (
+                <button
+                  key={k}
+                  type="button"
+                  data-kb-dev-key={k}
+                  className={`panga-kb-key panga-kb-key-fn${active ? " panga-kb-key-active" : ""}`}
+                  aria-label={k === "←" ? "Arrow left" : k === "→" ? "Arrow right" : k === "↑" ? "Arrow up" : k === "↓" ? "Arrow down" : k}
+                  aria-pressed={k === "Ctrl" ? ctrlActive : undefined}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    handleDevKey(k);
+                  }}
+                >
+                  {k}
+                </button>
+              );
+            })}
+          </div>
           <div className="panga-kb-row panga-kb-row-10">
-            {ALPHA_ROWS[0].map((ch) => {
-              const display = shift !== "off" ? ch.toUpperCase() : ch;
-              return (
-                <button
-                  key={ch}
-                  type="button"
-                  data-kb-letter={ch}
-                  className="panga-kb-key"
-                  aria-label={display}
-                >
-                  {display}
-                </button>
-              );
-            })}
+            {DEV_BRACKET_ROW.map((k) => (
+              <button
+                key={k}
+                type="button"
+                data-kb-dev-key={k}
+                className="panga-kb-key panga-kb-key-dev"
+                aria-label={k}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleDevKey(k);
+                }}
+              >
+                {k}
+              </button>
+            ))}
           </div>
-          <div className="panga-kb-row panga-kb-row-9">
-            {ALPHA_ROWS[1].map((ch) => {
-              const display = shift !== "off" ? ch.toUpperCase() : ch;
-              return (
-                <button
-                  key={ch}
-                  type="button"
-                  data-kb-letter={ch}
-                  className="panga-kb-key"
-                  aria-label={display}
-                >
-                  {display}
-                </button>
-              );
-            })}
-          </div>
-          <div className="panga-kb-row panga-kb-row-shift-row">
-            <button
-              type="button"
-              className={`panga-kb-key panga-kb-key-fn${shift !== "off" ? " panga-kb-key-active" : ""}`}
-              data-testid="panga-kb-shift"
-              aria-label={shift === "lock" ? "Caps Lock" : "Shift"}
-              aria-pressed={shift !== "off"}
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                handleShiftTap();
-              }}
-            >
-              {shift === "lock" ? "⇪" : "⇧"}
-            </button>
-            {ALPHA_ROWS[2].map((ch) => {
-              const display = shift !== "off" ? ch.toUpperCase() : ch;
-              return (
-                <button
-                  key={ch}
-                  type="button"
-                  data-kb-letter={ch}
-                  className="panga-kb-key"
-                  aria-label={display}
-                >
-                  {display}
-                </button>
-              );
-            })}
+          <div className="panga-kb-row panga-kb-row-dev-ops">
+            {DEV_OPERATOR_ROW.map((k) => (
+              <button
+                key={k}
+                type="button"
+                data-kb-dev-key={k}
+                className="panga-kb-key panga-kb-key-dev"
+                aria-label={k}
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  handleDevKey(k);
+                }}
+              >
+                {k}
+              </button>
+            ))}
             <button
               type="button"
               className="panga-kb-key panga-kb-key-fn"
               data-testid="panga-kb-backspace"
               aria-label="Backspace"
-              onPointerDown={(e) => {
-                e.stopPropagation();
-                onBackspacePointerDown(e);
-              }}
-              onPointerMove={(e) => {
-                e.stopPropagation();
-                onBackspacePointerMove(e);
-              }}
-              onPointerUp={(e) => {
-                e.stopPropagation();
-                onBackspacePointerUp(e);
-              }}
-              onPointerCancel={(e) => {
-                e.stopPropagation();
-                onBackspacePointerCancel();
-              }}
+              onPointerDown={onBackspacePointerDown}
+              onPointerMove={onBackspacePointerMove}
+              onPointerUp={onBackspacePointerUp}
+              onPointerCancel={onBackspacePointerCancel}
             >
               ⌫
             </button>
+          </div>
+        </div>
+      ) : layer === "alpha" ? (
+        <div className="panga-kb-alpha-section">
+          {prefs.numberRow && (
+            <div className="panga-kb-row panga-kb-row-10 panga-kb-row-numbers" data-testid="panga-kb-number-row">
+              {NUMBER_ROW.map((num) => (
+                <button
+                  key={num}
+                  type="button"
+                  data-kb-num={num}
+                  className="panga-kb-key panga-kb-key-num"
+                  aria-label={num}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    handleCharKey(num);
+                  }}
+                >
+                  {num}
+                </button>
+              ))}
+            </div>
+          )}
+          <div
+            ref={alphaGridRef}
+            className="panga-kb-alpha-wrap"
+            onPointerDown={onAlphaGridPointerDown}
+            onPointerMove={onAlphaGridPointerMove}
+            onPointerUp={onAlphaGridPointerEnd}
+            onPointerCancel={onAlphaGridPointerEnd}
+          >
+            {trailPoints && (
+              <svg className="panga-kb-swipe-trail" aria-hidden="true">
+                <polyline points={trailPoints} />
+              </svg>
+            )}
+            <div className="panga-kb-row panga-kb-row-10">
+              {ALPHA_ROWS[0].map((ch) => {
+                const display = shift !== "off" ? ch.toUpperCase() : ch;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    data-kb-letter={ch}
+                    className="panga-kb-key"
+                    aria-label={display}
+                  >
+                    {display}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="panga-kb-row panga-kb-row-9">
+              {ALPHA_ROWS[1].map((ch) => {
+                const display = shift !== "off" ? ch.toUpperCase() : ch;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    data-kb-letter={ch}
+                    className="panga-kb-key"
+                    aria-label={display}
+                  >
+                    {display}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="panga-kb-row panga-kb-row-shift-row">
+              <button
+                type="button"
+                className={`panga-kb-key panga-kb-key-fn${shift !== "off" ? " panga-kb-key-active" : ""}`}
+                data-testid="panga-kb-shift"
+                aria-label={shift === "lock" ? "Caps Lock" : "Shift"}
+                aria-pressed={shift !== "off"}
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  e.preventDefault();
+                  handleShiftTap();
+                }}
+              >
+                {shift === "lock" ? "⇪" : "⇧"}
+              </button>
+              {ALPHA_ROWS[2].map((ch) => {
+                const display = shift !== "off" ? ch.toUpperCase() : ch;
+                return (
+                  <button
+                    key={ch}
+                    type="button"
+                    data-kb-letter={ch}
+                    className="panga-kb-key"
+                    aria-label={display}
+                  >
+                    {display}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                className="panga-kb-key panga-kb-key-fn"
+                data-testid="panga-kb-backspace"
+                aria-label="Backspace"
+                onPointerDown={(e) => {
+                  e.stopPropagation();
+                  onBackspacePointerDown(e);
+                }}
+                onPointerMove={(e) => {
+                  e.stopPropagation();
+                  onBackspacePointerMove(e);
+                }}
+                onPointerUp={(e) => {
+                  e.stopPropagation();
+                  onBackspacePointerUp(e);
+                }}
+                onPointerCancel={(e) => {
+                  e.stopPropagation();
+                  onBackspacePointerCancel();
+                }}
+              >
+                ⌫
+              </button>
+            </div>
           </div>
         </div>
       ) : (
@@ -1116,32 +1960,26 @@ export default function PangaKeyboard() {
         </div>
       )}
 
-      {/* Bottom control row */}
+      {/* Samsung bottom row: !#1 · , · Space (language label) · . · Enter */}
       <div className="panga-kb-row panga-kb-row-bottom">
         <button
           type="button"
           className="panga-kb-key panga-kb-key-fn"
           data-testid="panga-kb-layer"
-          aria-label={layer === "alpha" ? "Numbers and symbols" : "Letters"}
+          aria-label={devOpen ? "Return to normal letters" : layer === "alpha" ? "Numbers and symbols" : "Letters"}
           onPointerDown={(e) => {
             e.preventDefault();
             vibrateKey(prefs.haptics);
+            if (devOpen) {
+              setDevOpen(false);
+              setCtrlActive(false);
+              setLayer("alpha");
+              return;
+            }
             setLayer((prev) => (prev === "alpha" ? "symbols" : "alpha"));
           }}
         >
-          {layer === "alpha" ? "123" : "ABC"}
-        </button>
-        <button
-          type="button"
-          className="panga-kb-key panga-kb-key-fn"
-          data-testid="panga-kb-lang"
-          aria-label={`Switch language (current: ${prefs.language === "sw" ? "Kiswahili" : "English"})`}
-          onPointerDown={(e) => {
-            e.preventDefault();
-            handleToggleLanguage();
-          }}
-        >
-          {prefs.language.toUpperCase()}
+          {devOpen || layer !== "alpha" ? "ABC" : "!#1"}
         </button>
         <button
           type="button"
@@ -1191,20 +2029,24 @@ export default function PangaKeyboard() {
         >
           ↵
         </button>
+      </div>
+
+      {/* Corner resize handle for floating mode */}
+      {isFloating && (
         <button
           type="button"
-          className="panga-kb-key panga-kb-key-fn panga-kb-key-icon"
-          data-testid="panga-kb-hide"
-          aria-label="Hide keyboard"
-          title="Hide keyboard"
-          onPointerDown={(e) => {
-            e.preventDefault();
-            handleHide();
-          }}
+          className="panga-kb-resize-handle"
+          data-testid="panga-kb-resize-handle"
+          aria-label="Resize floating keyboard"
+          title="Drag to resize"
+          onPointerDown={onResizeHandlePointerDown}
+          onPointerMove={onResizeHandlePointerMove}
+          onPointerUp={onResizeHandlePointerEnd}
+          onPointerCancel={onResizeHandlePointerEnd}
         >
-          ⌄
+          ◢
         </button>
-      </div>
+      )}
     </div>
   );
 }

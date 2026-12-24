@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { CopyButton, confirmAction, showToast } from "./ui";
 import { withHistory } from "../data/history";
 import ReadAloudButton from "./ReadAloudButton";
@@ -20,9 +20,9 @@ import {
   type WorkspaceInfo,
 } from "../data/workspaceState";
 import { moveItemToWorkspace } from "../data/workspaceMove";
+import { loadReferenceIndex, type ReferenceIndex } from "../data/referenceRoutes";
 import ThoughtReadingView from "./ThoughtReadingView";
 import ThoughtEditorSheet from "./ThoughtEditorSheet";
-import ResourceLinkPickerModal from "./ResourceLinkPickerModal";
 import {
   clearComposeTarget,
   focusComposerSync,
@@ -37,6 +37,11 @@ import { registerOpenEditor } from "../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 import { useModalScrollLock } from "../utils/modalScrollLock";
 
+const ResourceLinkPickerModal = lazy(() => import("./ResourceLinkPickerModal"));
+
+const INITIAL_VISIBLE_THOUGHTS = 25;
+const EXPLICIT_MARKUP_RE = /\[\[ref:|\]\(https?:\/\//i;
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -50,6 +55,9 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
   const [entries, setEntries] = useState<GlobalThoughtEntry[]>([]);
   const [godMode, setGodMode] = useState(false);
   const [workspaceFilter, setWorkspaceFilter] = useState<string>("__all__");
+  const [freeFilter, setFreeFilter] = useState<"all" | "free">("all");
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_THOUGHTS);
+  const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(false);
   const [expandedCreate, setExpandedCreate] = useState(false);
@@ -289,10 +297,50 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
     }
   }
 
-  const visibleEntries = useMemo(() => {
+  const scopedEntries = useMemo(() => {
     if (!godMode || workspaceFilter === "__all__") return entries;
     return entries.filter((e) => e.workspaceId === workspaceFilter);
   }, [entries, godMode, workspaceFilter]);
+
+  const freeCount = useMemo(
+    () => scopedEntries.filter((e) => Boolean(e.thought.workWhenFree)).length,
+    [scopedEntries]
+  );
+
+  const visibleEntries = useMemo(
+    () => (freeFilter === "free" ? scopedEntries.filter((e) => Boolean(e.thought.workWhenFree)) : scopedEntries),
+    [scopedEntries, freeFilter]
+  );
+
+  const renderedEntries = useMemo(
+    () => visibleEntries.slice(0, visibleCount),
+    [visibleEntries, visibleCount]
+  );
+
+  const hiddenCount = Math.max(0, visibleEntries.length - renderedEntries.length);
+
+  const needsRefIndex = useMemo(
+    () => renderedEntries.some((e) => EXPLICIT_MARKUP_RE.test(e.thought.text)),
+    [renderedEntries]
+  );
+
+  useEffect(() => {
+    if (!open || !needsRefIndex) return;
+    let cancelled = false;
+    void loadReferenceIndex().then((idx) => {
+      if (!cancelled) setRefIndex(idx);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, needsRefIndex]);
+
+  async function toggleWorkWhenFree(entry: GlobalThoughtEntry) {
+    const next = !entry.thought.workWhenFree;
+    await updateThoughtInWorkspace(entry.workspaceId, entry.thought.id, { workWhenFree: next });
+    showToast(next ? "Marked for Free now?" : "Removed from Free now?", "info");
+    await reload();
+  }
 
   const otherWorkspacesForActive = allWorkspaces.filter((w) => w.id !== activeWorkspaceId);
   const moveDestinations = movingEntry
@@ -427,13 +475,36 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
           </div>
         </div>
 
+        <div className="thought-free-filter" role="tablist" aria-label="Filter thoughts">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={freeFilter === "all"}
+            className={`btn-secondary btn-small clickable${freeFilter === "all" ? " chip-active" : ""}`}
+            onClick={() => setFreeFilter("all")}
+          >
+            All ({scopedEntries.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={freeFilter === "free"}
+            className={`btn-secondary btn-small clickable${freeFilter === "free" ? " chip-active" : ""}`}
+            onClick={() => setFreeFilter("free")}
+          >
+            Free now? ({freeCount})
+          </button>
+        </div>
+
         <ul className="thought-list">
           {visibleEntries.length === 0 && (
             <li style={{ color: "var(--color-text-muted)", border: "none" }}>
-              No thoughts yet — add one above.
+              {freeFilter === "free"
+                ? "Nothing marked for your free time yet. Mark a thought with “Work on this when free”."
+                : "No thoughts yet — add one above."}
             </li>
           )}
-          {visibleEntries.map((entry) => {
+          {renderedEntries.map((entry) => {
             const th = entry.thought;
             const editingThis = editingState?.thought.id === th.id;
             return (
@@ -442,6 +513,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
                   thoughtId={th.id}
                   text={th.text}
                   isEditing={editingThis}
+                  refIndex={refIndex}
                   onOpenEditor={(offset) => openEditorAt(entry, offset)}
                   onNavigateClose={isTab ? undefined : onClose}
                 />
@@ -458,6 +530,15 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
                     })}
                   </time>
                   {th.taskId && <span className="chip-small">In tasks</span>}
+                  <button
+                    type="button"
+                    className={`btn-secondary btn-small clickable${th.workWhenFree ? " chip-active" : ""}`}
+                    aria-pressed={Boolean(th.workWhenFree)}
+                    title="Show this thought in Free now? when you have spare time"
+                    onClick={() => void toggleWorkWhenFree(entry)}
+                  >
+                    Work on this when free
+                  </button>
                   <button
                     type="button"
                     className="btn-secondary btn-small clickable"
@@ -522,49 +603,67 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
           })}
         </ul>
 
-        <ThoughtEditorSheet
-          open={expandedCreate || Boolean(editingState)}
-          mode={expandedCreate ? "create" : "edit"}
-          thought={expandedCreate ? null : editingState?.thought ?? null}
-          initialDraftText={expandedCreate ? draft : ""}
-          initialCaretOffset={expandedCreate ? draft.length : editingState?.initialCaretOffset ?? 0}
-          onSave={saveEdit}
-          onCreateDraftChange={(nextText) => setDraft(nextText)}
-          onCreateSave={async (nextText) => {
-            await addThought(nextText);
-            setDraft("");
-            await reload();
-          }}
-          onClose={() => {
-            setExpandedCreate(false);
-            setEditingState(null);
-          }}
-        />
+        {hiddenCount > 0 && (
+          <div style={{ display: "flex", justifyContent: "center", marginTop: 8 }}>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => setVisibleCount((c) => c + INITIAL_VISIBLE_THOUGHTS)}
+            >
+              Show more ({hiddenCount} left)
+            </button>
+          </div>
+        )}
 
-        <ResourceLinkPickerModal
-          open={inlineLinkPickerOpen}
-          initialLabel={inlineLinkSel.selectedText}
-          onClose={() => setInlineLinkPickerOpen(false)}
-          onInsert={(tokenText) => {
-            const { start, end } = inlineLinkSel;
-            const before = draft.slice(0, start);
-            const after = draft.slice(end);
-            const padBefore = before && !/[\s(\n]$/.test(before) ? " " : "";
-            const padAfter = after && !/^[\s.,;:!?\n)]/.test(after) ? " " : "";
-            const insertion = `${padBefore}${tokenText}${padAfter}`;
-            const nextValue = `${before}${insertion}${after}`;
-            const nextCaret = before.length + insertion.length;
-            setDraft(nextValue);
-            setInlineLinkPickerOpen(false);
-            window.setTimeout(() => {
-              const el = draftInputRef.current;
-              if (el) {
-                el.focus();
-                el.setSelectionRange(nextCaret, nextCaret);
-              }
-            }, 0);
-          }}
-        />
+        {(expandedCreate || Boolean(editingState)) && (
+          <ThoughtEditorSheet
+            open={expandedCreate || Boolean(editingState)}
+            mode={expandedCreate ? "create" : "edit"}
+            thought={expandedCreate ? null : editingState?.thought ?? null}
+            initialDraftText={expandedCreate ? draft : ""}
+            initialCaretOffset={expandedCreate ? draft.length : editingState?.initialCaretOffset ?? 0}
+            onSave={saveEdit}
+            onCreateDraftChange={(nextText) => setDraft(nextText)}
+            onCreateSave={async (nextText) => {
+              await addThought(nextText);
+              setDraft("");
+              await reload();
+            }}
+            onClose={() => {
+              setExpandedCreate(false);
+              setEditingState(null);
+            }}
+          />
+        )}
+
+        {inlineLinkPickerOpen && (
+          <Suspense fallback={null}>
+            <ResourceLinkPickerModal
+              open={inlineLinkPickerOpen}
+              initialLabel={inlineLinkSel.selectedText}
+              onClose={() => setInlineLinkPickerOpen(false)}
+              onInsert={(tokenText) => {
+                const { start, end } = inlineLinkSel;
+                const before = draft.slice(0, start);
+                const after = draft.slice(end);
+                const padBefore = before && !/[\s(\n]$/.test(before) ? " " : "";
+                const padAfter = after && !/^[\s.,;:!?\n)]/.test(after) ? " " : "";
+                const insertion = `${padBefore}${tokenText}${padAfter}`;
+                const nextValue = `${before}${insertion}${after}`;
+                const nextCaret = before.length + insertion.length;
+                setDraft(nextValue);
+                setInlineLinkPickerOpen(false);
+                window.setTimeout(() => {
+                  const el = draftInputRef.current;
+                  if (el) {
+                    el.focus();
+                    el.setSelectionRange(nextCaret, nextCaret);
+                  }
+                }, 0);
+              }}
+            />
+          </Suspense>
+        )}
 
         {!isTab && (
           <div className="panel-foot-row">

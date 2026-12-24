@@ -10,10 +10,10 @@ import {
   setOverlayOpen,
   unregisterComposeHandlers,
 } from "./orb/orbCompose";
-import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import ResourceLinkPickerModal from "./ResourceLinkPickerModal";
 import { ProofreadTrigger } from "./ProofreadTrigger";
+import { NoteRichEditor, type NoteEditorMode } from "./home/NoteRichEditor";
 
 const FONT_SIZE_KEY = "panga_thought_editor_font_size";
 const DEFAULT_FONT_SIZE = 18;
@@ -146,9 +146,8 @@ export default function ThoughtEditorSheet({
 }: Props) {
   const isCreateMode = mode === "create";
   const hasTarget = open && (isCreateMode || Boolean(thought));
-  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
-  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [draft, setDraft] = useState("");
+  const [editorMode, setEditorMode] = useState<NoteEditorMode>("edit");
   const [restoredFromDraft, setRestoredFromDraft] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -197,6 +196,7 @@ export default function ThoughtEditorSheet({
     expectedTextRef.current = initialText;
     pendingInitialCaretRef.current = clampedCaret;
     setDraft(initialText);
+    setEditorMode("edit");
     setRestoredFromDraft(restored);
     setSaveError(null);
     setCaret(clampedCaret);
@@ -574,54 +574,69 @@ export default function ThoughtEditorSheet({
         )}
 
         <div className="thought-editor-body">
-          <div className="thought-editor-stage" style={{ fontSize }}>
-            {lineHighlightTop !== null && lineHighlightTop >= 0 && (
-              <div
-                aria-hidden="true"
-                className="thought-editor-active-line"
-                style={{
-                  top: `${lineHighlightTop}px`,
-                  height: `${Math.round(fontSize * 1.6)}px`,
-                }}
-              />
-            )}
-            <textarea
-              ref={textareaRef}
-              className="thought-editor-textarea"
-              aria-label="Edit thought text"
-              style={{ fontSize }}
-              value={draft}
-              {...spellInput}
-              onChange={(e) => {
-                const el = e.currentTarget;
-                const pos = el.selectionEnd ?? el.value.length;
-                recordComposeSnapshot(el, el.value, pos);
-                applyDraftChange(el.value, pos);
-                scheduleCaretHighlight(el, pos);
-              }}
-              onSelect={(e) => {
-                const el = e.currentTarget;
-                const pos = el.selectionEnd ?? 0;
-                setCaret(pos);
-                registerComposeHandlers(el, { preferredCaret: pos });
-                scheduleCaretHighlight(el, pos);
-              }}
-              onScroll={(e) => {
-                const top = e.currentTarget.scrollTop;
-                setScrollOffset((prev) => (prev === top ? prev : top));
-              }}
-              onKeyDown={(e) => {
-                if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  void handleSave();
-                } else if (e.key === "Escape") {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  void handleCancel();
-                }
-              }}
-            />
-          </div>
+          <NoteRichEditor
+            value={draft}
+            mode={editorMode}
+            onModeChange={setEditorMode}
+            textareaRef={textareaRef}
+            textareaClassName="thought-editor-textarea"
+            textareaStyle={{ fontSize }}
+            ariaLabel="Edit thought text"
+            placeholder="Write your thought"
+            previewAriaLabel="Thought preview"
+            showProofread={false}
+            stageClassName="thought-editor-stage"
+            stageStyle={{ fontSize }}
+            beforeTextarea={
+              lineHighlightTop !== null && lineHighlightTop >= 0 ? (
+                <div
+                  aria-hidden="true"
+                  className="thought-editor-active-line"
+                  style={{
+                    top: `${lineHighlightTop}px`,
+                    height: `${Math.round(fontSize * 1.6)}px`,
+                  }}
+                />
+              ) : null
+            }
+            onFormatEdit={(res) => {
+              const el = textareaRef.current;
+              if (el) recordComposeSnapshot(el, res.value, res.selEnd);
+              applyDraftChange(res.value, res.selEnd);
+              requestAnimationFrame(() => setCaretWithRange(res.selStart, res.selEnd));
+            }}
+            onRequestLink={(sel) => {
+              setLinkSelection(sel);
+              setLinkPickerOpen(true);
+            }}
+            onChange={(nextValue, _selStart, selEnd) => {
+              const el = textareaRef.current;
+              if (el) recordComposeSnapshot(el, nextValue, selEnd);
+              applyDraftChange(nextValue, selEnd);
+              if (el) scheduleCaretHighlight(el, selEnd);
+            }}
+            onSelect={(e) => {
+              const el = e.currentTarget;
+              const pos = el.selectionEnd ?? 0;
+              setCaret(pos);
+              registerComposeHandlers(el, { preferredCaret: pos });
+              scheduleCaretHighlight(el, pos);
+            }}
+            onScroll={(e) => {
+              const top = e.currentTarget.scrollTop;
+              setScrollOffset((prev) => (prev === top ? prev : top));
+            }}
+            onKeyDown={(e) => {
+              if ((e.ctrlKey || e.metaKey) && e.key === "Enter") {
+                e.preventDefault();
+                void handleSave();
+              } else if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                void handleCancel();
+              }
+            }}
+          />
         </div>
 
         <ResourceLinkPickerModal

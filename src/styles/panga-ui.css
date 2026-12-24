@@ -773,6 +773,41 @@ body {
 
 .notes-editor { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .notes-editor .tl-pane-head { margin-bottom: 0; }
+.notes-title-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 10px;
+  background: var(--color-bg);
+}
+.notes-title-field:focus-within {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 18%, transparent);
+}
+.notes-title-label {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-muted);
+  user-select: none;
+  cursor: text;
+}
+.notes-title-field .notes-title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  padding: 9px 0;
+  box-shadow: none;
+  outline: none;
+  font-size: 16px;
+  font-weight: 600;
+}
 .notes-title-input { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 600; }
 .notes-toolbar {
   display: flex;
@@ -2627,15 +2662,29 @@ button.header-menu-profile-slot:hover {
   flex: 1;
   min-height: 0;
   display: flex;
-  justify-content: center;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   padding: 8px 16px;
   overflow: hidden;
+}
+.thought-editor-body .notes-toolbar {
+  width: 100%;
+  max-width: 70ch;
+  flex-shrink: 0;
+}
+.thought-editor-body .notes-preview-pane {
+  width: 100%;
+  max-width: 70ch;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 .thought-editor-stage {
   position: relative;
   width: 100%;
   max-width: 70ch;
-  height: 100%;
+  flex: 1;
   min-height: 0;
 }
 .thought-editor-active-line {
@@ -7644,8 +7693,9 @@ button.sk-card-body:focus-visible {
   padding-left: 8px;
 }
 .sk-scroll-lead {
-  flex: 0 0 108px;
-  width: 108px;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 56px;
   min-height: 36px;
   display: inline-flex;
   align-items: stretch;
@@ -7654,6 +7704,9 @@ button.sk-card-body:focus-visible {
   background: var(--color-page);
   overflow: hidden;
   flex-shrink: 0;
+}
+.sk-scroll-lead-split {
+  min-width: 100px;
 }
 .sk-scroll-lead-label,
 .sk-scroll-lead-add {
@@ -7701,14 +7754,15 @@ button.sk-card-body:focus-visible {
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   overflow-x: auto;
   overflow-y: hidden;
   scroll-snap-type: x proximity;
+  scroll-padding-inline: 10px 12px;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-x: contain;
   scrollbar-width: none;
-  padding: 2px 10px 2px 8px;
+  padding: 2px 12px 2px 10px;
 }
 .sk-scroll-track::-webkit-scrollbar {
   display: none;
@@ -7717,20 +7771,20 @@ button.sk-card-body:focus-visible {
   .sk-scroll-selector {
     padding-left: 6px;
   }
-  .sk-scroll-lead {
-    flex: 0 0 104px;
-    width: 104px;
+  .sk-scroll-lead-split {
+    min-width: 94px;
   }
   .sk-scroll-lead-label {
     padding: 0 8px;
     font-size: 12.5px;
   }
   .sk-scroll-lead-add {
-    flex: 0 0 34px;
-    width: 34px;
+    flex: 0 0 32px;
+    width: 32px;
   }
   .sk-scroll-track {
-    padding: 2px 8px 2px 6px;
+    padding: 2px 12px 2px 10px;
+    scroll-padding-inline: 10px 12px;
   }
 }
 .sk-scroll-chip {
@@ -7754,6 +7808,11 @@ button.sk-card-body:focus-visible {
   scroll-snap-align: center;
   transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
 }
+@media (max-width: 480px) {
+  .sk-scroll-chip {
+    padding: 0 12px;
+  }
+}
 .sk-scroll-chip:hover {
   background: var(--color-hover);
   color: var(--color-text);
@@ -7770,6 +7829,9 @@ button.sk-card-body:focus-visible {
   color: var(--color-accent-primary);
   font-weight: 800;
   border-color: color-mix(in srgb, var(--color-accent-primary) 28%, transparent);
+  max-width: 100%;
+  box-sizing: border-box;
+  padding-block: 4px;
 }
 .sk-scroll-chip-active:hover {
   background: color-mix(in srgb, var(--color-accent-primary) 20%, transparent);
@@ -7788,6 +7850,13 @@ button.sk-card-body:focus-visible {
 .sk-scroll-chip-active:hover .sk-scroll-chip-label {
   color: var(--color-accent-warm);
   font-weight: 800;
+  max-width: 100%;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: center;
+  line-height: 1.15;
 }
 .sk-scroll-chip-add {
   min-width: 44px;
@@ -8256,6 +8325,45 @@ button.sk-card-body:focus-visible {
   --panga-kb-height: 0px;
 }
 
+:root[data-panga-kb-open="true"] {
+  scroll-padding-top: 68px;
+  scroll-padding-bottom: calc(var(--panga-kb-height, 0px) + 28px);
+}
+
+:root[data-native-kb-open="true"] {
+  scroll-padding-top: 68px;
+  scroll-padding-bottom: 24px;
+}
+
+/* Reclaim ~100px of vertical height immediately when typing so the active field stays clearly visible. */
+:root[data-panga-kb-open="true"] .sk-stacked-steppers,
+:root[data-native-kb-open="true"] .sk-stacked-steppers {
+  display: none;
+}
+
+/* Keep formatting toolbars on one compact scrollable strip while typing instead of wrapping over the text box. */
+:root[data-panga-kb-open="true"] .notes-toolbar,
+:root[data-native-kb-open="true"] .notes-toolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding-bottom: 2px;
+}
+:root[data-panga-kb-open="true"] .notes-toolbar::-webkit-scrollbar,
+:root[data-native-kb-open="true"] .notes-toolbar::-webkit-scrollbar {
+  display: none;
+}
+:root[data-panga-kb-open="true"] .notes-toolbar > *,
+:root[data-native-kb-open="true"] .notes-toolbar > * {
+  flex-shrink: 0;
+}
+
+:root[data-panga-kb-open="true"] .notes-body-input {
+  min-height: 24dvh !important;
+  max-height: calc(100dvh - var(--panga-kb-height, 0px) - 180px);
+}
+
 :root[data-panga-kb-open="true"] .app-shell {
   padding-bottom: var(--panga-kb-height, 0px);
 }
@@ -8284,14 +8392,185 @@ button.sk-card-body:focus-visible {
   z-index: 165;
   background: var(--color-bg-subtle);
   border-top: 1px solid var(--color-border-strong);
-  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.22);
-  padding: 4px 4px calc(6px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.28);
+  padding: 6px 5px calc(8px + env(safe-area-inset-bottom, 0px));
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
+  box-sizing: border-box;
+}
+
+.panga-kb-floating {
+  border: 1px solid var(--color-border-strong);
+  border-radius: 14px;
+  padding: 4px 5px 10px;
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.48);
+  max-width: calc(100vw - 8px);
+}
+
+.panga-kb-drag-handle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 28px;
+  padding: 2px 4px;
+  cursor: grab;
+  touch-action: none;
+}
+
+.panga-kb-drag-handle:active {
+  cursor: grabbing;
+}
+
+.panga-kb-drag-grip {
+  width: 44px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--color-border-strong);
+  margin: 0 auto;
+}
+
+.panga-kb-drag-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.panga-kb-mini-btn {
+  height: 24px;
+  min-height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.panga-kb-resize-handle {
+  position: absolute;
+  right: 2px;
+  bottom: 1px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 12px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+/* Samsung-style toolbar strip: circular/compact icon toggles, evenly spaced */
+.panga-kb-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: 36px;
+  padding: 0 2px;
+}
+
+.panga-kb-tb-btn {
+  flex: 1 1 0%;
+  height: 34px;
+  min-height: 34px;
+  min-width: 0;
+  padding: 0 4px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--color-text-muted);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.panga-kb-tb-btn:hover {
+  background: var(--color-tint);
+  color: var(--color-text);
+}
+
+.panga-kb-tb-btn-on {
+  background: var(--color-tint);
+  border-color: var(--color-accent-primary);
+  color: var(--color-text);
+}
+
+.panga-kb-tb-btn-mic-on {
+  background: var(--color-accent-primary);
+  color: var(--color-on-accent);
+}
+
+.panga-kb-quick-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+}
+
+.panga-kb-qs-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.panga-kb-qs-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--color-text-muted);
+}
+
+.panga-kb-qs-pills,
+.panga-kb-qs-toggles {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.panga-kb-qs-pill {
+  height: 30px;
+  min-height: 30px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-subtle);
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.panga-kb-qs-pill-on {
+  background: var(--color-accent-primary);
+  border-color: var(--color-accent-primary);
+  color: var(--color-on-accent);
 }
 
 .panga-kb-top-bar {
@@ -8303,16 +8582,16 @@ button.sk-card-body:focus-visible {
 
 .panga-kb-suggestions {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 4px;
   align-items: center;
 }
 
 .panga-kb-suggestion {
-  height: 36px;
-  min-height: 36px;
+  height: 34px;
+  min-height: 34px;
   min-width: 0;
-  padding: 0 8px;
+  padding: 0 6px;
   border-radius: 8px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
@@ -8331,8 +8610,8 @@ button.sk-card-body:focus-visible {
 }
 
 .panga-kb-swipe-notice {
-  grid-column: 1 / 3;
-  height: 36px;
+  grid-column: 1 / -1;
+  height: 34px;
   padding: 0 10px;
   border-radius: 8px;
   border: 1px dashed var(--color-border);
@@ -8347,23 +8626,6 @@ button.sk-card-body:focus-visible {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.panga-kb-tools-btn {
-  height: 36px;
-  min-height: 36px;
-  min-width: 0;
-  padding: 0 12px;
-  border-radius: 8px;
-  border: 1px solid var(--color-border);
-  background: var(--color-tint);
-  color: var(--color-text);
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  flex-shrink: 0;
-  cursor: pointer;
 }
 
 .panga-kb-tools-row {
@@ -8407,11 +8669,18 @@ button.sk-card-body:focus-visible {
   white-space: nowrap;
 }
 
+.panga-kb-save-pill {
+  background: var(--color-accent-primary);
+  color: var(--color-on-accent);
+  border-color: var(--color-accent-primary);
+  font-weight: 700;
+}
+
 .panga-kb-tools-close {
-  flex: 0 0 36px;
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
+  flex: 0 0 34px;
+  width: 34px;
+  height: 34px;
+  min-height: 34px;
   min-width: 0;
   padding: 0;
   border-radius: 8px;
@@ -8428,12 +8697,14 @@ button.sk-card-body:focus-visible {
   cursor: pointer;
 }
 
+.panga-kb-alpha-section,
 .panga-kb-alpha-wrap,
-.panga-kb-symbols-wrap {
+.panga-kb-symbols-wrap,
+.panga-kb-dev-wrap {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 7px;
   touch-action: none;
 }
 
@@ -8457,7 +8728,7 @@ button.sk-card-body:focus-visible {
 
 .panga-kb-row {
   display: grid;
-  gap: 4px;
+  gap: 5px;
 }
 
 .panga-kb-row-10 {
@@ -8470,29 +8741,50 @@ button.sk-card-body:focus-visible {
 }
 
 .panga-kb-row-shift-row {
-  grid-template-columns: 1.35fr repeat(7, minmax(0, 1fr)) 1.35fr;
+  grid-template-columns: 1.45fr repeat(7, minmax(0, 1fr)) 1.45fr;
 }
 
+.panga-kb-row-dev-ctrl {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+
+.panga-kb-row-dev-ops {
+  grid-template-columns: repeat(9, minmax(0, 1fr)) 1.35fr;
+}
+
+/* Samsung bottom row: !#1 · , · wide Space · . · Enter */
 .panga-kb-row-bottom {
-  grid-template-columns: 1.15fr 0.9fr 0.72fr minmax(0, 2.5fr) 0.72fr 1.15fr 0.86fr;
+  grid-template-columns: 1.25fr 0.88fr minmax(0, 3.8fr) 0.88fr 1.25fr;
 }
 
 .panga-kb-key {
   min-height: 44px;
+  height: var(--panga-kb-key-h, 48px);
   min-width: 0;
   padding: 0 2px;
-  border-radius: 8px;
+  border-radius: 9px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text);
   font-family: var(--font-sans);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 18px;
+  font-weight: 500;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   touch-action: none;
+}
+
+.panga-kb-key-num {
+  height: calc(var(--panga-kb-key-h, 48px) * 0.82);
+  min-height: 36px;
+  font-size: 16px;
+}
+
+.panga-kb-key-dev {
+  font-size: 15px;
+  font-weight: 600;
 }
 
 /* Beat global @media (pointer: coarse) 44px min-width rule so keys never overlap at 360px/384px. */
@@ -8502,12 +8794,40 @@ button.sk-card-body:focus-visible {
     min-width: 0;
   }
 
+  #panga-keyboard[data-panga-kb="true"] .panga-kb-toolbar button {
+    min-height: 34px;
+  }
+
   #panga-keyboard[data-panga-kb="true"] .panga-kb-top-bar button {
-    min-height: 36px;
+    min-height: 34px;
   }
 
   #panga-keyboard[data-panga-kb="true"] .panga-kb-tools-scroll button {
     min-height: 32px;
+  }
+
+  #panga-keyboard[data-panga-kb="true"] .panga-kb-key-num {
+    min-height: 36px;
+  }
+
+  #panga-keyboard[data-panga-kb="true"] .panga-kb-mini-btn,
+  #panga-keyboard[data-panga-kb="true"] .panga-kb-resize-handle {
+    min-height: 24px;
+  }
+
+  #panga-keyboard[data-panga-kb="true"] .panga-kb-qs-pill {
+    min-height: 30px;
+  }
+}
+
+@media (max-width: 390px) {
+  .panga-kb-tb-btn span {
+    font-size: 10px;
+  }
+
+  .panga-kb-tb-btn {
+    gap: 2px;
+    padding: 0 3px;
   }
 }
 
@@ -8518,7 +8838,7 @@ button.sk-card-body:focus-visible {
 
 .panga-kb-key-fn {
   background: var(--color-tint);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -8532,12 +8852,12 @@ button.sk-card-body:focus-visible {
   background: var(--color-accent-primary);
   color: var(--color-on-accent);
   border-color: var(--color-accent-primary);
-  font-size: 17px;
+  font-size: 18px;
 }
 
 .panga-kb-key-space {
-  font-size: 12px;
-  font-weight: 600;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--color-text-muted);
 }
 
@@ -8560,5 +8880,13 @@ button.sk-card-body:focus-visible {
   max-height: none;
   overflow: visible;
   padding-bottom: 4px;
+}
+
+.thought-free-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
 }
 

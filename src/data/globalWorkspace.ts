@@ -1221,7 +1221,7 @@ export async function addThoughtInWorkspace(
 export async function updateThoughtInWorkspace(
   workspaceId: string,
   thoughtId: string,
-  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId">>
+  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId" | "workWhenFree">>
 ): Promise<void> {
   if (workspaceId === getActiveWorkspaceId()) {
     await updateThought(thoughtId, changes);

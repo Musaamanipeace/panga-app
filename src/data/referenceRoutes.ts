@@ -313,7 +313,46 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
   return qs ? `/home?${qs}` : homeTabRoute(tabId);
 }
 
-export async function loadReferenceIndex(nowMs = Date.now()): Promise<ReferenceIndex> {
+const REF_INDEX_CACHE_TTL_MS = 3000;
+let cachedRefIndex: { value: ReferenceIndex; at: number } | null = null;
+let inFlightRefIndex: Promise<ReferenceIndex> | null = null;
+let refCacheInvalidatorsWired = false;
+
+function ensureRefIndexCacheInvalidators(): void {
+  if (refCacheInvalidatorsWired || typeof window === "undefined") return;
+  refCacheInvalidatorsWired = true;
+  const clear = () => {
+    cachedRefIndex = null;
+  };
+  window.addEventListener("panga-data-updated", clear);
+  window.addEventListener("panga-workspace-switched", clear);
+  window.addEventListener("panga-workspaces-updated", clear);
+}
+
+export async function loadReferenceIndex(nowMs?: number): Promise<ReferenceIndex> {
+  ensureRefIndexCacheInvalidators();
+  const useCache = nowMs === undefined;
+  if (useCache) {
+    if (cachedRefIndex && Date.now() - cachedRefIndex.at < REF_INDEX_CACHE_TTL_MS) {
+      return cachedRefIndex.value;
+    }
+    if (inFlightRefIndex) {
+      return inFlightRefIndex;
+    }
+  }
+  const run = buildReferenceIndex(nowMs ?? Date.now());
+  if (!useCache) return run;
+  inFlightRefIndex = run;
+  try {
+    const built = await run;
+    cachedRefIndex = { value: built, at: Date.now() };
+    return built;
+  } finally {
+    inFlightRefIndex = null;
+  }
+}
+
+async function buildReferenceIndex(nowMs: number): Promise<ReferenceIndex> {
   const workspacesList = listActiveWorkspaces();
   const [
     workspaceDatasets,

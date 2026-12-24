@@ -12,10 +12,27 @@ export const SYMBOL_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
   ["*", '"', "'", ":", ";", "!", "?"],
 ];
 
+export const NUMBER_ROW: ReadonlyArray<string> = [
+  "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+];
+
 export const MORE_SYMBOL_ROWS: ReadonlyArray<ReadonlyArray<string>> = [
   ["`", "~", "|", "\\", "{", "}", "[", "]", "<", ">"],
   ["^", "_", "=", "€", "£", "¥", "¢", "©", "®", "™"],
   ["—", "–", "«", "»", "°", "¿", "¡"],
+];
+
+/** Coding keys for Dev mode toggle (back to Normal/ABC to type words). */
+export const DEV_CONTROL_ROW: ReadonlyArray<string> = [
+  "Tab", "Esc", "Ctrl", "←", "↑", "↓", "→",
+];
+
+export const DEV_BRACKET_ROW: ReadonlyArray<string> = [
+  "{", "}", "[", "]", "(", ")", "<", ">", ":", ";",
+];
+
+export const DEV_OPERATOR_ROW: ReadonlyArray<string> = [
+  "~", "=", "/", "\\", "|", "_", "&", "'", '"',
 ];
 
 export interface KeyPoint {

@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   collectGlobalWorkspaceSnapshot,
@@ -9,7 +9,6 @@ import {
   updateNoteInWorkspace,
 } from "../../data/globalWorkspace";
 import {
-  extractExplicitHypertextSegments,
   loadReferenceIndex,
   navigateToReference,
   resolveExplicitTargetOnDemand,
@@ -37,17 +36,11 @@ import {
 } from "../MoveToWorkspaceButton";
 import ReadAloudButton from "../ReadAloudButton";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
-import { ProofreadTrigger } from "../ProofreadTrigger";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { registerOpenEditor } from "../../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
-import {
-  stripMarkdown,
-  toggleLinePrefix,
-  wrapSelection,
-  type EditResult,
-  type LineFormat,
-} from "./noteFormat";
+import { stripMarkdown } from "./noteFormat";
+import { NoteRichEditor } from "./NoteRichEditor";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import {
   downloadExportedNote,
@@ -285,7 +278,7 @@ export default function NotesPanel({
     exitSelectMode();
   }, [tab, selectedFolderId, draft, exitSelectMode]);
 
-  const { enabled: spellCheckEnabled, toggle: toggleSpellCheck } = useSpellCheckEnabled();
+  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -631,10 +624,10 @@ export default function NotesPanel({
     setError(null);
   }
 
-  async function saveNote() {
-    if (!draft) return;
+  async function saveNote(): Promise<boolean> {
+    if (!draft) return false;
     const body = draft.body.trim();
-    if (!body && !draft.title.trim()) return;
+    if (!body && !draft.title.trim()) return false;
     setSaving(true);
     setError(null);
     try {
@@ -656,8 +649,10 @@ export default function NotesPanel({
         });
       }
       await reload();
+      return true;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Could not save the note.");
+      return false;
     } finally {
       setSaving(false);
     }
@@ -733,8 +728,16 @@ export default function NotesPanel({
     }
   }
 
-  const saveNoteRef = useRef(saveNote);
-  saveNoteRef.current = saveNote;
+  const saveNoteRef = useRef(async () => {
+    const ok = await saveNote();
+    if (ok) showToast("Note saved.", "success");
+    return ok;
+  });
+  saveNoteRef.current = async () => {
+    const ok = await saveNote();
+    if (ok) showToast("Note saved.", "success");
+    return ok;
+  };
   const openNoteLinkPickerRef = useRef(() => {
     if (!draft) return;
     const el = bodyRef.current;
@@ -823,19 +826,6 @@ export default function NotesPanel({
     window.addEventListener("panga-context-action", onContextAction);
     return () => window.removeEventListener("panga-context-action", onContextAction);
   }, []);
-
-  function applyEdit(fn: (value: string, start: number, end: number) => EditResult) {
-    if (!draft) return;
-    const el = bodyRef.current;
-    const start = el?.selectionStart ?? draft.body.length;
-    const end = el?.selectionEnd ?? draft.body.length;
-    const res = fn(draft.body, start, end);
-    pendingSelection.current = { start: res.selStart, end: res.selEnd };
-    setDraft({ ...draft, body: res.value });
-  }
-
-  const wrap = (marker: string) => applyEdit((v, s, e) => wrapSelection(v, s, e, marker));
-  const line = (kind: LineFormat) => applyEdit((v, s, e) => toggleLinePrefix(v, s, e, kind));
 
   function openNewFolderForm() {
     setRenameFolderTarget(null);
@@ -1112,7 +1102,6 @@ export default function NotesPanel({
     );
   }
 
-  const toolbarBtn = "notes-tool clickable";
 
   if (draft) {
     const editorActions: SkeletonMenuItem[] = [
@@ -1180,15 +1169,28 @@ export default function NotesPanel({
             }}
           >
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-              <input
-                className="notes-title-input"
-                style={{ flex: "1 1 200px" }}
-                placeholder="Title"
-                aria-label="Note title"
-                value={draft.title}
-                onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                {...spellInput}
-              />
+              <div className="notes-title-field" style={{ flex: "1 1 200px" }}>
+                <label htmlFor="notes-title-input" className="notes-title-label">
+                  Title
+                </label>
+                <input
+                  id="notes-title-input"
+                  className="notes-title-input"
+                  placeholder="Add a title"
+                  aria-label="Note title"
+                  value={draft.title}
+                  onFocus={(e) =>
+                    publishComposeTarget(e.currentTarget, "Note title", {
+                      onSave: () => {
+                        void saveNoteRef.current();
+                      },
+                      onAddLink: () => openNoteLinkPickerRef.current(),
+                    })
+                  }
+                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                  {...spellInput}
+                />
+              </div>
               {folders.length > 0 && (
                 <select
                   aria-label="Note folder"
@@ -1214,164 +1216,44 @@ export default function NotesPanel({
               )}
             </div>
 
-            <div className="notes-toolbar" role="toolbar" aria-label="Text formatting">
-              <button
-                type="button"
-                className={toolbarBtn}
-                onClick={() => {
-                  setNoteMode("edit");
-                  wrap("**");
-                }}
-                aria-label="Bold"
-              >
-                <b>B</b>
-              </button>
-              <button
-                type="button"
-                className={toolbarBtn}
-                onClick={() => {
-                  setNoteMode("edit");
-                  wrap("*");
-                }}
-                aria-label="Italic"
-              >
-                <i>I</i>
-              </button>
-              <button
-                type="button"
-                className={toolbarBtn}
-                onClick={() => {
-                  setNoteMode("edit");
-                  line("heading");
-                }}
-              >
-                Heading
-              </button>
-              <button
-                type="button"
-                className={toolbarBtn}
-                onClick={() => {
-                  setNoteMode("edit");
-                  line("bullet");
-                }}
-              >
-                Bullets
-              </button>
-              <button
-                type="button"
-                className={toolbarBtn}
-                onClick={() => {
-                  setNoteMode("edit");
-                  line("numbered");
-                }}
-              >
-                Numbered
-              </button>
-              <button
-                type="button"
-                className={toolbarBtn}
-                onClick={() => {
-                  setNoteMode("edit");
-                  line("checklist");
-                }}
-              >
-                Checklist
-              </button>
-              <button
-                type="button"
-                className={toolbarBtn}
-                onClick={() => {
-                  setNoteMode("edit");
-                  line("quote");
-                }}
-              >
-                Quote
-              </button>
-              <button
-                type="button"
-                className={toolbarBtn}
-                aria-label="Insert link"
-                onClick={() => {
-                  const el = bodyRef.current;
-                  const start =
-                    noteMode === "edit" && el ? (el.selectionStart ?? draft.body.length) : draft.body.length;
-                  const end = noteMode === "edit" && el ? (el.selectionEnd ?? start) : start;
-                  setLinkSelection({
-                    start,
-                    end,
-                    selectedText: draft.body.slice(start, end),
-                  });
-                  setLinkPickerOpen(true);
-                }}
-              >
-                Link
-              </button>
-              <div className="notes-mode-switch" role="tablist" aria-label="Note view mode">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={noteMode === "edit"}
-                  className={`notes-tool clickable${noteMode === "edit" ? " chip-active" : ""}`}
-                  onClick={() => setNoteMode("edit")}
-                >
-                  Edit
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={noteMode === "preview"}
-                  className={`notes-tool clickable${noteMode === "preview" ? " chip-active" : ""}`}
-                  onClick={() => setNoteMode("preview")}
-                >
-                  Preview
-                </button>
-              </div>
-              <button
-                type="button"
-                className={`btn-secondary btn-small clickable${spellCheckEnabled ? " chip-active" : ""}`}
-                aria-pressed={spellCheckEnabled}
-                onClick={() => toggleSpellCheck()}
-                data-tip="Toggle inline browser spellcheck across inputs"
-              >
-                Spellcheck: {spellCheckEnabled ? "On" : "Off"}
-              </button>
-              <ProofreadTrigger
-                value={draft.body}
-                onApply={(next) => setDraft((d) => (d ? { ...d, body: next } : d))}
-              />
-            </div>
-
-            {noteMode === "preview" ? (
-              <NoteMarkdownPreview
-                body={draft.body}
-                refIndex={refIndex}
-                onOpenTarget={(target) => {
-                  void resolveExplicitTargetOnDemand(target).then((resolved) => {
-                    if (resolved.missingItemLabel) {
-                      showToast("Opening parent section — the referenced item was moved or removed.", "info");
-                    }
-                    return navigateToReference(resolved, navigate);
-                  });
-                }}
-              />
-            ) : (
-              <textarea
-                ref={bodyRef}
-                className="notes-body-input"
-                style={{ minHeight: "42dvh" }}
-                placeholder="Write your note"
-                aria-label="Note text"
-                value={draft.body}
-                onFocus={(e) =>
-                  publishComposeTarget(e.currentTarget, "Note", {
-                    onSave: () => saveNoteRef.current(),
-                    onAddLink: () => openNoteLinkPickerRef.current(),
-                  })
-                }
-                onChange={(e) => setDraft({ ...draft, body: e.target.value })}
-                {...spellInput}
-              />
-            )}
+            <NoteRichEditor
+              value={draft.body}
+              mode={noteMode}
+              onModeChange={setNoteMode}
+              textareaRef={bodyRef}
+              textareaClassName="notes-body-input"
+              textareaStyle={{ minHeight: "42dvh" }}
+              placeholder="Write your note"
+              ariaLabel="Note text"
+              previewAriaLabel="Note preview"
+              refIndex={refIndex}
+              onOpenTarget={(target) => {
+                void resolveExplicitTargetOnDemand(target).then((resolved) => {
+                  if (resolved.missingItemLabel) {
+                    showToast("Opening parent section — the referenced item was moved or removed.", "info");
+                  }
+                  return navigateToReference(resolved, navigate);
+                });
+              }}
+              onFormatEdit={(res) => {
+                pendingSelection.current = { start: res.selStart, end: res.selEnd };
+                setDraft((d) => (d ? { ...d, body: res.value } : d));
+              }}
+              onRequestLink={(sel) => {
+                setLinkSelection(sel);
+                setLinkPickerOpen(true);
+              }}
+              onFocus={(e) =>
+                publishComposeTarget(e.currentTarget, "Note", {
+                  onSave: () => {
+                    void saveNoteRef.current();
+                  },
+                  onAddLink: () => openNoteLinkPickerRef.current(),
+                })
+              }
+              onChange={(nextValue) => setDraft((d) => (d ? { ...d, body: nextValue } : d))}
+              onProofreadApply={(next) => setDraft((d) => (d ? { ...d, body: next } : d))}
+            />
 
             {error && <p className="form-error">{error}</p>}
 
@@ -2270,139 +2152,3 @@ export default function NotesPanel({
   );
 }
 
-function renderInlineFormatted(
-  text: string,
-  refIndex: ReferenceIndex | null,
-  onOpenTarget: (target: import("../../data/referenceRoutes").ReferenceRouteTarget) => void
-) {
-  const segments = extractExplicitHypertextSegments(text, refIndex);
-  return segments.map((seg, sIdx) => {
-    if (seg.kind === "ref") {
-      return (
-        <button
-          key={`r-${sIdx}`}
-          type="button"
-          className="ref-inline-link clickable"
-          title={
-            seg.target.workspaceName
-              ? `Open in ${seg.target.workspaceName}`
-              : `Open ${seg.target.targetTab ?? "resource"}`
-          }
-          onClick={() => onOpenTarget(seg.target)}
-        >
-          {seg.label}
-        </button>
-      );
-    }
-    if (seg.kind === "url") {
-      return (
-        <a
-          key={`u-${sIdx}`}
-          href={seg.url}
-          target="_blank"
-          rel="noreferrer noopener"
-          className="ref-inline-link clickable"
-        >
-          {seg.label}
-        </a>
-      );
-    }
-    const inlineParts = seg.text.split(/(\*\*[^*]+\*\*|\*[^*]+\*|`[^`]+`)/g);
-    return (
-      <Fragment key={`t-${sIdx}`}>
-        {inlineParts.map((part, pIdx) => {
-          if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
-            return <strong key={pIdx}>{part.slice(2, -2)}</strong>;
-          }
-          if (part.startsWith("*") && part.endsWith("*") && part.length > 2) {
-            return <em key={pIdx}>{part.slice(1, -1)}</em>;
-          }
-          if (part.startsWith("`") && part.endsWith("`") && part.length > 2) {
-            return <code key={pIdx}>{part.slice(1, -1)}</code>;
-          }
-          return <Fragment key={pIdx}>{part}</Fragment>;
-        })}
-      </Fragment>
-    );
-  });
-}
-
-function NoteMarkdownPreview({
-  body,
-  refIndex,
-  onOpenTarget,
-}: {
-  body: string;
-  refIndex: ReferenceIndex | null;
-  onOpenTarget: (target: import("../../data/referenceRoutes").ReferenceRouteTarget) => void;
-}) {
-  if (!body.trim()) {
-    return (
-      <div className="notes-preview-pane" aria-label="Note preview">
-        <p className="tl-empty">Nothing written yet.</p>
-      </div>
-    );
-  }
-  const lines = body.split("\n");
-  return (
-    <div className="notes-preview-pane" aria-label="Note preview">
-      {lines.map((line, i) => {
-        if (!line.trim()) {
-          return <div key={i} className="notes-preview-spacer" />;
-        }
-        const hMatch = /^(#{1,3})\s+(.*)$/.exec(line);
-        if (hMatch) {
-          const level = hMatch[1].length;
-          const Tag = level === 1 ? "h3" : level === 2 ? "h4" : "h5";
-          return (
-            <Tag key={i} className="notes-preview-heading">
-              {renderInlineFormatted(hMatch[2], refIndex, onOpenTarget)}
-            </Tag>
-          );
-        }
-        if (line.startsWith("> ")) {
-          return (
-            <blockquote key={i} className="notes-preview-quote">
-              {renderInlineFormatted(line.slice(2), refIndex, onOpenTarget)}
-            </blockquote>
-          );
-        }
-        const checkMatch = /^- \[([ xX])\]\s+(.*)$/.exec(line);
-        if (checkMatch) {
-          const checked = checkMatch[1].toLowerCase() === "x";
-          return (
-            <div key={i} className="notes-preview-list-line">
-              <span aria-hidden="true">{checked ? "☑" : "☐"}</span>{" "}
-              <span style={checked ? { textDecoration: "line-through", opacity: 0.7 } : undefined}>
-                {renderInlineFormatted(checkMatch[2], refIndex, onOpenTarget)}
-              </span>
-            </div>
-          );
-        }
-        const bulletMatch = /^[-*]\s+(.*)$/.exec(line);
-        if (bulletMatch) {
-          return (
-            <div key={i} className="notes-preview-list-line">
-              <span aria-hidden="true">•</span>{" "}
-              {renderInlineFormatted(bulletMatch[1], refIndex, onOpenTarget)}
-            </div>
-          );
-        }
-        const numMatch = /^(\d+\.)\s+(.*)$/.exec(line);
-        if (numMatch) {
-          return (
-            <div key={i} className="notes-preview-list-line">
-              <span>{numMatch[1]}</span>{" "}
-              {renderInlineFormatted(numMatch[2], refIndex, onOpenTarget)}
-            </div>
-          );
-        }
-        return (
-          <p key={i} className="notes-preview-para">
-            {renderInlineFormatted(line, refIndex, onOpenTarget)}
-          </p>
-        );
-      })}
-    </div>
-  );
-}

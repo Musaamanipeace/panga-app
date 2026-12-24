@@ -82,4 +82,155 @@ describe("Thoughts tab", () => {
     const saved = await listThoughts();
     expect(saved.some((t) => t.text === "Pack trail snacks")).toBe(true);
   });
+
+  it("supports Work on this when free marking and Free now? filter with empty state", async () => {
+    await addThought("Learn shader math");
+    await addThought("Buy milk");
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Thoughts"]}>
+          <Routes>
+            <Route path="/home" element={<PangaHome />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle(120);
+
+    // Filter to Free now? before marking anything -> helpful empty state
+    const freeTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
+      b.textContent?.includes("Free now? (0)")
+    )!;
+    expect(freeTab).toBeDefined();
+    await act(async () => {
+      freeTab.click();
+    });
+    expect(host.textContent).toContain("Nothing marked for your free time yet");
+
+    // Back to All, mark "Learn shader math"
+    const allTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
+      b.textContent?.includes("All (2)")
+    )!;
+    await act(async () => {
+      allTab.click();
+    });
+    const rows = [...host.querySelectorAll<HTMLLIElement>(".thought-list-row")];
+    const shaderRow = rows.find((r) => r.textContent?.includes("Learn shader math"))!;
+    const markBtn = [...shaderRow.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Work on this when free")
+    )!;
+    expect(markBtn.getAttribute("aria-pressed")).toBe("false");
+
+    await act(async () => {
+      markBtn.click();
+    });
+    await settle(80);
+
+    const updated = await listThoughts();
+    expect(updated.find((t) => t.text === "Learn shader math")?.workWhenFree).toBe(true);
+    expect(updated.find((t) => t.text === "Buy milk")?.workWhenFree).toBeFalsy();
+
+    // Switch to Free now? (1) -> shows only the marked thought
+    const freeTabOne = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
+      b.textContent?.includes("Free now? (1)")
+    )!;
+    await act(async () => {
+      freeTabOne.click();
+    });
+    const freeRows = [...host.querySelectorAll<HTMLLIElement>(".thought-list-row")];
+    expect(freeRows).toHaveLength(1);
+    expect(freeRows[0].textContent).toContain("Learn shader math");
+  });
+
+  it("places caret after tapped word and reuses Notes formatting toolbar and Preview", async () => {
+    await addThought("Draft pitch deck tonight");
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Thoughts"]}>
+          <Routes>
+            <Route path="/home" element={<PangaHome />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle(120);
+
+    // Tap "pitch" word token -> caret should land right after "Draft pitch" (index 11)
+    const spans = [...host.querySelectorAll<HTMLSpanElement>('[data-word-token="1"]')];
+    const pitchSpan = spans.find((s) => s.textContent === "pitch")!;
+    await act(async () => {
+      pitchSpan.click();
+    });
+    await settle(40);
+
+    const ta = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Edit thought text"]')!;
+    expect(ta).not.toBeNull();
+    expect(ta.selectionStart).toBe(11);
+    expect(ta.selectionEnd).toBe(11);
+
+    // Select "pitch" (6..11) and click Bold from reused Notes toolbar
+    await act(async () => {
+      ta.setSelectionRange(6, 11);
+      host!.querySelector<HTMLButtonElement>('.thought-editor-sheet button[aria-label="Bold"]')!.click();
+    });
+    await settle(30);
+    expect(ta.value).toBe("Draft **pitch** deck tonight");
+
+    // Toggle Preview tab from reused Notes toolbar -> renders <strong>pitch</strong>
+    const previewTab = [
+      ...host.querySelectorAll<HTMLButtonElement>('.thought-editor-sheet [role="tablist"][aria-label="Editor view mode"] button[role="tab"]'),
+    ].find((b) => b.textContent?.trim() === "Preview")!;
+    await act(async () => {
+      previewTab.click();
+    });
+    await settle(30);
+    const preview = host.querySelector('.notes-preview-pane[aria-label="Thought preview"]')!;
+    expect(preview).not.toBeNull();
+    expect(preview.querySelector("strong")?.textContent).toBe("pitch");
+
+    // Verify ProofreadTrigger is not duplicated inside ThoughtEditorSheet
+    const proofreadBtns = [...host.querySelectorAll<HTMLButtonElement>(".thought-editor-sheet button")].filter((b) =>
+      b.textContent?.includes("Grammar & Spelling")
+    );
+    expect(proofreadBtns).toHaveLength(1);
+  });
+
+  it("renders the newest 25 thoughts initially and reveals the rest via Show more", async () => {
+    for (let i = 1; i <= 30; i += 1) {
+      await addThought(`Thought entry number ${i}`);
+    }
+
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => {
+      root!.render(
+        <MemoryRouter initialEntries={["/home?tab=Thoughts"]}>
+          <Routes>
+            <Route path="/home" element={<PangaHome />} />
+          </Routes>
+        </MemoryRouter>
+      );
+    });
+    await settle(160);
+
+    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(25);
+    const showMoreBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
+      b.textContent?.includes("Show more (5 left)")
+    );
+    expect(showMoreBtn).toBeDefined();
+
+    await act(async () => {
+      showMoreBtn!.click();
+    });
+    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(30);
+  });
 });
