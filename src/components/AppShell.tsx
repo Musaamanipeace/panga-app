@@ -25,7 +25,7 @@ import { performRedo, performUndo } from "./UndoRedoControls";
 import { exitToLanding, resetGuestSession } from "../auth/session";
 import { downloadSnapshot, importSnapshot, readSnapshotFile } from "../sync/snapshot";
 import { notifyWorkspaceUpdated } from "../data/events";
-import { confirmAction, confirmChoice, showToast } from "./ui";
+import { confirmAction, confirmChoice, showErrorToast, showToast } from "./ui";
 import { stopSpeaking } from "../speech/tts";
 import { guardUnsyncedOverwrite, useGoogleDriveSync } from "../sync/useGoogleDriveSync";
 import { getSyncReadiness } from "../sync/syncStatus";
@@ -146,9 +146,9 @@ export default function AppShell() {
     try {
       const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
       const { error } = await signInWithGoogleCloud(redirectTo);
-      if (error) showToast(error.message, "error");
+      if (error) showErrorToast(error, { action: "sign in with Google", area: "auth", scope: "AppShell.signIn" });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Google sign-in failed.", "error");
+      showErrorToast(err, { action: "sign in with Google", area: "auth", scope: "AppShell.signIn" });
     }
   }, [cloudConfigured]);
   const handleAccountSignOut = useCallback(async () => {
@@ -435,7 +435,7 @@ export default function AppShell() {
       showToast("JSON backup restored.", "success");
       navigate("/home?tab=Home");
     } catch (e: unknown) {
-      showToast(e instanceof Error ? e.message : "Failed to import JSON backup.", "error");
+      showErrorToast(e, { action: "import that backup", area: "backup", scope: "AppShell.importJson" });
     }
   }
 
@@ -468,7 +468,7 @@ export default function AppShell() {
       showToast("Started a fresh workspace.", "info");
       navigate("/home?tab=Home");
     } catch (e: unknown) {
-      showToast(e instanceof Error ? e.message : "Could not start fresh workspace.", "error");
+      showErrorToast(e, { action: "start a fresh workspace", area: "storage", scope: "AppShell.startAfresh" });
     }
   }
 

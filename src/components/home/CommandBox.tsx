@@ -10,6 +10,7 @@ import {
 } from "../../ai/agent";
 import type { ChatMessage } from "../../ai/chat";
 import { withHistory } from "../../data/history";
+import { reportUserError } from "../../utils/userMessages";
 
 type Status = "pending" | "done" | "failed" | "discarded";
 
@@ -87,7 +88,7 @@ export default function CommandBox() {
         setMessage("No action proposed.");
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Something went wrong.");
+      setError(reportUserError(e, { action: "run that command", area: "ai", scope: "CommandBox.run" }));
     } finally {
       setBusy(false);
     }
@@ -124,7 +125,7 @@ export default function CommandBox() {
       }
       return true;
     } catch (e) {
-      patch(card.id, "failed", e instanceof Error ? e.message : "Failed");
+      patch(card.id, "failed", reportUserError(e, { action: "apply that action", area: "general", scope: "CommandBox.approve" }));
       return false;
     }
   }
@@ -135,7 +136,7 @@ export default function CommandBox() {
       notifyWorkspaceUpdated();
       setUndoEntries((prev) => prev.filter((u) => u.id !== entry.id));
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not undo that action.");
+      setError(reportUserError(e, { action: "undo that action", area: "storage", scope: "CommandBox.undo" }));
     }
   }
 

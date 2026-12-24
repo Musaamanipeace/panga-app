@@ -91,6 +91,8 @@ export default function PangaHome() {
   const mediaId = params.get("media") ?? null;
   const clipId = params.get("clip") ?? null;
   const vocabId = params.get("vocab") ?? params.get("id") ?? null;
+  const lookupParam = params.get("lookup") ?? null;
+  const thoughtId = params.get("thought") ?? null;
   const isRemindersTarget =
     isLegacyReminders ||
     Boolean(reminderId) ||
@@ -358,11 +360,11 @@ export default function PangaHome() {
                 initialBrowse={browseParam}
               />
             )}
-            {tab === "Thoughts" && <HomeThoughtsTab />}
+            {tab === "Thoughts" && <HomeThoughtsTab initialThoughtId={thoughtId} />}
             {tab === "Lists" && <ListsHome initialListId={listId} />}
             {tab === "Clipboard" && <ClipboardPanel initialView={viewParam} initialClipId={clipId} />}
             {tab === "Media" && <HomeMediaTab initialMediaId={mediaId} initialView={viewParam} />}
-            {tab === "Vocabulary" && <HomeVocabularyTab initialVocabId={vocabId} />}
+            {tab === "Vocabulary" && <HomeVocabularyTab initialVocabId={vocabId} initialLookupWord={lookupParam} />}
             {tab === "Wheel Typer" && <HomeWheelTyperTab />}
             {tab === "Daily insights" && <HomeDailyInsightsTab />}
             {tab === "Track record" && <HomeTrackRecordTab initialView={viewParam} />}

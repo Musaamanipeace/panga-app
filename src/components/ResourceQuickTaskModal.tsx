@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BottomPanel } from "./skeleton";
-import { showToast } from "./ui";
+import { showErrorToast, showToast } from "./ui";
 import { publishComposeTarget } from "./orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import {
@@ -181,7 +181,7 @@ export default function ResourceQuickTaskModal({ request, onClose }: Props) {
       window.dispatchEvent(new CustomEvent("panga-data-updated"));
       onClose();
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not create task.", "error");
+      showErrorToast(err, { action: "create that task", area: "storage", scope: "ResourceQuickTask.create" });
     } finally {
       setSaving(false);
     }

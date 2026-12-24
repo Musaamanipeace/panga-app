@@ -7,8 +7,10 @@ interface Props {
   title: ReactNode;
   subtitle?: ReactNode;
   leading?: ReactNode;
+  titleTrailing?: ReactNode;
   media?: ReactNode;
   trailing?: ReactNode;
+  footer?: ReactNode;
   menuItems?: SkeletonMenuItem[];
   menuTriggerMode?: "card" | "dots";
   menuAriaLabel?: string;
@@ -35,8 +37,10 @@ export default function SkeletonCard({
   title,
   subtitle,
   leading,
+  titleTrailing,
   media,
   trailing,
+  footer,
   menuItems,
   menuTriggerMode = "card",
   menuAriaLabel = "Item actions",
@@ -191,6 +195,12 @@ export default function SkeletonCard({
             <span className="sk-card-title">{title}</span>
           </div>
         )}
+
+        {!selectable && titleTrailing && (
+          <div className="sk-card-title-trailing" onClick={(e) => e.stopPropagation()}>
+            {titleTrailing}
+          </div>
+        )}
       </div>
 
       {media && (
@@ -296,6 +306,8 @@ export default function SkeletonCard({
           </div>
         </div>
       )}
+
+      {!selectable && footer}
 
       {hasMenu && (
         <CardActionMenu

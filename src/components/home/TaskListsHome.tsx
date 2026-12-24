@@ -1,5 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
-import { isTaskArchived, type TaskPriority } from "../../data/db";
+import { isTaskArchived, type TaskList, type TaskPriority } from "../../data/db";
+import { listTaskLists } from "../../data/taskLists";
 import {
   addSubtaskInWorkspace,
   archiveTaskInWorkspace,
@@ -39,6 +40,7 @@ import { ProofreadTrigger } from "../ProofreadTrigger";
 import {
   Loading,
   copyToClipboard,
+  showErrorToast,
   showToast,
   useAsync,
 } from "../ui";
@@ -85,6 +87,7 @@ interface WorkspaceTaskGroup {
   isMain: boolean;
   tasks: Task[];
   archivedTasks: Task[];
+  taskLists: TaskList[];
 }
 
 function formatPriorityLabel(priority?: TaskPriority | null): string {
@@ -100,22 +103,44 @@ function priorityMetaClass(priority?: TaskPriority | null): string | undefined {
   return undefined;
 }
 
+function renderTaskStarButton(task: Task, onToggleStar: (task: Task) => void): ReactElement {
+  const starred = Boolean(task.starred);
+  return (
+    <button
+      type="button"
+      className={`sk-plain-icon-btn task-star-btn clickable${starred ? " task-star-btn-active" : ""}`}
+      aria-label={starred ? `Unstar ${task.title}` : `Star ${task.title}`}
+      aria-pressed={starred}
+      title={starred ? "Starred" : "Star task"}
+      onClick={(e) => {
+        e.stopPropagation();
+        onToggleStar(task);
+      }}
+    >
+      {starred ? "★" : "☆"}
+    </button>
+  );
+}
+
 function splitWorkspaceTaskRows(
   workspaceId: string,
   workspaceName: string,
   isMain: boolean,
-  rawTasks: Task[]
+  rawTasks: Task[],
+  rawTaskLists: TaskList[] = []
 ): WorkspaceTaskGroup {
   const tasks = rawTasks.filter((t) => !isTaskArchived(t));
   const directlyArchived = rawTasks.filter((t) => Boolean(t.archivedAt));
   const archivedIdsSet = new Set(directlyArchived.map((t) => t.id));
   const archivedTasks = directlyArchived.filter((t) => !t.parentId || !archivedIdsSet.has(t.parentId));
+  const taskLists = rawTaskLists.filter((l) => !l.archivedAt);
   return {
     workspaceId,
     workspaceName,
     isMain,
     tasks,
     archivedTasks,
+    taskLists,
   };
 }
 
@@ -295,14 +320,17 @@ export default function TaskListsHome({
         if (isGodWorkspaceMode()) {
           const snap = await collectGlobalWorkspaceSnapshot();
           const groups: WorkspaceTaskGroup[] = snap.groups.map((g) =>
-            splitWorkspaceTaskRows(g.workspace.id, g.label, g.isMain, g.tables.tasks)
+            splitWorkspaceTaskRows(g.workspace.id, g.label, g.isMain, g.tables.tasks, g.tables.taskLists)
           );
           return { godMode: true, groups };
         }
-        const tasks = await listAllTasks({ includeArchived: true });
+        const [tasks, taskLists] = await Promise.all([
+          listAllTasks({ includeArchived: true }),
+          listTaskLists(),
+        ]);
         return {
           godMode: false,
-          groups: [splitWorkspaceTaskRows(getActiveWorkspaceId(), "Main", true, tasks)],
+          groups: [splitWorkspaceTaskRows(getActiveWorkspaceId(), "Main", true, tasks, taskLists)],
         };
       })(),
     ]);
@@ -485,7 +513,12 @@ export default function TaskListsHome({
   const [editTaskTitle, setEditTaskTitle] = useState("");
   const [editTaskNotes, setEditTaskNotes] = useState("");
   const [editTaskDueDate, setEditTaskDueDate] = useState("");
+  const [editTaskDueTime, setEditTaskDueTime] = useState("");
+  const [editTaskRepeat, setEditTaskRepeat] = useState<RepeatChoice>("none");
+  const [editTaskListId, setEditTaskListId] = useState("");
+  const [editTaskStarred, setEditTaskStarred] = useState(false);
   const [editTaskPriority, setEditTaskPriority] = useState<TaskPriority | "">("");
+  const [editSubtaskDraft, setEditSubtaskDraft] = useState("");
 
   useEffect(() => {
     if (!editTaskTarget) return;
@@ -633,19 +666,42 @@ export default function TaskListsHome({
         return;
       }
 
-      await createTaskInWorkspace(getActiveWorkspaceId(), {
+      const activeWsId = getActiveWorkspaceId();
+      const dueDate = fromDateInputValue(addDueDate);
+      const created = await createTaskInWorkspace(activeWsId, {
         listId: null,
         title,
-        dueDate: fromDateInputValue(addDueDate),
+        dueDate,
         priority: normalizeTaskPriority(addPriority),
       });
       setAddTitle("");
       setAddOpen(false);
       await reload();
       window.dispatchEvent(new CustomEvent("panga-data-updated"));
-      showToast(`Added "${title}"`, "success");
+      const destLabel =
+        dueDate !== null && startOfLocalDay(dueDate) === startOfLocalDay(Date.now())
+          ? "Today"
+          : dueDate !== null
+            ? formatShortDate(dueDate)
+            : "TaskFlow";
+      showToast(
+        `Task added to ${destLabel}`,
+        "success",
+        5000,
+        created
+          ? {
+              label: "Undo",
+              onClick: () => {
+                void deleteTaskInWorkspace(activeWsId, created.id).then(async () => {
+                  await reload();
+                  window.dispatchEvent(new CustomEvent("panga-data-updated"));
+                });
+              },
+            }
+          : undefined
+      );
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save.", "error");
+      showErrorToast(err, { action: "save that task", area: "storage", scope: "TaskListsHome.add" });
     }
   }
 
@@ -674,7 +730,36 @@ export default function TaskListsHome({
     setEditTaskTitle(task.title);
     setEditTaskNotes(task.notes ?? "");
     setEditTaskDueDate(toDateInputValue(task.dueDate));
+    setEditTaskDueTime(task.dueTime ?? "");
+    setEditTaskRepeat(task.recurrence?.freq ?? "none");
+    setEditTaskListId(task.listId ?? "");
+    setEditTaskStarred(Boolean(task.starred));
     setEditTaskPriority(task.priority ?? "");
+    setEditSubtaskDraft("");
+  }
+
+  async function handleToggleTaskStar(workspaceId: string, task: Task) {
+    try {
+      await updateTaskInWorkspace(workspaceId, task.id, { starred: !task.starred });
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    } catch (err) {
+      showErrorToast(err, { action: "update that task", area: "storage", scope: "TaskListsHome.star" });
+    }
+  }
+
+  async function handleAddInlineSubtask() {
+    if (!editTaskTarget) return;
+    const clean = editSubtaskDraft.trim();
+    if (!clean) return;
+    try {
+      await addSubtaskInWorkspace(editTaskTarget.workspaceId, editTaskTarget.task.id, clean);
+      setEditSubtaskDraft("");
+      await reload();
+      window.dispatchEvent(new CustomEvent("panga-data-updated"));
+    } catch (err) {
+      showErrorToast(err, { action: "add that subtask", area: "storage", scope: "TaskListsHome.inlineSubtask" });
+    }
   }
 
   async function commitEditTask(e: React.FormEvent) {
@@ -682,18 +767,33 @@ export default function TaskListsHome({
     if (!editTaskTarget) return;
     const nextTitle = editTaskTitle.trim();
     if (!nextTitle) return;
+    const nextDueDate = fromDateInputValue(editTaskDueDate);
+    const nextRecurrence: ReminderRecurrence | null =
+      editTaskRepeat === "none"
+        ? null
+        : {
+            freq: editTaskRepeat,
+            interval: editTaskTarget.task.recurrence?.freq === editTaskRepeat
+              ? editTaskTarget.task.recurrence.interval || 1
+              : 1,
+            anchorAt: nextDueDate ?? editTaskTarget.task.dueDate ?? startOfLocalDay(Date.now()),
+          };
     try {
       await updateTaskInWorkspace(editTaskTarget.workspaceId, editTaskTarget.task.id, {
         title: nextTitle,
         notes: editTaskNotes,
-        dueDate: fromDateInputValue(editTaskDueDate),
+        dueDate: nextDueDate,
+        dueTime: editTaskDueTime.trim() || null,
+        recurrence: nextRecurrence,
+        listId: editTaskListId || null,
+        starred: editTaskStarred,
         priority: normalizeTaskPriority(editTaskPriority),
       });
       setEditTaskTarget(null);
       await reload();
       window.dispatchEvent(new CustomEvent("panga-data-updated"));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save task.", "error");
+      showErrorToast(err, { action: "save that task", area: "storage", scope: "TaskListsHome.edit" });
     }
   }
 
@@ -746,7 +846,7 @@ export default function TaskListsHome({
       await reload();
       window.dispatchEvent(new CustomEvent("panga-data-updated"));
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not add subtask.", "error");
+      showErrorToast(err, { action: "add that subtask", area: "storage", scope: "TaskListsHome.subtask" });
     }
   }
 
@@ -831,7 +931,7 @@ export default function TaskListsHome({
       setBellCustomOpen(false);
       await reload();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save reminder.", "error");
+      showErrorToast(err, { action: "save that reminder", area: "storage", scope: "TaskListsHome.saveBell" });
     } finally {
       setBellBusy(false);
     }
@@ -852,7 +952,7 @@ export default function TaskListsHome({
       setBellCustomOpen(false);
       await reload();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not remove reminder.", "error");
+      showErrorToast(err, { action: "remove that reminder", area: "storage", scope: "TaskListsHome.removeBell" });
     } finally {
       setBellBusy(false);
     }
@@ -1525,6 +1625,7 @@ export default function TaskListsHome({
             onToggleReminderSelect={(wsId, r) => toggleKey(makeScopedTaskKey("cal-rem", wsId, r.id))}
             onEnterReminderSelect={(wsId, r) => enterSelectMode(makeScopedTaskKey("cal-rem", wsId, r.id))}
             onToggleTask={(wsId, t) => void handleToggleTaskInstant(wsId, t)}
+            onToggleStar={(wsId, t) => void handleToggleTaskStar(wsId, t)}
             onEditTask={openEditTaskSheet}
             onDueTask={openDueDateSheet}
             onPriorityTask={openPrioritySheet}
@@ -1589,6 +1690,7 @@ export default function TaskListsHome({
             onToggleTaskSelect={(wsId, t) => toggleKey(makeScopedTaskKey("task", wsId, t.id))}
             onEnterTaskSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("task", wsId, t.id))}
             onToggleTask={(wsId, t) => void handleToggleTaskInstant(wsId, t)}
+            onToggleStar={(wsId, t) => void handleToggleTaskStar(wsId, t)}
             onEditTask={openEditTaskSheet}
             onDueTask={openDueDateSheet}
             onPriorityTask={openPrioritySheet}
@@ -1716,6 +1818,7 @@ export default function TaskListsHome({
             onToggleSelect={(wsId, t) => toggleKey(makeScopedTaskKey("task", wsId, t.id))}
             onEnterSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("task", wsId, t.id))}
             onToggleTask={(wsId, t) => void handleToggleTaskInstant(wsId, t)}
+            onToggleStar={(wsId, t) => void handleToggleTaskStar(wsId, t)}
             onEditTask={openEditTaskSheet}
             onDueTask={openDueDateSheet}
             onPriorityTask={openPrioritySheet}
@@ -1871,76 +1974,189 @@ export default function TaskListsHome({
         </form>
       </BottomPanel>
 
-      {/* Edit Task Bottom Panel */}
+      {/* Edit Task Bottom Panel (Google Tasks parity: single-screen editor) */}
       <BottomPanel
         open={Boolean(editTaskTarget)}
         title="Edit task"
         onClose={() => setEditTaskTarget(null)}
       >
-        <form className="sk-cards-stack" onSubmit={(e) => void commitEditTask(e)}>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-            <span>Title</span>
-            <input
-              autoFocus
-              type="text"
-              value={editTaskTitle}
-              aria-label="Task title"
-              onChange={(e) => setEditTaskTitle(e.target.value)}
-              {...spellInput}
-            />
-          </label>
-          <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
-            <span>Notes</span>
-            <textarea
-              rows={3}
-              value={editTaskNotes}
-              aria-label="Task notes"
-              onChange={(e) => setEditTaskNotes(e.target.value)}
-              {...spellInput}
-            />
-          </label>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 150px" }}>
-              <span>Due date</span>
-              <input
-                type="date"
-                aria-label="Edit due date"
-                value={editTaskDueDate}
-                onChange={(e) => setEditTaskDueDate(e.target.value)}
-              />
-            </label>
-            <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 120px" }}>
-              <span>Priority</span>
-              <select
-                aria-label="Edit priority"
-                value={editTaskPriority}
-                onChange={(e) => setEditTaskPriority(e.target.value as TaskPriority | "")}
-              >
-                <option value="">None</option>
-                <option value="high">High</option>
-                <option value="medium">Medium</option>
-                <option value="low">Low</option>
-              </select>
-            </label>
-          </div>
-          <div className="panel-foot-row">
-            {editTaskDueDate && (
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                onClick={() => setEditTaskDueDate("")}
-              >
-                Clear date
-              </button>
-            )}
-            <button type="button" className="btn-secondary btn-small clickable" onClick={() => setEditTaskTarget(null)}>
-              Cancel
-            </button>
-            <button type="submit" className="btn-primary btn-small clickable" disabled={!editTaskTitle.trim()}>
-              Save
-            </button>
-          </div>
-        </form>
+        {(() => {
+          const targetGroup = editTaskTarget
+            ? groups.find((g) => g.workspaceId === editTaskTarget.workspaceId)
+            : undefined;
+          const targetLists = targetGroup?.taskLists ?? [];
+          const targetSubtasks = editTaskTarget && targetGroup
+            ? targetGroup.tasks.filter((t) => t.parentId === editTaskTarget.task.id)
+            : [];
+          return (
+            <form className="sk-cards-stack" onSubmit={(e) => void commitEditTask(e)}>
+              <div style={{ display: "flex", gap: 8, alignItems: "flex-end" }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 auto" }}>
+                  <span>Title</span>
+                  <input
+                    autoFocus
+                    type="text"
+                    value={editTaskTitle}
+                    aria-label="Task title"
+                    onChange={(e) => setEditTaskTitle(e.target.value)}
+                    {...spellInput}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className={`sk-plain-icon-btn task-star-btn clickable${editTaskStarred ? " task-star-btn-active" : ""}`}
+                  aria-label={editTaskStarred ? "Unstar task" : "Star task"}
+                  aria-pressed={editTaskStarred}
+                  title={editTaskStarred ? "Starred" : "Star task"}
+                  onClick={() => setEditTaskStarred((v) => !v)}
+                >
+                  {editTaskStarred ? "★" : "☆"}
+                </button>
+              </div>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
+                <span>Details</span>
+                <textarea
+                  rows={3}
+                  value={editTaskNotes}
+                  aria-label="Task notes"
+                  placeholder="Add details"
+                  onChange={(e) => setEditTaskNotes(e.target.value)}
+                  {...spellInput}
+                />
+              </label>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 140px" }}>
+                  <span>Date</span>
+                  <input
+                    type="date"
+                    aria-label="Edit due date"
+                    value={editTaskDueDate}
+                    onChange={(e) => setEditTaskDueDate(e.target.value)}
+                  />
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 110px" }}>
+                  <span>Time</span>
+                  <input
+                    type="time"
+                    aria-label="Edit due time"
+                    value={editTaskDueTime}
+                    onChange={(e) => setEditTaskDueTime(e.target.value)}
+                  />
+                </label>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 10 }}>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 130px" }}>
+                  <span>Repeat</span>
+                  <select
+                    aria-label="Edit repeat rule"
+                    value={editTaskRepeat}
+                    onChange={(e) => setEditTaskRepeat(e.target.value as RepeatChoice)}
+                  >
+                    <option value="none">Does not repeat</option>
+                    <option value="daily">Daily</option>
+                    <option value="weekly">Weekly</option>
+                    <option value="monthly">Monthly</option>
+                    <option value="yearly">Yearly</option>
+                  </select>
+                </label>
+                <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13, flex: "1 1 130px" }}>
+                  <span>Priority</span>
+                  <select
+                    aria-label="Edit priority"
+                    value={editTaskPriority}
+                    onChange={(e) => setEditTaskPriority(e.target.value as TaskPriority | "")}
+                  >
+                    <option value="">None</option>
+                    <option value="high">High</option>
+                    <option value="medium">Medium</option>
+                    <option value="low">Low</option>
+                  </select>
+                </label>
+              </div>
+              <label style={{ display: "flex", flexDirection: "column", gap: 4, fontSize: 13 }}>
+                <span>List</span>
+                <select
+                  aria-label="Task list"
+                  value={editTaskListId}
+                  onChange={(e) => setEditTaskListId(e.target.value)}
+                >
+                  <option value="">No list (Inbox)</option>
+                  {targetLists.map((list) => (
+                    <option key={list.id} value={list.id}>
+                      {list.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              {editTaskTarget && !editTaskTarget.task.parentId && (
+                <div className="task-edit-subtasks" aria-label="Subtasks">
+                  <span style={{ fontSize: 13, fontWeight: 600 }}>Subtasks</span>
+                  {targetSubtasks.map((sub) => {
+                    const subDone = isTaskDone(sub);
+                    return (
+                      <label key={sub.id} className="task-edit-subtask-row">
+                        <input
+                          type="checkbox"
+                          className="sk-card-checkbox"
+                          checked={subDone}
+                          aria-label={`Tick off subtask ${sub.title}`}
+                          onChange={() => void handleToggleTaskInstant(editTaskTarget.workspaceId, sub)}
+                        />
+                        <span className={subDone ? "sk-card-title-done" : undefined}>{sub.title}</span>
+                      </label>
+                    );
+                  })}
+                  <div className="task-edit-subtask-add">
+                    <input
+                      type="text"
+                      value={editSubtaskDraft}
+                      aria-label="Add subtask"
+                      placeholder="Add subtask…"
+                      onChange={(e) => setEditSubtaskDraft(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          void handleAddInlineSubtask();
+                        }
+                      }}
+                      {...spellInput}
+                    />
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      disabled={!editSubtaskDraft.trim()}
+                      onClick={() => void handleAddInlineSubtask()}
+                    >
+                      Add
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="panel-foot-row">
+                {(editTaskDueDate || editTaskDueTime) && (
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    onClick={() => {
+                      setEditTaskDueDate("");
+                      setEditTaskDueTime("");
+                    }}
+                  >
+                    Clear date
+                  </button>
+                )}
+                <button type="button" className="btn-secondary btn-small clickable" onClick={() => setEditTaskTarget(null)}>
+                  Cancel
+                </button>
+                <button type="submit" className="btn-primary btn-small clickable" disabled={!editTaskTitle.trim()}>
+                  Save
+                </button>
+              </div>
+            </form>
+          );
+        })()}
       </BottomPanel>
 
       {/* Due Date Bottom Panel */}
@@ -2384,6 +2600,7 @@ function TaskTree({
   onToggleSelect,
   onEnterSelect,
   onToggleTask,
+  onToggleStar,
   onEditTask,
   onDueTask,
   onPriorityTask,
@@ -2407,6 +2624,7 @@ function TaskTree({
   onToggleSelect: (wsId: string, task: Task) => void;
   onEnterSelect: (wsId: string, task: Task) => void;
   onToggleTask: (wsId: string, task: Task) => void;
+  onToggleStar: (wsId: string, task: Task) => void;
   onEditTask: (wsId: string, task: Task) => void;
   onDueTask: (wsId: string, task: Task) => void;
   onPriorityTask: (wsId: string, task: Task) => void;
@@ -2471,6 +2689,7 @@ function TaskTree({
                 onToggleSelect={(t) => onToggleSelect(group.workspaceId, t)}
                 onEnterSelect={(t) => onEnterSelect(group.workspaceId, t)}
                 onToggle={(t) => onToggleTask(group.workspaceId, t)}
+                onToggleStar={(t) => onToggleStar(group.workspaceId, t)}
                 onCopy={async (n) => {
                   await copyToClipboard(formatTaskNodeForCopy(n));
                 }}
@@ -2502,6 +2721,7 @@ function TaskTreeNode({
   onToggleSelect,
   onEnterSelect,
   onToggle,
+  onToggleStar,
   onCopy,
   onEdit,
   onDue,
@@ -2522,6 +2742,7 @@ function TaskTreeNode({
   onToggleSelect: (task: Task) => void;
   onEnterSelect: (task: Task) => void;
   onToggle: (task: Task) => void;
+  onToggleStar: (task: Task) => void;
   onCopy: (node: TaskNode) => void | Promise<void>;
   onEdit: (task: Task) => void;
   onDue: (task: Task) => void;
@@ -2555,7 +2776,7 @@ function TaskTreeNode({
   const isOverdue = Boolean(!done && task.dueDate && startOfLocalDay(task.dueDate) < startOfLocalDay(Date.now()));
   const prioLabel = formatPriorityLabel(task.priority);
   const stamp = formatDateTime(getResourceTimestamp(task));
-  const hasMeta = Boolean(task.dueDate || prioLabel || task.notes.trim() || stamp);
+  const hasMeta = Boolean(task.dueDate || task.dueTime || task.recurrence || prioLabel || task.notes.trim() || stamp);
   const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
 
   const hasReminder = linkedReminderByTaskId.has(task.id);
@@ -2592,9 +2813,14 @@ function TaskTreeNode({
   if (task.dueDate) {
     metaNodes.push(
       <span key="due" className={isOverdue ? "sk-meta-overdue" : undefined}>
-        Due {formatShortDate(task.dueDate)}
+        Due {formatShortDate(task.dueDate)}{task.dueTime ? ` ${task.dueTime}` : ""}
       </span>
     );
+  } else if (task.dueTime) {
+    metaNodes.push(<span key="time">{task.dueTime}</span>);
+  }
+  if (task.recurrence) {
+    metaNodes.push(<span key="repeat">{describeRecurrence(task.recurrence)}</span>);
   }
   if (prioLabel) {
     metaNodes.push(
@@ -2643,6 +2869,7 @@ function TaskTreeNode({
             </>
           ) : undefined
         }
+        titleTrailing={renderTaskStarButton(task, onToggleStar)}
         trailing={
           subtaskStats ? (
             <button
@@ -2682,6 +2909,7 @@ function TaskTreeNode({
               onToggleSelect={onToggleSelect}
               onEnterSelect={onEnterSelect}
               onToggle={onToggle}
+              onToggleStar={onToggleStar}
               onCopy={onCopy}
               onEdit={onEdit}
               onDue={onDue}
@@ -2742,6 +2970,7 @@ function TasksCalendarView({
   onToggleReminderSelect,
   onEnterReminderSelect,
   onToggleTask,
+  onToggleStar,
   onEditTask,
   onDueTask,
   onPriorityTask,
@@ -2772,6 +3001,7 @@ function TasksCalendarView({
   onToggleReminderSelect: (wsId: string, reminder: Reminder) => void;
   onEnterReminderSelect: (wsId: string, reminder: Reminder) => void;
   onToggleTask: (wsId: string, task: Task) => void;
+  onToggleStar: (wsId: string, task: Task) => void;
   onEditTask: (wsId: string, task: Task) => void;
   onDueTask: (wsId: string, task: Task) => void;
   onPriorityTask: (wsId: string, task: Task) => void;
@@ -2921,9 +3151,14 @@ function TasksCalendarView({
     if (isOver && task.dueDate) {
       metaNodes.push(
         <span key="due" className="sk-meta-overdue">
-          Due {formatShortDate(task.dueDate)}
+          Due {formatShortDate(task.dueDate)}{task.dueTime ? ` ${task.dueTime}` : ""}
         </span>
       );
+    } else if (task.dueTime) {
+      metaNodes.push(<span key="time">{task.dueTime}</span>);
+    }
+    if (task.recurrence) {
+      metaNodes.push(<span key="repeat">{describeRecurrence(task.recurrence)}</span>);
     }
     if (prioLabel) {
       metaNodes.push(
@@ -2989,6 +3224,7 @@ function TasksCalendarView({
             </>
           ) : undefined
         }
+        titleTrailing={renderTaskStarButton(task, (t) => onToggleStar(workspaceId, t))}
         onCopy={() => void copyToClipboard(task.title)}
         copyAriaLabel={`Copy ${task.title}`}
         extractToken={buildRefToken("task", task.id, task.title)}
@@ -3231,6 +3467,7 @@ function TasksPriorityView({
   onToggleTaskSelect,
   onEnterTaskSelect,
   onToggleTask,
+  onToggleStar,
   onEditTask,
   onDueTask,
   onPriorityTask,
@@ -3253,6 +3490,7 @@ function TasksPriorityView({
   onToggleTaskSelect: (wsId: string, task: Task) => void;
   onEnterTaskSelect: (wsId: string, task: Task) => void;
   onToggleTask: (wsId: string, task: Task) => void;
+  onToggleStar: (wsId: string, task: Task) => void;
   onEditTask: (wsId: string, task: Task) => void;
   onDueTask: (wsId: string, task: Task) => void;
   onPriorityTask: (wsId: string, task: Task) => void;
@@ -3336,9 +3574,14 @@ function TasksPriorityView({
     if (task.dueDate) {
       metaNodes.push(
         <span key="due" className={isOver ? "sk-meta-overdue" : undefined}>
-          Due {formatShortDate(task.dueDate)}
+          Due {formatShortDate(task.dueDate)}{task.dueTime ? ` ${task.dueTime}` : ""}
         </span>
       );
+    } else if (task.dueTime) {
+      metaNodes.push(<span key="time">{task.dueTime}</span>);
+    }
+    if (task.recurrence) {
+      metaNodes.push(<span key="repeat">{describeRecurrence(task.recurrence)}</span>);
     }
     if (isOver && task.priority) {
       metaNodes.push(
@@ -3405,6 +3648,7 @@ function TasksPriorityView({
             </>
           ) : undefined
         }
+        titleTrailing={renderTaskStarButton(task, (t) => onToggleStar(workspaceId, t))}
         onCopy={() => void copyToClipboard(task.title)}
         copyAriaLabel={`Copy ${task.title}`}
         extractToken={buildRefToken("task", task.id, task.title)}

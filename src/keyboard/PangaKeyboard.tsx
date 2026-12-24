@@ -908,7 +908,7 @@ export default function PangaKeyboard() {
         kbH,
       );
       const distanceFromBottom = window.innerHeight - (nextRaw.y + kbH);
-      if (distanceFromBottom <= FLOATING_DOCK_SNAP_PX) {
+      if (distanceFromBottom >= -12 && distanceFromBottom <= FLOATING_DOCK_SNAP_PX) {
         setLiveFloat(null);
         saveFloatingLayoutForOrientation(curOrientation, null);
         ensureTargetVisible(target);

@@ -8,9 +8,9 @@ export type KeyboardOrientation = "portrait" | "landscape";
 
 export interface FloatingKeyboardLayout {
   floating: boolean;
-  /** Left offset in px (clamped inside viewport). */
+  /** Left offset in px (may extend partially off-screen while keeping FLOATING_MIN_VISIBLE_PX reachable). */
   x: number;
-  /** Top offset in px (clamped inside viewport). */
+  /** Top offset in px (keeps top drag handle reachable; bottom may slide partially off-screen). */
   y: number;
   /** Total keyboard width in px. */
   width: number;
@@ -30,6 +30,8 @@ export const MAX_FLOATING_WIDTH_PX = 560;
 export const MIN_FLOATING_KEY_HEIGHT_PX = 44;
 export const MAX_FLOATING_KEY_HEIGHT_PX = 64;
 export const FLOATING_EDGE_PAD_PX = 4;
+/** Minimum edge strip kept inside the viewport so the floating keyboard can never disappear. */
+export const FLOATING_MIN_VISIBLE_PX = 48;
 export const FLOATING_DOCK_SNAP_PX = 40;
 
 export interface PangaKeyboardPrefs {
@@ -78,6 +80,7 @@ export function clampFloatingLayout(
   viewportW: number,
   viewportH: number,
   estimatedKbHeight = 320,
+  options?: { keepInside?: boolean },
 ): FloatingKeyboardLayout {
   const safeVw = Math.max(260, viewportW || 360);
   const safeVh = Math.max(320, viewportH || 740);
@@ -88,10 +91,17 @@ export function clampFloatingLayout(
     Math.max(MIN_FLOATING_KEY_HEIGHT_PX, Math.min(MAX_FLOATING_KEY_HEIGHT_PX, layout.keyHeight || 46)),
   );
   const kbH = Math.min(safeVh - FLOATING_EDGE_PAD_PX * 2, Math.max(180, estimatedKbHeight));
-  const maxX = Math.max(FLOATING_EDGE_PAD_PX, safeVw - width - FLOATING_EDGE_PAD_PX);
-  const maxY = Math.max(FLOATING_EDGE_PAD_PX, safeVh - kbH - FLOATING_EDGE_PAD_PX);
-  const x = Math.round(Math.max(FLOATING_EDGE_PAD_PX, Math.min(maxX, layout.x)));
-  const y = Math.round(Math.max(FLOATING_EDGE_PAD_PX, Math.min(maxY, layout.y)));
+  const minVisible = Math.min(FLOATING_MIN_VISIBLE_PX, width, kbH);
+  const minX = options?.keepInside ? FLOATING_EDGE_PAD_PX : -(width - minVisible);
+  const maxX = options?.keepInside
+    ? Math.max(FLOATING_EDGE_PAD_PX, safeVw - width - FLOATING_EDGE_PAD_PX)
+    : safeVw - minVisible;
+  const minY = FLOATING_EDGE_PAD_PX;
+  const maxY = options?.keepInside
+    ? Math.max(FLOATING_EDGE_PAD_PX, safeVh - kbH - FLOATING_EDGE_PAD_PX)
+    : Math.max(FLOATING_EDGE_PAD_PX, safeVh - minVisible);
+  const x = Math.round(Math.max(minX, Math.min(maxX, layout.x)));
+  const y = Math.round(Math.max(minY, Math.min(maxY, layout.y)));
   return {
     floating: Boolean(layout.floating),
     x,
@@ -117,6 +127,7 @@ export function createDefaultFloatingLayout(
     viewportW,
     viewportH,
     330,
+    { keepInside: true },
   );
 }
 

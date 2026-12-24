@@ -26,7 +26,7 @@ import {
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
 import { ProofreadTrigger } from "../ProofreadTrigger";
-import { copyToClipboard, showToast, useAsync } from "../ui";
+import { copyToClipboard, showErrorToast, showToast, useAsync } from "../ui";
 import { withHistory } from "../../data/history";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
@@ -323,7 +323,7 @@ export default function ListsHome({
       await reload();
       if (created?.id) setSel({ workspaceId: targetWsId, listId: created.id });
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not create list.", "error");
+      showErrorToast(err, { action: "create that list", area: "storage", scope: "ListsHome.createList" });
     } finally {
       setAdding(false);
     }
@@ -367,7 +367,7 @@ export default function ListsHome({
       await reload();
       showToast("Item added.", "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not add item.", "error");
+      showErrorToast(err, { action: "add that item", area: "storage", scope: "ListsHome.addItem" });
     } finally {
       setAdding(false);
     }

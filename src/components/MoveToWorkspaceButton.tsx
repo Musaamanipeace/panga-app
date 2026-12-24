@@ -12,7 +12,7 @@ import {
   listActiveWorkspaces,
   type WorkspaceInfo,
 } from "../data/workspaceState";
-import { showToast } from "./ui";
+import { showErrorToast, showToast } from "./ui";
 import { withHistory } from "../data/history";
 import { useModalScrollLock } from "../utils/modalScrollLock";
 
@@ -84,7 +84,7 @@ export function MoveWorkspaceModal({
       onClose();
       await onMoved?.(target.id);
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not move item.", "error");
+      showErrorToast(err, { action: "move that item", area: "storage", scope: "MoveWorkspace.single" });
     } finally {
       setBusy(false);
     }
@@ -233,7 +233,7 @@ export function MoveMultipleWorkspacesModal({
       onClose();
       await onMoved?.(target.id, result.moved.length);
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not move selected items.", "error");
+      showErrorToast(err, { action: "move those items", area: "storage", scope: "MoveWorkspace.bulk" });
     } finally {
       setBusy(false);
     }

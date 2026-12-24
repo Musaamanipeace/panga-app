@@ -1,7 +1,8 @@
 import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from "react";
-import { CopyButton, confirmAction, showToast } from "./ui";
+import { confirmAction, showErrorToast, showToast } from "./ui";
 import { withHistory } from "../data/history";
 import ReadAloudButton from "./ReadAloudButton";
+import CardActionsBar from "./CardActionsBar";
 import { ProofreadTrigger } from "./ProofreadTrigger";
 import { listThoughts, addThought, type ThoughtEntry } from "../data/thoughts";
 import {
@@ -32,7 +33,6 @@ import {
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isOrbUiTarget } from "./orb/orbUi";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
-import { openResourceQuickTask, suggestTaskTitleFromText } from "../data/resourceQuickTask";
 import { registerOpenEditor } from "../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 import { useModalScrollLock } from "../utils/modalScrollLock";
@@ -46,9 +46,10 @@ interface Props {
   open: boolean;
   onClose: () => void;
   variant?: "drawer" | "tab";
+  initialThoughtId?: string | null;
 }
 
-export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Props) {
+export default function ThoughtTrain({ open, onClose, variant = "drawer", initialThoughtId = null }: Props) {
   const isTab = variant === "tab";
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -388,7 +389,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
       setMovingEntry(null);
       await reload();
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not move thought.", "error");
+      showErrorToast(err, { action: "move that thought", area: "storage", scope: "ThoughtTrain.move" });
     } finally {
       setMoveBusy(false);
     }
@@ -507,8 +508,13 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
           {renderedEntries.map((entry) => {
             const th = entry.thought;
             const editingThis = editingState?.thought.id === th.id;
+            const isHighlighted = Boolean(initialThoughtId && initialThoughtId === th.id);
             return (
-              <li key={`${entry.workspaceId}:${th.id}`} className="thought-list-row">
+              <li
+                key={`${entry.workspaceId}:${th.id}`}
+                className={`thought-list-row${isHighlighted ? " sk-card-highlighted" : ""}`}
+                data-thought-id={th.id}
+              >
                 <ThoughtReadingView
                   thoughtId={th.id}
                   text={th.text}
@@ -539,64 +545,48 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer" }: Prop
                   >
                     Work on this when free
                   </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    aria-label="Quick task"
-                    title="Create a task from this thought"
-                    onClick={() => {
-                      const suggestedTitle = suggestTaskTitleFromText(th.text);
-                      openResourceQuickTask({
-                        title: suggestedTitle,
-                        notes:
-                          th.text.trim().length > suggestedTitle.length ? th.text.trim() : "",
-                        workspaceId: entry.workspaceId,
-                        sourceKind: "thought",
-                        onCreated: async ({ id, workspaceId: targetWsId }) => {
-                          if (targetWsId === entry.workspaceId) {
-                            await updateThoughtInWorkspace(entry.workspaceId, th.id, {
-                              taskId: id,
+                  <CardActionsBar
+                    text={th.text}
+                    workspaceId={entry.workspaceId}
+                    sourceKind="thought"
+                    itemLabel="thought"
+                    onEdit={() => openEditorAt(entry, th.text.length)}
+                    onTaskCreated={async ({ id, workspaceId: targetWsId }) => {
+                      if (targetWsId === entry.workspaceId) {
+                        await updateThoughtInWorkspace(entry.workspaceId, th.id, {
+                          taskId: id,
+                        });
+                      }
+                    }}
+                    extraActions={
+                      <>
+                        {allWorkspaces.length > 1 && (
+                          <button
+                            type="button"
+                            className="btn-secondary btn-small clickable"
+                            aria-label="Move thought"
+                            onClick={() => setMovingEntry(entry)}
+                          >
+                            Move
+                          </button>
+                        )}
+                        <ReadAloudButton text={th.text} />
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          title="Delete"
+                          onClick={async () => {
+                            await withHistory("delete thought", async () => {
+                              await deleteThoughtInWorkspace(entry.workspaceId, th.id);
                             });
-                          }
-                        },
-                      });
-                    }}
-                  >
-                    Quick task
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    aria-label="Edit thought"
-                    onClick={() => openEditorAt(entry, th.text.length)}
-                  >
-                    Edit
-                  </button>
-                  {allWorkspaces.length > 1 && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      aria-label="Move thought"
-                      onClick={() => setMovingEntry(entry)}
-                    >
-                      Move
-                    </button>
-                  )}
-                  <CopyButton text={th.text} />
-                  <ReadAloudButton text={th.text} />
-                  <button
-                    type="button"
-                    className="btn-secondary btn-small clickable"
-                    title="Delete"
-                    onClick={async () => {
-                      await withHistory("delete thought", async () => {
-                        await deleteThoughtInWorkspace(entry.workspaceId, th.id);
-                      });
-                      reload();
-                    }}
-                  >
-                    Delete
-                  </button>
+                            reload();
+                          }}
+                        >
+                          Delete
+                        </button>
+                      </>
+                    }
+                  />
                 </div>
               </li>
             );

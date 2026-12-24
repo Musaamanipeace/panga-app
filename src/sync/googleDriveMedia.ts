@@ -365,11 +365,17 @@ function parseRangeEndByte(rangeHeader: string | null): number | null {
   return Number.isFinite(end) && end >= 0 ? end : null;
 }
 
+function normalizeUploadMimeType(mimeType?: string | null, blobType?: string | null): string {
+  const candidate = (mimeType || blobType || "").split(";")[0].replace(/[\r\n]+/g, "").trim().toLowerCase();
+  return candidate && candidate.includes("/") ? candidate : "application/octet-stream";
+}
+
 async function queryResumableOffset(
+  token: string,
   sessionUri: string,
   totalSize: number
 ): Promise<{ status: "active"; nextOffset: number } | { status: "expired" } | { status: "complete"; response: Response }> {
-  const probe = await fetch(sessionUri, {
+  const probe = await driveFetch(sessionUri, token, {
     method: "PUT",
     headers: {
       "Content-Range": `bytes */${totalSize}`,
@@ -382,7 +388,7 @@ async function queryResumableOffset(
     const endByte = parseRangeEndByte(probe.headers.get("Range"));
     return { status: "active", nextOffset: endByte !== null ? endByte + 1 : 0 };
   }
-  if (probe.status === 404 || probe.status === 410) {
+  if (probe.status === 400 || probe.status === 403 || probe.status === 404 || probe.status === 410) {
     return { status: "expired" };
   }
   throw new Error(`Could not resume media upload (${probe.status}).`);
@@ -421,6 +427,7 @@ export async function uploadMediaResumableToDrive(
   safeMime: string,
   opts?: { resumeKey?: string; chunkSizeBytes?: number; workspaceId?: string; workspaceName?: string }
 ): Promise<UploadedDriveMedia> {
+  const normalizedMime = normalizeUploadMimeType(safeMime, blob.type);
   const totalSize = blob.size;
   const chunkSize = Math.max(256 * 1024, opts?.chunkSizeBytes ?? RESUMABLE_CHUNK_BYTES);
   const resolvedFolderName = opts?.workspaceId
@@ -437,48 +444,64 @@ export async function uploadMediaResumableToDrive(
   let offset = 0;
 
   if (sessionUri) {
-    const probed = await queryResumableOffset(sessionUri, totalSize);
-    if (probed.status === "complete") {
-      writeStoredResumableSession(opts?.resumeKey, null);
-      const uploaded = (await probed.response.json()) as {
-        id: string;
-        name?: string;
-        webViewLink?: string;
-        mimeType?: string;
-        size?: string;
-      };
-      return parseUploadedDriveResponse(uploaded, safeName, safeMime, totalSize, resolvedFolderName);
-    }
-    if (probed.status === "active") {
-      offset = Math.min(totalSize, Math.max(0, probed.nextOffset));
-    } else {
+    try {
+      const probed = await queryResumableOffset(token, sessionUri, totalSize);
+      if (probed.status === "complete") {
+        writeStoredResumableSession(opts?.resumeKey, null);
+        const uploaded = (await probed.response.json()) as {
+          id: string;
+          name?: string;
+          webViewLink?: string;
+          mimeType?: string;
+          size?: string;
+        };
+        return parseUploadedDriveResponse(uploaded, safeName, normalizedMime, totalSize, resolvedFolderName);
+      }
+      if (probed.status === "active") {
+        offset = Math.min(totalSize, Math.max(0, probed.nextOffset));
+      } else {
+        sessionUri = "";
+        writeStoredResumableSession(opts?.resumeKey, null);
+      }
+    } catch (err) {
+      if (err instanceof DriveAuthExpiredError) throw err;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) throw err;
+      // Clear broken/CORS-blocked resumable session so retry starts a fresh upload instead of staying stuck.
       sessionUri = "";
       writeStoredResumableSession(opts?.resumeKey, null);
     }
   }
+
+  let effectiveMime = normalizedMime;
 
   if (!sessionUri) {
     const targetFolder = opts?.workspaceId
       ? await ensureDriveWorkspaceMediaFolder(token, opts.workspaceId, opts.workspaceName || opts.workspaceId)
       : null;
     const folderId = targetFolder ? targetFolder.id : await ensureDriveMediaFolder(token);
-    const startRes = await driveFetch(
-      `${DRIVE_UPLOAD_API}?uploadType=resumable&fields=id,name,webViewLink,mimeType,size`,
-      token,
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json; charset=UTF-8",
-          "X-Upload-Content-Type": safeMime,
-          "X-Upload-Content-Length": String(totalSize),
-        },
-        body: JSON.stringify({
-          name: safeName,
-          mimeType: safeMime,
-          parents: [folderId],
-        }),
-      }
-    );
+    const startSession = (uploadMime: string) =>
+      driveFetch(
+        `${DRIVE_UPLOAD_API}?uploadType=resumable&fields=id,name,webViewLink,mimeType,size`,
+        token,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json; charset=UTF-8",
+            "X-Upload-Content-Type": uploadMime,
+            "X-Upload-Content-Length": String(totalSize),
+          },
+          body: JSON.stringify({
+            name: safeName,
+            mimeType: uploadMime,
+            parents: [folderId],
+          }),
+        }
+      );
+    let startRes = await startSession(effectiveMime);
+    if ((startRes.status === 400 || startRes.status === 415) && effectiveMime !== "application/octet-stream") {
+      effectiveMime = "application/octet-stream";
+      startRes = await startSession(effectiveMime);
+    }
     if (!startRes.ok) {
       const text = await startRes.text().catch(() => "");
       throw new Error(`Could not start resumable upload for "${safeName}" (${startRes.status}): ${text || startRes.statusText}`);
@@ -497,10 +520,10 @@ export async function uploadMediaResumableToDrive(
     }
     const end = Math.min(offset + chunkSize, totalSize);
     const chunk = blob.slice(offset, end);
-    const res = await fetch(sessionUri, {
+    const res = await driveFetch(sessionUri, token, {
       method: "PUT",
       headers: {
-        "Content-Type": safeMime,
+        "Content-Type": effectiveMime,
         "Content-Range": `bytes ${offset}-${end - 1}/${totalSize}`,
       },
       body: chunk,
@@ -522,7 +545,7 @@ export async function uploadMediaResumableToDrive(
         mimeType?: string;
         size?: string;
       };
-      return parseUploadedDriveResponse(uploaded, safeName, safeMime, totalSize, resolvedFolderName);
+      return parseUploadedDriveResponse(uploaded, safeName, normalizedMime, totalSize, resolvedFolderName);
     }
 
     if (res.status === 404 || res.status === 410) {
@@ -546,45 +569,63 @@ export async function uploadMediaFileToDrive(
   opts?: { resumeKey?: string; workspaceId?: string; workspaceName?: string }
 ): Promise<UploadedDriveMedia> {
   const safeName = fileName.trim() || `media-${Date.now()}`;
-  const safeMime = mimeType || blob.type || "application/octet-stream";
+  const safeMime = normalizeUploadMimeType(mimeType, blob.type);
 
   if (blob.size > RESUMABLE_UPLOAD_THRESHOLD_BYTES) {
     return uploadMediaResumableToDrive(token, blob, safeName, safeMime, opts);
   }
 
+  // Materialize bytes up front so mobile document/audio picker File handles stored in IndexedDB
+  // never fail with NotReadableError during multipart upload.
+  const materializedBlob =
+    typeof blob.arrayBuffer === "function"
+      ? new Blob([await blob.arrayBuffer()], { type: safeMime })
+      : blob;
+
   const targetFolder = opts?.workspaceId
     ? await ensureDriveWorkspaceMediaFolder(token, opts.workspaceId, opts.workspaceName || opts.workspaceId)
     : null;
   const folderId = targetFolder ? targetFolder.id : await ensureDriveMediaFolder(token);
-  const boundary = `panga_media_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
 
-  const metadataPart = JSON.stringify({
-    name: safeName,
-    mimeType: safeMime,
-    parents: [folderId],
-  });
+  const sendMultipart = async (partMime: string): Promise<Response> => {
+    const boundary = `panga_media_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+    const metadataPart = JSON.stringify({
+      name: safeName,
+      mimeType: partMime,
+      parents: [folderId],
+    });
+    const bodyBlob = new Blob(
+      [
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n`,
+        `--${boundary}\r\nContent-Type: ${partMime}\r\n\r\n`,
+        materializedBlob,
+        `\r\n--${boundary}--`,
+      ],
+      { type: `multipart/related; boundary=${boundary}` }
+    );
+    return driveFetch(
+      `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,webViewLink,mimeType,size`,
+      token,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": `multipart/related; boundary=${boundary}`,
+        },
+        body: bodyBlob,
+      }
+    );
+  };
 
-  const bodyBlob = new Blob(
-    [
-      `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${metadataPart}\r\n`,
-      `--${boundary}\r\nContent-Type: ${safeMime}\r\n\r\n`,
-      blob,
-      `\r\n--${boundary}--`,
-    ],
-    { type: `multipart/related; boundary=${boundary}` }
-  );
+  let res = await sendMultipart(safeMime);
 
-  const res = await driveFetch(
-    `${DRIVE_UPLOAD_API}?uploadType=multipart&fields=id,name,webViewLink,mimeType,size`,
-    token,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": `multipart/related; boundary=${boundary}`,
-      },
-      body: bodyBlob,
+  // If Google Drive rejects a non-standard MIME type or multipart framing for non-image files,
+  // retry cleanly as application/octet-stream (resumable for non-empty blobs, multipart for empty blobs).
+  if ((res.status === 400 || res.status === 415) && safeMime !== "application/octet-stream") {
+    if (materializedBlob.size > 0) {
+      return uploadMediaResumableToDrive(token, materializedBlob, safeName, "application/octet-stream", opts);
     }
-  );
+    res = await sendMultipart("application/octet-stream");
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -599,7 +640,7 @@ export async function uploadMediaFileToDrive(
     size?: string;
   };
 
-  return parseUploadedDriveResponse(uploaded, safeName, safeMime, blob.size, targetFolder?.name ?? null);
+  return parseUploadedDriveResponse(uploaded, safeName, safeMime, materializedBlob.size, targetFolder?.name ?? null);
 }
 
 export async function downloadMediaBlobFromDrive(token: string, driveFileId: string): Promise<Blob> {

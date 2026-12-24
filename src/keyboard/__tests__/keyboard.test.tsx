@@ -14,6 +14,10 @@ import {
   startKeyboardInputModeManager,
 } from "../keyboardInputMode";
 import {
+  clampFloatingLayout,
+  createDefaultFloatingLayout,
+  FLOATING_EDGE_PAD_PX,
+  FLOATING_MIN_VISIBLE_PX,
   KEYBOARD_PREFS_STORAGE_KEY,
   readKeyboardPrefs,
   resolveEffectiveKeyboardMode,
@@ -732,6 +736,78 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
     } finally {
       clearComposeTarget();
       stop();
+    }
+  });
+
+  it("allows moving the floating keyboard partially off-screen while keeping a grabbable edge visible", async () => {
+    // Initial default layout always opens centered inside the viewport
+    const def = createDefaultFloatingLayout(360, 740, 48);
+    expect(def.x).toBeGreaterThanOrEqual(FLOATING_EDGE_PAD_PX);
+    expect(def.x + def.width).toBeLessThanOrEqual(360 - FLOATING_EDGE_PAD_PX);
+    expect(def.y).toBeGreaterThanOrEqual(FLOATING_EDGE_PAD_PX);
+
+    // Partial off-screen left, right, and bottom keep FLOATING_MIN_VISIBLE_PX reachable
+    const offLeft = clampFloatingLayout({ floating: true, x: -999, y: 120, width: 344, keyHeight: 48 }, 360, 740, 330);
+    expect(offLeft.x).toBe(-(344 - FLOATING_MIN_VISIBLE_PX));
+    expect(offLeft.x + offLeft.width).toBe(FLOATING_MIN_VISIBLE_PX);
+
+    const offRight = clampFloatingLayout({ floating: true, x: 999, y: 120, width: 344, keyHeight: 48 }, 360, 740, 330);
+    expect(offRight.x).toBe(360 - FLOATING_MIN_VISIBLE_PX);
+
+    const offBottom = clampFloatingLayout({ floating: true, x: 8, y: 999, width: 344, keyHeight: 48 }, 360, 740, 330);
+    expect(offBottom.y).toBe(740 - FLOATING_MIN_VISIBLE_PX);
+
+    // Top drag handle never disappears off the top edge
+    const offTop = clampFloatingLayout({ floating: true, x: 8, y: -200, width: 344, keyHeight: 48 }, 360, 740, 330);
+    expect(offTop.y).toBe(FLOATING_EDGE_PAD_PX);
+
+    // Dragging floating keyboard downward past the bottom edge stays floating (does not snap back to docked)
+    const origInnerW = Object.getOwnPropertyDescriptor(window, "innerWidth");
+    const origInnerH = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    Object.defineProperty(window, "innerWidth", { value: 360, configurable: true });
+    Object.defineProperty(window, "innerHeight", { value: 740, configurable: true });
+
+    writeKeyboardPrefs({ mode: "panga", language: "en" });
+    const ta = document.createElement("textarea");
+    document.body.appendChild(ta);
+    const stop = startKeyboardInputModeManager();
+    await mountNode(<PangaKeyboard />);
+    try {
+      await act(async () => {
+        ta.focus();
+      });
+      const kb = host!.querySelector<HTMLElement>('[data-testid="panga-keyboard"]')!;
+      await act(async () => {
+        kb.querySelector<HTMLButtonElement>('[data-testid="panga-kb-float-toggle"]')!.click();
+      });
+      expect(kb.getAttribute("data-floating")).toBe("true");
+      vi.spyOn(kb, "getBoundingClientRect").mockReturnValue({
+        top: 380,
+        bottom: 710,
+        left: 8,
+        right: 352,
+        width: 344,
+        height: 330,
+        x: 8,
+        y: 380,
+        toJSON: () => ({}),
+      });
+      const handle = kb.querySelector<HTMLDivElement>('[data-testid="panga-kb-drag-handle"]')!;
+      await act(async () => {
+        firePointer(handle, "pointerdown", 120, 390, 7);
+        firePointer(handle, "pointermove", 120, 620, 7);
+        firePointer(handle, "pointerup", 120, 620, 7);
+      });
+      expect(kb.getAttribute("data-floating")).toBe("true");
+      const saved = readKeyboardPrefs().floatingLayouts.portrait;
+      expect(saved).toBeDefined();
+      expect(saved!.y + 330).toBeGreaterThan(740);
+      expect(saved!.y).toBeLessThanOrEqual(740 - FLOATING_MIN_VISIBLE_PX);
+    } finally {
+      clearComposeTarget();
+      stop();
+      if (origInnerW) Object.defineProperty(window, "innerWidth", origInnerW);
+      if (origInnerH) Object.defineProperty(window, "innerHeight", origInnerH);
     }
   });
 

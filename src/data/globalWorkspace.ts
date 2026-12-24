@@ -261,6 +261,9 @@ export async function createTaskInWorkspace(
     title: string;
     notes?: string;
     dueDate?: number | null;
+    dueTime?: string | null;
+    recurrence?: Task["recurrence"];
+    starred?: boolean;
     priority?: TaskPriority | null;
     archivedAt?: number | null;
     tags?: string[];
@@ -295,6 +298,9 @@ export async function createTaskInWorkspace(
         status: "active",
         completed: false,
         dueDate: input.dueDate ?? null,
+        ...(input.dueTime ? { dueTime: input.dueTime } : {}),
+        ...(input.recurrence ? { recurrence: input.recurrence } : {}),
+        ...(input.starred ? { starred: true } : {}),
         ...(priority ? { priority } : {}),
         ...(input.archivedAt ? { archivedAt: input.archivedAt } : {}),
         order,
@@ -326,7 +332,7 @@ export async function addSubtaskInWorkspace(
 export async function updateTaskInWorkspace(
   workspaceId: string,
   taskId: string,
-  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "priority" | "archivedAt" | "tags" | "completedAt">>
+  changes: Partial<Pick<Task, "listId" | "title" | "notes" | "status" | "completed" | "dueDate" | "dueTime" | "recurrence" | "starred" | "priority" | "archivedAt" | "tags" | "completedAt">>
 ): Promise<void> {
   if (workspaceId === getActiveWorkspaceId()) {
     await updateTask(taskId, changes);

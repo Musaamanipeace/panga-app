@@ -20,6 +20,7 @@ import { MoveNewFolderForm, collectDescendantFolderIds } from "./MoveNewFolderFo
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
 import { copyToClipboard, showToast } from "../ui";
+import { reportUserError } from "../../utils/userMessages";
 import { withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
@@ -492,7 +493,7 @@ export default function HomeLinksTab({
       setTags("");
       await reload();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not save the link.");
+      setError(reportUserError(err, { action: "save that link", area: "storage", scope: "HomeLinksTab.saveLink" }));
     } finally {
       setSaving(false);
     }
@@ -518,7 +519,7 @@ export default function HomeLinksTab({
       setFolderDraft("");
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save folder.");
+      setError(reportUserError(err, { action: "save that folder", area: "storage", scope: "HomeLinksTab.saveFolder" }));
     }
   }
 

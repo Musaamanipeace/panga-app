@@ -125,7 +125,10 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(host.textContent).toContain('Archived "Deploy hotfix"');
     expect(host.textContent).toContain("Undo");
 
-    await click([...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Undo"));
+    const archiveToast = [...host.querySelectorAll(".toast")].find((t) =>
+      t.textContent?.includes('Archived "Deploy hotfix"')
+    );
+    await click([...(archiveToast?.querySelectorAll("button") ?? [])].find((b) => b.textContent?.trim() === "Undo"));
     expect(host.querySelectorAll(".sk-card")).toHaveLength(1);
 
     // Archive permanently and inspect Archived view via TaskFlow actions -> Archived -> Restore

@@ -186,4 +186,26 @@ describe("HomeMediaTab text file support", () => {
     const modalLink = dialog.querySelector<HTMLAnchorElement>('a[href="https://drive.google.com/file/d/drive-pdf-1/view"]');
     expect(modalLink?.textContent?.trim()).toBe("Open in Drive");
   });
+
+  it("shows the actual uploadError and a Retry upload button when uploadStatus is error", async () => {
+    const failedDoc = await createMediaFromFile(
+      new File([new Uint8Array([37, 80, 68, 70])], "invoice.pdf", { type: "application/pdf" })
+    );
+    await db.mediaItems.update(failedDoc.id, {
+      uploadStatus: "error",
+      uploadError: 'Could not upload "invoice.pdf" to Google Drive (400): Bad Request',
+    });
+
+    await renderMediaTab();
+
+    const failedCard = Array.from(host!.querySelectorAll(".sk-card")).find((c) =>
+      c.textContent?.includes("invoice")
+    )!;
+    expect(failedCard).toBeDefined();
+    expect(failedCard.textContent).not.toContain("(400)");
+    expect(failedCard.textContent).not.toContain("Bad Request");
+    expect(failedCard.textContent).toContain("Your work is safe on this device.");
+    expect(failedCard.textContent).toContain("Retry upload");
+    expect(failedCard.textContent).not.toContain("Waiting to upload");
+  });
 });

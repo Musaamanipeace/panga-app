@@ -18,6 +18,7 @@ import { clearAccountSettings, deleteAccountSetting } from "./accountSettings";
 import { accountDb, clearAccountDbData, ensureAccountDbReady, hasAccountData, mergeAccountDbState, switchAccountDb } from "./accountDb";
 import { getSessionUserId } from "../auth/sessionUserId";
 import { newId } from "./utils";
+import { nextAfterComplete } from "./recurrence";
 import {
   attachDexieHistoryHooks,
   clearAllTombstones,
@@ -111,6 +112,9 @@ export interface Task {
   status: "active" | "completed" | "inactive";
   completed: boolean;         // primary check state
   dueDate: number | null;
+  dueTime?: string | null;    // optional "HH:mm" time of day (Google Tasks parity)
+  recurrence?: ReminderRecurrence | null; // optional repeat rule (reuses reminder recurrence)
+  starred?: boolean;          // Google Tasks star flag
   priority?: TaskPriority | null;
   archivedAt?: number | null;
   order: number;              // sibling order under same parent / list
@@ -1465,6 +1469,49 @@ export async function toggleTaskCompletionInWorkspace(workspaceId: string, taskI
       updatedAt,
       syncStatus: "pending",
     });
+
+    if (completed && existing.recurrence && !existing.parentId) {
+      const nextDueRaw = nextAfterComplete(existing.recurrence, updatedAt, updatedAt);
+      if (nextDueRaw !== null) {
+        const nextDay = new Date(nextDueRaw);
+        nextDay.setHours(0, 0, 0, 0);
+        const nextDueDate = nextDay.getTime();
+        const existingDup = await conn.tasks
+          .filter(
+            (t) =>
+              !t.completed &&
+              !t.archivedAt &&
+              t.parentId === null &&
+              t.title === existing.title &&
+              t.dueDate === nextDueDate &&
+              t.recurrence?.freq === existing.recurrence?.freq
+          )
+          .first();
+        if (!existingDup) {
+          const nextTask: Task = {
+            id: newId(),
+            listId: existing.listId,
+            parentId: null,
+            title: existing.title,
+            notes: existing.notes,
+            status: "active",
+            completed: false,
+            dueDate: nextDueDate,
+            ...(existing.dueTime ? { dueTime: existing.dueTime } : {}),
+            recurrence: existing.recurrence,
+            ...(existing.starred ? { starred: true } : {}),
+            ...(existing.priority ? { priority: existing.priority } : {}),
+            order: existing.order,
+            tags: [...existing.tags],
+            createdAt: updatedAt,
+            updatedAt,
+            syncStatus: "pending",
+          };
+          await conn.tasks.add(nextTask);
+        }
+      }
+    }
+
     return {
       ...existing,
       completed,

@@ -27,7 +27,8 @@ import { db } from "../../data/db";
 import { switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, getActiveWorkspaceId } from "../../data/workspaceState";
 import { getSessionUserId } from "../../auth/sessionUserId";
-import { confirmAction, copyToClipboard, showToast } from "../ui";
+import { confirmAction, copyToClipboard, showErrorToast, showToast } from "../ui";
+import { reportUserError } from "../../utils/userMessages";
 import { withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
@@ -35,7 +36,9 @@ import {
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
 import ReadAloudButton from "../ReadAloudButton";
+import CardActionsBar from "../CardActionsBar";
 import ResourceLinkPickerModal from "../ResourceLinkPickerModal";
+import { openDictionaryFromCard, renderTextWithKeywords } from "../../utils/keywordLinks";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { registerOpenEditor } from "../../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
@@ -651,7 +654,7 @@ export default function NotesPanel({
       await reload();
       return true;
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Could not save the note.");
+      setError(reportUserError(err, { action: "save the note", area: "storage", scope: "NotesPanel.save" }));
       return false;
     } finally {
       setSaving(false);
@@ -720,9 +723,13 @@ export default function NotesPanel({
       setExportDriveResult(uploaded);
       showToast(`Saved ${uploaded.fileName} to ${uploaded.driveRoute}.`, "success");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not export this note.";
+      const msg = reportUserError(err, {
+        action: exportDestination === "drive" ? "export this note to Google Drive" : "export this note",
+        area: exportDestination === "drive" ? "drive" : "storage",
+        scope: "NotesPanel.export",
+      });
       setExportError(msg);
-      showToast(msg, "error");
+      showToast(msg, "error", 5200);
     } finally {
       setExportBusy(false);
     }
@@ -863,7 +870,7 @@ export default function NotesPanel({
         setSelectedFolderId(created.id);
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save folder.", "error");
+      showErrorToast(err, { action: "save that folder", area: "storage", scope: "NotesPanel.saveFolder" });
     }
   }
 
@@ -999,28 +1006,6 @@ export default function NotesPanel({
     const noteKey = `note::${entry.workspaceId}::${n.id}`;
     return [
       {
-        id: "quick-task",
-        label: "Quick task",
-        onSelect: () => {
-          const cleanBody = stripMarkdown(n.body).trim();
-          const suggestedTitle =
-            n.title.trim() || suggestTaskTitleFromText(cleanBody, "Untitled note");
-          const refToken = buildRefToken("note", n.id, n.title || "Untitled note");
-          const excerpt = cleanBody.slice(0, 400);
-          openResourceQuickTask({
-            title: suggestedTitle,
-            notes: excerpt ? `${excerpt}\n\n${refToken}` : refToken,
-            workspaceId: entry.workspaceId,
-            sourceKind: "note",
-          });
-        },
-      },
-      {
-        id: "copy",
-        label: "Copy",
-        onSelect: () => void copyToClipboard(n.body || n.title),
-      },
-      {
         id: "extract-link",
         label: "Extract link to clipboard",
         onSelect: () =>
@@ -1066,9 +1051,24 @@ export default function NotesPanel({
     const metaNodes: Array<{ key: string; node: ReactNode }> = [];
     if (entry.folderName) metaNodes.push({ key: "folder", node: <span>{entry.folderName}</span> });
     if (stamp) metaNodes.push({ key: "stamp", node: <span className="sk-meta-date">{stamp}</span> });
-    if (snippet) metaNodes.push({ key: "snippet", node: <span>{snippet}</span> });
+    const noteReturnRoute = `/home?tab=Notes&note=${encodeURIComponent(n.id)}`;
+    if (snippet) {
+      metaNodes.push({
+        key: "snippet",
+        node: (
+          <span>
+            {renderTextWithKeywords(
+              snippet,
+              (word) => openDictionaryFromCard(word, navigate, noteReturnRoute),
+              `note-${n.id}`
+            )}
+          </span>
+        ),
+      });
+    }
     const noteKey = `note::${entry.workspaceId}::${n.id}`;
     const noteTitle = n.title || "Untitled note";
+    const refToken = buildRefToken("note", n.id, noteTitle);
     return (
       <SkeletonCard
         key={`${entry.workspaceId}:${n.id}`}
@@ -1090,14 +1090,24 @@ export default function NotesPanel({
           ) : undefined
         }
         onPress={() => openNote(entry)}
-        onCopy={() => void copyToClipboard(n.body || n.title)}
-        copyAriaLabel={`Copy ${noteTitle}`}
-        extractToken={buildRefToken("note", n.id, noteTitle)}
+        extractToken={refToken}
         extractLabel={noteTitle}
-        extractRoute={`/home?tab=Notes&note=${encodeURIComponent(n.id)}`}
+        extractRoute={noteReturnRoute}
         menuTriggerMode="dots"
         menuAriaLabel={`Actions for ${n.title || "note"}`}
         menuItems={noteDotsMenu(entry)}
+        footer={
+          <CardActionsBar
+            text={n.body || n.title}
+            title={n.title}
+            workspaceId={entry.workspaceId}
+            sourceKind="note"
+            itemLabel={noteTitle}
+            refToken={refToken}
+            onEdit={() => openNote(entry)}
+            onCopy={() => void copyToClipboard(n.body || n.title)}
+          />
+        }
       />
     );
   }

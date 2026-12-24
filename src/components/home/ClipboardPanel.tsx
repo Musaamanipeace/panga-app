@@ -17,7 +17,7 @@ import {
 } from "../../data/referenceRoutes";
 import { switchWorkspace } from "../../data/workspaces";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
-import { copyToClipboard, showToast } from "../ui";
+import { copyToClipboard, showErrorToast, showToast } from "../ui";
 import { withHistory } from "../../data/history";
 import {
   MoveMultipleWorkspacesModal,
@@ -39,9 +39,10 @@ import {
 } from "../skeleton";
 import { buildRefToken, descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 import { compareByDateTimeDesc, formatDateTime, getResourceTimestamp } from "../../utils/formatDateTime";
-import { openResourceQuickTask, suggestTaskTitleFromText } from "../../data/resourceQuickTask";
 import { registerOpenEditor } from "../../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
+import CardActionsBar from "../CardActionsBar";
+import { openDictionaryFromCard, renderTextWithKeywords } from "../../utils/keywordLinks";
 
 interface WorkspaceClipGroup {
   workspaceId: string;
@@ -346,7 +347,7 @@ export default function ClipboardPanel({
       await reload();
       showToast("Clip updated", "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not update clip.", "error");
+      showErrorToast(err, { action: "update that clip", area: "storage", scope: "ClipboardPanel.update" });
     }
   }
 
@@ -369,19 +370,9 @@ export default function ClipboardPanel({
           ]
         : []),
       {
-        id: "edit",
-        label: "Edit",
-        onSelect: () => openEditClip(c, workspaceId),
-      },
-      {
         id: "select-multiple",
         label: "Select multiple",
         onSelect: () => enterSelectMode(selectKey),
-      },
-      {
-        id: "copy",
-        label: "Copy",
-        onSelect: () => void copyToClipboard(c.body ?? ""),
       },
       {
         id: "save-note",
@@ -389,26 +380,6 @@ export default function ClipboardPanel({
         onSelect: async () => {
           await saveClipAsNoteInWorkspace(workspaceId, c);
           showToast("Saved as a note", "success");
-        },
-      },
-      {
-        id: "quick-task",
-        label: "Quick task",
-        onSelect: () => {
-          const customTitled = hasCustomClipTitle(c);
-          const body = (c.body ?? "").trim();
-          const suggestedTitle = customTitled
-            ? c.title.trim()
-            : suggestTaskTitleFromText(body, c.title || "Clip");
-          const label = customTitled ? c.title : suggestedTitle;
-          const refToken = buildRefToken("clip", c.id, label);
-          const detail = body.length > suggestedTitle.length || customTitled ? body.slice(0, 400) : "";
-          openResourceQuickTask({
-            title: suggestedTitle,
-            notes: [detail, refToken].filter(Boolean).join("\n\n"),
-            workspaceId,
-            sourceKind: "clip",
-          });
         },
       },
     ];
@@ -459,10 +430,27 @@ export default function ClipboardPanel({
     const customTitled = hasCustomClipTitle(c);
     const preview = formatClipPreview(c.body ?? "", customTitled ? c.title : undefined);
     const displayTitle = customTitled ? c.title : preview;
+    const clipReturnRoute = `/home?tab=Clipboard&clip=${encodeURIComponent(c.id)}`;
+    const refToken = buildRefToken("clip", c.id, displayTitle);
+    const linkedTitle = customTitled
+      ? displayTitle
+      : renderTextWithKeywords(
+          preview,
+          (word) => openDictionaryFromCard(word, navigate, clipReturnRoute),
+          `clip-t-${c.id}`
+        );
+    const linkedPreview =
+      customTitled && preview
+        ? renderTextWithKeywords(
+            preview,
+            (word) => openDictionaryFromCard(word, navigate, clipReturnRoute),
+            `clip-p-${c.id}`
+          )
+        : preview;
     const displaySubtitle = customTitled ? (
       preview || stamp ? (
         <>
-          {preview && <span>{preview}</span>}
+          {preview && <span>{linkedPreview}</span>}
           {preview && stamp && <span aria-hidden="true">·</span>}
           {stamp && <span className="sk-meta-date">{stamp}</span>}
         </>
@@ -478,16 +466,26 @@ export default function ClipboardPanel({
         highlighted={Boolean(initialClipId && initialClipId === c.id)}
         selectAriaLabel={`Select clip ${(c.title || c.body || "").slice(0, 40)}`}
         onToggleSelect={() => toggleKey(selectKey)}
-        title={displayTitle}
+        title={linkedTitle}
         subtitle={displaySubtitle}
-        onCopy={() => void copyToClipboard(c.body ?? "")}
-        copyAriaLabel={`Copy ${displayTitle}`}
-        extractToken={buildRefToken("clip", c.id, displayTitle)}
+        extractToken={refToken}
         extractLabel={displayTitle}
-        extractRoute={`/home?tab=Clipboard&clip=${encodeURIComponent(c.id)}`}
-        menuTriggerMode="card"
+        extractRoute={clipReturnRoute}
+        menuTriggerMode="dots"
         menuAriaLabel="Clipboard item actions"
         menuItems={clipMenuItems(c, workspaceId)}
+        footer={
+          <CardActionsBar
+            text={c.body ?? ""}
+            title={customTitled ? c.title : undefined}
+            workspaceId={workspaceId}
+            sourceKind="clip"
+            itemLabel={displayTitle}
+            refToken={refToken}
+            onEdit={() => openEditClip(c, workspaceId)}
+            onCopy={() => void copyToClipboard(c.body ?? "")}
+          />
+        }
       />
     );
   }
@@ -690,7 +688,7 @@ export default function ClipboardPanel({
                   setBoxTitle("");
                   setPastePanelOpen(false);
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : "Could not save clip.", "error");
+                  showErrorToast(err, { action: "save that clip", area: "storage", scope: "ClipboardPanel.savePaste" });
                 }
               }
             }}
@@ -722,7 +720,7 @@ export default function ClipboardPanel({
                   setBoxTitle("");
                   setPastePanelOpen(false);
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : "Could not save clip.", "error");
+                  showErrorToast(err, { action: "save that clip", area: "storage", scope: "ClipboardPanel.save" });
                 }
               }}
             >

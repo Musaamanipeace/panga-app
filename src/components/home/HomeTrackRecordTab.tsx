@@ -30,7 +30,8 @@ import {
 } from "../../data/workspaces";
 import ReferenceText from "../ReferenceText";
 import { MoveMultipleWorkspacesModal, canMoveAcrossWorkspaces } from "../MoveToWorkspaceButton";
-import { copyToClipboard, showToast } from "../ui";
+import { copyToClipboard, showErrorToast, showToast } from "../ui";
+import { reportUserError } from "../../utils/userMessages";
 import { withHistory } from "../../data/history";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
 import {
@@ -193,7 +194,7 @@ export default function HomeTrackRecordTab({
       await reload();
       showToast(reopen ? "Task reopened." : "Task completed.", "success");
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not update task.", "error");
+      showErrorToast(err, { action: "update that task", area: "storage", scope: "TrackRecord.toggleTask" });
     } finally {
       setBusyTaskId(null);
     }
@@ -234,10 +235,10 @@ export default function HomeTrackRecordTab({
       setAiAudit(audit);
       showToast("AI track record check complete.", "success");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not run AI track record check.";
+      const msg = reportUserError(err, { action: "run the AI track record check", area: "ai", scope: "TrackRecord.aiCheck" });
       setAiModelError(err instanceof ModelNotFoundError);
       setAiError(msg);
-      showToast(msg, "error");
+      showToast(msg, "error", 5200);
     } finally {
       setAiLoading(false);
     }

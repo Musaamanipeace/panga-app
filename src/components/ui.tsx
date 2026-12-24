@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
 import { isOrbUiTarget } from "./orb/orbUi";
+import { reportUserError, type UserErrorContext } from "../utils/userMessages";
 
 /* -------------------------------------------------------------------------
    Slide — the single motion primitive.
@@ -292,7 +293,7 @@ export function Loading({ label = "Loading..." }: { label?: string }) {
 }
 
 export function ErrorNote({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
-  const message = error instanceof Error ? error.message : String(error);
+  const message = reportUserError(error, { action: "load this view", scope: "ErrorNote" });
   return (
     <div className="error-banner" role="alert">
       <h2>Something went wrong</h2>
@@ -405,6 +406,17 @@ export function showToast(
   }, durationMs);
 }
 
+/** Logs technical detail safely (no keys/notes) and shows a plain-English error toast. */
+export function showErrorToast(
+  error: unknown,
+  context: UserErrorContext = {},
+  action?: ToastAction,
+  durationMs = 5200,
+) {
+  const message = reportUserError(error, context);
+  showToast(message, "error", durationMs, action);
+}
+
 export function useToasts() {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -480,8 +492,8 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     }
     showToast("Copied to clipboard", "info");
     return true;
-  } catch {
-    showToast("Failed to copy to clipboard", "error");
+  } catch (err) {
+    showErrorToast(err, { action: "copy that text", area: "clipboard", scope: "copyToClipboard" });
     return false;
   }
 }

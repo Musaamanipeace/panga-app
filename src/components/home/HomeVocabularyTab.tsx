@@ -23,9 +23,10 @@ import { useLoadingBorderSignal } from "../ui";
 
 interface Props {
   initialVocabId?: string | null;
+  initialLookupWord?: string | null;
 }
 
-export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
+export default function HomeVocabularyTab({ initialVocabId = null, initialLookupWord = null }: Props) {
   const [godMode, setGodMode] = useState(false);
   const [groups, setGroups] = useState<GlobalVocabGroup[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -159,6 +160,7 @@ export default function HomeVocabularyTab({ initialVocabId = null }: Props) {
           groups={filteredGroups}
           godMode={godMode}
           selectedId={initialVocabId}
+          initialLookupWord={initialLookupWord}
           focusWordSignal={focusWordSignal}
           focusDictSearchSignal={focusDictSearchSignal}
           onChanged={reload}

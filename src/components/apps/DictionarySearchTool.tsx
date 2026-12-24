@@ -13,6 +13,7 @@ import { getInstalledPackIds } from "../../dict/PangaDictDB";
 import { DICT_DOMAINS, DICT_DOMAIN_LABEL, type DictDomain } from "../../dict/packTypes";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
 import { showToast } from "../ui";
+import { reportUserError } from "../../utils/userMessages";
 
 const DictionaryPanel = lazy(() => import("../DictionaryPanel"));
 
@@ -29,6 +30,7 @@ interface Props {
     notes?: string;
   }) => void;
   focusSearchSignal?: number;
+  initialQuery?: string | null;
 }
 
 function formatSourceLabel(item: DictionaryLookupResult): string {
@@ -52,10 +54,11 @@ export default function DictionarySearchTool({
   onSaveResult,
   onOpenCustom,
   focusSearchSignal,
+  initialQuery,
 }: Props) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(() => (initialQuery ?? "").trim());
   const [context, setContext] = useState("");
   const [domainFilter, setDomainFilter] = useState<DictDomain | "all">("all");
   const [installedCount, setInstalledCount] = useState(() => getInstalledPackIds().length);
@@ -78,6 +81,14 @@ export default function DictionarySearchTool({
       focusComposerSync(searchInputRef.current, { label: "Dictionary search" });
     }
   }, [focusSearchSignal]);
+
+  useEffect(() => {
+    const next = (initialQuery ?? "").trim();
+    if (!next) return;
+    setQuery(next);
+    setAiResult(null);
+    setLookupError(null);
+  }, [initialQuery]);
 
   const savedWordKeys = useMemo(
     () => new Set(savedEntries.map((e) => e.normalizedWord || normalizeDictWord(e.word))),
@@ -118,9 +129,9 @@ export default function DictionarySearchTool({
         showToast("Offline — add a custom meaning or connect to define with AI.", "info");
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Dictionary lookup failed.";
+      const msg = reportUserError(err, { action: "look up that word with AI", area: "ai", scope: "Dictionary.lookup" });
       setLookupError({ message: msg, isModelError: err instanceof ModelNotFoundError });
-      showToast(msg, "error");
+      showToast(msg, "error", 5200);
     } finally {
       setBusyLookup(false);
     }

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useId, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import {
   extractExplicitHypertextSegments,
@@ -18,6 +18,17 @@ import {
 } from "./noteFormat";
 
 export type NoteEditorMode = "edit" | "preview";
+
+export const NOTE_TOOLBAR_COLLAPSED_STORAGE_KEY = "panga_note_toolbar_collapsed_v1";
+
+function readInitialToolbarCollapsed(): boolean {
+  if (typeof window === "undefined" || !window.localStorage) return false;
+  try {
+    return window.localStorage.getItem(NOTE_TOOLBAR_COLLAPSED_STORAGE_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
 
 function useSafeNavigate(): (to: string) => void {
   const inRouter = useInRouterContext();
@@ -232,6 +243,20 @@ export function NoteRichEditor({
   const { enabled: spellCheckEnabled, toggle: toggleSpellCheck } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [loadedRefIndex, setLoadedRefIndex] = useState<ReferenceIndex | null>(null);
+  const [toolbarCollapsed, setToolbarCollapsed] = useState<boolean>(readInitialToolbarCollapsed);
+  const toolsPanelId = useId();
+
+  function toggleToolbarCollapsed() {
+    setToolbarCollapsed((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem(NOTE_TOOLBAR_COLLAPSED_STORAGE_KEY, next ? "1" : "0");
+      } catch {
+        // ignore storage restrictions
+      }
+      return next;
+    });
+  }
 
   useEffect(() => {
     if (externalRefIndex !== undefined || mode !== "preview") return;
@@ -282,142 +307,160 @@ export function NoteRichEditor({
 
   return (
     <>
-      <div className="notes-toolbar" role="toolbar" aria-label="Text formatting">
-        <button
-          type="button"
-          className={toolbarBtn}
-          disabled={disableToolbar}
-          onClick={() => {
-            onModeChange("edit");
-            wrap("**");
-          }}
-          aria-label="Bold"
-        >
-          <b>B</b>
-        </button>
-        <button
-          type="button"
-          className={toolbarBtn}
-          disabled={disableToolbar}
-          onClick={() => {
-            onModeChange("edit");
-            wrap("*");
-          }}
-          aria-label="Italic"
-        >
-          <i>I</i>
-        </button>
-        <button
-          type="button"
-          className={toolbarBtn}
-          disabled={disableToolbar}
-          onClick={() => {
-            onModeChange("edit");
-            line("heading");
-          }}
-        >
-          Heading
-        </button>
-        <button
-          type="button"
-          className={toolbarBtn}
-          disabled={disableToolbar}
-          onClick={() => {
-            onModeChange("edit");
-            line("bullet");
-          }}
-        >
-          Bullets
-        </button>
-        <button
-          type="button"
-          className={toolbarBtn}
-          disabled={disableToolbar}
-          onClick={() => {
-            onModeChange("edit");
-            line("numbered");
-          }}
-        >
-          Numbered
-        </button>
-        <button
-          type="button"
-          className={toolbarBtn}
-          disabled={disableToolbar}
-          onClick={() => {
-            onModeChange("edit");
-            line("checklist");
-          }}
-        >
-          Checklist
-        </button>
-        <button
-          type="button"
-          className={toolbarBtn}
-          disabled={disableToolbar}
-          onClick={() => {
-            onModeChange("edit");
-            line("quote");
-          }}
-        >
-          Quote
-        </button>
-        {onRequestLink && (
+      <div
+        className={`notes-toolbar${toolbarCollapsed ? " is-collapsed" : ""}`}
+        role="toolbar"
+        aria-label="Text formatting"
+      >
+        <div className="notes-toolbar-head">
+          <button
+            type="button"
+            className="notes-tool notes-toolbar-toggle clickable"
+            aria-expanded={!toolbarCollapsed}
+            aria-controls={toolsPanelId}
+            onClick={toggleToolbarCollapsed}
+          >
+            <span>Format</span>
+            <span aria-hidden="true">{toolbarCollapsed ? "▸" : "▾"}</span>
+          </button>
+          <div className="notes-mode-switch" role="tablist" aria-label="Editor view mode">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "edit"}
+              className={`notes-tool clickable${mode === "edit" ? " chip-active" : ""}`}
+              onClick={() => onModeChange("edit")}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === "preview"}
+              className={`notes-tool clickable${mode === "preview" ? " chip-active" : ""}`}
+              onClick={() => onModeChange("preview")}
+            >
+              Preview
+            </button>
+          </div>
+        </div>
+        <div id={toolsPanelId} className="notes-toolbar-tools" hidden={toolbarCollapsed}>
           <button
             type="button"
             className={toolbarBtn}
             disabled={disableToolbar}
-            aria-label="Insert link"
             onClick={() => {
-              const el = textareaRef.current;
-              const start = mode === "edit" && el ? (el.selectionStart ?? value.length) : value.length;
-              const end = mode === "edit" && el ? (el.selectionEnd ?? start) : start;
-              onRequestLink({ start, end, selectedText: value.slice(start, end) });
+              onModeChange("edit");
+              wrap("**");
+            }}
+            aria-label="Bold"
+          >
+            <b>B</b>
+          </button>
+          <button
+            type="button"
+            className={toolbarBtn}
+            disabled={disableToolbar}
+            onClick={() => {
+              onModeChange("edit");
+              wrap("*");
+            }}
+            aria-label="Italic"
+          >
+            <i>I</i>
+          </button>
+          <button
+            type="button"
+            className={toolbarBtn}
+            disabled={disableToolbar}
+            onClick={() => {
+              onModeChange("edit");
+              line("heading");
             }}
           >
-            Link
-          </button>
-        )}
-        <div className="notes-mode-switch" role="tablist" aria-label="Editor view mode">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={mode === "edit"}
-            className={`notes-tool clickable${mode === "edit" ? " chip-active" : ""}`}
-            onClick={() => onModeChange("edit")}
-          >
-            Edit
+            Heading
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={mode === "preview"}
-            className={`notes-tool clickable${mode === "preview" ? " chip-active" : ""}`}
-            onClick={() => onModeChange("preview")}
+            className={toolbarBtn}
+            disabled={disableToolbar}
+            onClick={() => {
+              onModeChange("edit");
+              line("bullet");
+            }}
           >
-            Preview
+            Bullets
           </button>
+          <button
+            type="button"
+            className={toolbarBtn}
+            disabled={disableToolbar}
+            onClick={() => {
+              onModeChange("edit");
+              line("numbered");
+            }}
+          >
+            Numbered
+          </button>
+          <button
+            type="button"
+            className={toolbarBtn}
+            disabled={disableToolbar}
+            onClick={() => {
+              onModeChange("edit");
+              line("checklist");
+            }}
+          >
+            Checklist
+          </button>
+          <button
+            type="button"
+            className={toolbarBtn}
+            disabled={disableToolbar}
+            onClick={() => {
+              onModeChange("edit");
+              line("quote");
+            }}
+          >
+            Quote
+          </button>
+          {onRequestLink && (
+            <button
+              type="button"
+              className={toolbarBtn}
+              disabled={disableToolbar}
+              aria-label="Insert link"
+              onClick={() => {
+                const el = textareaRef.current;
+                const start = mode === "edit" && el ? (el.selectionStart ?? value.length) : value.length;
+                const end = mode === "edit" && el ? (el.selectionEnd ?? start) : start;
+                onRequestLink({ start, end, selectedText: value.slice(start, end) });
+              }}
+            >
+              Link
+            </button>
+          )}
+          <button
+            type="button"
+            className={`btn-secondary btn-small clickable${spellCheckEnabled ? " chip-active" : ""}`}
+            aria-pressed={spellCheckEnabled}
+            onClick={() => toggleSpellCheck()}
+            data-tip="Toggle inline browser spellcheck across inputs"
+          >
+            Spellcheck: {spellCheckEnabled ? "On" : "Off"}
+          </button>
+          {showProofread && (
+            <ProofreadTrigger
+              value={value}
+              disabled={disableToolbar || !value.trim()}
+              onOpenChange={onProofreadOpenChange}
+              onApply={(next) => {
+                if (onProofreadApply) onProofreadApply(next);
+                else onChange(next, next.length, next.length);
+              }}
+            />
+          )}
         </div>
-        <button
-          type="button"
-          className={`btn-secondary btn-small clickable${spellCheckEnabled ? " chip-active" : ""}`}
-          aria-pressed={spellCheckEnabled}
-          onClick={() => toggleSpellCheck()}
-          data-tip="Toggle inline browser spellcheck across inputs"
-        >
-          Spellcheck: {spellCheckEnabled ? "On" : "Off"}
-        </button>
-        {showProofread && (
-          <ProofreadTrigger
-            value={value}
-            disabled={disableToolbar || !value.trim()}
-            onOpenChange={onProofreadOpenChange}
-            onApply={(next) => {
-              if (onProofreadApply) onProofreadApply(next);
-              else onChange(next, next.length, next.length);
-            }}
-          />
-        )}
       </div>
 
       {mode === "preview" ? (

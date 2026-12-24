@@ -22,6 +22,7 @@ import {
 import { useCloudSyncSnapshot } from "./useCloudSync";
 import ManageDialog from "../components/skeleton/ManageDialog";
 import { showToast } from "../components/ui";
+import { reportUserError } from "../utils/userMessages";
 
 interface Props {
   open: boolean;
@@ -66,7 +67,9 @@ export default function PublishWorkspaceModal({
         setSecretHits(res.secretHits);
       })
       .catch((err) => {
-        if (!cancelled) setError(err instanceof Error ? err.message : "Could not build preview.");
+        if (!cancelled) {
+          setError(reportUserError(err, { action: "build this preview", area: "cloud", scope: "PublishWorkspaceModal.preview" }));
+        }
       })
       .finally(() => {
         if (!cancelled) setBuilding(false);
@@ -100,7 +103,7 @@ export default function PublishWorkspaceModal({
       showToast(`Published "${workspaceName}"`, "success");
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not publish workspace.");
+      setError(reportUserError(err, { action: "publish this workspace", area: "cloud", scope: "PublishWorkspaceModal.publish" }));
     } finally {
       setPublishing(false);
     }

@@ -33,16 +33,11 @@ export function getCloudConfigProblem(): CloudConfigProblem | null {
 export function getCloudConfigProblemMessage(
   problem: CloudConfigProblem | null = getCloudConfigProblem(),
 ): string | null {
-  if (problem === "missing-url") {
-    return "Account sign-in is not configured: VITE_SUPABASE_URL is missing";
+  if (!problem) return null;
+  if (typeof console !== "undefined" && typeof console.warn === "function") {
+    console.warn("[Panga] Cloud config unavailable:", problem);
   }
-  if (problem === "invalid-url") {
-    return "Account sign-in is not configured: VITE_SUPABASE_URL is not a valid https address";
-  }
-  if (problem === "missing-key") {
-    return "Account sign-in is not configured: VITE_SUPABASE_ANON_KEY is missing";
-  }
-  return null;
+  return "Account sign-in isn't set up in this build yet. Your work stays safe on this device. Keep using Panga locally, or back up with Download JSON in Settings.";
 }
 
 export function isCloudConfigured(): boolean {
@@ -72,8 +67,10 @@ export function getSupabaseClient(): SupabaseClient | null {
 export function requireSupabaseClient(): SupabaseClient {
   const client = getSupabaseClient();
   if (!client) {
+    const problem = getCloudConfigProblem();
     throw new Error(
-      "Cloud sync is not configured yet. Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in your environment.",
+      getCloudConfigProblemMessage(problem) ??
+        "Account sync isn't set up in this build yet. Your work stays safe on this device. Keep using Panga locally, or back up with Download JSON in Settings.",
     );
   }
   return client;

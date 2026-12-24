@@ -15,6 +15,7 @@ import {
   MAX_TOKENIZED_THOUGHT_WORDS,
   tokenizeWords,
 } from "./thoughtTokens";
+import { findKeywordMatch, openDictionaryFromCard } from "../utils/keywordLinks";
 
 interface Props {
   thoughtId: string;
@@ -160,8 +161,8 @@ function ThoughtReadingViewInner({
   }
 
   function handleClick(e: React.MouseEvent<HTMLDivElement>) {
-    // Respect clicks inside explicit links or links children
-    if ((e.target as HTMLElement | null)?.closest("a, button.ref-inline-link")) {
+    // Respect clicks inside explicit links or keyword Dictionary links
+    if ((e.target as HTMLElement | null)?.closest("a, button.ref-inline-link, button.kw-link")) {
       return;
     }
 
@@ -276,6 +277,30 @@ function ThoughtReadingViewInner({
               {words.map((tok) => {
                 const isActive = isEditing && highlightedStart === tok.start;
                 const isFreshTap = highlightedStart === tok.start;
+                const kw = tok.isWord ? findKeywordMatch(tok.text) : null;
+                if (kw) {
+                  return (
+                    <button
+                      key={tok.start}
+                      type="button"
+                      className="kw-link clickable"
+                      data-keyword={kw.word}
+                      aria-label={`Look up ${kw.word} in Dictionary`}
+                      title={`Look up "${kw.word}" in Dictionary`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openDictionaryFromCard(
+                          kw.word,
+                          navigate,
+                          `/home?tab=Thoughts&thought=${encodeURIComponent(thoughtId)}`
+                        );
+                        onNavigateClose?.();
+                      }}
+                    >
+                      {tok.text}
+                    </button>
+                  );
+                }
                 return (
                   <span
                     key={tok.start}
@@ -312,6 +337,30 @@ function ThoughtReadingViewInner({
       {tokens.map((tok) => {
         const isActive = isEditing && highlightedStart === tok.start;
         const isFreshTap = highlightedStart === tok.start;
+        const kw = tok.isWord ? findKeywordMatch(tok.text) : null;
+        if (kw) {
+          return (
+            <button
+              key={tok.start}
+              type="button"
+              className="kw-link clickable"
+              data-keyword={kw.word}
+              aria-label={`Look up ${kw.word} in Dictionary`}
+              title={`Look up "${kw.word}" in Dictionary`}
+              onClick={(e) => {
+                e.stopPropagation();
+                openDictionaryFromCard(
+                  kw.word,
+                  navigate,
+                  `/home?tab=Thoughts&thought=${encodeURIComponent(thoughtId)}`
+                );
+                onNavigateClose?.();
+              }}
+            >
+              {tok.text}
+            </button>
+          );
+        }
         return (
           <span
             key={tok.start}

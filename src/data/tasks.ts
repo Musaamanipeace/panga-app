@@ -3,15 +3,17 @@ import {
   db,
   isTaskArchived,
   notifyLocalDataMutated,
+  type ReminderRecurrence,
   type SyncStatus,
   type Task,
   type TaskPriority,
   type TaskStatus,
 } from "./db";
+import { nextAfterComplete } from "./recurrence";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
 
-export type { Task, TaskPriority, TaskStatus };
+export type { ReminderRecurrence, Task, TaskPriority, TaskStatus };
 
 export interface TaskNode {
   task: Task;
@@ -53,6 +55,9 @@ export async function createTask(input: {
   title: string;
   notes?: string;
   dueDate?: number | null;
+  dueTime?: string | null;
+  recurrence?: ReminderRecurrence | null;
+  starred?: boolean;
   priority?: TaskPriority | null;
   archivedAt?: number | null;
   tags?: string[];
@@ -76,6 +81,9 @@ export async function createTask(input: {
     status: "active",
     completed: false,
     dueDate: input.dueDate ?? null,
+    ...(input.dueTime ? { dueTime: input.dueTime } : {}),
+    ...(input.recurrence ? { recurrence: input.recurrence } : {}),
+    ...(input.starred ? { starred: true } : {}),
     ...(priority ? { priority } : {}),
     ...(input.archivedAt ? { archivedAt: input.archivedAt } : {}),
     order,
@@ -98,7 +106,7 @@ export async function addSubtask(parentId: string, title: string): Promise<Task>
 
 export async function updateTask(
   id: string,
-  changes: Partial<Pick<Task, "title" | "notes" | "status" | "completed" | "dueDate" | "priority" | "archivedAt" | "tags" | "completedAt">>
+  changes: Partial<Pick<Task, "listId" | "title" | "notes" | "status" | "completed" | "dueDate" | "dueTime" | "recurrence" | "starred" | "priority" | "archivedAt" | "tags" | "completedAt">>
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();
@@ -148,11 +156,45 @@ export async function toggleTaskCompleted(id: string): Promise<void> {
   const task = await db.tasks.get(id);
   if (!task) return;
   const completed = !task.completed;
+  const completedTime = now();
   await updateTask(id, {
     completed,
     status: completed ? "completed" : "active",
-    completedAt: completed ? now() : null,
+    completedAt: completed ? completedTime : null,
   });
+  if (completed && task.recurrence && !task.parentId) {
+    const nextDueRaw = nextAfterComplete(task.recurrence, completedTime, completedTime);
+    if (nextDueRaw !== null) {
+      const nextDay = new Date(nextDueRaw);
+      nextDay.setHours(0, 0, 0, 0);
+      const nextDueDate = nextDay.getTime();
+      const dup = await db.tasks
+        .filter(
+          (t) =>
+            !t.completed &&
+            !t.archivedAt &&
+            t.parentId === null &&
+            t.title === task.title &&
+            t.dueDate === nextDueDate &&
+            t.recurrence?.freq === task.recurrence?.freq
+        )
+        .first();
+      if (!dup) {
+        await createTask({
+          listId: task.listId,
+          title: task.title,
+          notes: task.notes,
+          dueDate: nextDueDate,
+          dueTime: task.dueTime ?? null,
+          recurrence: task.recurrence,
+          starred: task.starred,
+          priority: task.priority ?? null,
+          tags: [...task.tags],
+          order: task.order,
+        });
+      }
+    }
+  }
   void logActivity({
     entityType: "task",
     entityId: id,

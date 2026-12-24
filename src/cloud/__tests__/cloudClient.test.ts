@@ -14,20 +14,29 @@ afterEach(() => {
 });
 
 describe("Supabase cloud client boundary (Stage D)", () => {
-  it("reports unconfigured, returns null client, and throws explicit error when env vars are unset", () => {
+  it("reports unconfigured, returns null client, and throws plain-English error without env var names", () => {
     // In this repo/sandbox environment VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY are not set.
     expect(isCloudConfigured()).toBe(false);
     expect(getSupabaseClient()).toBeNull();
-    expect(() => requireSupabaseClient()).toThrow(/VITE_SUPABASE_URL/);
-    expect(() => requireSupabaseClient()).toThrow(/VITE_SUPABASE_ANON_KEY/);
+    let message = "";
+    try {
+      requireSupabaseClient();
+    } catch (err) {
+      message = err instanceof Error ? err.message : String(err);
+    }
+    expect(message).toContain("Account sign-in isn't set up in this build yet.");
+    expect(message).toContain("Your work stays safe on this device.");
+    expect(message).not.toMatch(/VITE_[A-Z0-9_]+/);
+    expect(message.toLowerCase()).not.toContain("supabase");
   });
 
-  it("reports missing-url when VITE_SUPABASE_URL is empty without exposing values", async () => {
+  it("reports missing-url when VITE_SUPABASE_URL is empty without exposing env names or values", async () => {
     const client = await loadClientWithEnv({ url: "   ", key: "secret-anon-key-value" });
     expect(client.getCloudConfigProblem()).toBe("missing-url");
     expect(client.isCloudConfigured()).toBe(false);
     const msg = client.getCloudConfigProblemMessage();
-    expect(msg).toBe("Account sign-in is not configured: VITE_SUPABASE_URL is missing");
+    expect(msg).toContain("Account sign-in isn't set up in this build yet.");
+    expect(msg).not.toMatch(/VITE_[A-Z0-9_]+/);
     expect(msg).not.toContain("secret-anon-key-value");
   });
 
@@ -37,7 +46,8 @@ describe("Supabase cloud client boundary (Stage D)", () => {
     expect(client.getCloudConfigProblem()).toBe("invalid-url");
     expect(client.isCloudConfigured()).toBe(false);
     const msg = client.getCloudConfigProblemMessage();
-    expect(msg).toBe("Account sign-in is not configured: VITE_SUPABASE_URL is not a valid https address");
+    expect(msg).toContain("Account sign-in isn't set up in this build yet.");
+    expect(msg).not.toMatch(/VITE_[A-Z0-9_]+/);
     expect(msg).not.toContain(badUrl);
     expect(msg).not.toContain("insecure-host");
     expect(msg).not.toContain("secret-anon-key-value");
@@ -49,7 +59,8 @@ describe("Supabase cloud client boundary (Stage D)", () => {
     expect(client.getCloudConfigProblem()).toBe("missing-key");
     expect(client.isCloudConfigured()).toBe(false);
     const msg = client.getCloudConfigProblemMessage();
-    expect(msg).toBe("Account sign-in is not configured: VITE_SUPABASE_ANON_KEY is missing");
+    expect(msg).toContain("Account sign-in isn't set up in this build yet.");
+    expect(msg).not.toMatch(/VITE_[A-Z0-9_]+/);
     expect(msg).not.toContain("example-proj");
   });
 

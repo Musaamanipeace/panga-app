@@ -22,7 +22,7 @@ import {
   unarchiveWorkspace,
   type WorkspaceInfo,
 } from "../data/workspaces";
-import { showToast } from "./ui";
+import { showErrorToast } from "./ui";
 import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 import ScrollSelector, { type ScrollSelectorItem } from "./skeleton/ScrollSelector";
 import ManageDialog from "./skeleton/ManageDialog";
@@ -316,7 +316,7 @@ export default function WorkspaceSwitcher({
         await switchWorkspace(id);
         onChanged();
       } catch (e) {
-        showToast(e instanceof Error ? e.message : "Could not switch workspace.", "error");
+        showErrorToast(e, { action: "switch workspaces", area: "storage", scope: "WorkspaceSwitcher.switch" });
         return;
       }
     }

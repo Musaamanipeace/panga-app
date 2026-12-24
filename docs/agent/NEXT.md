@@ -1,5 +1,30 @@
 # NEXT.md — next phase
 
+## UX Tweaks — Partial Off-Screen Floating Keyboard & Collapsible Note Formatting Box (2026-12-23)
+- [x] Relaxed floating keyboard drag clamping (`src/keyboard/keyboardPrefs.ts`, `src/keyboard/PangaKeyboard.tsx`) to allow partial off-screen dragging on left, right, and bottom while keeping a 48px grabbable strip and the top drag handle reachable (no bottom snap-back when dragged past the bottom edge).
+- [x] Made the shared note formatting tools box collapsible (`src/components/home/NoteRichEditor.tsx`, `src/styles/panga-ui.css`) with a persistent **Format ▾/▸** toggle covering both Notes and Thoughts while keeping **Edit | Preview** visible in one slim header row.
+- [ ] **Waiting for owner test (phone & PC)**:
+  - [ ] Slide the floating keyboard partially off the left, right, and bottom edges and confirm it stays reachable and can always be dragged back.
+  - [ ] Toggle **Format ▾/▸** on Notes and Thoughts (both docked and with keyboard open) and confirm collapsed preference persists across reloads.
+
+## Step 4 — Card Actions, Keyword Dictionary Links & Google Tasks Parity (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
+- [x] Added shared `CardActionsBar.tsx` with visible **Copy**, **Edit**, **Make ▾** (**Task**, **List**, **Insights**) across Notes, Clipboard, and Thoughts, keeping originals intact and removing redundant menu entries (`ui-no-redundancy`).
+- [x] **Make → List** previews editable parsed lines (one item per line) before saving with Undo; **Make → Insights** requires the user's own AI key (zero mock data), labels output as **`AI output`**, and saves as a note.
+- [x] Added safe offline-lexicon keyword highlighting (`src/utils/keywordLinks.tsx`) across Notes snippets, Clipboard text, and `ThoughtReadingView`, opening `/home?tab=Vocabulary&lookup=<word>` while stamping the exact card URL so header Back returns to the same card.
+- [x] Aligned `Task` schema and TaskFlow UI with Google Tasks parity: optional `dueTime`, `recurrence` (auto-spawns next uncompleted occurrence on completion), `starred` quick toggle, list assignment, and inline subtasks inside one single-screen Edit task sheet.
+- [ ] **Waiting for owner test (360px phone & PC)**:
+  - [ ] Confirm **Copy**, **Edit**, **Make ▾** wrap and tap comfortably at 360px on Notes, Clipboard, and Thoughts cards.
+  - [ ] Tap a dotted-underlined keyword in a Note, Clip, or Thought, verify Dictionary opens pre-filled, and press Back to return to the same card.
+  - [ ] Edit a task with Date + Time + Repeat + List + Star + Subtask on a single screen and tick off a repeating task to verify the next occurrence appears.
+- [ ] **Next in release order:** Step 5 (Speed, install, and offline workspace checklist).
+
+## Step 3 — Production Error and Success Messages (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
+- [x] Added `src/utils/userMessages.ts` (`describeUserError`, `formatUserError`, `reportUserError`, `logTechnicalError`, `redactTechnicalText`, `formatSuccessMessage`) and `showErrorToast` in `src/components/ui.tsx`.
+- [x] Removed `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_GOOGLE_CLIENT_ID` from all user-facing strings (`src/cloud/client.ts`, `src/cloud/CloudAccountCard.tsx`, `src/cloud/PeopleTab.tsx`, `src/sync/googleAuth.ts`).
+- [x] Wired friendly plain-English messages (what happened, whether work is safe, what to do next) through `ErrorNote`, `Landing`, `AppShell`, `Cloud*`, `HomeMediaTab` (including stored `uploadError` cards/lightbox), `TaskListsHome`, `NotesPanel`, `HomeLinksTab`, `HomeRemindersTab`, `HomeDailyInsightsTab`, `HomeTrackRecordTab`, `ClipboardPanel`, `ListsHome`, `VocabDictionaryPanel`, `DictionarySearchTool`, `Proofread`, `CommandBox`, `ChatSheet`, `MessageActions`, `ThoughtEditorSheet`, `ThoughtTrain`, `ResourceQuickTaskModal`, `MoveToWorkspaceButton`, `WorkspaceSwitcher`, `OrbGoToSheet`, and `useGoogleDriveSync`.
+- [x] Updated `TaskListsHome` add-task toast to name the result (`"Task added to Today"` / date / `TaskFlow`) with **Undo** while keeping passive saves quiet.
+- [x] Completed Step 4 next.
+
 ## Step 2 — Thoughts Tab (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
 - [x] Reused shared `src/components/home/NoteRichEditor.tsx` inside both `NotesPanel.tsx` and `ThoughtEditorSheet.tsx` (no duplicated file; single `ProofreadTrigger` in `ThoughtEditorSheet` header; stacked toolbar/editor layout).
 - [x] Added optional `workWhenFree?: boolean` on `ThoughtEntry` (no schema bump or SQL changes; existing thoughts untouched), `"Work on this when free"` toggle on each thought card, and `"All (N)"` / `"Free now? (N)"` filter with empty state.
@@ -10,7 +35,6 @@
   - [ ] Capture takes one tap, existing thoughts open unchanged, and the Thought editor formatting/preview matches Notes cleanly on phone and PC.
   - [ ] Tap a word on a real phone to confirm the cursor lands right after it when the editor opens.
   - [ ] Mark a couple of thoughts with `"Work on this when free"` and verify `"Free now?"` shows them cleanly.
-- [ ] **Next in release order:** Step 3 (Production error and success messages — one helper turning any error into what happened, whether work is safe, and what to do next; remove raw technical variable names from user UI).
 
 ## Step 1 — Samsung-Style Panga Keyboard (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
 - [x] Implemented Samsung Galaxy A07 layout (`src/keyboard/*`, `src/styles/panga-ui.css`, `src/components/home/NotesPanel.tsx`): toolbar (**Tools · Dev · Suggest · Settings · Mic · Float · Hide `⌄`**), 3 non-autocorrect suggestions, `1–0` number row (on by default), Dev mode coding keys (`Tab`, `Esc`, `Ctrl`, arrows, `{ } [ ] ( ) < > : ; ~ = / \ | _ & ' "`), dedicated **Save** button (saves the active file/field and closes the keyboard) and **Paste** tool in Tools, swipe gestures **on by default**, quick settings drawer, fast two-thumb multi-pointer typing, and floating/resizable mode saved per orientation.

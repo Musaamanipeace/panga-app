@@ -19,6 +19,7 @@ import {
 } from "../../ai/agent";
 import { withHistory } from "../../data/history";
 import { getAssistantAutonomy } from "../../data/accountSettings";
+import { reportUserError } from "../../utils/userMessages";
 import {
   formatWorkspaceLabel,
   getActiveWorkspace,
@@ -348,7 +349,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       }
       showToast(`Undid: ${entry.summary}`, "info");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not undo that action.");
+      setError(reportUserError(err, { action: "undo that action", area: "storage", scope: "ChatSheet.undo" }));
     }
   }
 
@@ -369,7 +370,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
           undo: exec.undo,
         });
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Action failed.");
+        setError(reportUserError(err, { action: "run that action", area: "general", scope: "ChatSheet.action" }));
         break;
       }
     }
@@ -520,7 +521,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       if (err instanceof DOMException && err.name === "AbortError") {
         setError("Stopped.");
       } else {
-        const msg = err instanceof Error ? err.message : "Assistant error occurred.";
+        const msg = reportUserError(err, { action: "get an AI reply", area: "ai", scope: "ChatSheet.turn" });
         if (err instanceof ModelNotFoundError) {
           setIsModelError(true);
           setError(msg);

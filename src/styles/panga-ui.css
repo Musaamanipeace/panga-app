@@ -811,13 +811,37 @@ body {
 .notes-title-input { flex: 1 1 auto; min-width: 0; font-size: 16px; font-weight: 600; }
 .notes-toolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   gap: 6px;
-  align-items: center;
-  padding: 8px;
+  align-items: stretch;
+  padding: 6px 8px;
   border: 1px solid var(--color-border);
   border-radius: 12px;
   background: var(--color-bg-subtle);
+}
+.notes-toolbar.is-collapsed {
+  padding: 4px 8px;
+}
+.notes-toolbar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.notes-toolbar-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+}
+.notes-toolbar-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.notes-toolbar-tools[hidden] {
+  display: none;
 }
 .notes-tool {
   min-width: 38px;
@@ -8344,18 +8368,23 @@ button.sk-card-body:focus-visible {
 /* Keep formatting toolbars on one compact scrollable strip while typing instead of wrapping over the text box. */
 :root[data-panga-kb-open="true"] .notes-toolbar,
 :root[data-native-kb-open="true"] .notes-toolbar {
+  padding: 4px 6px;
+  gap: 4px;
+}
+:root[data-panga-kb-open="true"] .notes-toolbar-tools,
+:root[data-native-kb-open="true"] .notes-toolbar-tools {
   flex-wrap: nowrap;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
   padding-bottom: 2px;
 }
-:root[data-panga-kb-open="true"] .notes-toolbar::-webkit-scrollbar,
-:root[data-native-kb-open="true"] .notes-toolbar::-webkit-scrollbar {
+:root[data-panga-kb-open="true"] .notes-toolbar-tools::-webkit-scrollbar,
+:root[data-native-kb-open="true"] .notes-toolbar-tools::-webkit-scrollbar {
   display: none;
 }
-:root[data-panga-kb-open="true"] .notes-toolbar > *,
-:root[data-native-kb-open="true"] .notes-toolbar > * {
+:root[data-panga-kb-open="true"] .notes-toolbar-tools > *,
+:root[data-native-kb-open="true"] .notes-toolbar-tools > * {
   flex-shrink: 0;
 }
 
@@ -8888,5 +8917,167 @@ button.sk-card-body:focus-visible {
   gap: 8px;
   align-items: center;
   margin-bottom: 8px;
+}
+
+/* Step 4: shared CardActionsBar (Notes, Clipboard, Thoughts) */
+.card-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.card-action-btn {
+  min-height: 36px;
+  min-width: 56px;
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.card-action-make-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* Keyword Dictionary links */
+.kw-link {
+  display: inline;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-decoration: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 1.5px;
+  text-underline-offset: 2px;
+  text-decoration-color: var(--color-accent-primary);
+  cursor: pointer;
+}
+
+.kw-link:hover,
+.kw-link:focus-visible {
+  color: var(--color-accent-primary);
+  text-decoration-style: solid;
+}
+
+/* Make -> List / Insights preview dialogs */
+.make-preview-note {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+  line-height: 1.4;
+}
+
+.make-preview-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.make-list-preview-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.make-list-preview-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.make-list-preview-row input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.make-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.make-ai-badge-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.make-ai-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: var(--color-tint);
+  color: var(--color-accent-primary);
+  border: 1px solid var(--color-border);
+}
+
+.make-insights-textarea {
+  width: 100%;
+  resize: vertical;
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+/* Google Tasks parity: star toggle & inline subtasks editor */
+.sk-card-title-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.task-star-btn {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--color-text-muted);
+}
+
+.task-star-btn-active {
+  color: var(--color-accent-primary);
+}
+
+.task-edit-subtasks {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-border);
+}
+
+.task-edit-subtask-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.task-edit-subtask-add {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.task-edit-subtask-add input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 

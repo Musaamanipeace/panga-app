@@ -408,4 +408,109 @@ describe("media routes, Drive upload/hydration & LRU cache", () => {
     ]);
     expect(deleteCalls).toHaveLength(0);
   });
+
+  it("retries non-image uploads via resumable octet-stream when Drive rejects multipart with 400", async () => {
+    const file = new File(["#!/bin/sh\necho hi\n"], "deploy.sh", { type: "application/x-sh" });
+    const created = await createMediaFromFile(file);
+    const sessionUrl = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=fallback-1";
+    const calls: Array<{ url: string; method: string; contentType: string | null; auth: string | null }> = [];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method || "GET";
+      const headers = new Headers(init?.headers);
+      calls.push({ url, method, contentType: headers.get("Content-Type"), auth: headers.get("Authorization") });
+
+      if (url.includes("files?") && url.includes("name+%3D+%27panga%27")) {
+        return new Response(JSON.stringify({ files: [{ id: "root-1" }] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes("name+%3D+%27media%27")) {
+        return new Response(JSON.stringify({ files: [{ id: "media-1" }] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes(DRIVE_WORKSPACE_APP_PROP)) {
+        return new Response(JSON.stringify({ files: [{ id: "ws-1", name: "Main" }] }), { status: 200 });
+      }
+      if (url.includes("uploadType=multipart") && method === "POST") {
+        return new Response("Unsupported media type", { status: 400 });
+      }
+      if (url.includes("uploadType=resumable") && method === "POST") {
+        expect(headers.get("X-Upload-Content-Type")).toBe("application/octet-stream");
+        return new Response(null, { status: 200, headers: { Location: sessionUrl } });
+      }
+      if (url === sessionUrl && method === "PUT") {
+        expect(headers.get("Authorization")).toBe("Bearer tok-sh");
+        return new Response(
+          JSON.stringify({
+            id: "drive-sh-1",
+            name: "deploy.sh",
+            webViewLink: "https://drive.google.com/file/d/drive-sh-1/view",
+            mimeType: "application/octet-stream",
+            size: String(file.size),
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const uploaded = await uploadMediaItemToDrive(created.id, "tok-sh");
+    expect(uploaded?.uploadStatus).toBe("uploaded");
+    expect(uploaded?.driveFileId).toBe("drive-sh-1");
+    expect(calls.some((c) => c.url.includes("uploadType=multipart"))).toBe(true);
+    expect(calls.some((c) => c.url.includes("uploadType=resumable") && c.method === "POST")).toBe(true);
+  });
+
+  it("clears a broken stored resumable session and restarts cleanly instead of staying stuck", async () => {
+    const file = new File([new Uint8Array(1024)], "notes.pdf", { type: "application/pdf" });
+    const created = await createMediaFromFile(file);
+    const staleUrl = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=stale";
+    const freshUrl = "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=fresh";
+    localStorage.setItem(
+      `panga_media_resumable_${created.id}`,
+      JSON.stringify({ sessionUri: staleUrl, size: file.size, offset: 0 })
+    );
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === "string" ? input : input.toString();
+      const method = init?.method || "GET";
+      if (url === staleUrl && method === "PUT") {
+        return new Response("Forbidden", { status: 403 });
+      }
+      if (url.includes("files?") && url.includes("name+%3D+%27panga%27")) {
+        return new Response(JSON.stringify({ files: [{ id: "root-1" }] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes("name+%3D+%27media%27")) {
+        return new Response(JSON.stringify({ files: [{ id: "media-1" }] }), { status: 200 });
+      }
+      if (url.includes("files?") && url.includes(DRIVE_WORKSPACE_APP_PROP)) {
+        return new Response(JSON.stringify({ files: [{ id: "ws-1", name: "Main" }] }), { status: 200 });
+      }
+      if (url.includes("uploadType=multipart") && method === "POST") {
+        return new Response("Bad request", { status: 400 });
+      }
+      if (url.includes("uploadType=resumable") && method === "POST") {
+        return new Response(null, { status: 200, headers: { Location: freshUrl } });
+      }
+      if (url === freshUrl && method === "PUT") {
+        return new Response(
+          JSON.stringify({
+            id: "drive-pdf-fresh",
+            name: "notes.pdf",
+            webViewLink: "https://drive.google.com/file/d/drive-pdf-fresh/view",
+            mimeType: "application/pdf",
+            size: String(file.size),
+          }),
+          { status: 200 }
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const uploaded = await uploadMediaItemToDrive(created.id, "tok-pdf");
+    expect(uploaded?.uploadStatus).toBe("uploaded");
+    expect(uploaded?.driveFileId).toBe("drive-pdf-fresh");
+    expect(localStorage.getItem(`panga_media_resumable_${created.id}`)).toBeNull();
+  });
 });

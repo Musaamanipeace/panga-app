@@ -34,7 +34,8 @@ import {
   MoveWorkspaceModal,
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
-import { CopyButton, copyToClipboard, showToast } from "../ui";
+import { CopyButton, copyToClipboard, showErrorToast, showToast } from "../ui";
+import { formatUserError } from "../../utils/userMessages";
 import { withHistory } from "../../data/history";
 import { registerOpenEditor } from "../../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../../sync/remoteEvents";
@@ -358,15 +359,22 @@ export default function HomeMediaTab({
     setUploading(true);
     let savedCount = 0;
     let uploadedCount = 0;
+    let failedCount = 0;
+    let firstError: string | null = null;
     try {
       const token = await getDriveAccessToken();
       for (const file of files) {
         try {
           const item = await createMediaFromFile(file, { token });
           savedCount++;
-          if (item.uploadStatus === "uploaded") uploadedCount++;
+          if (item.uploadStatus === "uploaded") {
+            uploadedCount++;
+          } else if (item.uploadStatus === "error") {
+            failedCount++;
+            if (!firstError && item.uploadError) firstError = item.uploadError;
+          }
         } catch (err: unknown) {
-          showToast(err instanceof Error ? err.message : `Could not add ${file.name}`, "error");
+          showErrorToast(err, { action: `add ${file.name}`, area: "storage", scope: "HomeMediaTab.addFile" });
         }
       }
       await reload();
@@ -377,6 +385,12 @@ export default function HomeMediaTab({
             `Saved ${savedCount} file${savedCount > 1 ? "s" : ""} to Google Drive.`,
             "success"
           );
+        } else if (failedCount > 0) {
+          showErrorToast(firstError || "Upload failed", {
+            action: `upload ${failedCount} file${failedCount > 1 ? "s" : ""} to Google Drive`,
+            area: "drive",
+            scope: "HomeMediaTab.uploadBatch",
+          });
         } else if (uploadedCount > 0) {
           showToast(
             `Uploaded ${uploadedCount} to Drive; ${savedCount - uploadedCount} queued locally.`,
@@ -409,12 +423,16 @@ export default function HomeMediaTab({
       if (uploaded > 0) {
         showToast(`Uploaded ${uploaded} media file${uploaded > 1 ? "s" : ""} to Drive.`, "success");
       } else if (failed > 0) {
-        showToast(`${failed} upload(s) failed — please try again.`, "error");
+        showToast(
+          `Couldn't upload ${failed} file${failed > 1 ? "s" : ""} to Google Drive. Your files are safe on this device. Tap Retry upload to try again.`,
+          "error",
+          5200
+        );
       } else {
         showToast("All media files are already on Google Drive.", "info");
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not connect Google Drive.", "error");
+      showErrorToast(err, { action: "connect Google Drive", area: "drive", scope: "HomeMediaTab.uploadPending" });
     } finally {
       setUploading(false);
     }
@@ -432,7 +450,8 @@ export default function HomeMediaTab({
       await reload();
       showToast(`Uploaded "${entry.item.title}" to Google Drive.`, "success");
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Drive upload failed.", "error");
+      await reload();
+      showErrorToast(err, { action: "upload this file to Google Drive", area: "drive", scope: "HomeMediaTab.retryOne" });
     } finally {
       setUploading(false);
     }
@@ -449,7 +468,7 @@ export default function HomeMediaTab({
       setEditTarget(null);
       await reload();
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save media item.", "error");
+      showErrorToast(err, { action: "save that media item", area: "storage", scope: "HomeMediaTab.saveEdit" });
     }
   }
 
@@ -494,7 +513,7 @@ export default function HomeMediaTab({
       a.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Download failed.", "error");
+      showErrorToast(err, { action: "download this file", area: "drive", scope: "HomeMediaTab.download" });
     }
   }
 
@@ -628,10 +647,14 @@ export default function HomeMediaTab({
       if (okCount > 0) {
         showToast(`Uploaded ${okCount} of ${pending.length} media file(s) to Drive.`, "success");
       } else {
-        showToast("Could not upload selected media files to Google Drive.", "error");
+        showToast(
+          "Couldn't upload the selected files to Google Drive. Your files are safe on this device. Check your connection and try again.",
+          "error",
+          5200
+        );
       }
     } catch (err: unknown) {
-      showToast(err instanceof Error ? err.message : "Could not connect Google Drive.", "error");
+      showErrorToast(err, { action: "connect Google Drive", area: "drive", scope: "HomeMediaTab.bulkUpload" });
     } finally {
       setUploading(false);
       setBulkBusy(false);
@@ -804,6 +827,26 @@ export default function HomeMediaTab({
           >
             Open in Drive
           </a>
+        ) : item.uploadStatus === "error" ? (
+          <>
+            <span style={{ fontSize: 12, color: "var(--color-danger, #b91c1c)" }}>
+              {formatUserError(item.uploadError || "Upload failed", {
+                action: "upload this file to Google Drive",
+                area: "drive",
+              })}
+            </span>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              disabled={uploading}
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleRetryOne(entry);
+              }}
+            >
+              Retry upload
+            </button>
+          </>
         ) : (
           <span style={{ fontSize: 12, color: "var(--color-text-muted)" }}>
             Waiting to upload
@@ -1095,7 +1138,7 @@ export default function HomeMediaTab({
                   setDriveFolderUrl(url);
                   showToast("Drive folder ready — tap Open Drive folder again.", "info");
                 } catch (err) {
-                  showToast(err instanceof Error ? err.message : "Could not open Drive folder.", "error");
+                  showErrorToast(err, { action: "open your Drive folder", area: "drive", scope: "HomeMediaTab.openFolder" });
                 }
               }}
             >
@@ -1329,6 +1372,23 @@ export default function HomeMediaTab({
                 >
                   Open in Drive
                 </a>
+              ) : lightboxEntry.item.uploadStatus === "error" ? (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, marginRight: "auto", flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 12, color: "var(--color-danger, #b91c1c)" }}>
+                    {formatUserError(lightboxEntry.item.uploadError || "Upload failed", {
+                      action: "upload this file to Google Drive",
+                      area: "drive",
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small clickable"
+                    disabled={uploading}
+                    onClick={() => void handleRetryOne(lightboxEntry)}
+                  >
+                    Retry upload
+                  </button>
+                </div>
               ) : (
                 <span style={{ fontSize: 12, color: "var(--color-text-muted)", marginRight: "auto" }}>
                   Waiting to upload

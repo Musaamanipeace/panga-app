@@ -7,7 +7,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getProfileInitials } from "../utils/profileUtils";
-import { useLoadingBorderSignal } from "../components/ui";
+import { showErrorToast, useLoadingBorderSignal } from "../components/ui";
+import { reportUserError } from "../utils/userMessages";
 import {
   isPublicPostSaved,
   setPublicPostSaved,
@@ -173,7 +174,7 @@ export default function PublicWorkspaceViewer({
         setComments((prev) => (afterCreatedAt ? [...prev, ...rows] : rows));
         setHasMoreComments(rows.length === 20);
       } catch (err) {
-        setCommentError(err instanceof Error ? err.message : "Could not load comments.");
+        setCommentError(reportUserError(err, { action: "load comments", area: "cloud", scope: "PublicWorkspaceViewer.loadComments" }));
       } finally {
         setLoadingComments(false);
       }
@@ -209,7 +210,7 @@ export default function PublicWorkspaceViewer({
       onSavedStateChange?.();
       showToast(`Saved as "${res.name}"`, "success");
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Could not save workspace.");
+      setSaveError(reportUserError(err, { action: "save this workspace", area: "storage", scope: "PublicWorkspaceViewer.save" }));
     } finally {
       setSavingWs(false);
     }
@@ -230,7 +231,7 @@ export default function PublicWorkspaceViewer({
       setComments((prev) => [...prev, row]);
       setCommentDraft("");
     } catch (err) {
-      setCommentError(err instanceof Error ? err.message : "Could not post comment.");
+      setCommentError(reportUserError(err, { action: "post your comment", area: "cloud", scope: "PublicWorkspaceViewer.comment" }));
     } finally {
       setPostingComment(false);
     }
@@ -242,7 +243,7 @@ export default function PublicWorkspaceViewer({
       await deleteComment(commentId);
       setComments((prev) => prev.filter((c) => c.id !== commentId));
     } catch (err) {
-      setCommentError(err instanceof Error ? err.message : "Could not delete comment.");
+      setCommentError(reportUserError(err, { action: "delete that comment", area: "cloud", scope: "PublicWorkspaceViewer.deleteComment" }));
     }
   }
 
@@ -265,7 +266,7 @@ export default function PublicWorkspaceViewer({
       setReportReason("");
       showToast("Report submitted.", "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not submit report.", "error");
+      showErrorToast(err, { action: "submit that report", area: "cloud", scope: "PublicWorkspaceViewer.report" });
     } finally {
       setSubmittingReport(false);
     }

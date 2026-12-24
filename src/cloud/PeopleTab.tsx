@@ -11,6 +11,7 @@ import {
 } from "../data/accountSettings";
 import { isCloudConfigured } from "./client";
 import { useLoadingBorderSignal } from "../components/ui";
+import { reportUserError } from "../utils/userMessages";
 import {
   discoverPeople,
   fetchPublicPostsByOwner,
@@ -117,7 +118,7 @@ export default function PeopleTab() {
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load People right now.");
+      setError(reportUserError(err, { action: "load People", area: "cloud", scope: "PeopleTab.loadFeed" }));
     } finally {
       setLoading(false);
     }
@@ -138,7 +139,7 @@ export default function PeopleTab() {
       const rows = await fetchPublicPostsByOwner(person.id);
       setPersonPosts(rows);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load this profile.");
+      setError(reportUserError(err, { action: "load this profile", area: "cloud", scope: "PeopleTab.openPerson" }));
       setPersonPosts([]);
     } finally {
       setLoadingPerson(false);
@@ -226,7 +227,7 @@ export default function PeopleTab() {
     >
       {!configured ? (
         <p style={{ margin: "12px 0", fontSize: 14, color: "var(--color-text-muted)" }}>
-          People is not configured in this build yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to connect.
+          People isn&apos;t set up in this build yet. Your work stays safe on this device.
         </p>
       ) : selectedPerson ? (
         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>

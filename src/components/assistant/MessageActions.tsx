@@ -3,7 +3,7 @@ import { notifyWorkspaceUpdated } from "../../data/events";
 import { createNote } from "../../data/notes";
 import { createTask } from "../../data/tasks";
 import ReadAloudButton from "../ReadAloudButton";
-import { CopyButton, showToast } from "../ui";
+import { CopyButton, showErrorToast, showToast } from "../ui";
 
 interface Props {
   text: string;
@@ -23,7 +23,7 @@ export default function MessageActions({ text, canRegenerate = false, onRegenera
       notifyWorkspaceUpdated();
       showToast(`Saved note "${firstLine}".`, "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save note.", "error");
+      showErrorToast(err, { action: "save that note", area: "storage", scope: "MessageActions.saveNote" });
     } finally {
       setSaving(null);
     }
@@ -40,7 +40,7 @@ export default function MessageActions({ text, canRegenerate = false, onRegenera
       notifyWorkspaceUpdated();
       showToast(`Saved task "${title}".`, "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save task.", "error");
+      showErrorToast(err, { action: "save that task", area: "storage", scope: "MessageActions.saveTask" });
     } finally {
       setSaving(null);
     }

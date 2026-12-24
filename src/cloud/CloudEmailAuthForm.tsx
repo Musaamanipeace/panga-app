@@ -8,6 +8,7 @@ import {
   signInWithEmailCloud,
   signUpWithEmailCloud,
 } from "./client";
+import { reportUserError } from "../utils/userMessages";
 
 type AuthMode = "signin" | "signup" | "reset";
 
@@ -41,14 +42,14 @@ export default function CloudEmailAuthForm({
       if (mode === "signin") {
         const { error: signInErr } = await signInWithEmailCloud(email, password);
         if (signInErr) {
-          setError(signInErr.message);
+          setError(reportUserError(signInErr, { action: "sign in", area: "auth", scope: "cloud-email-signin" }));
         } else {
           onSignedIn?.();
         }
       } else if (mode === "signup") {
         const { error: signUpErr } = await signUpWithEmailCloud(email, password, redirectTo);
         if (signUpErr) {
-          setError(signUpErr.message);
+          setError(reportUserError(signUpErr, { action: "create your account", area: "auth", scope: "cloud-email-signup" }));
         } else {
           setMsg("Check your email to confirm your account, then sign in.");
           setMode("signin");
@@ -56,13 +57,13 @@ export default function CloudEmailAuthForm({
       } else {
         const { error: resetErr } = await requestPasswordResetCloud(email, redirectTo);
         if (resetErr) {
-          setError(resetErr.message);
+          setError(reportUserError(resetErr, { action: "send the reset link", area: "auth", scope: "cloud-password-reset" }));
         } else {
           setMsg("Password reset link sent if an account exists for that email.");
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not complete request.");
+      setError(reportUserError(err, { action: "complete that request", area: "auth", scope: "cloud-email-auth" }));
     } finally {
       setBusy(false);
     }

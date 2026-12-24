@@ -30,7 +30,8 @@ import {
   canMoveAcrossWorkspaces,
 } from "../MoveToWorkspaceButton";
 import { focusComposerSync, publishComposeTarget } from "../orb/orbCompose";
-import { showToast } from "../ui";
+import { showErrorToast, showToast } from "../ui";
+import { reportUserError } from "../../utils/userMessages";
 import { withHistory } from "../../data/history";
 import { BulkActionBar, useMultiSelect, type BulkActionItem } from "../skeleton";
 import { buildRefToken, extractAttr } from "../../data/routeLinkExtractor";
@@ -42,6 +43,7 @@ interface Props {
   groups?: GlobalVocabGroup[];
   godMode?: boolean;
   selectedId?: string | null;
+  initialLookupWord?: string | null;
   focusWordSignal?: number;
   focusDictSearchSignal?: number;
   onChanged?: () => void | Promise<void>;
@@ -73,6 +75,7 @@ export default function VocabDictionaryPanel({
   groups,
   godMode = false,
   selectedId = null,
+  initialLookupWord = null,
   focusWordSignal,
   focusDictSearchSignal,
   onChanged,
@@ -304,7 +307,7 @@ export default function VocabDictionaryPanel({
         );
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save vocabulary word.", "error");
+      showErrorToast(err, { action: "save that vocabulary word", area: "storage", scope: "Vocab.save" });
     } finally {
       setBusySave(false);
     }
@@ -347,7 +350,7 @@ export default function VocabDictionaryPanel({
           : "your daily vocabulary";
       showToast(`Saved "${saved.word}" to ${destLabel}.`, "success");
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not save word.", "error");
+      showErrorToast(err, { action: "save that word", area: "storage", scope: "Vocab.quickSave" });
     } finally {
       setBusySave(false);
     }
@@ -395,7 +398,7 @@ export default function VocabDictionaryPanel({
         showToast(`Updated "${updated.word}" in vocabulary & offline dictionary.`, "success");
       }
     } catch (err) {
-      showToast(err instanceof Error ? err.message : "Could not update word.", "error");
+      showErrorToast(err, { action: "update that word", area: "storage", scope: "Vocab.update" });
     } finally {
       setBusyEntryKey(null);
     }
@@ -431,9 +434,9 @@ export default function VocabDictionaryPanel({
       await onChanged?.();
       showToast(`Updated "${updated.word}" with AI meaning.`, "success");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not redefine with AI.";
+      const msg = reportUserError(err, { action: "redefine that word with AI", area: "ai", scope: "Vocab.redefineAi" });
       setAiActionError({ message: msg, isModelError: err instanceof ModelNotFoundError });
-      showToast(msg, "error");
+      showToast(msg, "error", 5200);
     } finally {
       setBusyEntryKey(null);
     }
@@ -447,9 +450,9 @@ export default function VocabDictionaryPanel({
       await retryVocabDefinitionInWorkspace(workspaceId, entry.id);
       await onChanged?.();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Could not define.";
+      const msg = reportUserError(err, { action: "define that word", area: "ai", scope: "Vocab.retryDefine" });
       setAiActionError({ message: msg, isModelError: err instanceof ModelNotFoundError });
-      showToast(msg, "error");
+      showToast(msg, "error", 5200);
     } finally {
       setBusyEntryKey(null);
     }
@@ -731,6 +734,7 @@ export default function VocabDictionaryPanel({
         onSaveResult={handleQuickSaveFromDict}
         onOpenCustom={openCustomComposer}
         focusSearchSignal={focusDictSearchSignal}
+        initialQuery={initialLookupWord}
       />
 
       <div className="pg-card pa-form-stack">

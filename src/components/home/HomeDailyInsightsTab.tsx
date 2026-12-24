@@ -21,6 +21,7 @@ import {
 import { getActiveWorkspaceId, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID } from "../../data/workspaceState";
 import { showToast, useLoadingBorderSignal } from "../ui";
+import { reportUserError } from "../../utils/userMessages";
 import { SectionShell, SkeletonCard, type SkeletonMenuItem } from "../skeleton";
 import { descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLinkExtractor";
 import { ModelNotFoundError } from "../../ai/providers";
@@ -131,10 +132,10 @@ export default function HomeDailyInsightsTab() {
       await reload();
       showToast("Daily insights updated.", "success");
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Could not generate daily insights.";
+      const msg = reportUserError(err, { action: "generate daily insights", area: "ai", scope: "DailyInsights.refresh" });
       setIsModelError(err instanceof ModelNotFoundError);
       setError(msg);
-      showToast(msg, "error");
+      showToast(msg, "error", 5200);
     } finally {
       setRefreshing(false);
     }

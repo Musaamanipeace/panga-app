@@ -11,6 +11,7 @@ import { cloudSyncActions, useCloudSyncSnapshot } from "./useCloudSync";
 import { getGoogleAuthState } from "../sync/googleAuth";
 import CloudEmailAuthForm from "./CloudEmailAuthForm";
 import { confirmAction } from "../components/ui";
+import { reportUserError } from "../utils/userMessages";
 
 const CloudFirstSignInModal = lazy(() => import("./CloudFirstSignInModal"));
 const CloudConflictModal = lazy(() => import("./CloudConflictModal"));
@@ -31,9 +32,9 @@ export default function CloudAccountCard() {
     try {
       const redirectTo = typeof window !== "undefined" ? `${window.location.origin}/` : undefined;
       const { error } = await signInWithGoogleCloud(redirectTo);
-      if (error) setAuthError(error.message);
+      if (error) setAuthError(reportUserError(error, { action: "sign in with Google", area: "auth", scope: "cloud-google-auth" }));
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : "Google sign-in failed.");
+      setAuthError(reportUserError(err, { action: "sign in with Google", area: "auth", scope: "cloud-google-auth" }));
     } finally {
       setAuthBusy(false);
     }
@@ -59,7 +60,7 @@ export default function CloudAccountCard() {
 
       {!configured ? (
         <p style={{ margin: 0, fontSize: 13, color: "var(--color-text-muted)" }}>
-          Cloud sync is not configured in this build yet. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to turn it on.
+          Account sync isn&apos;t set up in this build yet. Your work stays safe on this device. Keep using Panga locally, or back up with Download JSON in Settings.
         </p>
       ) : !cloud.user ? (
         <>

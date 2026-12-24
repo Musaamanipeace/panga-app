@@ -8,6 +8,7 @@ import {
   type ProofreadMode,
 } from "../proofread/prompt";
 import { copyToClipboard } from "./ui";
+import { reportUserError } from "../utils/userMessages";
 import {
   correctTextOffline,
   primeOfflineSpellVocabulary,
@@ -117,7 +118,7 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     } catch (e) {
       setWaitSeconds(null);
       setIsModelError(e instanceof ModelNotFoundError);
-      setError(e instanceof Error ? e.message : "Could not proofread this text.");
+      setError(reportUserError(e, { action: "proofread this text", area: "ai", scope: "Proofread.run" }));
     } finally {
       setBusyMode(null);
     }
@@ -174,7 +175,7 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     } catch (e) {
       setWaitSeconds(null);
       setIsModelError(e instanceof ModelNotFoundError);
-      setError(e instanceof Error ? e.message : "Could not complete proofreading.");
+      setError(reportUserError(e, { action: "finish proofreading", area: "ai", scope: "Proofread.clarify" }));
     } finally {
       setBusyMode(null);
     }

@@ -201,6 +201,25 @@ describe("Thoughts tab", () => {
       b.textContent?.includes("Grammar & Spelling")
     );
     expect(proofreadBtns).toHaveLength(1);
+
+    // Collapsible Format toggle hides tool buttons while keeping Edit/Preview visible and persists state
+    const formatToggle = host.querySelector<HTMLButtonElement>(".thought-editor-sheet .notes-toolbar-toggle")!;
+    const toolsPanel = host.querySelector<HTMLElement>(".thought-editor-sheet .notes-toolbar-tools")!;
+    expect(formatToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toolsPanel.hidden).toBe(false);
+    await act(async () => {
+      formatToggle.click();
+    });
+    expect(formatToggle.getAttribute("aria-expanded")).toBe("false");
+    expect(toolsPanel.hidden).toBe(true);
+    expect(window.localStorage.getItem("panga_note_toolbar_collapsed_v1")).toBe("1");
+    expect(host.querySelector('.thought-editor-sheet [role="tablist"][aria-label="Editor view mode"]')).not.toBeNull();
+    await act(async () => {
+      formatToggle.click();
+    });
+    expect(formatToggle.getAttribute("aria-expanded")).toBe("true");
+    expect(toolsPanel.hidden).toBe(false);
+    window.localStorage.removeItem("panga_note_toolbar_collapsed_v1");
   });
 
   it("renders the newest 25 thoughts initially and reveals the rest via Show more", async () => {

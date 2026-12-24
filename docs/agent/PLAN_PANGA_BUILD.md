@@ -29,7 +29,7 @@ Save as `docs/agent/PLAN_PANGA_BUILD.md`. Pitch and funding material stays in `P
 |---|---|---|
 | 1 | Samsung-style keyboard | PARTLY |
 | 2 | Thoughts tab | BUILT |
-| 3 | Production error and success messages | PARTLY |
+| 3 | Production error and success messages | BUILT |
 | 4 | Card actions: Copy, Edit, Make, keywords | PARTLY |
 | 5 | Speed, install, offline setup | PARTLY |
 | 6 | Tutorial | NEW |
@@ -82,30 +82,30 @@ Save as `docs/agent/PLAN_PANGA_BUILD.md`. Pitch and funding material stays in `P
 
 **Done when:** capture takes one tap, old thoughts open unchanged, and the editor matches Notes on phone and PC (code & tests passed; **waiting for owner test** on Galaxy A07 and PC).
 
-### 3. Messages  `PARTLY`
-**Exists:** toasts. But a code search found about 60 places that may show raw technical errors, and the account card shows variable names like `VITE_SUPABASE_URL` to users.
+### 3. Messages  `BUILT`
+**Exists:** `src/utils/userMessages.ts` (`describeUserError`, `formatUserError`, `reportUserError`, `logTechnicalError`, `redactTechnicalText`, `formatSuccessMessage`) + `showErrorToast` in `src/components/ui.tsx`.
 **Still needed**
-- [ ] One helper that turns any error into: what happened, whether work is safe, what to do next.
-- [ ] Log the technical detail to the console, without keys or note text.
-- [ ] Success messages name the result, for example "Task added to Today", with Undo where possible.
-- [ ] Cover offline, expired sign-in, full storage, Drive disconnected and bad AI key.
+- [x] One helper that turns any error into: what happened, whether work is safe, what to do next.
+- [x] Log the technical detail to the console, without keys or note text (scrubs API keys, Bearer/JWT tokens, emails, env var names, query params, and quoted user text).
+- [x] Success messages name the result, for example `"Task added to Today"`, with Undo where possible (preserving quiet passive saves).
+- [x] Cover offline, expired sign-in, full storage, Drive disconnected and bad AI key.
 
-**Done when:** no user sees a stack trace, variable name or bare code.
+**Done when:** no user sees a stack trace, variable name or bare code (verified by grep sweep + `userMessages.test.ts` + `cloudClient.test.ts` + `HomeMediaTab.test.tsx`).
 
-### 4. Card actions  `PARTLY`
+### 4. Card actions  `BUILT`
 **Exists:** Copy, Edit and Make task in several places; shared card component.
 **Target for notes, clipboard and thoughts:** visible **Copy**, **Edit**, **Make ▾**.
 - Make → Task, List, Insights.
-- [ ] One shared action bar for all three.
-- [ ] Make List: one item per line, preview before saving.
-- [ ] Make Insights: preview, needs the user's AI key, marked as AI output.
-- [ ] Highlight keywords; tap to open in Dictionary; Back returns to the same card.
-- [ ] Keep the original item after every Make.
+- [x] One shared action bar for all three (`CardActionsBar.tsx`).
+- [x] Make List: one item per line, preview before saving (with Undo).
+- [x] Make Insights: preview, needs the user's AI key (zero mock data), marked as AI output.
+- [x] Highlight keywords; tap to open in Dictionary; Back returns to the same card (`keywordLinks.tsx`, `lookup` + `thought` query params).
+- [x] Keep the original item after every Make.
 
-**Done when:** all three card types behave the same and buttons are easy to tap at 360px.
+**Done when:** all three card types behave the same and buttons are easy to tap at 360px (unit tests green; 360px real-phone tap check waiting for owner test).
 
 #### Task design target: Google Tasks parity (added 2026-12-23)
-- [ ] Mimic the **Google Tasks** app in **layout and logic** — specifically what a task *has* (title, details/notes, date & time, repeat rule, starred/priority, list assignment, subtasks, completed state, and clean single-screen editing/completion flow). Review existing `Task` schema and TaskFlow UI against Google Tasks before changing task fields.
+- [x] Mimic the **Google Tasks** app in **layout and logic** — optional `dueTime`, `recurrence`, `starred` on `Task`, auto-spawn next occurrence on completing recurring tasks, visible star toggle on task cards, and single-screen Edit task panel with Title, Star, Details, Date, Time, Repeat, Priority, List assignment, and inline Subtasks.
 
 ### 5. Speed, install and offline  `PARTLY`
 **Exists:** PWA, local storage, offline dictionary and voice pieces, Drive for media.

@@ -6,6 +6,7 @@
 // so the UI can show "reconnect" after a reload instead of looking signed out.
 
 import { isUserBusy } from "./userIdle";
+import { reportUserError } from "../utils/userMessages";
 
 export const SCOPES = [
   "openid",
@@ -282,7 +283,10 @@ export function googleSignIn(): Promise<{ user: GoogleAuthUser; accessToken: str
 
   const run = async (): Promise<{ user: GoogleAuthUser; accessToken: string }> => {
     if (!getClientId()) {
-      throw new Error("Google sign-in is not configured. Set VITE_GOOGLE_CLIENT_ID (see SETUP.md).");
+      if (typeof console !== "undefined" && typeof console.warn === "function") {
+        console.warn("[Panga] Google Drive client ID is not configured.");
+      }
+      throw new Error("Google Drive isn't set up in this build yet. Your work stays safe on this device. Keep using Panga locally, or back up with Download JSON in Settings.");
     }
     const oauth2 = await loadGis();
     const remembered = currentState.user ?? readAccountHint();
@@ -314,7 +318,7 @@ export function googleSignIn(): Promise<{ user: GoogleAuthUser; accessToken: str
   emit({ signingIn: true, error: null });
   signInInFlight = run()
     .catch((err: unknown) => {
-      const msg = err instanceof Error && err.message ? err.message : "Google sign-in failed.";
+      const msg = reportUserError(err, { action: "sign in with Google", area: "drive", scope: "googleAuth.signIn" });
       clearToken();
       emit({
         signingIn: false,

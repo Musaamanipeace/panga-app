@@ -9,7 +9,7 @@ import {
 import type { WorkspaceInfo } from "../../data/workspaceState";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 import { notifyWorkspaceUpdated } from "../../data/events";
-import { showToast } from "../ui";
+import { showErrorToast } from "../ui";
 import {
   buildRefToken,
   descriptorForHomeTabRoute,
@@ -162,7 +162,7 @@ function GoToContent({
       notifyWorkspaceUpdated();
       onNavigate("/home?tab=Home");
     } catch (e) {
-      showToast(e instanceof Error ? e.message : "Could not switch workspace.", "error");
+      showErrorToast(e, { action: "switch workspaces", area: "storage", scope: "OrbGoToSheet.switchWorkspace" });
     } finally {
       setBusyWsId(null);
     }

@@ -18,6 +18,7 @@ import {
 } from "../cloud/client";
 import { cloudSyncActions, useCloudSyncLifecycle, useCloudSyncSnapshot } from "../cloud/useCloudSync";
 import CloudEmailAuthForm from "../cloud/CloudEmailAuthForm";
+import { reportUserError } from "../utils/userMessages";
 import "../styles/landing.css";
 
 const OAUTH_RETURN_KEY = "panga_oauth_return_pending";
@@ -76,7 +77,7 @@ export default function Landing() {
       }
       navigate("/home?tab=Home");
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Could not open workspace.");
+      setError(reportUserError(e, { action: "open your workspace", area: "storage", scope: "Landing.enterApp" }));
     } finally {
       setLoading(false);
     }
@@ -121,7 +122,7 @@ export default function Landing() {
         } catch {
           // ignore
         }
-        setError(authErr.message);
+        setError(reportUserError(authErr, { action: "sign in with Google", area: "auth", scope: "Landing.googleSignIn" }));
       }
     } catch (e: unknown) {
       try {
@@ -129,7 +130,7 @@ export default function Landing() {
       } catch {
         // ignore
       }
-      setError(e instanceof Error ? e.message : "Google sign-in failed.");
+      setError(reportUserError(e, { action: "sign in with Google", area: "auth", scope: "Landing.googleSignIn" }));
     } finally {
       setGoogleBusy(false);
     }
@@ -152,7 +153,7 @@ export default function Landing() {
       await cloudSyncActions.signOutAndClear();
       setSuccessNotice("Signed out.");
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Could not sign out.");
+      setError(reportUserError(e, { action: "sign out", area: "auth", scope: "Landing.signOut" }));
     } finally {
       setLoading(false);
     }
@@ -175,7 +176,7 @@ export default function Landing() {
         setSuccessNotice("Backup restored. Opening workspace...");
         setTimeout(() => navigate("/home?tab=Home"), 400);
       } catch (e: unknown) {
-        setError(e instanceof Error ? e.message : "Failed to import JSON. Check the file format.");
+        setError(reportUserError(e, { action: "import that backup", area: "backup", scope: "Landing.importJson" }));
       } finally {
         setLoading(false);
       }
@@ -210,7 +211,7 @@ export default function Landing() {
       await resetGuestSession();
       navigate("/home?tab=Home");
     } catch (e: unknown) {
-      setError(e instanceof Error ? e.message : "Could not start fresh workspace.");
+      setError(reportUserError(e, { action: "start a fresh workspace", area: "storage", scope: "Landing.startAfresh" }));
     } finally {
       setLoading(false);
     }

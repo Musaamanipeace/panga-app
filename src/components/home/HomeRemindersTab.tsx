@@ -36,6 +36,7 @@ import {
   copyToClipboard,
   ErrorNote,
   Loading,
+  showErrorToast,
   showToast,
   useAsync,
 } from "../../components/ui";
@@ -967,7 +968,7 @@ export default function HomeRemindersTab({
       const skipped = result.skippedDone + result.skippedDuplicate + result.skippedPast;
       if (skipped > 0) parts.push(`${skipped} skipped`);
       if (result.errors.length > 0) {
-        showToast(result.errors[0], "error");
+        showErrorToast(result.errors[0], { action: "import that calendar file", area: "backup", scope: "HomeRemindersTab.icsImport" });
       } else {
         showToast(
           parts.length > 0 ? `Calendar import: ${parts.join(", ")}.` : "No events found to import.",

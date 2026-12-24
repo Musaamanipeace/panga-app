@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ThoughtEntry } from "../data/thoughts";
 import { confirmAction } from "./ui";
+import { reportUserError } from "../utils/userMessages";
 import { nextWordOffset, prevWordOffset } from "./thoughtTokens";
 import {
   clearComposeTarget,
@@ -335,7 +336,7 @@ export default function ThoughtEditorSheet({
         onClose();
       }
     } catch (err: unknown) {
-      setSaveError(err instanceof Error && err.message ? err.message : "Could not save changes.");
+      setSaveError(reportUserError(err, { action: "save your changes", area: "storage", scope: "ThoughtEditor.save" }));
     } finally {
       setSaving(false);
     }

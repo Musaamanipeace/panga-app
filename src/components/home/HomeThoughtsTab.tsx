@@ -2,12 +2,16 @@ import { descriptorForHomeTabRoute, useRouteReference } from "../../data/routeLi
 import { SectionShell } from "../skeleton";
 import ThoughtTrain from "../ThoughtTrain";
 
-export default function HomeThoughtsTab() {
+interface Props {
+  initialThoughtId?: string | null;
+}
+
+export default function HomeThoughtsTab({ initialThoughtId = null }: Props) {
   useRouteReference("page:thoughts", descriptorForHomeTabRoute("Thoughts"), 1);
 
   return (
     <SectionShell sectionName="Thoughts" pageTitle="Thoughts">
-      <ThoughtTrain open variant="tab" onClose={() => {}} />
+      <ThoughtTrain open variant="tab" initialThoughtId={initialThoughtId} onClose={() => {}} />
     </SectionShell>
   );
 }

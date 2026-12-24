@@ -2,6 +2,19 @@
 
 Decisions made + why (short): what, why, and alternatives rejected.
 
+## 2026-12-23 — Partial Off-Screen Keyboard Drag & Collapsible Note Formatting Box
+- **Keep `48px` Visible Strip + Top Drag Handle Reachable (`keyboardPrefs.ts`, `PangaKeyboard.tsx`)**: Allowing negative `x` and bottom overhang while locking `minY = FLOATING_EDGE_PAD_PX` lets users tuck the floating keyboard out of the way without ever losing the grab handle or Reset/Dock controls. Excluding `distanceFromBottom < -12` from dock snap-back prevents downward tucks from snapping straight back to docked.
+- **Shared Collapsible Toolbar With Compact Header (`NoteRichEditor.tsx`, `panga-ui.css`)**: Keeping **Format ▾/▸** and **Edit | Preview** pinned on one slim header row collapses all formatting buttons into a hidden panel persisted in `localStorage` (`panga_note_toolbar_collapsed_v1`), saving vertical space on both Notes and Thoughts while keeping default expanded so existing shortcuts and Orb proofread triggers keep working cleanly.
+
+## 2026-12-23 — Step 4 Shared `CardActionsBar`, History-Stamped Dictionary Links & Optional Google Tasks Fields
+- **Optional `footer` Slot on `SkeletonCard` + Removed Redundant Overflow Items**: Rendering `<CardActionsBar>` inside `SkeletonCard`'s `footer` keeps Notes, Clipboard, and Thoughts visually consistent with visible **Copy**, **Edit**, **Make ▾** buttons while leaving Task, Reminder, and Media cards untouched. Removed duplicate `Copy` / `Quick task` (and Clipboard `Edit`) entries from overflow menus to honor `ui-no-redundancy`.
+- **Replace Current History Entry Before Dictionary Lookup (`openDictionaryFromCard`)**: Stamping `/home?tab=Notes&note=…` (or `clip` / `thought`) onto the current history entry while preserving `window.history.state` keeps React Router intact and ensures Back returns to the exact card without adding extra back-stack steps.
+- **Optional Task Fields Without Schema Bump (`db.ts`, `tasks.ts`)**: Adding optional `dueTime`, `recurrence` (reusing `ReminderRecurrence` and `nextAfterComplete`), and `starred` keeps all existing local and Supabase task records intact with zero migration risk, while spawning recurring next occurrences idempotently on completion.
+
+## 2026-12-23 — Step 3 Centralized Error Formatting & Secret-Safe Console Logging (`src/utils/userMessages.ts`)
+- **Single Plain-English Error Pipeline**: Routed user-facing errors through `formatUserError` / `reportUserError` / `showErrorToast` so every failure answers three questions (what happened, whether work is safe, what to do next) without leaking stack traces, `VITE_*` env var names, or bare HTTP codes. Kept raw technical details in `console.error` only after scrubbing keys (`AIza…`, `sk-…`, `ghp_…`, `Bearer`, JWTs), emails, query strings, env var names, and quoted user note text.
+- **Keep Stage 2 Quiet Saves Intact**: Did not re-enable passive success toasts without an action (`ui.tsx` still suppresses them), and instead upgraded task creation in `TaskListsHome.tsx` to include the destination (`Today`, date, or `TaskFlow`) alongside an **Undo** action.
+
 ## 2026-12-23 — Step 2 Shared `NoteRichEditor`, Optional `workWhenFree`, & Keyboard `Paste` Tool
 - **Extract One Shared `NoteRichEditor` Instead of Copying (`src/components/home/NoteRichEditor.tsx`)**: Extracted `renderInlineFormatted`, `NoteMarkdownPreview`, and the Notes formatting toolbar/Edit/Preview/Spellcheck/Link editor so `NotesPanel` and `ThoughtEditorSheet` share one source of truth. `ThoughtEditorSheet` passes `showProofread={false}` so `ProofreadTrigger` stays once in its header (no UI duplication, preserving existing grammar test selectors).
 - **Optional `workWhenFree?: boolean` on `ThoughtEntry` (No Schema Bump or SQL Change)**: Because `trainOfThought` rows serialize as JSON inside Dexie and Supabase snapshots, adding an optional boolean leaves all existing thoughts intact with zero migration risk.
