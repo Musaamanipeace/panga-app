@@ -2,6 +2,11 @@
 
 Decisions made + why (short): what, why, and alternatives rejected.
 
+## 2026-12-23 — Step 5 Unified Offline Setup Reminder, Real-Only Checklist & Linked Drive Storage Choice
+- **Replace One-Time Read Aloud Home Banner With Unified Offline Setup Reminder (`PangaHome.tsx`, `offlineSetup.ts`)**: Showing one compact reminder with **Set up**, **Later** (24h snooze), and **Stop reminding** eliminates stacked banners on `/home` (`ui-no-redundancy`) and guarantees **Stop reminding** truly silences offline setup nudges while remaining reversible in **Settings → Install & Offline**.
+- **Real Assets Only in Offline Workspace Checklist (`InstallSettings.tsx`)**: Reports real sizes (`WHISPER_MODELS`, `estimateDeviceStorage`, installed dict packs) and real workspace counts (`collectHomeTabCounts`), and honestly marks **Courses & activities** as planned rather than listing mock downloads.
+- **Link to Account/Drive Instead of Duplicating OAuth (`InstallSettings.tsx`)**: The **Storage choice** card saves the user's preference (`device` vs `drive_media`), reflects real `getGoogleAuthState()`, and links to `/settings?section=account` rather than cloning Drive connect buttons.
+
 ## 2026-12-23 — Partial Off-Screen Keyboard Drag & Collapsible Note Formatting Box
 - **Keep `48px` Visible Strip + Top Drag Handle Reachable (`keyboardPrefs.ts`, `PangaKeyboard.tsx`)**: Allowing negative `x` and bottom overhang while locking `minY = FLOATING_EDGE_PAD_PX` lets users tuck the floating keyboard out of the way without ever losing the grab handle or Reset/Dock controls. Excluding `distanceFromBottom < -12` from dock snap-back prevents downward tucks from snapping straight back to docked.
 - **Shared Collapsible Toolbar With Compact Header (`NoteRichEditor.tsx`, `panga-ui.css`)**: Keeping **Format ▾/▸** and **Edit | Preview** pinned on one slim header row collapses all formatting buttons into a hidden panel persisted in `localStorage` (`panga_note_toolbar_collapsed_v1`), saving vertical space on both Notes and Thoughts while keeping default expanded so existing shortcuts and Orb proofread triggers keep working cleanly.

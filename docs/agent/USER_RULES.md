@@ -273,3 +273,7 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "Swipe on by default." (Supersedes 2026-12-19 decision `Backspace swipe-delete off by default`.)
 - "Notes tab saving should be such that i dont havr to close keyboard to save, hence a save button on the keyboard tools."
 - "Add to the plan that a task should aim to mimic googles tasks app. In layout and logic. As in what a task 'has'."
+
+## 2026-12-23 — CI Failure Prevention & Documentation Workflow
+- "Fix cl webpush fail. One common mistake is outdated json. Add such a measure to agents.md. if you find another problem add it to documentation to avoid it in future. Add a rule to be doing this as a part of workflow"
+

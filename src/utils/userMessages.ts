@@ -242,9 +242,18 @@ export function describeUserError(
     };
   }
 
-  // 4. Bad / missing / rejected AI API key
+  // 4. Missing AI API key (distinct from invalid/rejected key)
   if (
-    /\b(api_key_invalid|invalid api key|incorrect api key|invalid_api_key|api key.*invalid|api key.*missing|no api key|add your.*key|check your.*ai key|key was rejected|unauthenticated.*api key|missing.*api key)\b/i.test(
+    /\b(no api key|api key.*missing|missing.*api key|add your.*key|no ai key)\b/i.test(lower)
+  ) {
+    const happened = `No AI key is saved yet, so we couldn't ${action}.`;
+    const nextStep = "Open Settings → AI assistant, add your key, and try again.";
+    return { kind: "bad_ai_key", happened, safety, nextStep, message: buildMessage(happened, safety, nextStep) };
+  }
+
+  // 4b. Bad / rejected AI API key
+  if (
+    /\b(api_key_invalid|invalid api key|incorrect api key|invalid_api_key|api key.*invalid|check your.*ai key|key was rejected|unauthenticated.*api key)\b/i.test(
       lower,
     ) ||
     (area === "ai" && (status === 401 || status === 403 || /\bunauthorized|forbidden|invalid key|authentication\b/i.test(lower)))

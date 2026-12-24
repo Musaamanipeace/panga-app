@@ -316,17 +316,23 @@ export function buildHomeReferenceRoute(target: ReferenceRouteTarget): string {
 const REF_INDEX_CACHE_TTL_MS = 3000;
 let cachedRefIndex: { value: ReferenceIndex; at: number } | null = null;
 let inFlightRefIndex: Promise<ReferenceIndex> | null = null;
+let refCacheVersion = 0;
 let refCacheInvalidatorsWired = false;
+
+export function invalidateReferenceIndexCache(): void {
+  cachedRefIndex = null;
+  inFlightRefIndex = null;
+  refCacheVersion += 1;
+}
 
 function ensureRefIndexCacheInvalidators(): void {
   if (refCacheInvalidatorsWired || typeof window === "undefined") return;
   refCacheInvalidatorsWired = true;
-  const clear = () => {
-    cachedRefIndex = null;
-  };
-  window.addEventListener("panga-data-updated", clear);
-  window.addEventListener("panga-workspace-switched", clear);
-  window.addEventListener("panga-workspaces-updated", clear);
+  window.addEventListener("panga-data-updated", invalidateReferenceIndexCache);
+  window.addEventListener("panga-clips-updated", invalidateReferenceIndexCache);
+  window.addEventListener("panga-local-mutated", invalidateReferenceIndexCache);
+  window.addEventListener("panga-workspace-switched", invalidateReferenceIndexCache);
+  window.addEventListener("panga-workspaces-updated", invalidateReferenceIndexCache);
 }
 
 export async function loadReferenceIndex(nowMs?: number): Promise<ReferenceIndex> {
@@ -340,15 +346,20 @@ export async function loadReferenceIndex(nowMs?: number): Promise<ReferenceIndex
       return inFlightRefIndex;
     }
   }
+  const versionAtStart = refCacheVersion;
   const run = buildReferenceIndex(nowMs ?? Date.now());
   if (!useCache) return run;
   inFlightRefIndex = run;
   try {
     const built = await run;
-    cachedRefIndex = { value: built, at: Date.now() };
+    if (refCacheVersion === versionAtStart) {
+      cachedRefIndex = { value: built, at: Date.now() };
+    }
     return built;
   } finally {
-    inFlightRefIndex = null;
+    if (inFlightRefIndex === run) {
+      inFlightRefIndex = null;
+    }
   }
 }
 

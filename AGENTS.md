@@ -20,8 +20,22 @@ Operating rules for every agent in this repo. Short and imperative. Skills live 
 
 ## Session end checklist
 
+- [ ] Run the full CI sequence (`npm run check:stack && npm run lint && npm test && npm run build`) before finishing — not just targeted tests.
+- [ ] If `package.json` changed, verify `package-lock.json` is in sync with `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund`.
+- [ ] If a new failure or recurring mistake was found, document its cause and prevention rule in `AGENTS.md` (and `PROGRESS.md` / `DECISIONS.md`) so future agents avoid it.
 - [ ] Update `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/USER_RULES.md` (if new rules were given), `docs/agent/DECISIONS.md` (if decisions were made).
 - [ ] Give the completion report.
+
+## CI & Failure Prevention (mandatory workflow)
+
+Whenever a CI job or build fails, fix the root cause **and** add the prevention check below so the same mistake never repeats:
+
+- **Outdated `package-lock.json` (`npm ci` / `EUSAGE` failures)**: Never run `npm install --package-lock-only` in-place over Bun-managed `node_modules` (produces empty `resolved`/`integrity` entries). When `package.json` changes, regenerate `package-lock.json` in a clean temp directory containing only `package.json`, verify zero missing `resolved`/`integrity` entries and no root `engines` block, and confirm `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund` exits `0`.
+- **Running only targeted tests hides CI `web` push failures**: Always run the full `npm test` suite matching `.github/workflows/ci.yml` (`check:stack`, `lint`, `test`, `build`) after touching shared components (`SkeletonCard`, `CardActionsBar`, `NoteRichEditor`, `userMessages.ts`, routes, tabs).
+- **UI/message refactors break older test assertions & error meanings**: When moving card buttons (e.g., `Copy` / `Edit` / `Make ▾`) or changing error copy in `userMessages.ts`, grep and update every affected test immediately, and keep distinct user cases separate (e.g., `"No AI key is saved yet"` vs `"Your AI key wasn't accepted"`).
+- **Unhandled IndexedDB rejections in jsdom / blocked-IDB browsers**: Always attach `.catch(() => {})` on fire-and-forget IndexedDB calls (e.g., `refreshInstalledPacksState()`).
+- **In-memory TTL caches missing mutation events**: When caching cross-table reads like `loadReferenceIndex()` (`src/data/referenceRoutes.ts`), invalidate on **every** mutation event (including `panga-clips-updated` and `panga-local-mutated`, not just `panga-data-updated`) and guard writes with a version counter so in-flight requests started before an invalidation cannot overwrite fresh state.
+- **New `HOME_TABS` entries**: Update `src/components/__tests__/screenDropdowns.test.tsx` and `src/__tests__/shortcuts.test.ts` whenever adding or reordering Home tabs.
 
 ## Skill index
 
@@ -50,6 +64,7 @@ MUST: open and follow the matching skill BEFORE starting any task that matches i
 - Issue → branch `type/<issue#>-short-name` from the up-to-date default branch → small commits → push → PR with `Closes #N`; never push to the default branch; merge only when mergeable and checks pass (issue-branch-merge).
 - One commit = one small, specific change; format `type(scope): imperative summary`; review `git diff --staged` before each commit (small-commits).
 - After each unit: update PROGRESS/NEXT; new user rules → USER_RULES (dated, in my words); decisions → DECISIONS (documentation-handoff).
+- Whenever a new CI/build failure or recurring mistake is found, document the fix and add a prevention check to `AGENTS.md` as part of the standard workflow.
 - Propose anything that restricts or freezes development; wait for my approval (approval-for-locks).
 - UI/frontend: each fact shown on a screen appears once, in the best place (ui-no-redundancy).
 - End every task with the completion report; state skills used (completion-report).

@@ -348,9 +348,9 @@ const origVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewpo
     });
     await settle();
 
-    // Editor stays open with text intact and error visible
+    // Editor stays open with text intact and friendly storage-full error visible
     expect(host!.querySelector('textarea[aria-label="Edit thought text"]')).not.toBeNull();
-    expect(host!.textContent).toContain("Disk full");
+    expect(host!.textContent).toMatch(/storage is full|Disk full/i);
   });
 
   it("adapts to simulated 390px visualViewport keyboard resize and defines >=48px caret buttons in CSS", async () => {

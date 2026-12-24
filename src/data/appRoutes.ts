@@ -115,9 +115,9 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
   },
   {
     id: "install",
-    label: "Install app",
-    description: "Install Panga for offline use",
-    keywords: "pwa install offline homescreen",
+    label: "Install & Offline",
+    description: "App install, offline workspace checklist, and storage choice",
+    keywords: "pwa install offline workspace checklist storage drive reminder homescreen",
   },
 ];
 

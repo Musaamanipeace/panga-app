@@ -92,10 +92,17 @@ describe("Resource-level Quick task", () => {
       });
       await settle(60);
 
-      const quickTaskBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Quick task"]');
-      expect(quickTaskBtn).not.toBeNull();
+      const makeBtn = host.querySelector<HTMLButtonElement>("button.card-action-make-btn");
+      expect(makeBtn).not.toBeNull();
       await act(async () => {
-        quickTaskBtn!.click();
+        makeBtn!.click();
+      });
+      const taskItem = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find(
+        (b) => b.textContent?.trim() === "Task"
+      );
+      expect(taskItem).toBeDefined();
+      await act(async () => {
+        taskItem!.click();
       });
       expect(activeReq).not.toBeNull();
       expect(activeReq!.title).toBe("Prototype garden irrigation sensor");

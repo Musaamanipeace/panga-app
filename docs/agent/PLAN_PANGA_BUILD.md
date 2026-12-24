@@ -108,13 +108,13 @@ Save as `docs/agent/PLAN_PANGA_BUILD.md`. Pitch and funding material stays in `P
 - [x] Mimic the **Google Tasks** app in **layout and logic** — optional `dueTime`, `recurrence`, `starred` on `Task`, auto-spawn next occurrence on completing recurring tasks, visible star toggle on task cards, and single-screen Edit task panel with Title, Star, Details, Date, Time, Repeat, Priority, List assignment, and inline Subtasks.
 
 ### 5. Speed, install and offline  `PARTLY`
-**Exists:** PWA, local storage, offline dictionary and voice pieces, Drive for media.
+**Exists:** PWA, local storage, offline dictionary and voice pieces, Drive for media, `src/pwa/offlineSetup.ts`, upgraded `InstallSettings.tsx` (**Offline workspace** checklist + storage choice), and `/home` **Offline setup** reminder card.
 **Still needed**
-- [ ] Measure load and tab-switch time on the A07 and a PC, then fix the slowest three.
-- [ ] Test install on a PC without admin or sudo rights.
-- [ ] "Offline workspace" checklist: models, courses, activities, documents, with sizes and progress.
-- [ ] Remind until set up, with "Later" and "Stop reminding". You asked for constant reminders; unstoppable ones drive people away.
-- [ ] Storage choice: this device, or your own Google Drive for media. A cheap paid Panga storage comes after step 12.
+- [ ] Measure load and tab-switch time on the A07 and a PC, then fix the slowest three (**waiting for owner test** on real Galaxy A07 and PC).
+- [ ] Test install on a PC without admin or sudo rights (**waiting for owner test** on PC; no-admin/sudo user-profile note added).
+- [x] "Offline workspace" checklist: models, courses, activities, documents, with sizes and progress (`InstallSettings.tsx`; shows real storage meter, speech model download progress, dictionary pack bytes, Read aloud status, saved document counts, and honest note that course packs arrive later).
+- [x] Remind until set up, with "Later" (24h snooze) and "Stop reminding" (plus **Turn reminders back on** inside Settings → Install & Offline).
+- [x] Storage choice: this device, or your own Google Drive for media (linking to Account/Drive settings without duplicating OAuth buttons; hosted Panga storage noted as planned after Step 12).
 
 ---
 

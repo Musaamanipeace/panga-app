@@ -4,12 +4,17 @@ import ShortcutsBar from "../components/home/ShortcutsBar";
 import TaskListsHome from "../components/home/TaskListsHome";
 import { HOME_TABS, homeTabRoute, resolveHomeTab, type HomeTabId } from "../shortcuts";
 import TabGuideModal, { type TabGuideItem } from "../components/TabGuideModal";
+import { getVoiceStatus } from "../speech/tts";
+import { useInstallState } from "../pwa/install";
 import {
-  dismissReadAloudNotice,
-  getVoiceStatus,
-  isReadAloudNoticeDismissed,
-  type VoiceStatus,
-} from "../speech/tts";
+  checkServiceWorkerReady,
+  evaluateOfflineChecklist,
+  shouldShowOfflineSetupReminder,
+  useOfflineSetupPrefs,
+  type OfflineChecklistSummary,
+} from "../pwa/offlineSetup";
+import { useVoicePrefs } from "../voice/prefs";
+import { getDictStoreState, refreshInstalledPacksState, subscribeDictStore } from "../dict/packs";
 import { useSyncIndicator } from "../sync/syncStatus";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
 import { Loading } from "../components/ui";
@@ -100,7 +105,6 @@ export default function PangaHome() {
     viewParam === "today" ||
     viewParam === "overdue" ||
     viewParam === "upcoming";
-  const [voiceNotice, setVoiceNotice] = useState<VoiceStatus | null>(null);
   const [tabGuideOpen, setTabGuideOpen] = useState(false);
   const [homeQuery, setHomeQuery] = useState("");
   const [tabCounts, setTabCounts] = useState<HomeTabCounts | null>(null);
@@ -131,24 +135,42 @@ export default function PangaHome() {
     }
   }, [tab, viewParam, listId, navigate]);
 
-  // First arrival at /home: one-time dismissible notice when Read aloud is not Ready offline.
+  const installState = useInstallState();
+  const voicePrefs = useVoicePrefs();
+  const { prefs: offlinePrefs, snooze: snoozeOffline, mute: muteOffline } = useOfflineSetupPrefs();
+  const [offlineSummary, setOfflineSummary] = useState<OfflineChecklistSummary | null>(null);
+
+  // Check real offline workspace readiness on /home; honor "Later" and "Stop reminding".
   useEffect(() => {
-    if (isReadAloudNoticeDismissed()) return;
     let cancelled = false;
-    void getVoiceStatus(true).then(({ status }) => {
-      if (!cancelled && status.kind !== "ready") {
-        setVoiceNotice(status);
-      }
-    });
+    const computeSummary = async () => {
+      const [swReady, voiceRes] = await Promise.all([
+        checkServiceWorkerReady(),
+        getVoiceStatus(false),
+      ]);
+      if (cancelled) return;
+      const dictPacksReady = Object.values(getDictStoreState().installed).filter(
+        (p) => p.status === "ready",
+      ).length;
+      setOfflineSummary(
+        evaluateOfflineChecklist({
+          installed: installState.installed,
+          swReady,
+          voiceModelReady: Boolean(voicePrefs.ready[voicePrefs.model]),
+          dictPacksReady,
+          readAloudReady: voiceRes.status.kind === "ready",
+        }),
+      );
+    };
+    void refreshInstalledPacksState()
+      .catch(() => {})
+      .finally(() => void computeSummary());
+    const unsubDict = subscribeDictStore(() => void computeSummary());
     return () => {
       cancelled = true;
+      unsubDict();
     };
-  }, []);
-
-  function dismissVoiceNotice() {
-    dismissReadAloudNotice();
-    setVoiceNotice(null);
-  }
+  }, [installState.installed, voicePrefs.model, voicePrefs.ready]);
 
   useEffect(() => {
     if (!isHomeOverview) return;
@@ -227,36 +249,37 @@ export default function PangaHome() {
         </section>
       )}
 
-      {voiceNotice && (
+      {offlineSummary && shouldShowOfflineSetupReminder(offlineSummary, offlinePrefs) && (
         <section
-          className="pg-card"
+          className="pg-card offline-banner"
           role="status"
-          aria-label="Read aloud status notice"
-          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, flexWrap: "wrap", marginTop: 10 }}
+          aria-label="Offline workspace setup reminder"
         >
-          <span style={{ fontSize: 13 }}>
-            <strong>Read aloud:</strong>{" "}
-            {voiceNotice.kind === "online-only"
-              ? "Only online voices found. Install a local voice for offline reading."
-              : voiceNotice.kind === "no-voices"
-                ? "No voices found on this device for read-aloud."
-                : "Read-aloud speech synthesis is not supported in this browser."}
+          <span className="offline-banner-text">
+            <strong>Offline setup ({offlineSummary.readyCount}/{offlineSummary.totalCount}):</strong>{" "}
+            Missing {offlineSummary.missingLabels.join(", ")}.
           </span>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            {voiceNotice.kind !== "not-supported" && (
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                onClick={() => {
-                  dismissVoiceNotice();
-                  navigate("/settings#read-aloud");
-                }}
-              >
-                Set up offline voice
-              </button>
-            )}
-            <button type="button" className="btn-secondary btn-small clickable" onClick={dismissVoiceNotice}>
-              Dismiss
+          <div className="offline-banner-actions">
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              onClick={() => navigate("/settings?section=install")}
+            >
+              Set up
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => snoozeOffline()}
+            >
+              Later
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => muteOffline()}
+            >
+              Stop reminding
             </button>
           </div>
         </section>

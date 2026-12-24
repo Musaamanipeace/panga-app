@@ -306,8 +306,11 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
     // Raw [[ref:...]] token shouldn't clutter the visible card
     expect(host.textContent).not.toContain("[[ref:");
 
-    // Edit clip title by tapping card body (Stage C)
-    await click(host.querySelector(".sk-card button.sk-card-body"));
+    // Edit clip title via visible Edit button in CardActionsBar
+    const editClipBtn = [...host.querySelectorAll<HTMLButtonElement>(".card-actions-bar button")].find(
+      (b) => b.textContent?.trim() === "Edit"
+    );
+    await click(editClipBtn);
 
     await type(
       document.body.querySelector<HTMLInputElement>('input[aria-label="Edit clipboard title"]')!,
@@ -742,15 +745,22 @@ describe("Pop-up editors with Orb Type Assist, linking any route, Extract to cli
       });
       await settle(60);
 
-      // Stage C: Copy lives inside the card ⋯ menu across all tabs.
-      const dotsBtn = host.querySelector<HTMLButtonElement>("button.sk-dots-btn")!;
-      expect(dotsBtn).not.toBeNull();
-      await click(dotsBtn);
-      const copyItem = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find(
+      // Notes & Clipboard expose Copy visibly in CardActionsBar; other tabs keep it in the card ⋯ menu.
+      const barCopyBtn = [...host.querySelectorAll<HTMLButtonElement>(".card-actions-bar button")].find(
         (b) => b.textContent?.trim() === "Copy"
-      )!;
-      expect(copyItem).toBeDefined();
-      await click(copyItem);
+      );
+      if (barCopyBtn) {
+        await click(barCopyBtn);
+      } else {
+        const dotsBtn = host.querySelector<HTMLButtonElement>("button.sk-dots-btn")!;
+        expect(dotsBtn).not.toBeNull();
+        await click(dotsBtn);
+        const copyItem = [...document.body.querySelectorAll<HTMLButtonElement>('[role="menu"] button')].find(
+          (b) => b.textContent?.trim() === "Copy"
+        )!;
+        expect(copyItem).toBeDefined();
+        await click(copyItem);
+      }
 
       expect(writeText).toHaveBeenCalledTimes(1);
       expect(writeText.mock.calls[0][0]).toContain(c.expectedCopy);

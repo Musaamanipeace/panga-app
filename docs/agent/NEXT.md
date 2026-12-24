@@ -1,5 +1,15 @@
 # NEXT.md — next phase
 
+## Step 5 — Speed, Install, and Offline Workspace (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
+- [x] Added `src/pwa/offlineSetup.ts` (`snoozeUntil`, `muted`, `storageChoice`, checklist evaluator, service worker readiness check).
+- [x] Upgraded `src/components/InstallSettings.tsx` (**Settings → Install & Offline**) with the **Offline workspace** checklist, real progress & device storage meter, live speech model download button, honest course packs note, reminder restore action, no-admin/sudo note, and **Storage choice** (**This device** vs **Your own Google Drive for media**).
+- [x] Replaced the one-time Read aloud banner on `/home` (`src/pages/PangaHome.tsx`) with one unified **Offline setup** reminder offering **Set up**, **Later** (24h), and **Stop reminding**.
+- [ ] **Waiting for owner test (Galaxy A07 & PC)**:
+  - [ ] Measure load and tab-switch time on the Galaxy A07 and a PC, and report the slowest three screens.
+  - [ ] Test installing Panga on a PC without admin or sudo rights.
+  - [ ] Verify **Later** snoozes the `/home` reminder, **Stop reminding** hides it, and **Turn reminders back on** restores it in **Settings → Install & Offline**.
+- [ ] **Next in release order:** Step 6 (Tutorial).
+
 ## UX Tweaks — Partial Off-Screen Floating Keyboard & Collapsible Note Formatting Box (2026-12-23)
 - [x] Relaxed floating keyboard drag clamping (`src/keyboard/keyboardPrefs.ts`, `src/keyboard/PangaKeyboard.tsx`) to allow partial off-screen dragging on left, right, and bottom while keeping a 48px grabbable strip and the top drag handle reachable (no bottom snap-back when dragged past the bottom edge).
 - [x] Made the shared note formatting tools box collapsible (`src/components/home/NoteRichEditor.tsx`, `src/styles/panga-ui.css`) with a persistent **Format ▾/▸** toggle covering both Notes and Thoughts while keeping **Edit | Preview** visible in one slim header row.

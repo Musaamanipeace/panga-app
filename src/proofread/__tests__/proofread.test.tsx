@@ -179,6 +179,6 @@ describe("Proofread component", () => {
     await act(async () => {
       getButton("Grammar & spelling")!.click();
     });
-    expect(host!.textContent).toContain("No API key");
+    expect(host!.textContent).toContain("No AI key");
   });
 });
