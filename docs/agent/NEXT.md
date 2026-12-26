@@ -1,5 +1,13 @@
 # NEXT.md — next phase
 
+## Post-Launch Crash, Redirect Loop & Cache Hardening (2026-12-26)
+- [x] Fixed `ColdStartRestoreGuard` loop/overwrite (`src/App.tsx`), silent uncached Whisper preload (`src/voice/warmup.ts`), duplicate Background Fetch `progress` listeners & stale `"downloading"` entries (`src/ai/local/modelCache.ts`), `bg-fetch-sw.js` rewrite/no-cache rules & duplicate `SKIP_WAITING` (`vercel.json`, `server.ts`, `public/bg-fetch-sw.js`), `visualViewport` scroll loop (`src/keyboard/keyboardInputMode.ts`), and added root `AppErrorBoundary` (`src/components/AppErrorBoundary.tsx`, `src/main.tsx`).
+- [x] Verified `check:stack` (`385` files, `0` warnings), `tsc -b`, `compile_applet`, `lint_applet` (`0` errors / `256` warnings), `pwaLifecycle.test.tsx`, production `build`, `phase4BundleSize.test.tsx` (`2/2`), and 3 headless Chromium `1247` smoke tests (`0` errors). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)
+- [ ] **Owner deployed link & Galaxy A07 PWA re-test (`Not run`)**:
+  - [ ] Reopen the deployed link and installed PWA after updating and wait 10+ seconds on `/home?tab=Home` (confirm no crash or silent speech download).
+  - [ ] Navigate to `/downloads`, close and reopen the installed PWA, and confirm it restores `/downloads` once without looping.
+  - [ ] If the phone still crashes, use the new **AppErrorBoundary** screen (**Copy details** to capture the exact message, or **Clear app cache & reload**, which keeps notes, tasks, and downloaded models safe).
+
 ## Downloads Hub, Prompt-Only PWA Updates & Universal Keyboard Lift (2026-12-26)
 - [x] Built `/downloads` (`All | Models | Dictionaries | Workspaces`), slim `OfflineDownloadsBar`, prompt-only `UpdateAvailableBanner`, `lastRoute` restore, Background Fetch + streaming fallback, device-local crash breadcrumbs, decoupled Speech downloads with `localWhisper.ts` waiter-replacement fix, phone mutual exclusion & `>400 MB` warning, Settings `ui-no-redundancy` cleanup, and universal `--active-kb-height` bottom text-box keyboard lift.
 - [x] Verified `check:stack` (`384` files, `0` warnings), `tsc -b`, targeted Vitest (`4/4` files, `37/37` tests), `compile_applet`, `lint_applet` (`0` errors / `256` warnings), production `build`, and `phase4BundleSize.test.tsx` (`2/2`). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)

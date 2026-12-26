@@ -5,7 +5,7 @@
   "framework": "vite",
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|ort/|icons/|voice/|sw\\.js|registerSW\\.js|workbox-|manifest\\.webmanifest|favicon\\.svg|privacy\\.html|dictionary-licences\\.html).*)",
+      "source": "/((?!api/|assets/|ort/|icons/|voice/|sw\\.js|bg-fetch-sw\\.js|registerSW\\.js|workbox-|manifest\\.webmanifest|favicon\\.svg|privacy\\.html|dictionary-licences\\.html).*)",
       "destination": "/index.html"
     }
   ],
@@ -41,7 +41,7 @@
       ]
     },
     {
-      "source": "/(index\\.html|sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js)",
+      "source": "/(index\\.html|sw\\.js|bg-fetch-sw\\.js|registerSW\\.js|manifest\\.webmanifest|workbox-.*\\.js)",
       "headers": [
         {
           "key": "Cache-Control",

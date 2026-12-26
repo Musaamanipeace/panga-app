@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -264,5 +264,126 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
     expect(document.documentElement.style.getPropertyValue(ACTIVE_KEYBOARD_HEIGHT_VAR)).toBe("280px");
     setKeyboardDockState({ open: false, height: 0 });
     expect(document.documentElement.style.getPropertyValue(ACTIVE_KEYBOARD_HEIGHT_VAR)).toBe("0px");
+  });
+
+  it("does not silently preload a speech model when it is not already downloaded", async () => {
+    vi.useFakeTimers();
+    const preloadSpy = vi.fn(async () => {});
+    vi.resetModules();
+    vi.doMock("../../voice/engines/localWhisper", () => ({
+      isLocalWhisperSupported: () => true,
+      preloadWhisperModel: preloadSpy,
+    }));
+    vi.doMock("../../voice/prefs", async () => {
+      const actual = await vi.importActual<typeof import("../../voice/prefs")>("../../voice/prefs");
+      return {
+        ...actual,
+        loadVoicePrefs: () => ({
+          engine: "local",
+          model: "base",
+          ready: { tiny: false, base: false, small: false },
+        }),
+      };
+    });
+    const { warmupVoiceModel } = await import("../../voice/warmup");
+    warmupVoiceModel();
+    await vi.advanceTimersByTimeAsync(6000);
+    expect(preloadSpy).not.toHaveBeenCalled();
+    vi.doUnmock("../../voice/engines/localWhisper");
+    vi.doUnmock("../../voice/prefs");
+    vi.useRealTimers();
+  });
+
+  it("deduplicates Background Fetch progress listeners and marks missing jobs interrupted", async () => {
+    vi.resetModules();
+    const addListener = vi.fn();
+    const removeListener = vi.fn();
+    const mockReg = {
+      id: "panga-dl:transformers-cache:speech:base",
+      downloaded: 10,
+      downloadTotal: 100,
+      result: "" as const,
+      abort: vi.fn(async () => true),
+      addEventListener: addListener,
+      removeEventListener: removeListener,
+    };
+
+    const origBg = (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager;
+    const origSw = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+    (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager = function () {};
+    let regs = [mockReg];
+    Object.defineProperty(navigator, "serviceWorker", {
+      configurable: true,
+      value: {
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        ready: Promise.resolve({
+          backgroundFetch: {
+            getIds: async () => regs.map((r) => r.id),
+            get: async (id: string) => regs.find((r) => r.id === id),
+            fetch: vi.fn(),
+          },
+        }),
+      },
+    });
+
+    try {
+      const { upsertOfflineDownload, getOfflineDownloads } = await import("../offlineDownloads");
+      const { reconcileBackgroundFetchDownloads } = await import("../../ai/local/modelCache");
+
+      upsertOfflineDownload({
+        id: "stale-model",
+        kind: "speech",
+        label: "Speech · Tiny",
+        status: "downloading",
+        transport: "background_fetch",
+        percent: 25,
+        route: "/downloads?tab=models",
+        error: null,
+      });
+
+      await reconcileBackgroundFetchDownloads();
+      await reconcileBackgroundFetchDownloads();
+      expect(addListener).toHaveBeenCalledTimes(1);
+
+      const stale = getOfflineDownloads().find((e) => e.id === "stale-model");
+      expect(stale?.status).toBe("interrupted");
+
+      // Clearing active registrations marks the remaining job interrupted too.
+      regs = [];
+      await reconcileBackgroundFetchDownloads();
+      const finished = getOfflineDownloads().find((e) => e.id === "base");
+      expect(finished?.status).toBe("interrupted");
+      expect(removeListener).toHaveBeenCalledTimes(1);
+    } finally {
+      if (origBg === undefined) {
+        delete (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager;
+      } else {
+        (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager = origBg;
+      }
+      if (origSw) Object.defineProperty(navigator, "serviceWorker", origSw);
+      else delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+    }
+  });
+
+  it("renders AppErrorBoundary recovery UI with reload, cache reset, and copy actions", async () => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { default: AppErrorBoundary } = await import("../../components/AppErrorBoundary");
+    function Boom(): ReactElement {
+      throw new Error("Simulated render crash");
+    }
+    await act(async () => {
+      root.render(
+        <AppErrorBoundary>
+          <Boom />
+        </AppErrorBoundary>
+      );
+    });
+    expect(host.textContent).toContain("Panga hit an unexpected error");
+    expect(host.textContent).toContain("Simulated render crash");
+    expect(host.textContent).toContain("Reload app");
+    expect(host.textContent).toContain("Clear app cache & reload");
+    expect(host.textContent).toContain("Copy details");
+    errSpy.mockRestore();
   });
 });

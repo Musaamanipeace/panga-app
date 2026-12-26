@@ -28,18 +28,20 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 
 function ColdStartRestoreGuard({ children }: { children: React.ReactNode }) {
   const location = useLocation();
-  const [checked, setChecked] = useState(false);
-  const [redirectTo, setRedirectTo] = useState<string | null>(null);
+  const [initialUrl] = useState(() => `${location.pathname}${location.search}${location.hash}`);
+  const [redirectTarget, setRedirectTarget] = useState<string | null>(() =>
+    resolveColdStartRestoreRoute(location.pathname, location.search)
+  );
+  const currentUrl = `${location.pathname}${location.search}${location.hash}`;
 
   useEffect(() => {
-    if (checked) return;
-    setChecked(true);
-    const target = resolveColdStartRestoreRoute(location.pathname, location.search);
-    if (target) setRedirectTo(target);
-  }, [checked, location.pathname, location.search]);
+    if (redirectTarget && currentUrl !== initialUrl) {
+      setRedirectTarget(null);
+    }
+  }, [redirectTarget, currentUrl, initialUrl]);
 
-  if (redirectTo) {
-    return <Navigate to={redirectTo} replace />;
+  if (redirectTarget && currentUrl === initialUrl) {
+    return <Navigate to={redirectTarget} replace />;
   }
   return <>{children}</>;
 }

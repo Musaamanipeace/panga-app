@@ -279,6 +279,10 @@ export function startKeyboardInputModeManager(): () => void {
           : window.innerHeight - kbPx - 16;
     const rect = target.getBoundingClientRect();
     if (rect.height === 0) return;
+    const visibleHeight = Math.max(0, visibleBottom - safeTop);
+    if (rect.height >= visibleHeight && rect.top >= safeTop - 16 && rect.top <= safeTop + 48) {
+      return;
+    }
     if (rect.bottom > visibleBottom || rect.top < safeTop) {
       try {
         target.scrollIntoView({ block: "center", behavior: "smooth" });
@@ -296,28 +300,37 @@ export function startKeyboardInputModeManager(): () => void {
     }, 120);
   };
 
-  const updateNativeKeyboardOpen = () => {
+  let lastNativeInset = -1;
+  const updateNativeKeyboardOpen = (fromScroll = false) => {
     if (typeof document === "undefined" || typeof window === "undefined") return;
     const root = document.documentElement;
     const active = document.activeElement;
     const isEditableFocused = isEditableElement(active);
     const vv = window.visualViewport;
     const nativeInset = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    const insetChanged = nativeInset !== lastNativeInset;
+    lastNativeInset = nativeInset;
     const shrunk = nativeInset >= 120;
     if (isEditableFocused && shrunk && !currentDockState.open) {
       root.setAttribute(NATIVE_KEYBOARD_OPEN_ATTR, "true");
       root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, `${nativeInset}px`);
-      scheduleEnsureVisible(active);
+      if (!fromScroll || insetChanged) {
+        scheduleEnsureVisible(active);
+      }
     } else {
       root.removeAttribute(NATIVE_KEYBOARD_OPEN_ATTR);
       if (!currentDockState.open) {
         root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, "0px");
       } else if (currentDockState.open) {
         root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, `${currentDockState.height}px`);
-        scheduleEnsureVisible(active as HTMLElement | null);
+        if (!fromScroll || insetChanged) {
+          scheduleEnsureVisible(active as HTMLElement | null);
+        }
       }
     }
   };
+  const onViewportResize = () => updateNativeKeyboardOpen(false);
+  const onViewportScroll = () => updateNativeKeyboardOpen(true);
 
   let nativeBlurTimer: number | null = null;
   const onFocusIn = (e: FocusEvent) => {
@@ -334,7 +347,7 @@ export function startKeyboardInputModeManager(): () => void {
         restoreFieldAttributes(target);
       }
     }
-    updateNativeKeyboardOpen();
+    updateNativeKeyboardOpen(false);
     if (isEditableElement(target)) {
       scheduleEnsureVisible(target);
     }
@@ -344,7 +357,7 @@ export function startKeyboardInputModeManager(): () => void {
     if (nativeBlurTimer !== null) window.clearTimeout(nativeBlurTimer);
     nativeBlurTimer = window.setTimeout(() => {
       nativeBlurTimer = null;
-      updateNativeKeyboardOpen();
+      updateNativeKeyboardOpen(false);
     }, 80);
   };
 
@@ -354,7 +367,7 @@ export function startKeyboardInputModeManager(): () => void {
     if (!isPangaKeyboardEnabled()) {
       setKeyboardDockState({ open: false, height: 0, target: null });
     }
-    updateNativeKeyboardOpen();
+    updateNativeKeyboardOpen(false);
   };
 
   const onSettingsUpdated = () => {
@@ -364,13 +377,13 @@ export function startKeyboardInputModeManager(): () => void {
   const vv = typeof window !== "undefined" ? window.visualViewport : null;
   document.addEventListener("focusin", onFocusIn, true);
   document.addEventListener("focusout", onFocusOut, true);
-  vv?.addEventListener("resize", updateNativeKeyboardOpen);
-  vv?.addEventListener("scroll", updateNativeKeyboardOpen);
-  window.addEventListener(KEYBOARD_STATE_EVENT, updateNativeKeyboardOpen);
+  vv?.addEventListener("resize", onViewportResize);
+  vv?.addEventListener("scroll", onViewportScroll);
+  window.addEventListener(KEYBOARD_STATE_EVENT, onViewportResize);
   window.addEventListener(KEYBOARD_PREFS_EVENT, onPrefsChanged);
   window.addEventListener("panga-settings-updated", onSettingsUpdated);
   window.addEventListener("storage", onPrefsChanged);
-  updateNativeKeyboardOpen();
+  updateNativeKeyboardOpen(false);
 
   teardownManager = () => {
     if (nativeBlurTimer !== null) {
@@ -384,9 +397,9 @@ export function startKeyboardInputModeManager(): () => void {
     observer?.disconnect();
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("focusout", onFocusOut, true);
-    vv?.removeEventListener("resize", updateNativeKeyboardOpen);
-    vv?.removeEventListener("scroll", updateNativeKeyboardOpen);
-    window.removeEventListener(KEYBOARD_STATE_EVENT, updateNativeKeyboardOpen);
+    vv?.removeEventListener("resize", onViewportResize);
+    vv?.removeEventListener("scroll", onViewportScroll);
+    window.removeEventListener(KEYBOARD_STATE_EVENT, onViewportResize);
     window.removeEventListener(KEYBOARD_PREFS_EVENT, onPrefsChanged);
     window.removeEventListener("panga-settings-updated", onSettingsUpdated);
     window.removeEventListener("storage", onPrefsChanged);

@@ -36,13 +36,15 @@ function parseJobMeta(jobId) {
   };
 }
 
-self.addEventListener("message", (event) => {
-  const data = event.data;
-  if (!data || typeof data !== "object") return;
-  if (data.type === "SKIP_WAITING") {
-    self.skipWaiting();
+async function safeUpdateUI(event, title) {
+  if (typeof event.updateUI === "function") {
+    try {
+      await event.updateUI({ title });
+    } catch {
+      // Some browsers throw if updateUI is called more than once or after dismissal.
+    }
   }
-});
+}
 
 self.addEventListener("backgroundfetchsuccess", (event) => {
   const registration = event.registration;
@@ -62,7 +64,7 @@ self.addEventListener("backgroundfetchsuccess", (event) => {
               throw new Error("A file failed to download cleanly.");
             }
             const url = record.request.url;
-            const lenHeader = Number(response.headers.get("content-length") || "0");
+            const lenHeader = Number(response.headers?.get?.("content-length") || "0");
             if (Number.isFinite(lenHeader) && lenHeader > 0) {
               totalBytes += lenHeader;
             }
@@ -74,9 +76,7 @@ self.addEventListener("backgroundfetchsuccess", (event) => {
             throw err;
           }
         }
-        await event.updateUI({
-          title: "Download complete — ready for offline use",
-        });
+        await safeUpdateUI(event, "Download complete — ready for offline use");
         await broadcastToClients({
           type: "BG_FETCH_SUCCESS",
           jobId: registration.id,
@@ -87,9 +87,7 @@ self.addEventListener("backgroundfetchsuccess", (event) => {
           bytes: totalBytes,
         });
       } catch (err) {
-        await event.updateUI({
-          title: "Download could not be saved",
-        });
+        await safeUpdateUI(event, "Download could not be saved");
         await broadcastToClients({
           type: "BG_FETCH_FAIL",
           jobId: registration.id,
@@ -108,9 +106,7 @@ self.addEventListener("backgroundfetchfail", (event) => {
   event.waitUntil(
     (async () => {
       const reason = registration.failureReason || "network-error";
-      await event.updateUI({
-        title: "Download failed — open Panga to retry",
-      });
+      await safeUpdateUI(event, "Download failed — open Panga to retry");
       await broadcastToClients({
         type: "BG_FETCH_FAIL",
         jobId: registration.id,

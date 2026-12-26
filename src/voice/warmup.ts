@@ -41,19 +41,22 @@ export function isMobileOrConstrainedDevice(): boolean {
     connection?: { saveData?: boolean };
   };
   if (nav.connection?.saveData) return true;
-  if (typeof nav.deviceMemory === "number" && nav.deviceMemory <= 4) return true;
+  if (typeof nav.deviceMemory === "number" && nav.deviceMemory <= 6) return true;
   return false;
 }
 
-/** Call once at app start. Safe to call repeatedly; loads lazily on mobile to save RAM. */
+/** Call once at app start. Only warms an already-downloaded model on roomy devices. */
 export function warmupVoiceModel(): void {
   if (typeof window === "undefined") return;
   const prefs = getVoicePrefs();
   if (resolveEngineId(prefs.engine) !== "local") return;
+  if (!prefs.ready[prefs.model]) return;
   if (isMobileOrConstrainedDevice()) return;
 
   const run = () => {
-    const model = getVoicePrefs().model;
+    const latest = getVoicePrefs();
+    if (!latest.ready[latest.model]) return;
+    const model = latest.model;
     set({ phase: "warming", model, progress: null, device: null, message: "Warming up speech model…" });
     void preloadWhisperModel(model, (progress) => {
       set({ phase: "warming", model, progress, device: null, message: "Warming up speech model…" });

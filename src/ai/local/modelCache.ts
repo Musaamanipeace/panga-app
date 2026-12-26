@@ -645,7 +645,21 @@ export function clearLocalModelDownloadError(modelId: string): void {
   refreshAndEmitBg();
 }
 
+const activeBgWatchers = new Map<string, () => void>();
+
+function stopBgWatcher(key: string): void {
+  const stop = activeBgWatchers.get(key);
+  if (!stop) return;
+  activeBgWatchers.delete(key);
+  try {
+    stop();
+  } catch {
+    // Ignore listener cleanup errors.
+  }
+}
+
 export function cancelBackgroundLocalModelDownload(modelId: string): void {
+  stopBgWatcher(makeDownloadKey("assistant", modelId));
   const controller = bgControllers.get(modelId);
   if (controller) {
     controller.abort();
@@ -726,6 +740,8 @@ function watchBgFetchRegistration(
   },
   onProgress?: (p: ModelDownloadProgress) => void
 ): () => void {
+  const key = makeDownloadKey(kind, id);
+  stopBgWatcher(key);
   const onBgProgress = () => {
     const totalBytes = reg.downloadTotal > 0 ? reg.downloadTotal : 0;
     const loadedBytes = reg.downloaded > 0 ? reg.downloaded : 0;
@@ -760,8 +776,10 @@ function watchBgFetchRegistration(
     });
   };
   reg.addEventListener("progress", onBgProgress);
+  const cleanup = () => reg.removeEventListener("progress", onBgProgress);
+  activeBgWatchers.set(key, cleanup);
   onBgProgress();
-  return () => reg.removeEventListener("progress", onBgProgress);
+  return () => stopBgWatcher(key);
 }
 
 export function startBackgroundLocalModelDownload(
@@ -985,6 +1003,7 @@ export function useSpeechModelDownloadSnapshot(): SpeechDownloadSnapshot {
 }
 
 export function cancelBackgroundSpeechModelDownload(modelKey: WhisperModelKey): void {
+  stopBgWatcher(makeDownloadKey("speech", modelKey));
   speechBgControllers.get(modelKey)?.abort();
   void abortBackgroundFetchJob({
     cacheName: TRANSFORMERS_CACHE_NAME,
@@ -1248,6 +1267,7 @@ let bgEventsInitialized = false;
 
 function handleBgFetchMessage(msg: BgFetchEventMessage): void {
   const key = makeDownloadKey(msg.kind, msg.id);
+  stopBgWatcher(key);
   clearCrashTrace();
   if (msg.type === "BG_FETCH_SUCCESS") {
     if (msg.kind === "assistant") {
@@ -1321,29 +1341,109 @@ export async function reconcileBackgroundFetchDownloads(): Promise<void> {
     bgEventsInitialized = true;
     subscribeBackgroundFetchMessages(handleBgFetchMessage);
   }
-  if (!isBackgroundFetchSupported()) return;
+  if (!isBackgroundFetchSupported()) {
+    for (const entry of getOfflineDownloads()) {
+      if (entry.transport !== "background_fetch" || entry.status !== "downloading") continue;
+      if (entry.kind === "assistant" && bgPromises.has(entry.id)) continue;
+      if (entry.kind === "speech" && speechBgPromises.has(entry.id)) continue;
+      stopBgWatcher(entry.key);
+      clearOfflineDownloadControls(entry.key);
+      upsertOfflineDownload({
+        ...entry,
+        status: "interrupted",
+        error: "Background download ended before finishing. Tap Resume to continue.",
+      });
+    }
+    return;
+  }
   const regs = await getActiveBackgroundFetchRegistrations();
+  const activeKeys = new Set<string>();
   for (const reg of regs) {
     const meta = parseBgFetchJobId(reg.id);
     if (!meta) continue;
+    const key = makeDownloadKey(meta.kind, meta.id);
+    const label =
+      meta.kind === "speech"
+        ? `Speech · ${WHISPER_MODELS[meta.id as WhisperModelKey]?.label ?? meta.id}`
+        : meta.id;
     if (reg.result === "") {
-      const label =
-        meta.kind === "speech"
-          ? `Speech · ${WHISPER_MODELS[meta.id as WhisperModelKey]?.label ?? meta.id}`
-          : meta.id;
-      watchBgFetchRegistration(
-        meta.kind,
-        meta.id,
-        label,
-        "/downloads?tab=models",
-        reg
-      );
-      registerOfflineDownloadControls(makeDownloadKey(meta.kind, meta.id), {
-        onCancel: () => {
-          void abortBackgroundFetchJob(meta);
-        },
-      });
+      activeKeys.add(key);
+      if (!activeBgWatchers.has(key)) {
+        watchBgFetchRegistration(
+          meta.kind,
+          meta.id,
+          label,
+          "/downloads?tab=models",
+          reg
+        );
+        registerOfflineDownloadControls(key, {
+          onCancel: () => {
+            stopBgWatcher(key);
+            void abortBackgroundFetchJob(meta);
+          },
+        });
+      }
+      continue;
     }
+
+    stopBgWatcher(key);
+    clearOfflineDownloadControls(key);
+    if (reg.result === "failure") {
+      const errMsg = reg.failureReason || "Background download failed. Tap Retry to try again.";
+      if (meta.kind === "assistant") {
+        delete bgProgress[meta.id];
+        bgErrors[meta.id] = errMsg;
+        refreshAndEmitBg();
+      } else {
+        delete speechBgProgress[meta.id];
+        speechBgErrors[meta.id] = errMsg;
+        refreshSpeechSnapshot();
+      }
+      upsertOfflineDownload({
+        id: meta.id,
+        kind: meta.kind,
+        label,
+        status: "error",
+        transport: "background_fetch",
+        percent: null,
+        route: "/downloads?tab=models",
+        error: errMsg,
+      });
+    } else if (reg.result === "success") {
+      if (meta.kind === "speech") {
+        const cached = await isSpeechModelCached(meta.id as WhisperModelKey);
+        if (cached) {
+          markModelReady(meta.id as WhisperModelKey);
+          delete speechBgProgress[meta.id];
+          speechCompletedVersion += 1;
+          refreshSpeechSnapshot();
+          removeOfflineDownload(key);
+          continue;
+        }
+      }
+      const existing = getOfflineDownloads().find((e) => e.key === key);
+      if (existing && existing.status === "downloading") {
+        upsertOfflineDownload({
+          ...existing,
+          status: "interrupted",
+          error: "Background download ended before finishing. Tap Resume to continue.",
+        });
+      }
+    }
+  }
+
+  for (const entry of getOfflineDownloads()) {
+    if (entry.transport !== "background_fetch" || entry.status !== "downloading") continue;
+    if (activeKeys.has(entry.key)) continue;
+    if (entry.kind === "assistant" && bgPromises.has(entry.id)) continue;
+    if (entry.kind === "speech" && speechBgPromises.has(entry.id)) continue;
+    stopBgWatcher(entry.key);
+    clearOfflineDownloadControls(entry.key);
+    upsertOfflineDownload({
+      ...entry,
+      status: "interrupted",
+      error: "Background download ended before finishing. Tap Resume to continue.",
+    });
   }
 }
 
