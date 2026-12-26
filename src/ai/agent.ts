@@ -5,7 +5,7 @@
 //   and returns an Undo callback.
 
 import { db, isTaskArchived, isTaskListArchived, runInWorkspaceDb, type Link, type LinkFolder, type Note, type NoteFolder, type PangaDB, type Reminder, type Resource, type SavedList, type Task, type TaskList, type TaskListFolder } from "../data/db";
-import { listAllTasks, moveTask, normalizeTaskPriority, restoreTask, updateTask } from "../data/tasks";
+import { listAllTasks, moveTask, normalizeTaskPriority, reorderTasks, restoreTask, updateTask } from "../data/tasks";
 import { createTaskList, listTaskLists, updateTaskList } from "../data/taskLists";
 import { listSavedLists } from "../data/lists";
 import { createTaskListFolder, deleteTaskListFolder, listTaskListFolders, updateTaskListFolder } from "../data/taskListFolders";
@@ -73,6 +73,7 @@ import {
   selectToolGroups,
   type ToolGroup,
 } from "./toolRegistry";
+import { trySlashCommand } from "./local/slashCommands";
 import {
   addGreengoCase,
   addGreengoOption,
@@ -114,6 +115,7 @@ export type AgentActionType =
   | "create_task"
   | "update_task"
   | "toggle_task"
+  | "reorder_tasks"
   | "delete_task"
   | "create_list"
   | "update_list"
@@ -181,6 +183,7 @@ const ACTION_TYPES = new Set<string>([
   "create_task",
   "update_task",
   "toggle_task",
+  "reorder_tasks",
   "delete_task",
   "create_list",
   "update_list",
@@ -715,6 +718,7 @@ function actionOrderRank(type: AgentActionType): number {
     case "update_list":
     case "update_list_item":
     case "toggle_task":
+    case "reorder_tasks":
     case "update_note":
     case "update_link":
     case "update_reminder":
@@ -879,6 +883,8 @@ export async function runAgentTurn(
   const latestUserText = lastMsg?.role === "user" ? lastMsg.content : "";
 
   if (latestUserText) {
+    const slashResult = await trySlashCommand(latestUserText);
+    if (slashResult) return slashResult;
     const localShortcut = await tryLocalAgentShortcut(latestUserText, navigate);
     if (localShortcut) return localShortcut;
   }
@@ -2151,6 +2157,58 @@ export async function executeAgentAction(
               await conn.tasks.put(prev);
             }, { mutate: true });
           }
+        },
+      };
+      break;
+    }
+    case "reorder_tasks": {
+      const orderedIds = Array.isArray(d.orderedIds) ? d.orderedIds.map(String).filter(Boolean) : [];
+      if (orderedIds.length === 0) throw new Error("Ordered task IDs are required.");
+      const targetWsId = typeof d.workspaceId === "string" && d.workspaceId.trim() ? d.workspaceId.trim() : getActiveWorkspaceId();
+      const prevRows: Array<{ id: string; order: number }> = Array.isArray(d.previousOrders)
+        ? d.previousOrders
+            .filter((x): x is { id: string; order: number } => Boolean(x) && typeof x.id === "string" && typeof x.order === "number")
+        : [];
+      const fallbackPrev: Array<{ id: string; order: number }> = [];
+      if (prevRows.length === 0) {
+        await runInWorkspaceDb(targetWsId, async (conn) => {
+          for (const id of orderedIds) {
+            const row = await conn.tasks.get(id);
+            if (row) fallbackPrev.push({ id: row.id, order: row.order });
+          }
+        });
+      }
+      const snapshot = prevRows.length > 0 ? prevRows : fallbackPrev;
+      if (targetWsId === getActiveWorkspaceId()) {
+        await reorderTasks(orderedIds);
+      } else {
+        await runInWorkspaceDb(
+          targetWsId,
+          async (conn) => {
+            await conn.transaction("rw", conn.tasks, async () => {
+              for (const [index, id] of orderedIds.entries()) {
+                await conn.tasks.update(id, { order: index, updatedAt: now(), syncStatus: "pending" });
+              }
+            });
+          },
+          { mutate: true }
+        );
+      }
+      const taskTitle = typeof d.taskTitle === "string" && d.taskTitle.trim() ? d.taskTitle.trim() : "task";
+      res = {
+        summary: `Put "${taskTitle}" first`,
+        undo: async () => {
+          await runInWorkspaceDb(
+            targetWsId,
+            async (conn) => {
+              await conn.transaction("rw", conn.tasks, async () => {
+                for (const prev of snapshot) {
+                  await conn.tasks.update(prev.id, { order: prev.order, updatedAt: now(), syncStatus: "pending" });
+                }
+              });
+            },
+            { mutate: true }
+          );
         },
       };
       break;

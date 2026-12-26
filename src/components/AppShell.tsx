@@ -38,6 +38,8 @@ const SyncChooserSheet = lazy(() => import("./SyncChooserSheet"));
 const CloudFirstSignInModal = lazy(() => import("../cloud/CloudFirstSignInModal"));
 const CloudConflictModal = lazy(() => import("../cloud/CloudConflictModal"));
 const PangaKeyboard = lazy(() => import("../keyboard/PangaKeyboard"));
+const TutorialOverlay = lazy(() => import("../tutorial/TutorialOverlay"));
+import { useTutorialState } from "../tutorial/tutorialState";
 import { startKeyboardInputModeManager } from "../keyboard/keyboardInputMode";
 import { useKeyboardPrefs } from "../keyboard/keyboardPrefs";
 import {
@@ -102,6 +104,7 @@ export default function AppShell() {
   const orbPrefs = useOrbPrefs();
   const quickActionsPrefs = useQuickActionsPrefs();
   const { enabled: pangaKeyboardEnabled } = useKeyboardPrefs();
+  const tutorialState = useTutorialState();
   const menuRef = useRef<HTMLDivElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
   const location = useLocation();
@@ -1226,6 +1229,11 @@ export default function AppShell() {
             }}
             onClose={() => setCloudConflictsOpen(false)}
           />
+        </Suspense>
+      )}
+      {tutorialState.status === "active" && (
+        <Suspense fallback={null}>
+          <TutorialOverlay />
         </Suspense>
       )}
     </div>

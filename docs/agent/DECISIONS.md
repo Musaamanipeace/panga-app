@@ -2,6 +2,11 @@
 
 Decisions made + why (short): what, why, and alternatives rejected.
 
+## 2026-12-23 — Step 6 Guided Tutorial Architecture (`src/tutorial/*`)
+- **Direct Action Progression Inside `emitTutorialAction` + Unhandled-Event Guard**: Updating tutorial state immediately inside `emitTutorialAction` avoids missing real user actions while the lazy `TutorialOverlay` chunk is still loading, while a module-level listener handles events dispatched from `globalWorkspace.ts` (avoiding circular imports).
+- **One-Time Deletable `"Start here"` Workspace With Zero Mock Content**: Guarding creation with `workspaceSeeded` in `localStorage` ensures deleting `"Start here"` is respected permanently — even across **Replay tutorial**. No fake tasks, notes, or completed stats are seeded; step 1 asks for the user's own real thought.
+- **Keep `People` Label Until Step 7**: Step 6 step 6 links to `/home?tab=People` and explicitly notes it will be renamed **Panga Feed** in Step 7, avoiding scope creep across steps.
+
 ## 2026-12-23 — Step 5 Unified Offline Setup Reminder, Real-Only Checklist & Linked Drive Storage Choice
 - **Replace One-Time Read Aloud Home Banner With Unified Offline Setup Reminder (`PangaHome.tsx`, `offlineSetup.ts`)**: Showing one compact reminder with **Set up**, **Later** (24h snooze), and **Stop reminding** eliminates stacked banners on `/home` (`ui-no-redundancy`) and guarantees **Stop reminding** truly silences offline setup nudges while remaining reversible in **Settings → Install & Offline**.
 - **Real Assets Only in Offline Workspace Checklist (`InstallSettings.tsx`)**: Reports real sizes (`WHISPER_MODELS`, `estimateDeviceStorage`, installed dict packs) and real workspace counts (`collectHomeTabCounts`), and honestly marks **Courses & activities** as planned rather than listing mock downloads.

@@ -776,6 +776,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
                   e.preventDefault();
                   void sendMessage(text);
                 }}
+                onRunCommand={(cmd) => void sendMessage(cmd)}
                 onStop={handleStop}
                 inputRef={composerInputRef}
               />

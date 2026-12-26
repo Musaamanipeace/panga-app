@@ -16,6 +16,7 @@ import { createTaskInWorkspace } from "../data/globalWorkspace";
 import { withHistory } from "../data/history";
 import { withGlobalPromptSuppressed } from "../data/workspaceMove";
 import type { ResourceQuickTaskRequest } from "../data/resourceQuickTask";
+import { emitTutorialAction } from "../tutorial/tutorialState";
 
 const NEW_LIST_VALUE = "__new_list__";
 
@@ -178,6 +179,7 @@ export default function ResourceQuickTaskModal({ request, onClose }: Props) {
         });
       });
 
+      emitTutorialAction("task_made");
       window.dispatchEvent(new CustomEvent("panga-data-updated"));
       onClose();
     } catch (err: unknown) {

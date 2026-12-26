@@ -12,6 +12,7 @@ import {
 import { nextAfterComplete } from "./recurrence";
 import { newId, now } from "./utils";
 import { logActivity } from "./activity";
+import { emitTutorialAction } from "../tutorial/tutorialState";
 
 export type { ReminderRecurrence, Task, TaskPriority, TaskStatus };
 
@@ -122,6 +123,9 @@ export async function updateTask(
     next.completedAt = null;
   }
   await db.tasks.update(id, next);
+  if (next.completed === true) {
+    emitTutorialAction("task_completed");
+  }
   notifyLocalDataMutated();
 }
 

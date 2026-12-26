@@ -1,4 +1,5 @@
-import type { RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
+import { filterSlashCommands, type SlashCommandMeta } from "../../ai/local/slashCommands";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
 interface Props {
@@ -9,6 +10,7 @@ interface Props {
   onResolveClarify: (option: string) => void;
   onDismissClarify: () => void;
   onSubmit: (e: React.FormEvent) => void;
+  onRunCommand?: (command: string) => void;
   onStop: () => void;
   inputRef: RefObject<HTMLInputElement | null>;
 }
@@ -21,11 +23,46 @@ export default function Composer({
   onResolveClarify,
   onDismissClarify,
   onSubmit,
+  onRunCommand,
   onStop,
   inputRef,
 }: Props) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
+  const [slashDismissed, setSlashDismissed] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+
+  const slashMatches = useMemo(() => filterSlashCommands(text), [text]);
+  const slashMenuOpen = !composing && !slashDismissed && slashMatches.length > 0;
+
+  useEffect(() => {
+    setSlashDismissed(false);
+    setActiveIndex(0);
+  }, [text]);
+
+  useEffect(() => {
+    if (!slashMenuOpen) return;
+    const onEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setSlashDismissed(true);
+      }
+    };
+    window.addEventListener("keydown", onEscape, true);
+    return () => window.removeEventListener("keydown", onEscape, true);
+  }, [slashMenuOpen]);
+
+  function pickSlashCommand(item: SlashCommandMeta) {
+    setSlashDismissed(true);
+    if (!item.needsArgs && onRunCommand) {
+      onChangeText("");
+      onRunCommand(item.command);
+      return;
+    }
+    onChangeText(`${item.command} `);
+    window.setTimeout(() => inputRef.current?.focus(), 0);
+  }
 
   function handleMicClick() {
     const el = inputRef.current;
@@ -60,6 +97,25 @@ export default function Composer({
         </div>
       )}
 
+      {slashMenuOpen && (
+        <div className="assistant-slash-menu" role="listbox" aria-label="Offline slash commands">
+          {slashMatches.map((item, idx) => (
+            <button
+              key={item.command}
+              type="button"
+              role="option"
+              aria-selected={idx === activeIndex}
+              className={`assistant-slash-item clickable${idx === activeIndex ? " is-active" : ""}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => pickSlashCommand(item)}
+            >
+              <span className="assistant-slash-cmd">{item.command}</span>
+              <span className="assistant-slash-desc">{item.description}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
       <form className="assistant-composer" onSubmit={onSubmit}>
         <button
           type="button"
@@ -82,9 +138,27 @@ export default function Composer({
             type="text"
             value={text}
             onChange={(e) => onChangeText(e.target.value)}
-            placeholder="Ask Panga anything…"
+            onKeyDown={(e) => {
+              if (!slashMenuOpen) return;
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActiveIndex((i) => (i + 1) % slashMatches.length);
+              } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+              } else if (e.key === "Tab") {
+                e.preventDefault();
+                pickSlashCommand(slashMatches[activeIndex]);
+              } else if (e.key === "Enter" && text.trim() === "/") {
+                e.preventDefault();
+                pickSlashCommand(slashMatches[activeIndex]);
+              }
+            }}
+            placeholder='Ask Panga or type "/" for offline commands…'
             disabled={composing}
             aria-label="Your message"
+            aria-expanded={slashMenuOpen}
+            aria-autocomplete="list"
             style={{ fontSize: 16 }}
             {...spellInput}
           />

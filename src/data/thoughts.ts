@@ -1,5 +1,6 @@
 import { db, notifyLocalDataMutated, type ThoughtEntry } from "./db";
 import { emitGlobalItemPrompt } from "./workspaceMove";
+import { emitTutorialAction } from "../tutorial/tutorialState";
 import { newId } from "./utils";
 
 export type { ThoughtEntry };
@@ -27,6 +28,7 @@ export async function addThought(text: string, projectContext: string | null = n
   await db.trainOfThought.add(entry);
   notifyLocalDataMutated();
   emitGlobalItemPrompt({ kind: "thought", id: entry.id, title: entry.text.slice(0, 60) || "Thought" });
+  emitTutorialAction("thought_added");
   window.dispatchEvent(new CustomEvent("panga-data-updated"));
   return entry;
 }

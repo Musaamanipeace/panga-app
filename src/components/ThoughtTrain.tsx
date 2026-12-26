@@ -458,6 +458,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
             <button
               type="button"
               className="btn-primary btn-small"
+              data-tutorial-target="thought-add-btn"
               onClick={() => void submit()}
               disabled={!draft.trim() || loading}
             >

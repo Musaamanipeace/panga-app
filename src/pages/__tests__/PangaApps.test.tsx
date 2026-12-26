@@ -261,7 +261,10 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
           </MemoryRouter>
         );
       });
-      await settle(80);
+      await vi.waitFor(() => {
+        expect(host.textContent).toContain("candor");
+        expect(host.textContent).toContain("acumen");
+      }, { timeout: 5000 });
 
       // Workspace selector is visible on Vocabulary
       expect(host.querySelector('[data-testid="workspace-selector"] .sk-scroll-chip-active')?.textContent).toBe("Global");

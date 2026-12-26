@@ -1,5 +1,26 @@
 # NEXT.md — next phase
 
+## Panga Local AI — Stage 1: Offline `/` Slash Commands (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
+- [x] Wrote Stage 1 test plan in `docs/agent/TESTS_LOCAL_AI.md` before coding.
+- [x] Built `/task`, `/sub`, `/note`, `/move`, `/first`, `/define`, `/find`, `/help` (`src/ai/local/slashCommands.ts`), `reorder_tasks` action with Undo (`src/ai/agent.ts`, `src/ai/toolRegistry.ts`), filterable Composer menu (`src/components/assistant/Composer.tsx`, `ChatSheet.tsx`, `panga-ui.css`), and `src/ai/local/__tests__/slashCommands.test.tsx`.
+- [x] Passed full CI sequence (`check:stack`, `lint`, production `build`, `109/109` Vitest files / `604/604` tests, `compile_applet`, `lint_applet`).
+- [ ] **STOP — Waiting for owner tests & approval before starting Stage 2** (`docs/agent/TESTS_LOCAL_AI.md`):
+  - [ ] `/` commands work in airplane mode on phone (no model downloaded).
+  - [ ] Approve, Dismiss, and Undo work on phone across `/task`, `/note`, `/move`, `/first`.
+  - [ ] Ambiguous names show clickable clarification choices on phone (`/first`, `/sub`).
+- [ ] Stage 2 (Model manager: `Settings → Local AI`) — **blocked until owner approves Stage 1**.
+- [ ] Deferred plan: Panga Wheel Typer separate-repository Android APK (paused while Panga Local AI is built first).
+
+## Step 6 — Interactive Guided Tutorial (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
+- [x] Deleted leftover `Dockerfile`, `docker-compose.yml`, and `.dockerignore` (`check:stack` reports `0 warning(s)`).
+- [x] Built `src/tutorial/tutorialState.ts`, lazy `TutorialOverlay.tsx` (`3.76 kB`), lazy `TutorialSettings.tsx` (`4.14 kB`), Home quick-start banner (when `status === "idle"`), and **Settings → Tutorial** (`src/data/appRoutes.ts`, `src/pages/Settings.tsx`).
+- [x] Wired real-action progression across Thoughts (`addThought`), Quick Task (`ResourceQuickTaskModal`), Tasks (`updateTask` / `updateTaskInWorkspace`), and Clipboard (`addClip`), plus optional route steps for **Install & Offline** and **People** (Step 7 renames it to **Panga Feed**).
+- [x] Added deletable `"Start here"` workspace creation guarded so deleting it never recreates it automatically.
+- [ ] **Waiting for owner test**:
+  - [ ] Have a new user finish steps 1–3 (`Capture a thought` → `Make it a task` → `Tick it off`) without help on phone and PC.
+  - [ ] Confirm **Skip**, **Resume**, **Replay**, and deleting `"Start here"` behave as expected (never recreated on replay).
+- [ ] **Next in release order:** **Production gate** (real-phone A07 checks, no-admin PC install, offline test, JSON backup/restore test, two-account RLS test, `LICENSE`, privacy check) — then **Step 7** (rename `People` → `Panga Feed`) & **Step 8** (Admin page).
+
 ## Step 5 — Speed, Install, and Offline Workspace (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
 - [x] Added `src/pwa/offlineSetup.ts` (`snoozeUntil`, `muted`, `storageChoice`, checklist evaluator, service worker readiness check).
 - [x] Upgraded `src/components/InstallSettings.tsx` (**Settings → Install & Offline**) with the **Offline workspace** checklist, real progress & device storage meter, live speech model download button, honest course packs note, reminder restore action, no-admin/sudo note, and **Storage choice** (**This device** vs **Your own Google Drive for media**).
@@ -8,7 +29,7 @@
   - [ ] Measure load and tab-switch time on the Galaxy A07 and a PC, and report the slowest three screens.
   - [ ] Test installing Panga on a PC without admin or sudo rights.
   - [ ] Verify **Later** snoozes the `/home` reminder, **Stop reminding** hides it, and **Turn reminders back on** restores it in **Settings → Install & Offline**.
-- [ ] **Next in release order:** Step 6 (Tutorial).
+- [x] Step 6 (Tutorial) built.
 
 ## UX Tweaks — Partial Off-Screen Floating Keyboard & Collapsible Note Formatting Box (2026-12-23)
 - [x] Relaxed floating keyboard drag clamping (`src/keyboard/keyboardPrefs.ts`, `src/keyboard/PangaKeyboard.tsx`) to allow partial off-screen dragging on left, right, and bottom while keeping a 48px grabbable strip and the top drag handle reachable (no bottom snap-back when dragged past the bottom edge).

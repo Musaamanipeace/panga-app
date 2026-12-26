@@ -5,6 +5,7 @@ import { emitGlobalItemPrompt } from "./workspaceMove";
 import type { Resource } from "./db";
 import { createResource, deleteResource, updateResource } from "./resources";
 import { getUserScopedKey } from "../auth/session";
+import { emitTutorialAction } from "../tutorial/tutorialState";
 
 export const CLIPBOARD_CATEGORY = "clipboard";
 export const MAX_CLIPS = 200;
@@ -68,6 +69,7 @@ export async function addClip(
   for (const old of existing.slice(MAX_CLIPS - 1)) await deleteResource(old.id);
   notifyLocalDataMutated();
   emitGlobalItemPrompt({ kind: "clip", id: created.id, title: created.title });
+  emitTutorialAction("clip_saved");
   notify();
   return "saved";
 }

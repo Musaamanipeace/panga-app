@@ -26,6 +26,7 @@ import {
 import { collectHomeTabCounts, type HomeTabCounts } from "../data/homeTabCounts";
 import { PANGA_APPS_UPDATED_EVENT } from "../data/events";
 import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
+import { skipTutorial, startTutorial, TUTORIAL_STEPS, useTutorialState } from "../tutorial/tutorialState";
 
 const HomeLinksTab = lazy(() => import("../components/home/HomeLinksTab"));
 const NotesPanel = lazy(() => import("../components/home/NotesPanel"));
@@ -139,6 +140,7 @@ export default function PangaHome() {
   const voicePrefs = useVoicePrefs();
   const { prefs: offlinePrefs, snooze: snoozeOffline, mute: muteOffline } = useOfflineSetupPrefs();
   const [offlineSummary, setOfflineSummary] = useState<OfflineChecklistSummary | null>(null);
+  const tutorial = useTutorialState();
 
   // Check real offline workspace readiness on /home; honor "Later" and "Stop reminding".
   useEffect(() => {
@@ -280,6 +282,41 @@ export default function PangaHome() {
               onClick={() => muteOffline()}
             >
               Stop reminding
+            </button>
+          </div>
+        </section>
+      )}
+
+      {isHomeOverview && tutorial.status === "idle" && (
+        <section
+          className="pg-card tutorial-home-banner"
+          role="region"
+          aria-label="Quick start guide"
+          data-testid="tutorial-home-banner"
+        >
+          <span className="tutorial-home-banner-text">
+            <strong>New to Panga?</strong>{" "}
+            <span>Try the quick interactive guide to capture a thought, make a task, and tick it off.</span>
+          </span>
+          <div className="tutorial-home-banner-actions">
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              onClick={() => {
+                void startTutorial().then((next) => {
+                  const target = TUTORIAL_STEPS[next.currentStepIndex] ?? TUTORIAL_STEPS[0];
+                  navigate(target.route);
+                });
+              }}
+            >
+              Start guide
+            </button>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => skipTutorial()}
+            >
+              Skip
             </button>
           </div>
         </section>

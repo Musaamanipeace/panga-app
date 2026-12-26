@@ -43,7 +43,8 @@ export type SettingsGroupId =
   | "notifications"
   | "read-aloud"
   | "voice"
-  | "install";
+  | "install"
+  | "tutorial";
 
 export interface SettingsSectionMeta {
   id: SettingsGroupId;
@@ -118,6 +119,12 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
     label: "Install & Offline",
     description: "App install, offline workspace checklist, and storage choice",
     keywords: "pwa install offline workspace checklist storage drive reminder homescreen",
+  },
+  {
+    id: "tutorial",
+    label: "Tutorial",
+    description: "Step-by-step walkthrough, resume, replay, and Start here workspace",
+    keywords: "tutorial guide walkthrough onboarding start here replay resume help",
   },
 ];
 

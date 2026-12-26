@@ -46,6 +46,7 @@ import { descriptorForSettingsSection, useRouteReference } from "../data/routeLi
 const LazyDictionaryManager = lazy(() =>
   import("../components/DictionaryPanel").then((m) => ({ default: m.DictionaryManagerContent }))
 );
+const LazyTutorialSettings = lazy(() => import("../tutorial/TutorialSettings"));
 
 const AI_PROVIDER_OPTIONS: { id: AIProviderId; label: string; hint: string }[] = [
   { id: "openrouter", label: "OpenRouter", hint: "Best free + paid" },
@@ -671,6 +672,12 @@ export default function Settings() {
         return <VoiceSettings />;
       case "install":
         return <InstallSettings />;
+      case "tutorial":
+        return (
+          <Suspense fallback={<p className="pg-muted">Loading tutorial…</p>}>
+            <LazyTutorialSettings />
+          </Suspense>
+        );
       default:
         return null;
     }

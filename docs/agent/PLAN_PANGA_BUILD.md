@@ -32,7 +32,7 @@ Save as `docs/agent/PLAN_PANGA_BUILD.md`. Pitch and funding material stays in `P
 | 3 | Production error and success messages | BUILT |
 | 4 | Card actions: Copy, Edit, Make, keywords | PARTLY |
 | 5 | Speed, install, offline setup | PARTLY |
-| 6 | Tutorial | NEW |
+| 6 | Tutorial | BUILT |
 | 7 | Panga Feed | PARTLY |
 | 8 | Admin page | NEW |
 | 9 | Groups and private messages | NEW |
@@ -120,20 +120,20 @@ Save as `docs/agent/PLAN_PANGA_BUILD.md`. Pitch and funding material stays in `P
 
 ## Phase 2: guide people
 
-### 6. Tutorial  `NEW`
-**Exists:** per-tab guide popups only.
+### 6. Tutorial  `BUILT`
+**Exists:** per-tab guide popups plus full interactive guided tutorial (`src/tutorial/tutorialState.ts`, `TutorialOverlay.tsx`, `TutorialSettings.tsx`), Home quick-start banner, and Settings → Tutorial.
 1. Capture a thought.
 2. Make it a task.
 3. Tick it off.
 4. Copy something and save it to Clipboard.
 5. Set up offline use and reminders (optional).
-6. Visit Panga Feed (optional).
+6. Visit Panga Feed (optional — currently opens the `People` tab; Step 7 renames it).
 
-- [ ] Highlight the real button; advance when the user does the action.
-- [ ] Skip, resume and replay from Settings.
-- [ ] A clearly labelled default "Start here" activity workspace that people may delete.
+- [x] Highlight the real button; advance when the user does the action.
+- [x] Skip, resume and replay from Settings (**Settings → Tutorial**).
+- [x] A clearly labelled default "Start here" activity workspace that people may delete (created once, never recreated after deletion).
 
-**Done when:** a new person finishes steps 1 to 3 without help.
+**Done when:** a new person finishes steps 1 to 3 without help (**waiting for owner test**).
 
 ---
 

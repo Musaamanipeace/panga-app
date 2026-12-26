@@ -358,6 +358,13 @@ export async function updateTaskInWorkspace(
         next.completedAt = null;
       }
       await conn.tasks.update(taskId, next);
+      if (next.completed === true) {
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(
+            new CustomEvent("panga-tutorial-action", { detail: { action: "task_completed" } })
+          );
+        }
+      }
     },
     { mutate: true }
   );

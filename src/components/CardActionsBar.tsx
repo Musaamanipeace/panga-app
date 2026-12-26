@@ -303,6 +303,7 @@ export default function CardActionsBar({
           ref={makeBtnRef}
           type="button"
           className="btn-secondary btn-small card-action-btn card-action-make-btn clickable"
+          data-tutorial-target={sourceKind === "thought" ? "make-btn" : undefined}
           aria-label={`Make from ${label}`}
           aria-haspopup="menu"
           aria-expanded={makeOpen}

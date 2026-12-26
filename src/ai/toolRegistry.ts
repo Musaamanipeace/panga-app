@@ -198,6 +198,14 @@ export const TOOL_REGISTRY: ToolSpec[] = [
     schema: 'ACTION:{"type":"toggle_task","description":"Toggle task","data":{"id":"..."}}',
   },
   {
+    name: "reorder_tasks",
+    kind: "ACTION",
+    group: "tasks",
+    description: "Reorder sibling tasks within a list.",
+    schema:
+      'ACTION:{"type":"reorder_tasks","description":"Reorder tasks","data":{"orderedIds":["..."],"workspaceId":"main","taskTitle":"..."}}',
+  },
+  {
     name: "delete_task",
     kind: "ACTION",
     group: "tasks",
