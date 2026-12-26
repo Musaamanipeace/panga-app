@@ -8412,6 +8412,7 @@ button.sk-card-body:focus-visible {
 /* ---- Stage H: Docked in-app Panga keyboard ---- */
 :root {
   --panga-kb-height: 0px;
+  --active-kb-height: 0px;
 }
 
 :root[data-panga-kb-open="true"] {
@@ -8421,12 +8422,22 @@ button.sk-card-body:focus-visible {
 
 :root[data-native-kb-open="true"] {
   scroll-padding-top: 68px;
-  scroll-padding-bottom: 24px;
+  scroll-padding-bottom: calc(var(--active-kb-height, 0px) + 32px);
 }
 
-/* Reclaim ~100px of vertical height immediately when typing so the active field stays clearly visible. */
+/* Reclaim vertical height immediately when typing so the active field stays clearly visible. */
 :root[data-panga-kb-open="true"] .sk-stacked-steppers,
-:root[data-native-kb-open="true"] .sk-stacked-steppers {
+:root[data-native-kb-open="true"] .sk-stacked-steppers,
+:root[data-panga-kb-open="true"] .sk-bottom-bar,
+:root[data-native-kb-open="true"] .sk-bottom-bar,
+:root[data-panga-kb-open="true"] .home-section-nav,
+:root[data-native-kb-open="true"] .home-section-nav,
+:root[data-panga-kb-open="true"] nav.pg-chips,
+:root[data-native-kb-open="true"] nav.pg-chips,
+:root[data-panga-kb-open="true"] .offline-downloads-bar,
+:root[data-native-kb-open="true"] .offline-downloads-bar,
+:root[data-panga-kb-open="true"] .pwa-update-banner,
+:root[data-native-kb-open="true"] .pwa-update-banner {
   display: none;
 }
 
@@ -8453,29 +8464,82 @@ button.sk-card-body:focus-visible {
   flex-shrink: 0;
 }
 
-:root[data-panga-kb-open="true"] .notes-body-input {
+:root[data-panga-kb-open="true"] .notes-body-input,
+:root[data-native-kb-open="true"] .notes-body-input {
   min-height: 24dvh !important;
-  max-height: calc(100dvh - var(--panga-kb-height, 0px) - 180px);
+  max-height: calc(100dvh - var(--active-kb-height, 0px) - 180px);
 }
 
-:root[data-panga-kb-open="true"] .app-shell {
-  padding-bottom: var(--panga-kb-height, 0px);
+:root[data-panga-kb-open="true"] .app-shell,
+:root[data-native-kb-open="true"] .app-shell {
+  padding-bottom: var(--active-kb-height, 0px);
 }
 
+/* Lift every full-screen sheet, modal, drawer, and search overlay cleanly above either keyboard. */
 :root[data-panga-kb-open="true"] .sk-bottom-panel-backdrop,
+:root[data-native-kb-open="true"] .sk-bottom-panel-backdrop,
 :root[data-panga-kb-open="true"] .thought-panel-overlay,
+:root[data-native-kb-open="true"] .thought-panel-overlay,
 :root[data-panga-kb-open="true"] .thought-editor-backdrop,
+:root[data-native-kb-open="true"] .thought-editor-backdrop,
+:root[data-panga-kb-open="true"] .thought-editor-sheet,
+:root[data-native-kb-open="true"] .thought-editor-sheet,
 :root[data-panga-kb-open="true"] .assistant-sheet-backdrop,
+:root[data-native-kb-open="true"] .assistant-sheet-backdrop,
+:root[data-panga-kb-open="true"] .drawer-backdrop,
+:root[data-native-kb-open="true"] .drawer-backdrop,
 :root[data-panga-kb-open="true"] .search-overlay,
+:root[data-native-kb-open="true"] .search-overlay,
 :root[data-panga-kb-open="true"] .modal-backdrop,
-:root[data-panga-kb-open="true"] .move-workspace-backdrop {
-  bottom: var(--panga-kb-height, 0px);
+:root[data-native-kb-open="true"] .modal-backdrop,
+:root[data-panga-kb-open="true"] .confirm-backdrop,
+:root[data-native-kb-open="true"] .confirm-backdrop,
+:root[data-panga-kb-open="true"] .sk-manage-backdrop,
+:root[data-native-kb-open="true"] .sk-manage-backdrop,
+:root[data-panga-kb-open="true"] .pg-orb-sheet-backdrop,
+:root[data-native-kb-open="true"] .pg-orb-sheet-backdrop,
+:root[data-panga-kb-open="true"] .move-workspace-backdrop,
+:root[data-native-kb-open="true"] .move-workspace-backdrop {
+  bottom: var(--active-kb-height, 0px);
   padding-bottom: 8px;
 }
 
 :root[data-panga-kb-open="true"] .sk-bottom-panel,
-:root[data-panga-kb-open="true"] .assistant-sheet {
-  max-height: calc(100dvh - var(--panga-kb-height, 0px) - 24px);
+:root[data-native-kb-open="true"] .sk-bottom-panel,
+:root[data-panga-kb-open="true"] .assistant-sheet,
+:root[data-native-kb-open="true"] .assistant-sheet,
+:root[data-panga-kb-open="true"] .assistant-panel,
+:root[data-native-kb-open="true"] .assistant-panel,
+:root[data-panga-kb-open="true"] .pg-orb-sheet,
+:root[data-native-kb-open="true"] .pg-orb-sheet,
+:root[data-panga-kb-open="true"] .modal,
+:root[data-native-kb-open="true"] .modal {
+  max-height: calc(100dvh - var(--active-kb-height, 0px) - 24px);
+}
+
+:root[data-panga-kb-open="true"] .toast-container,
+:root[data-native-kb-open="true"] .toast-container {
+  bottom: calc(var(--active-kb-height, 0px) + 12px);
+}
+
+:root[data-panga-kb-open="true"] .tutorial-overlay-wrap,
+:root[data-native-kb-open="true"] .tutorial-overlay-wrap {
+  bottom: calc(var(--active-kb-height, 0px) + 14px);
+}
+
+:root[data-panga-kb-open="true"] .assistant-composer-dock,
+:root[data-native-kb-open="true"] .assistant-composer-dock {
+  flex-shrink: 0;
+  background: var(--color-surface);
+  z-index: 2;
+}
+
+:root[data-panga-kb-open="true"] .pg-orb-goto-search-row,
+:root[data-native-kb-open="true"] .pg-orb-goto-search-row {
+  bottom: 0;
+  z-index: 2;
+  background: var(--color-surface);
+  padding-bottom: 6px;
 }
 
 .panga-kb {
@@ -9879,27 +9943,82 @@ button.sk-card-body:focus-visible {
   gap: 12px;
 }
 
-/* ---- Global background offline downloads bar ---- */
-.offline-downloads-bar {
+/* ---- Slim global background offline downloads bar ---- */
+.offline-downloads-bar.is-slim {
   position: fixed;
   left: 12px;
   right: 12px;
-  bottom: 72px;
+  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
   z-index: 65;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-width: 440px;
-  margin-left: auto;
-  pointer-events: none;
+  max-width: 520px;
+  margin: 0 auto;
+  border: 1px solid var(--color-border-strong, var(--color-border));
+  border-radius: 12px;
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
+  overflow: hidden;
+  pointer-events: auto;
 }
 
-.offline-dl-item {
-  pointer-events: auto;
+.offline-downloads-bar.is-slim.is-issue {
+  border-color: #d97706;
+}
+
+.offline-dl-slim-row {
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  min-height: 44px;
+}
+
+.offline-dl-slim-text {
+  min-width: 0;
+  flex: 1;
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.offline-dl-slim-actions {
+  display: flex;
+  align-items: center;
   gap: 8px;
-  padding: 12px 14px;
+  flex-shrink: 0;
+}
+
+.offline-dl-slim-track {
+  height: 3px;
+  background: var(--color-bg-subtle);
+  width: 100%;
+}
+
+.offline-dl-slim-fill {
+  height: 100%;
+  background: var(--color-accent-primary, #d97706);
+  transition: width 160ms ease;
+}
+
+/* ---- Non-blocking PWA update banner ---- */
+.pwa-update-banner {
+  position: fixed;
+  left: 12px;
+  right: 12px;
+  top: 64px;
+  z-index: 80;
+  max-width: 520px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
   border: 1px solid var(--color-border-strong, var(--color-border));
   border-radius: 12px;
   background: var(--color-surface);
@@ -9907,60 +10026,235 @@ button.sk-card-body:focus-visible {
   box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
 }
 
-.offline-dl-item.is-issue {
-  border-color: #d97706;
+.pwa-update-text {
+  font-size: 13px;
+  font-weight: 600;
+  flex: 1 1 180px;
 }
 
-.offline-dl-head {
+.pwa-update-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ---- Dedicated Downloads Hub (/downloads) ---- */
+.downloads-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 780px;
+  margin: 0 auto;
+  padding-bottom: 40px;
+}
+
+.downloads-crash-note {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid #d97706;
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.downloads-crash-body strong {
+  display: block;
+  font-size: 14px;
+  margin-bottom: 4px;
+}
+
+.downloads-crash-body p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-muted);
+}
+
+.downloads-storage-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.downloads-storage-head,
+.downloads-section-head,
+.downloads-row-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.downloads-storage-head h2,
+.downloads-section-head h2,
+.downloads-section-head h3,
+.downloads-row-title-wrap h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.downloads-storage-summary {
+  margin: 0;
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.downloads-storage-foot {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
-.offline-dl-title-row {
+.downloads-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+
+.downloads-tab {
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.downloads-tab.is-active {
+  background: var(--color-accent-primary, #d97706);
+  border-color: var(--color-accent-primary, #d97706);
+  color: #ffffff;
+}
+
+.downloads-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.downloads-head-controls {
   display: flex;
   align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.downloads-toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.downloads-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.downloads-row {
+  display: flex;
+  flex-direction: column;
   gap: 8px;
-  min-width: 0;
-  font-size: 13.5px;
-}
-
-.offline-dl-title-row strong {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.offline-dl-kind {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 14px 16px;
   border: 1px solid var(--color-border);
-  color: var(--color-text-muted);
-  white-space: nowrap;
+  border-radius: 12px;
+  background: var(--color-surface);
 }
 
-.offline-dl-pct {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--color-text);
-  white-space: nowrap;
+.downloads-row.is-active {
+  border-color: var(--color-accent-primary, #d97706);
 }
 
-.offline-dl-status {
+.downloads-row-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.downloads-meta-line,
+.downloads-note,
+.downloads-muted {
   margin: 0;
   font-size: 12.5px;
-  line-height: 1.35;
+  line-height: 1.4;
   color: var(--color-text-muted);
-  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
 }
 
-.offline-dl-actions {
+.downloads-status {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.downloads-status.is-ready {
+  color: #15803d;
+}
+
+[data-theme="dark"] .downloads-status.is-ready {
+  color: #4ade80;
+}
+
+.downloads-status.is-error {
+  color: #b91c1c;
+}
+
+[data-theme="dark"] .downloads-status.is-error {
+  color: #f87171;
+}
+
+.downloads-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.downloads-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
+
+.downloads-actions .btn-small {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.downloads-custom-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+}
+
+.downloads-subsection-divider {
+  height: 1px;
+  background: var(--color-border);
+  margin: 4px 0;
+}
+
 

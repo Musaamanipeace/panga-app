@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState, useCallback } from "react";
-import { useLocation, useSearchParams } from "react-router-dom";
+import { useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AI_PROVIDER_IDS,
   deleteAIModel,
@@ -43,9 +43,6 @@ import { SectionShell, SkeletonCard } from "../components/skeleton";
 import { SETTINGS_GROUPS, type SettingsGroupId } from "../data/appRoutes";
 import { descriptorForSettingsSection, useRouteReference } from "../data/routeLinkExtractor";
 
-const LazyDictionaryManager = lazy(() =>
-  import("../components/DictionaryPanel").then((m) => ({ default: m.DictionaryManagerContent }))
-);
 const LazyTutorialSettings = lazy(() => import("../tutorial/TutorialSettings"));
 const LazyLocalAISettings = lazy(() => import("../ai/local/LocalAISettings"));
 
@@ -73,6 +70,7 @@ function isValidSettingsGroup(id: string | null): id is SettingsGroupId {
 
 export default function Settings() {
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const sectionParam = searchParams.get("section");
   const [openGroup, setOpenGroup] = useState<SettingsGroupId | null>(() => {
@@ -662,11 +660,18 @@ export default function Settings() {
           <section
             data-settings-section="dictionaries"
             className="settings-section"
-            style={{ border: "1px solid var(--color-border)", borderRadius: 12, padding: 20 }}
           >
-            <Suspense fallback={<p className="pg-muted">Loading offline dictionaries…</p>}>
-              <LazyDictionaryManager />
-            </Suspense>
+            <h2>Offline dictionaries</h2>
+            <p className="settings-help">
+              Download, pause, resume, check updates, or remove offline dictionary packs in Downloads.
+            </p>
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => navigate("/downloads?tab=dictionaries")}
+            >
+              Manage dictionaries in Downloads
+            </button>
           </section>
         );
       case "account":

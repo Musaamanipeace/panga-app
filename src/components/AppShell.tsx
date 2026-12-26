@@ -61,6 +61,8 @@ import { startReminderScheduler } from "../data/reminders";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
 import OfflineDownloadsBar from "./OfflineDownloadsBar";
+import UpdateAvailableBanner from "./UpdateAvailableBanner";
+import { clearLastRoute, saveLastRoute } from "../pwa/lastRoute";
 import { shareApp } from "../utils/shareApp";
 import ScreenLinkExtractOverlay from "./ScreenLinkExtractOverlay";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
@@ -167,6 +169,7 @@ export default function AppShell() {
       if (!ok) return;
     }
     await cloudSyncActions.signOutAndClear();
+    clearLastRoute();
     showToast("Signed out.", "info");
   }, [cloud.pendingCount]);
   const handleContinueSync = useCallback(() => {
@@ -242,6 +245,7 @@ export default function AppShell() {
 
   useEffect(() => {
     setBackPlace(recordPlaceNavigation(location.pathname, location.search, location.hash));
+    saveLastRoute(location.pathname, location.search, location.hash);
   }, [location.pathname, location.search, location.hash]);
 
   useEffect(() => {
@@ -346,6 +350,7 @@ export default function AppShell() {
 
   const finishExit = useCallback(() => {
     setPendingExitAfterModal(false);
+    clearLastRoute();
     exitToLanding();
     navigate("/", { replace: true });
   }, [navigate]);
@@ -679,6 +684,21 @@ export default function AppShell() {
                       <div className="header-menu-divider" role="separator" />
                       <div className="header-menu-group" role="group" aria-label="Navigate">
                         <div className="header-menu-group-label">Navigate</div>
+                        <Link
+                          to="/downloads"
+                          className="header-menu-item clickable"
+                          role="menuitem"
+                          onClick={() => setMenuOpen(false)}
+                        >
+                          <MenuRowIcon>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                              <polyline points="7 10 12 15 17 10" />
+                              <line x1="12" y1="15" x2="12" y2="3" />
+                            </svg>
+                          </MenuRowIcon>
+                          <span className="header-menu-label">Downloads</span>
+                        </Link>
                         <Link
                           to="/settings"
                           className="header-menu-item clickable"
@@ -1128,6 +1148,7 @@ export default function AppShell() {
       )}
       <GlobalWorkspacePrompt />
       <ReminderAlertBanner />
+      <UpdateAvailableBanner />
       <OfflineDownloadsBar />
       <SelectionCopy />
       <ScreenLinkExtractOverlay />

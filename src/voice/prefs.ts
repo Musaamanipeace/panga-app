@@ -47,6 +47,12 @@ export function markModelReady(model: WhisperModelKey): void {
   setVoicePrefs({ ready: { ...getVoicePrefs().ready, [model]: true } });
 }
 
+export function unmarkModelReady(model: WhisperModelKey): void {
+  const next = { ...getVoicePrefs().ready };
+  delete next[model];
+  setVoicePrefs({ ready: next });
+}
+
 function subscribe(cb: () => void) {
   listeners.add(cb);
   const onStorage = (e: StorageEvent) => {

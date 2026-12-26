@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { useInRouterContext, useNavigate } from "react-router-dom";
 import { useVoicePrefs, setVoicePrefs } from "./prefs";
 import {
   WHISPER_MODELS,
@@ -6,17 +7,37 @@ import {
   LANGUAGES,
   modelForQuality,
   qualityForModel,
-  type WhisperModelKey,
   type WhisperQuality,
 } from "./models";
 import { isEngineSupported, probeServerEngine } from "./engines";
-import {
-  getWhisperRuntime,
-  preloadWhisperModel,
-  useWhisperDownloadState,
-} from "./engines/localWhisper";
+import { getWhisperRuntime, useWhisperDownloadState } from "./engines/localWhisper";
 import { getWarmupState, subscribeWarmup, type WarmupState } from "./warmup";
 import type { EngineId } from "./types";
+
+function ManageSpeechModelsButton() {
+  const inRouter = useInRouterContext();
+  if (!inRouter) {
+    return (
+      <a className="btn-secondary btn-small clickable" href="/downloads?tab=models">
+        Manage speech models in Downloads
+      </a>
+    );
+  }
+  return <RouterManageSpeechModelsButton />;
+}
+
+function RouterManageSpeechModelsButton() {
+  const navigate = useNavigate();
+  return (
+    <button
+      type="button"
+      className="btn-secondary btn-small clickable"
+      onClick={() => navigate("/downloads?tab=models")}
+    >
+      Manage speech models in Downloads
+    </button>
+  );
+}
 
 const ENGINE_INFO: Record<EngineId, { title: string; detail: string }> = {
   local: {
@@ -49,14 +70,6 @@ export default function VoiceSettings() {
   const engines: EngineId[] = serverOk ? ["local", "browser", "server"] : ["local", "browser"];
   const model = WHISPER_MODELS[prefs.model];
   const needsMultilingual = prefs.lang !== "en" && !model.multilingual;
-
-  async function download(key: WhisperModelKey) {
-    try {
-      await preloadWhisperModel(key);
-    } catch {
-      // Shared download state captures and surfaces the error across all screens.
-    }
-  }
 
   return (
     <section data-settings-section="voice" className="settings-section">
@@ -145,20 +158,11 @@ export default function VoiceSettings() {
             )}
           </p>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-            <button
-              type="button"
-              className="btn-secondary clickable"
-              disabled={dl.busy || !isEngineSupported("local")}
-              onClick={() => void download(prefs.model)}
-            >
-              {dl.busy
-                ? `Downloading… ${dl.progress === null ? "" : Math.round(dl.progress * 100) + "%"}`
-                : prefs.ready[prefs.model]
-                  ? "Re-check offline model"
-                  : `Download for offline use (~${model.approxMb} MB)`}
-            </button>
+            <ManageSpeechModelsButton />
             {prefs.ready[prefs.model] && !dl.busy && (
-              <span style={{ fontSize: 13, color: "green" }}>Ready for offline use on this device</span>
+              <span style={{ fontSize: 13, color: "var(--color-text-muted)" }}>
+                {model.label} ready for offline use
+              </span>
             )}
             {dl.error && <span style={{ fontSize: 13, color: "#b91c1c" }}>{dl.error}</span>}
           </div>
@@ -172,7 +176,7 @@ export default function VoiceSettings() {
             </p>
           )}
           <p className="settings-help" style={{ marginBottom: 0 }}>
-            On desktop, the selected model warms up on app start. On mobile, it loads on demand when you tap the mic or Download above to save memory.
+            On desktop, the selected model warms up on app start. On mobile, it loads on demand when you tap the mic to save memory.
           </p>
         </>
       )}

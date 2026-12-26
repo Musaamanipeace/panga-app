@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import LocalAISettings from "../../ai/local/LocalAISettings";
+import Downloads from "../../pages/Downloads";
 import {
   cancelBackgroundLocalModelDownload,
   clearLocalModelDownloadError,
@@ -143,10 +143,10 @@ describe("Background offline downloads persistence", () => {
 
     await act(async () => {
       root.render(
-        <>
-          <LocalAISettings />
+        <MemoryRouter initialEntries={["/downloads?tab=models"]}>
+          <Downloads />
           <ConfirmDialogHost />
-        </>
+        </MemoryRouter>
       );
     });
     await settle();
@@ -155,7 +155,7 @@ describe("Background offline downloads persistence", () => {
     const task = startBackgroundLocalModelDownload(model);
     await settle(40);
 
-    // Unmount LocalAISettings (simulates switching tabs/routes).
+    // Unmount Downloads (simulates switching tabs/routes).
     await act(async () => {
       root.unmount();
     });
@@ -166,10 +166,14 @@ describe("Background offline downloads persistence", () => {
     expect(active[0].status).toBe("downloading");
     expect(active[0].percent).toBeGreaterThan(0);
 
-    // Remount LocalAISettings and verify progress bar + Cancel button reappear immediately.
+    // Remount Downloads and verify progress bar + Cancel button reappear immediately.
     root = createRoot(host);
     await act(async () => {
-      root.render(<LocalAISettings />);
+      root.render(
+        <MemoryRouter initialEntries={["/downloads?tab=models"]}>
+          <Downloads />
+        </MemoryRouter>
+      );
     });
     await settle();
     expect(host.querySelector('[data-testid="local-ai-progress"]')).not.toBeNull();
@@ -276,18 +280,22 @@ describe("Background offline downloads persistence", () => {
     expect(restored[0].percent).toBe(42);
 
     await act(async () => {
-      root.render(<LocalAISettings />);
+      root.render(
+        <MemoryRouter initialEntries={["/downloads?tab=models"]}>
+          <Downloads />
+        </MemoryRouter>
+      );
     });
     await settle();
     const card = host.querySelector(`[data-testid="local-ai-model-${model.id}"]`)!;
-    expect(card.textContent).toContain("Interrupted (42%)");
+    expect(card.textContent).toContain("Interrupted at 42%");
     expect(card.textContent).toContain("Resume");
   });
 
-  it("renders OfflineDownloadsBar only when downloads exist and supports Dismiss", async () => {
+  it("renders slim OfflineDownloadsBar on non-downloads routes, hides it on /downloads, and supports Dismiss for paused/errors", async () => {
     await act(async () => {
       root.render(
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/home"]}>
           <OfflineDownloadsBar />
         </MemoryRouter>
       );
@@ -301,7 +309,7 @@ describe("Background offline downloads persistence", () => {
         label: "Speech · Tiny English",
         status: "downloading",
         percent: 55,
-        route: "/settings?section=voice",
+        route: "/downloads?tab=models",
       });
       upsertOfflineDownload({
         id: "dict-core",
@@ -309,26 +317,53 @@ describe("Background offline downloads persistence", () => {
         label: "English Dictionary",
         status: "interrupted",
         percent: 25,
-        route: "/settings?section=dictionaries",
+        route: "/downloads?tab=dictionaries",
       });
     });
 
     const bar = host.querySelector('[data-testid="offline-downloads-bar"]')!;
     expect(bar).not.toBeNull();
-    expect(bar.textContent).toContain("Speech");
-    expect(bar.textContent).toContain("55%");
-    expect(bar.textContent).toContain("Offline file");
-    expect(bar.textContent).toContain("Interrupted at 25%");
+    // Single slim row prioritizes the actively downloading item and summarizes the extra count.
+    expect(bar.textContent).toContain("Downloading Speech · Tiny English · 55% (+1)");
+    expect(bar.textContent).toContain("Downloads");
+    expect(bar.textContent).not.toContain("open to resume");
 
-    const dictItem = bar.querySelector('[data-testid="offline-dl-item-files-dict-core"]')!;
-    const dismissBtn = Array.from(dictItem.querySelectorAll("button")).find(
+    // Removing the active item promotes the interrupted item with Dismiss.
+    await act(async () => {
+      removeOfflineDownload("speech:tiny.en");
+    });
+    expect(bar.textContent).toContain("English Dictionary paused");
+    const dismissBtn = Array.from(bar.querySelectorAll("button")).find(
       (b) => b.textContent?.trim() === "Dismiss"
     );
     expect(dismissBtn).toBeTruthy();
     await act(async () => {
       dismissBtn?.click();
     });
-    expect(host.querySelector('[data-testid="offline-dl-item-files-dict-core"]')).toBeNull();
+    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).toBeNull();
+
+    // Hidden on /downloads even when an entry exists.
+    await act(async () => {
+      upsertOfflineDownload({
+        id: "dict-core",
+        kind: "files",
+        label: "English Dictionary",
+        status: "error",
+        percent: null,
+        route: "/downloads?tab=dictionaries",
+        error: "Network dropped",
+      });
+      root.unmount();
+    });
+    root = createRoot(host);
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/downloads"]}>
+          <OfflineDownloadsBar />
+        </MemoryRouter>
+      );
+    });
+    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).toBeNull();
   });
 
   it("deduplicates concurrent Whisper loads and shares live progress across offlineDownloads", async () => {

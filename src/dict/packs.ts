@@ -112,7 +112,7 @@ function syncDictDownloadsToGlobalStore(): void {
       percent: pct,
       loadedBytes: dl.bytesDone,
       totalBytes: dl.bytesTotal,
-      route: "/settings?section=dictionaries",
+      route: "/downloads?tab=dictionaries",
       error: dl.error ?? null,
     });
     mirroredPackKeys.add(key);

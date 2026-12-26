@@ -6,8 +6,10 @@
 import { useEffect, useState } from "react";
 
 export type OfflineDownloadKind = "assistant" | "speech" | "files";
+export type OfflineDownloadTransport = "background_fetch" | "streaming" | "chunked_worker";
 export type OfflineDownloadStatus =
   | "downloading"
+  | "loading"
   | "paused"
   | "interrupted"
   | "error"
@@ -19,6 +21,7 @@ export interface OfflineDownloadEntry {
   kind: OfflineDownloadKind;
   label: string;
   status: OfflineDownloadStatus;
+  transport?: OfflineDownloadTransport;
   percent: number | null; // 0..100 or null if indeterminate
   loadedBytes?: number;
   totalBytes?: number;
@@ -45,6 +48,7 @@ let cachedSnapshot: OfflineDownloadEntry[] = sortEntries(entries);
 function sortEntries(map: Record<string, OfflineDownloadEntry>): OfflineDownloadEntry[] {
   const rank: Record<OfflineDownloadStatus, number> = {
     downloading: 0,
+    loading: 0,
     paused: 1,
     interrupted: 2,
     error: 3,
@@ -78,24 +82,33 @@ function loadInitialEntries(): Record<string, OfflineDownloadEntry> {
       ) {
         continue;
       }
-      // On a fresh page load, any previously active "downloading" task was interrupted.
-      // Never lose it silently: preserve its last progress and surface it honestly.
+      // On a fresh page load, in-memory "loading" tasks are simply cleared, and any
+      // active Background Fetch continues via Service Worker reconciliation. Non-BF
+      // "downloading" tasks are marked "interrupted" with their last real progress.
+      if (obj.status === "loading" || obj.status === "done") continue;
+      const isBgFetch = obj.transport === "background_fetch";
       const status: OfflineDownloadStatus =
         obj.status === "downloading"
-          ? "interrupted"
+          ? isBgFetch
+            ? "downloading"
+            : "interrupted"
           : obj.status === "paused" ||
               obj.status === "interrupted" ||
-              obj.status === "error" ||
-              obj.status === "done"
+              obj.status === "error"
             ? obj.status
             : "interrupted";
-      if (status === "done") continue;
       const entry: OfflineDownloadEntry = {
         key: obj.key,
         id: obj.id,
         kind: obj.kind,
         label: obj.label,
         status,
+        transport:
+          obj.transport === "background_fetch" ||
+          obj.transport === "streaming" ||
+          obj.transport === "chunked_worker"
+            ? obj.transport
+            : undefined,
         percent: typeof obj.percent === "number" ? obj.percent : null,
         loadedBytes: typeof obj.loadedBytes === "number" ? obj.loadedBytes : undefined,
         totalBytes: typeof obj.totalBytes === "number" ? obj.totalBytes : undefined,
@@ -105,7 +118,7 @@ function loadInitialEntries(): Record<string, OfflineDownloadEntry> {
         route: obj.route,
         error:
           status === "interrupted"
-            ? obj.error || "Download was interrupted when the page closed or reloaded."
+            ? obj.error || "Download stopped before finishing. Tap Resume to continue."
             : typeof obj.error === "string"
               ? obj.error
               : null,
@@ -124,7 +137,7 @@ function loadInitialEntries(): Record<string, OfflineDownloadEntry> {
 function persistEntries(): void {
   if (typeof localStorage === "undefined") return;
   try {
-    const toStore = Object.values(entries).filter((e) => e.status !== "done");
+    const toStore = Object.values(entries).filter((e) => e.status !== "done" && e.status !== "loading");
     if (toStore.length === 0) {
       localStorage.removeItem(OFFLINE_DOWNLOADS_STORAGE_KEY);
     } else {

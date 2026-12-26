@@ -8,6 +8,7 @@ export type EditableTextElement = HTMLInputElement | HTMLTextAreaElement;
 
 export const KEYBOARD_STATE_EVENT = "panga-keyboard-state";
 export const KEYBOARD_HEIGHT_VAR = "--panga-kb-height";
+export const ACTIVE_KEYBOARD_HEIGHT_VAR = "--active-kb-height";
 export const KEYBOARD_OPEN_ATTR = "data-panga-kb-open";
 export const NATIVE_KEYBOARD_OPEN_ATTR = "data-native-kb-open";
 
@@ -75,9 +76,13 @@ export function setKeyboardDockState(patch: Partial<KeyboardDockState>): void {
     const root = document.documentElement;
     if (next.open) {
       root.style.setProperty(KEYBOARD_HEIGHT_VAR, `${safeHeight}px`);
+      root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, `${safeHeight}px`);
       root.setAttribute(KEYBOARD_OPEN_ATTR, "true");
     } else {
       root.style.setProperty(KEYBOARD_HEIGHT_VAR, "0px");
+      if (!root.hasAttribute(NATIVE_KEYBOARD_OPEN_ATTR)) {
+        root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, "0px");
+      }
       root.removeAttribute(KEYBOARD_OPEN_ATTR);
     }
   }
@@ -250,18 +255,67 @@ export function startKeyboardInputModeManager(): () => void {
     attributeFilter: ["type", "autocomplete", "readonly", "disabled"],
   });
 
+  const isEditableElement = (el: Element | null): el is HTMLElement => {
+    if (!el || !(el instanceof HTMLElement)) return false;
+    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) return true;
+    return el.isContentEditable || el.getAttribute("contenteditable") === "true";
+  };
+
+  let scrollEnsureTimer: number | null = null;
+  const ensureVisibleAboveKeyboard = (target: HTMLElement | null) => {
+    if (!target || !isEditableElement(target)) return;
+    if (target.closest("[data-panga-kb]")) return;
+    const kbPx = parseFloat(
+      getComputedStyle(document.documentElement).getPropertyValue(ACTIVE_KEYBOARD_HEIGHT_VAR) || "0"
+    );
+    if (!(kbPx > 0) && !document.documentElement.hasAttribute(NATIVE_KEYBOARD_OPEN_ATTR)) return;
+    const vv = window.visualViewport;
+    const safeTop = 64;
+    const visibleBottom =
+      currentDockState.open && !currentDockState.floating
+        ? window.innerHeight - kbPx - 16
+        : vv
+          ? vv.offsetTop + vv.height - 16
+          : window.innerHeight - kbPx - 16;
+    const rect = target.getBoundingClientRect();
+    if (rect.height === 0) return;
+    if (rect.bottom > visibleBottom || rect.top < safeTop) {
+      try {
+        target.scrollIntoView({ block: "center", behavior: "smooth" });
+      } catch {
+        target.scrollIntoView(true);
+      }
+    }
+  };
+
+  const scheduleEnsureVisible = (target: HTMLElement | null) => {
+    if (scrollEnsureTimer !== null) window.clearTimeout(scrollEnsureTimer);
+    scrollEnsureTimer = window.setTimeout(() => {
+      scrollEnsureTimer = null;
+      ensureVisibleAboveKeyboard(target);
+    }, 120);
+  };
+
   const updateNativeKeyboardOpen = () => {
     if (typeof document === "undefined" || typeof window === "undefined") return;
     const root = document.documentElement;
     const active = document.activeElement;
-    const isEditableFocused =
-      active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement;
+    const isEditableFocused = isEditableElement(active);
     const vv = window.visualViewport;
-    const shrunk = Boolean(vv && window.innerHeight - vv.height >= 120);
+    const nativeInset = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
+    const shrunk = nativeInset >= 120;
     if (isEditableFocused && shrunk && !currentDockState.open) {
       root.setAttribute(NATIVE_KEYBOARD_OPEN_ATTR, "true");
+      root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, `${nativeInset}px`);
+      scheduleEnsureVisible(active);
     } else {
       root.removeAttribute(NATIVE_KEYBOARD_OPEN_ATTR);
+      if (!currentDockState.open) {
+        root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, "0px");
+      } else if (currentDockState.open) {
+        root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, `${currentDockState.height}px`);
+        scheduleEnsureVisible(active as HTMLElement | null);
+      }
     }
   };
 
@@ -281,6 +335,9 @@ export function startKeyboardInputModeManager(): () => void {
       }
     }
     updateNativeKeyboardOpen();
+    if (isEditableElement(target)) {
+      scheduleEnsureVisible(target);
+    }
   };
 
   const onFocusOut = () => {
@@ -308,6 +365,7 @@ export function startKeyboardInputModeManager(): () => void {
   document.addEventListener("focusin", onFocusIn, true);
   document.addEventListener("focusout", onFocusOut, true);
   vv?.addEventListener("resize", updateNativeKeyboardOpen);
+  vv?.addEventListener("scroll", updateNativeKeyboardOpen);
   window.addEventListener(KEYBOARD_STATE_EVENT, updateNativeKeyboardOpen);
   window.addEventListener(KEYBOARD_PREFS_EVENT, onPrefsChanged);
   window.addEventListener("panga-settings-updated", onSettingsUpdated);
@@ -319,16 +377,22 @@ export function startKeyboardInputModeManager(): () => void {
       window.clearTimeout(nativeBlurTimer);
       nativeBlurTimer = null;
     }
+    if (scrollEnsureTimer !== null) {
+      window.clearTimeout(scrollEnsureTimer);
+      scrollEnsureTimer = null;
+    }
     observer?.disconnect();
     document.removeEventListener("focusin", onFocusIn, true);
     document.removeEventListener("focusout", onFocusOut, true);
     vv?.removeEventListener("resize", updateNativeKeyboardOpen);
+    vv?.removeEventListener("scroll", updateNativeKeyboardOpen);
     window.removeEventListener(KEYBOARD_STATE_EVENT, updateNativeKeyboardOpen);
     window.removeEventListener(KEYBOARD_PREFS_EVENT, onPrefsChanged);
     window.removeEventListener("panga-settings-updated", onSettingsUpdated);
     window.removeEventListener("storage", onPrefsChanged);
     if (typeof document !== "undefined") {
       document.documentElement.removeAttribute(NATIVE_KEYBOARD_OPEN_ATTR);
+      document.documentElement.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, "0px");
     }
     setKeyboardDockState({ open: false, height: 0, target: null });
   };

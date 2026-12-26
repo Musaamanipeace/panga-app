@@ -1,5 +1,14 @@
 # NEXT.md — next phase
 
+## Downloads Hub, Prompt-Only PWA Updates & Universal Keyboard Lift (2026-12-26)
+- [x] Built `/downloads` (`All | Models | Dictionaries | Workspaces`), slim `OfflineDownloadsBar`, prompt-only `UpdateAvailableBanner`, `lastRoute` restore, Background Fetch + streaming fallback, device-local crash breadcrumbs, decoupled Speech downloads with `localWhisper.ts` waiter-replacement fix, phone mutual exclusion & `>400 MB` warning, Settings `ui-no-redundancy` cleanup, and universal `--active-kb-height` bottom text-box keyboard lift.
+- [x] Verified `check:stack` (`384` files, `0` warnings), `tsc -b`, targeted Vitest (`4/4` files, `37/37` tests), `compile_applet`, `lint_applet` (`0` errors / `256` warnings), production `build`, and `phase4BundleSize.test.tsx` (`2/2`). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)
+- [ ] **Owner Galaxy A07 real-phone checks (`Not run`)**:
+  - [ ] Open Menu or Orb → **Downloads**; verify **All / Models / Dictionaries / Workspaces** tabs, the `>400 MB` warning on phone, and both single-workspace and full-account backup exports.
+  - [ ] Start a Speech or Assistant model download, hop to another app, switch back, and confirm Background Fetch continues (or **Resume** works cleanly on non-Chromium) with no auto-reload and last route preserved.
+  - [ ] Trigger a PWA update and verify the **Update now / Later** prompt appears without interrupting typing or active downloads.
+  - [ ] Focus bottom text boxes (AI composer, Orb **Go to** search, Thought composer, modals, Notes/VoiceSettings) with both Panga and native keyboards and confirm every field sits cleanly above the keyboard.
+
 ## Fix Plan (`PLAN_FIX_LOCAL_CRASH_a20513f6.md`) — Step 1: Stream model downloads (2026-12-26)
 - [x] Replaced in-memory whole-file buffering in `src/ai/local/modelCache.ts` with direct streaming into Cache Storage (`streamFileToCache`) and partial-entry cleanup on failure/abort.
 - [x] Added streaming progress, failed-stream cleanup, and cancelled-stream cleanup tests in `src/ai/local/__tests__/modelManager.test.tsx` (`10/10` passed) and recorded results in `docs/agent/TESTS_LOCAL_AI.md`.

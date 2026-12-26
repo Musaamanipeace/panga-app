@@ -1,7 +1,8 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import LocalAISettings from "../LocalAISettings";
+import Downloads from "../../../pages/Downloads";
 import { ConfirmDialogHost } from "../../../components/ui";
 import {
   deleteLocalModel,
@@ -92,10 +93,10 @@ async function mountSettings() {
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      <>
-        <LocalAISettings />
+      <MemoryRouter initialEntries={["/downloads?tab=models"]}>
+        <Downloads />
         <ConfirmDialogHost />
-      </>
+      </MemoryRouter>
     );
   });
   await settle();
@@ -171,7 +172,6 @@ describe("Local AI model manager (Stage 2)", () => {
     const text = host!.textContent ?? "";
     for (const model of LOCAL_MODELS) {
       expect(text).toContain(model.label);
-      expect(text).toContain(model.repo);
       expect(text).toContain(model.dtype);
       expect(text).toContain(model.sizeLabel);
       expect(text).toContain(model.licence);
@@ -237,7 +237,7 @@ describe("Local AI model manager (Stage 2)", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
     expect(fakeCache.getUrls()).toHaveLength(2);
-    expect(lfmCard.textContent).toContain("Downloaded");
+    expect(lfmCard.textContent).toContain("Ready");
     expect(findButton(lfmCard, "Use")).toBeDefined();
     expect(findButton(lfmCard, "Delete")).toBeDefined();
   });
@@ -295,7 +295,7 @@ describe("Local AI model manager (Stage 2)", () => {
 
     await mountSettings();
     const card = host!.querySelector(`[data-testid="local-ai-model-${model.id}"]`)!;
-    expect(card.textContent).toContain("Downloaded");
+    expect(card.textContent).toContain("Ready");
 
     await act(async () => {
       findButton(card, "Use")!.click();
@@ -398,7 +398,7 @@ describe("Local AI model manager (Stage 2)", () => {
 
     await mountSettings();
     const input = host!.querySelector<HTMLInputElement>('input[aria-label="Hugging Face repository ID"]')!;
-    const form = host!.querySelector("form.local-ai-custom")!;
+    const form = host!.querySelector("form.downloads-custom-form")!;
 
     // Reject invalid input.
     await act(async () => {

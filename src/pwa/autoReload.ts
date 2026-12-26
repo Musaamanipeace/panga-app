@@ -1,14 +1,104 @@
 // src/pwa/autoReload.ts
-// Ensures browsers running an older deployment pick up new deploys cleanly:
-// - Reloads once when a new Service Worker takes over an already-controlled page
-// - Defers reload while the user is actively typing in an input/textarea/select
-// - Polls registration.update() on tab focus, reconnect, and periodic intervals
-// - Recovers once from Vite chunk preload failures after a redeploy
+// Manages Service Worker updates WITHOUT interrupting the user:
+// - Never auto-reloads when hopping back from another app or during downloads.
+// - Surfaces an "Update available" prompt via reactive state (Update now / Later).
+// - Activates the waiting SW and reloads exactly once when the user accepts.
+
+import { useEffect, useState } from "react";
 
 const RELOAD_GUARD_KEY = "panga_sw_reload_at";
 const RELOAD_COOLDOWN_MS = 10_000;
-const UPDATE_THROTTLE_MS = 30_000;
+const UPDATE_THROTTLE_MS = 60_000;
 const PERIODIC_UPDATE_MS = 30 * 60_000;
+
+export interface PwaUpdateState {
+  updateAvailable: boolean;
+  dismissed: boolean;
+  applying: boolean;
+  preloadFailed: boolean;
+}
+
+type UpdateListener = () => void;
+const updateListeners = new Set<UpdateListener>();
+let updateState: PwaUpdateState = {
+  updateAvailable: false,
+  dismissed: false,
+  applying: false,
+  preloadFailed: false,
+};
+let pendingApplyFn: ((reloadPage?: boolean) => Promise<void>) | null = null;
+let waitingRegistration: ServiceWorkerRegistration | null = null;
+
+function setUpdateState(patch: Partial<PwaUpdateState>): void {
+  updateState = { ...updateState, ...patch };
+  for (const listener of updateListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors.
+    }
+  }
+}
+
+export function getPwaUpdateState(): PwaUpdateState {
+  return updateState;
+}
+
+export function subscribePwaUpdateState(listener: UpdateListener): () => void {
+  updateListeners.add(listener);
+  return () => {
+    updateListeners.delete(listener);
+  };
+}
+
+export function usePwaUpdateState(): PwaUpdateState {
+  const [snap, setSnap] = useState<PwaUpdateState>(() => getPwaUpdateState());
+  useEffect(() => {
+    setSnap(getPwaUpdateState());
+    return subscribePwaUpdateState(() => setSnap(getPwaUpdateState()));
+  }, []);
+  return snap;
+}
+
+export function dismissPwaUpdate(): void {
+  setUpdateState({ dismissed: true });
+}
+
+export async function applyPwaUpdate(reload: () => void = () => window.location.reload()): Promise<void> {
+  if (updateState.applying) return;
+  setUpdateState({ applying: true });
+
+  const applyFn = pendingApplyFn;
+  if (waitingRegistration?.waiting) {
+    try {
+      waitingRegistration.waiting.postMessage({ type: "SKIP_WAITING" });
+    } catch {
+      // Fall through to reload.
+    }
+  }
+
+  if (applyFn) {
+    try {
+      await applyFn(true);
+      return;
+    } catch {
+      // Fall back to direct reload below.
+    }
+  }
+
+  reload();
+}
+
+export function __resetPwaUpdateStateForTests(): void {
+  updateState = {
+    updateAvailable: false,
+    dismissed: false,
+    applying: false,
+    preloadFailed: false,
+  };
+  pendingApplyFn = null;
+  waitingRegistration = null;
+}
 
 export function isUserTyping(doc: Document = document): boolean {
   const el = doc.activeElement;
@@ -101,6 +191,7 @@ export function createAutoReloadController(options: AutoReloadOptions = {}) {
 
 export interface RegisterSWOptionsLike {
   immediate?: boolean;
+  onNeedRefresh?: () => void;
   onRegisteredSW?: (swUrl: string, registration: ServiceWorkerRegistration | undefined) => void;
   onOfflineReady?: () => void;
   onRegisterError?: (error: unknown) => void;
@@ -116,36 +207,33 @@ export function setupAutoUpdateReload(loadRegisterSW?: RegisterSWLoader): void {
   if (initialized || typeof window === "undefined") return;
   initialized = true;
 
-  const controller = createAutoReloadController();
-
+  // Never auto-reload on chunk preload failure; offer a manual Update/Reload prompt instead.
   window.addEventListener("vite:preloadError", (event) => {
     event.preventDefault();
-    controller.scheduleReload();
+    setUpdateState({
+      updateAvailable: true,
+      dismissed: false,
+      preloadFailed: true,
+    });
   });
 
-  if (!("serviceWorker" in navigator)) return;
-
-  // Only reload when replacing an *existing* controlling service worker so a
-  // first-time visitor's initial SW claim does not trigger an extra reload.
-  let hadController = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!hadController) {
-      hadController = true;
-      return;
-    }
-    controller.scheduleReload();
-  });
-
-  if (!loadRegisterSW) return;
+  if (!("serviceWorker" in navigator) || !loadRegisterSW) return;
 
   const registerOnLoad = () => {
     loadRegisterSW()
       .then(({ registerSW }) => {
         let lastCheckAt = Date.now();
-        registerSW({
+        const updateSW = registerSW({
           immediate: true,
+          onNeedRefresh() {
+            setUpdateState({ updateAvailable: true, dismissed: false });
+          },
           onRegisteredSW(_swUrl, registration) {
             if (!registration) return;
+            waitingRegistration = registration;
+            if (registration.waiting) {
+              setUpdateState({ updateAvailable: true, dismissed: false });
+            }
             const checkForUpdate = () => {
               const ts = Date.now();
               if (ts - lastCheckAt < UPDATE_THROTTLE_MS) return;
@@ -163,12 +251,13 @@ export function setupAutoUpdateReload(loadRegisterSW?: RegisterSWLoader): void {
             window.setInterval(checkForUpdate, PERIODIC_UPDATE_MS);
           },
           onOfflineReady() {
-            console.log("App ready for offline use");
+            // App shell is cached for offline use.
           },
           onRegisterError(err) {
             console.warn("PWA registration error:", err);
           },
         });
+        pendingApplyFn = updateSW;
       })
       .catch((err) => console.warn("PWA register import error:", err));
   };

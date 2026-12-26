@@ -9,13 +9,9 @@ import {
   useOfflineSetupPrefs,
 } from "../pwa/offlineSetup";
 import { isTouchOnly } from "../wheel/device";
-import { WHISPER_MODELS, type WhisperModelKey } from "../voice/models";
+import { WHISPER_MODELS } from "../voice/models";
 import { useVoicePrefs } from "../voice/prefs";
-import { isEngineSupported } from "../voice/engines";
-import {
-  preloadWhisperModel,
-  useWhisperDownloadState,
-} from "../voice/engines/localWhisper";
+import { useWhisperDownloadState } from "../voice/engines/localWhisper";
 import {
   estimateDeviceStorage,
   getDictStoreState,
@@ -108,14 +104,6 @@ export default function InstallSettings() {
     (counts?.Links ?? 0) +
     (counts?.Clipboard ?? 0);
 
-  async function handleDownloadSpeech(key: WhisperModelKey) {
-    try {
-      await preloadWhisperModel(key);
-    } catch {
-      // Shared download state captures and surfaces the error across all screens.
-    }
-  }
-
   return (
     <section className="settings-section offline-settings-wrap" data-settings-section="install">
       <div className="offline-card">
@@ -194,12 +182,9 @@ export default function InstallSettings() {
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
-                  disabled={dl.busy || !isEngineSupported("local")}
-                  onClick={() => void handleDownloadSpeech(voicePrefs.model)}
+                  onClick={() => navigate("/downloads?tab=models")}
                 >
-                  {dl.busy
-                    ? `Downloading… ${dl.progress === null ? "" : `${Math.round(dl.progress * 100)}%`}`
-                    : `Download (~${selectedModel.approxMb} MB)`}
+                  Downloads
                 </button>
               )}
               <button
@@ -228,7 +213,7 @@ export default function InstallSettings() {
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
-                onClick={() => navigate("/settings?section=dictionaries")}
+                onClick={() => navigate("/downloads?tab=dictionaries")}
               >
                 Manage
               </button>

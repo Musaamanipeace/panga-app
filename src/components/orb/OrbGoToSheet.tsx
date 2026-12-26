@@ -92,13 +92,15 @@ function GoToRouterBridge({
   const activeRoute =
     location.pathname === "/settings"
       ? "/settings"
-      : location.pathname === "/customize"
-        ? "/customize"
-        : location.pathname === "/home"
-          ? resolvedHomeTab === "Home"
-            ? "/home?tab=Home"
-            : homeTabRoute(resolvedHomeTab ?? "TaskFlow")
-          : location.pathname;
+      : location.pathname === "/downloads"
+        ? "/downloads"
+        : location.pathname === "/customize"
+          ? "/customize"
+          : location.pathname === "/home"
+            ? resolvedHomeTab === "Home"
+              ? "/home?tab=Home"
+              : homeTabRoute(resolvedHomeTab ?? "TaskFlow")
+            : location.pathname;
 
   const workspaces = listActiveWorkspaces();
   const activeWorkspaceId = getActiveWorkspaceId();
@@ -228,6 +230,17 @@ function GoToContent({
           onSelect: () => onNavigate(route),
         };
       }),
+      {
+        key: "pref-downloads",
+        kind: "Preferences",
+        title: "Downloads",
+        sub: "Models, dictionaries & backups",
+        active: activeRoute === "/downloads",
+        searchText: "downloads offline models speech whisper dictionaries workspaces backups export",
+        refToken: "[[ref:downloads:root|Downloads]]",
+        refLabel: "Downloads",
+        onSelect: () => onNavigate("/downloads"),
+      },
       {
         key: "pref-settings",
         kind: "Preferences",
@@ -525,6 +538,29 @@ function GoToContent({
           <div className="pg-orb-sheet-section">
             <strong className="pg-orb-sheet-section-title">Preferences</strong>
             <ul className="pg-orb-sheet-list">
+              <li>
+                <div className="pg-orb-tree-row">
+                  <button
+                    type="button"
+                    className={`pg-orb-sheet-row clickable${activeRoute === "/downloads" ? " pg-orb-sheet-row-active" : ""}`}
+                    style={{ flex: 1, minWidth: 0 }}
+                    aria-current={activeRoute === "/downloads" ? "page" : undefined}
+                    onClick={() => onNavigate("/downloads")}
+                  >
+                    <span className="pg-orb-sheet-row-title">Downloads</span>
+                    <span className="pg-orb-sheet-row-sub">Models, dictionaries &amp; backups</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-secondary btn-small pg-orb-goto-extract clickable"
+                    aria-label="Extract link for Downloads to clipboard"
+                    title="Extract link to clipboard"
+                    onClick={() => void extractTargetToClipboard("[[ref:downloads:root|Downloads]]", "Downloads")}
+                  >
+                    To clip
+                  </button>
+                </div>
+              </li>
               <li>
                 <div className="pg-orb-tree-row">
                   <button

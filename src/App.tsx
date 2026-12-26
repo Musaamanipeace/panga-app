@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from "react";
-import { BrowserRouter, Routes, Route, Navigate, useSearchParams } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useSearchParams } from "react-router-dom";
 import VoiceProvider from "./voice/VoiceProvider";
 import { warmupVoiceModel } from "./voice/warmup";
 import { ensureSeedData } from "./data/db";
@@ -8,6 +8,8 @@ import { canUseApp, restoreSession } from "./auth/session";
 import { WHEEL_WINDOW_PATH } from "./wheel/openWindow";
 import { ToastContainer, ConfirmDialogHost, Loading, useLoadingBorderSignal } from "./components/ui";
 import PangaLogo from "./components/PangaLogo";
+import { resolveColdStartRestoreRoute } from "./pwa/lastRoute";
+import { reconcileBackgroundFetchDownloads } from "./ai/local/modelCache";
 import "./index.css";
 
 const Landing = lazy(() => import("./pages/Landing"));
@@ -15,11 +17,30 @@ const AppShell = lazy(() => import("./components/AppShell"));
 const PangaHome = lazy(() => import("./pages/PangaHome"));
 const WheelWindow = lazy(() => import("./pages/WheelWindow"));
 const Settings = lazy(() => import("./pages/Settings"));
+const Downloads = lazy(() => import("./pages/Downloads"));
 const Profile = lazy(() => import("./pages/Profile"));
 const OrbCustomize = lazy(() => import("./pages/OrbCustomize"));
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
   if (!canUseApp()) return <Navigate to="/" replace />;
+  return <>{children}</>;
+}
+
+function ColdStartRestoreGuard({ children }: { children: React.ReactNode }) {
+  const location = useLocation();
+  const [checked, setChecked] = useState(false);
+  const [redirectTo, setRedirectTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (checked) return;
+    setChecked(true);
+    const target = resolveColdStartRestoreRoute(location.pathname, location.search);
+    if (target) setRedirectTo(target);
+  }, [checked, location.pathname, location.search]);
+
+  if (redirectTo) {
+    return <Navigate to={redirectTo} replace />;
+  }
   return <>{children}</>;
 }
 
@@ -57,8 +78,22 @@ function App() {
         void startReminderScheduler();
       }
       setReady(true);
-      if (!isWheelWindow) warmupVoiceModel();
+      if (!isWheelWindow) {
+        void reconcileBackgroundFetchDownloads().catch(() => {});
+        warmupVoiceModel();
+      }
     });
+  }, [isWheelWindow]);
+
+  useEffect(() => {
+    if (isWheelWindow || typeof document === "undefined") return;
+    const onVis = () => {
+      if (document.visibilityState === "visible") {
+        void reconcileBackgroundFetchDownloads().catch(() => {});
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
   }, [isWheelWindow]);
 
   if (!ready) {
@@ -90,12 +125,15 @@ function App() {
           <Route
             element={
               <RequireAuth>
-                <AppShell />
+                <ColdStartRestoreGuard>
+                  <AppShell />
+                </ColdStartRestoreGuard>
               </RequireAuth>
             }
           >
             <Route path="/home" element={<PangaHome />} />
             <Route path="/apps" element={<LegacyAppsRedirect />} />
+            <Route path="/downloads" element={<Downloads />} />
             <Route path="/customize" element={<OrbCustomize />} />
             <Route path="/settings" element={<Settings />} />
             <Route path="/profile" element={<Profile />} />

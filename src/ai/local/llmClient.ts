@@ -235,11 +235,37 @@ export async function runLocalModelWithWorker(
     throw new DOMException("Stopped", "AbortError");
   }
 
+  // Keep only one ML model in memory on phones / low-RAM devices.
+  const isConstrained =
+    typeof navigator !== "undefined" &&
+    (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
+      ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
+  if (isConstrained) {
+    void import("../../voice/engines/localWhisper")
+      .then((m) => m.unloadWhisperModel())
+      .catch(() => {});
+  }
+
+  void import("../../pwa/crashTrace")
+    .then((m) =>
+      m.recordCrashTrace({
+        feature: "assistant",
+        model: model.label,
+        step: "loading",
+        percent: null,
+      })
+    )
+    .catch(() => {});
+
   const worker = getOrCreateWorker();
   const id = nextJobId++;
   const workerMessages = buildWorkerMessages(messages, opts.system);
 
   return new Promise<string>((resolve, reject) => {
+    const clearTrace = () => {
+      void import("../../pwa/crashTrace").then((m) => m.clearCrashTrace()).catch(() => {});
+    };
+
     const onAbort = () => {
       try {
         worker.postMessage({ type: "stop", id });
@@ -248,6 +274,7 @@ export async function runLocalModelWithWorker(
       }
       pendingJobs.delete(id);
       cleanup();
+      clearTrace();
       reject(new DOMException("Stopped", "AbortError"));
     };
 
@@ -256,9 +283,27 @@ export async function runLocalModelWithWorker(
     };
 
     pendingJobs.set(id, {
-      resolve,
-      reject,
-      onToken: opts.onToken,
+      resolve: (text) => {
+        clearTrace();
+        resolve(text);
+      },
+      reject: (err) => {
+        clearTrace();
+        reject(err);
+      },
+      onToken: (delta, fullText) => {
+        void import("../../pwa/crashTrace")
+          .then((m) =>
+            m.recordCrashTrace({
+              feature: "assistant",
+              model: model.label,
+              step: "generating",
+              percent: null,
+            })
+          )
+          .catch(() => {});
+        opts.onToken?.(delta, fullText);
+      },
       onProgress: opts.onProgress,
       onNotice: opts.onNotice,
       cleanup,
@@ -278,6 +323,7 @@ export async function runLocalModelWithWorker(
     } catch (err) {
       pendingJobs.delete(id);
       cleanup();
+      clearTrace();
       reject(formatLocalModelError(err));
     }
   });
