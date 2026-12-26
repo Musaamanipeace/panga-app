@@ -13,6 +13,7 @@ interface Props {
   approvals: PendingApproval[];
   composing: boolean;
   waitSeconds?: number | null;
+  streamingText?: string;
   referenceIndex?: ReferenceIndex | null;
   activeWorkspaceId?: string;
   onOpenReference?: (target: ReferenceRouteTarget) => void | Promise<void>;
@@ -22,6 +23,7 @@ interface Props {
   onPickSuggestion: (prompt: string) => void;
   onApproveIds: (ids: string[]) => Promise<void> | void;
   onDismissIds: (ids: string[]) => void;
+  onEditApprovalTitle?: (id: string, nextTitle: string) => void;
 }
 
 function getContextualSuggestions(routeKey: string): string[] {
@@ -86,6 +88,7 @@ export default function MessageList({
   approvals,
   composing,
   waitSeconds,
+  streamingText,
   referenceIndex,
   activeWorkspaceId,
   onOpenReference,
@@ -95,6 +98,7 @@ export default function MessageList({
   onPickSuggestion,
   onApproveIds,
   onDismissIds,
+  onEditApprovalTitle,
 }: Props) {
   const suggestions = getContextualSuggestions(routeKey);
 
@@ -191,11 +195,21 @@ export default function MessageList({
       )}
 
       {composing && (
-        <div className="assistant-thinking-row" role="status" aria-live="polite">
-          {waitSeconds !== null && waitSeconds !== undefined
-            ? `Rate limit — retrying in ${waitSeconds}s…`
-            : "Thinking…"}
-        </div>
+        streamingText ? (
+          <div
+            className="assistant-message assistant-message-assistant assistant-message-streaming"
+            aria-live="polite"
+            data-testid="assistant-streaming-reply"
+          >
+            <div className="assistant-message-body">{streamingText}</div>
+          </div>
+        ) : (
+          <div className="assistant-thinking-row" role="status" aria-live="polite">
+            {waitSeconds !== null && waitSeconds !== undefined
+              ? `Rate limit — retrying in ${waitSeconds}s…`
+              : "Thinking…"}
+          </div>
+        )
       )}
 
       <PlanCard
@@ -203,6 +217,7 @@ export default function MessageList({
         busy={composing}
         onApproveIds={onApproveIds}
         onDismissIds={onDismissIds}
+        onEditApprovalTitle={onEditApprovalTitle}
       />
     </div>
   );

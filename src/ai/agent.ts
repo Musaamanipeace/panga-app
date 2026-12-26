@@ -75,6 +75,17 @@ import {
 } from "./toolRegistry";
 import { trySlashCommand } from "./local/slashCommands";
 import {
+  ensureAiOutputLabel,
+  isBrainstormPrompt,
+  tryLocalAppSkill,
+} from "./local/appSkills";
+import { getActiveLocalModel, isLocalAiModeEnabled } from "./local/models";
+import {
+  buildLocalSystemPrompt,
+  parseLocalModelReply,
+  selectLocalTools,
+} from "./local/toolAdapters";
+import {
   addGreengoCase,
   addGreengoOption,
   addSusArgument,
@@ -876,7 +887,11 @@ export async function runAgentTurn(
   messages: ChatMessage[],
   currentRoute: string,
   navigate: (to: string) => void,
-  opts?: { signal?: AbortSignal; onCountdown?: (secondsRemaining: number) => void }
+  opts?: {
+    signal?: AbortSignal;
+    onCountdown?: (secondsRemaining: number) => void;
+    onToken?: (delta: string, fullText: string) => void;
+  }
 ): Promise<AgentTurnResult> {
   const recentMessages = messages.slice(-MAX_AGENT_HISTORY_MESSAGES);
   const lastMsg = recentMessages[recentMessages.length - 1];
@@ -885,8 +900,106 @@ export async function runAgentTurn(
   if (latestUserText) {
     const slashResult = await trySlashCommand(latestUserText);
     if (slashResult) return slashResult;
+    const appSkillResult = await tryLocalAppSkill(latestUserText, currentRoute);
+    if (appSkillResult) return appSkillResult;
     const localShortcut = await tryLocalAgentShortcut(latestUserText, navigate);
     if (localShortcut) return localShortcut;
+  }
+
+  if (isLocalAiModeEnabled()) {
+    const activeLocalModel = getActiveLocalModel();
+    const localTools = selectLocalTools(currentRoute, latestUserText);
+    const allowedToolNames = new Set(localTools.map((t) => t.name));
+    const localSystem = buildLocalSystemPrompt({
+      model: activeLocalModel,
+      activeWorkspaceLabel: formatWorkspaceLabel(
+        listActiveWorkspaces().find((w) => w.id === getActiveWorkspaceId()) ?? {
+          id: DEFAULT_WORKSPACE_ID,
+          name: "Main",
+        }
+      ),
+      tools: localTools,
+    });
+    const localMessages: ChatMessage[] = [...recentMessages];
+    let localUiSummaries: string[] = [];
+    const localReadSummaries: string[] = [];
+    let retriedInvalid = false;
+
+    for (let step = 0; step <= MAX_READ_STEPS; step++) {
+      if (opts?.signal?.aborted) {
+        throw new DOMException("Stopped", "AbortError");
+      }
+      const result = await chatCompletion(localMessages, {
+        provider: "local",
+        system: localSystem,
+        task: "assistant",
+        maxOutputTokens: 256,
+        ...(opts?.signal ? { signal: opts.signal } : {}),
+        ...(opts?.onToken ? { onToken: opts.onToken } : {}),
+      });
+      const reply = result.text;
+      if (!reply) throw new Error("Empty response received from the local model.");
+
+      const parsed = parseLocalModelReply(reply, activeLocalModel, allowedToolNames);
+
+      if (parsed.invalidIssues.length > 0 && parsed.actions.length === 0 && parsed.reads.length === 0 && parsed.uiCalls.length === 0) {
+        if (!retriedInvalid) {
+          retriedInvalid = true;
+          localMessages.push({ role: "assistant", content: reply });
+          localMessages.push({
+            role: "user",
+            content: `[Validation error] ${parsed.invalidIssues.join(" ")} Retry once using only these tools: ${Array.from(allowedToolNames).join(", ")}.`,
+          });
+          continue;
+        }
+        return {
+          cleanText: "",
+          uiSummaries: localUiSummaries,
+          ...(localReadSummaries.length ? { readSummaries: localReadSummaries } : {}),
+          actions: [],
+          clarify: {
+            question: `The local model produced an invalid tool call (${parsed.invalidIssues[0]}). Could you rephrase, or pick a slash command?`,
+            options: ["/task", "/note", "/find", "/help"],
+          },
+        };
+      }
+
+      if (parsed.uiCalls.length > 0) {
+        localUiSummaries = [...localUiSummaries, ...executeUiCalls(parsed.uiCalls, navigate)];
+      }
+
+      if (parsed.reads.length > 0 && step < MAX_READ_STEPS) {
+        localReadSummaries.push(summarizeReadCalls(parsed.reads));
+        const toolResults = await executeReadCalls(parsed.reads);
+        localMessages.push({ role: "assistant", content: reply });
+        localMessages.push({
+          role: "user",
+          content: `[Tool results]\n${toolResults}\n\nNow answer briefly or propose an action.`,
+        });
+        continue;
+      }
+
+      const labelledText =
+        isBrainstormPrompt(latestUserText) && parsed.cleanText
+          ? ensureAiOutputLabel(parsed.cleanText)
+          : parsed.cleanText;
+
+      return {
+        cleanText: labelledText,
+        uiSummaries: localUiSummaries,
+        ...(localReadSummaries.length ? { readSummaries: localReadSummaries } : {}),
+        actions: sortActionsParentFirst(parsed.actions),
+        clarify: null,
+      };
+    }
+
+    return {
+      cleanText: "",
+      uiSummaries: localUiSummaries,
+      ...(localReadSummaries.length ? { readSummaries: localReadSummaries } : {}),
+      actions: [],
+      clarify: null,
+    };
   }
 
   const activeGroups = selectToolGroups(currentRoute, latestUserText);
@@ -1334,7 +1447,9 @@ export async function executeReadCalls(reads: ReadCall[]): Promise<string> {
             sections.push("lookup_dictionary: empty word");
             break;
           }
-          const exact = await lookupDictionary(term, { allowAi: true }).catch(() => null);
+          const exact = await lookupDictionary(term, {
+            allowAi: !isLocalAiModeEnabled(),
+          }).catch(() => null);
           const related = await searchDictionary(term, 8);
           sections.push(`lookup_dictionary("${term}"):\n${JSON.stringify({ exact, related })}`);
           break;

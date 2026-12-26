@@ -34,6 +34,7 @@ export function sanitizeExternalHttpUrl(raw?: string | null): string | null {
 
 export type SettingsGroupId =
   | "ai"
+  | "local-ai"
   | "orb"
   | "appearance"
   | "writing"
@@ -59,6 +60,12 @@ export const SETTINGS_GROUPS: ReadonlyArray<SettingsSectionMeta> = [
     label: "AI assistant",
     description: "Provider API keys and assistant autonomy",
     keywords: "openrouter gemini openai claude anthropic xai grok groq api key autonomy",
+  },
+  {
+    id: "local-ai",
+    label: "Local AI",
+    description: "Download and manage offline AI models on this device",
+    keywords: "local offline ai model download hugging face onnx lfm qwen smollm storage cache",
   },
   {
     id: "orb",

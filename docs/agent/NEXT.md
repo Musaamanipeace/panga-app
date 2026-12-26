@@ -1,15 +1,33 @@
 # NEXT.md — next phase
 
+## Panga Local AI — Stage 4: App skills (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
+- [x] Wrote Stage 4 test plan in `docs/agent/TESTS_LOCAL_AI.md` before coding.
+- [x] Built `src/ai/local/appSkills.ts`, wired `tryLocalAppSkill()` and `ensureAiOutputLabel()` in `src/ai/agent.ts`, gated `lookup_dictionary` READ tool to `{ allowAi: !isLocalAiModeEnabled() }`, added auto-open tick-box review & inline title editing with parent→subtask cascade in `PlanCard.tsx` / `MessageList.tsx` / `ChatSheet.tsx`, and added `src/ai/local/__tests__/appSkills.test.tsx`.
+- [x] Passed full CI sequence (`check:stack`, `lint`, production `build`, `112/112` Vitest files / `624/624` tests, `compile_applet`, `lint_applet`).
+- [ ] **STOP — Waiting for owner tests & approval before starting Stage 5** (`docs/agent/TESTS_LOCAL_AI.md`):
+  - [ ] All Stage 4 skills work cleanly in airplane mode on phone (`make tasks from this note`, `put X first and Y second`, `define …`, `organise workspace`, unclear request, brainstorm).
+  - [ ] Edit task/subtask titles and untick proposed moves before approving, then test Undo.
+  - [ ] Unknown dictionary word honestly says not found offline; missing model shows clear message with zero cloud fallback.
+- [ ] Stage 5 (Compare models: `Settings → Local AI → Test`) — **blocked until owner approves Stage 4**.
+- [ ] Deferred plan: Panga Wheel Typer separate-repository Android APK (paused while Panga Local AI is built first).
+
+## Panga Local AI — Stage 3: Run the model (`llm.worker.ts` + `"local"` provider) (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
+- [x] Wrote Stage 3 test plan in `docs/agent/TESTS_LOCAL_AI.md` before coding.
+- [x] Built `src/ai/local/llm.worker.ts`, `src/ai/local/llmClient.ts`, `src/ai/local/toolAdapters.ts`, `"local"` routing with zero cloud fallback in `src/ai/gateway.ts`, retry-once + clarify in `src/ai/agent.ts`, live streaming + forced approval cards + **On-device** badge in `ChatSheet.tsx` / `MessageList.tsx`, **Use on-device model** toggle in `LocalAISettings.tsx`, and `src/ai/local/__tests__/localRuntime.test.tsx` (`7/7` tests).
+- [x] Passed full CI sequence (`check:stack`, `lint`, production `build`, `111/111` Vitest files / `618/618` tests, `compile_applet`, `lint_applet`).
+- [x] Approved to proceed (`2026-12-26` — owner replied `"Not run tests yet. Proceed however"`; unrun owner device checks recorded as `Skipped by owner`).
+
+## Panga Local AI — Stage 2: Model manager (`Settings → Local AI`) (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
+- [x] Wrote Stage 2 test plan and verified all 3 Hugging Face ONNX repos before coding.
+- [x] Built `src/ai/local/models.ts`, `src/ai/local/modelCache.ts`, lazy `src/ai/local/LocalAISettings.tsx`, wired **Settings → Local AI**, and added `src/ai/local/__tests__/modelManager.test.tsx` (`7/7` tests).
+- [x] Passed full CI sequence (`check:stack`, `lint`, production `build`, `110/110` Vitest files / `611/611` tests, `compile_applet`, `lint_applet`).
+- [x] Approved to proceed (`2026-12-26` — owner replied `"No tests done yet. Proceed however"`; unrun owner device checks recorded as `Skipped by owner`).
+
 ## Panga Local AI — Stage 1: Offline `/` Slash Commands (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
 - [x] Wrote Stage 1 test plan in `docs/agent/TESTS_LOCAL_AI.md` before coding.
 - [x] Built `/task`, `/sub`, `/note`, `/move`, `/first`, `/define`, `/find`, `/help` (`src/ai/local/slashCommands.ts`), `reorder_tasks` action with Undo (`src/ai/agent.ts`, `src/ai/toolRegistry.ts`), filterable Composer menu (`src/components/assistant/Composer.tsx`, `ChatSheet.tsx`, `panga-ui.css`), and `src/ai/local/__tests__/slashCommands.test.tsx`.
 - [x] Passed full CI sequence (`check:stack`, `lint`, production `build`, `109/109` Vitest files / `604/604` tests, `compile_applet`, `lint_applet`).
-- [ ] **STOP — Waiting for owner tests & approval before starting Stage 2** (`docs/agent/TESTS_LOCAL_AI.md`):
-  - [ ] `/` commands work in airplane mode on phone (no model downloaded).
-  - [ ] Approve, Dismiss, and Undo work on phone across `/task`, `/note`, `/move`, `/first`.
-  - [ ] Ambiguous names show clickable clarification choices on phone (`/first`, `/sub`).
-- [ ] Stage 2 (Model manager: `Settings → Local AI`) — **blocked until owner approves Stage 1**.
-- [ ] Deferred plan: Panga Wheel Typer separate-repository Android APK (paused while Panga Local AI is built first).
+- [x] Approved to proceed (`2026-12-26` — owner replied `"Proceed"`; unrun owner device checks recorded as `Skipped by owner`).
 
 ## Step 6 — Interactive Guided Tutorial (`docs/agent/PLAN_PANGA_BUILD.md`, 2026-12-23)
 - [x] Deleted leftover `Dockerfile`, `docker-compose.yml`, and `.dockerignore` (`check:stack` reports `0 warning(s)`).

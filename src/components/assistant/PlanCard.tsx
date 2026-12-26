@@ -8,6 +8,7 @@ interface Props {
   busy?: boolean;
   onApproveIds: (ids: string[]) => Promise<void> | void;
   onDismissIds: (ids: string[]) => void;
+  onEditApprovalTitle?: (id: string, nextTitle: string) => void;
 }
 
 function actionCategoryLabel(type: AgentActionType): string {
@@ -22,8 +23,24 @@ function actionCategoryLabel(type: AgentActionType): string {
   return "Other changes";
 }
 
-export default function PlanCard({ approvals, busy = false, onApproveIds, onDismissIds }: Props) {
-  const [reviewOpen, setReviewOpen] = useState(false);
+export default function PlanCard({
+  approvals,
+  busy = false,
+  onApproveIds,
+  onDismissIds,
+  onEditApprovalTitle,
+}: Props) {
+  const autoOpenReview = useMemo(
+    () =>
+      approvals.some(
+        (a) =>
+          a.action.type === "move_item_to_workspace" ||
+          (a.action.type === "create_task" && Boolean(a.action.data?.editable))
+      ),
+    [approvals]
+  );
+  const [reviewOpenState, setReviewOpen] = useState<boolean | null>(null);
+  const reviewOpen = reviewOpenState ?? autoOpenReview;
   const [deselected, setDeselected] = useState<Set<string>>(() => new Set());
 
   const safeItems = useMemo(() => approvals.filter((a) => !a.destructive), [approvals]);
@@ -118,7 +135,7 @@ export default function PlanCard({ approvals, busy = false, onApproveIds, onDism
               className="btn-secondary btn-small clickable"
               aria-expanded={reviewOpen}
               disabled={busy}
-              onClick={() => setReviewOpen((o) => !o)}
+              onClick={() => setReviewOpen(!reviewOpen)}
             >
               {reviewOpen ? "Hide review" : "Review"}
             </button>
@@ -128,6 +145,11 @@ export default function PlanCard({ approvals, busy = false, onApproveIds, onDism
             <div className="assistant-plan-review-list">
               {safeItems.map((item) => {
                 const checked = !deselected.has(item.id);
+                const isEditableTask =
+                  item.action.type === "create_task" &&
+                  Boolean(item.action.data?.editable) &&
+                  Boolean(onEditApprovalTitle);
+                const isSubtask = Boolean(item.action.data?.parentTaskTitle);
                 return (
                   <div key={item.id} className="assistant-plan-review-row">
                     <label className="assistant-plan-check">
@@ -137,7 +159,18 @@ export default function PlanCard({ approvals, busy = false, onApproveIds, onDism
                         disabled={busy}
                         onChange={() => toggleItem(item.id)}
                       />
-                      <span>{item.action.description}</span>
+                      {isEditableTask ? (
+                        <input
+                          type="text"
+                          className="assistant-plan-edit-input"
+                          aria-label={isSubtask ? "Edit subtask title" : "Edit task title"}
+                          value={String(item.action.data?.title ?? "")}
+                          disabled={busy}
+                          onChange={(e) => onEditApprovalTitle!(item.id, e.target.value)}
+                        />
+                      ) : (
+                        <span>{item.action.description}</span>
+                      )}
                     </label>
                     <button
                       type="button"

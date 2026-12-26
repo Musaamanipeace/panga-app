@@ -47,6 +47,7 @@ const LazyDictionaryManager = lazy(() =>
   import("../components/DictionaryPanel").then((m) => ({ default: m.DictionaryManagerContent }))
 );
 const LazyTutorialSettings = lazy(() => import("../tutorial/TutorialSettings"));
+const LazyLocalAISettings = lazy(() => import("../ai/local/LocalAISettings"));
 
 const AI_PROVIDER_OPTIONS: { id: AIProviderId; label: string; hint: string }[] = [
   { id: "openrouter", label: "OpenRouter", hint: "Best free + paid" },
@@ -641,6 +642,12 @@ export default function Settings() {
               </div>
             </div>
           </section>
+        );
+      case "local-ai":
+        return (
+          <Suspense fallback={<p className="pg-muted">Loading local AI models…</p>}>
+            <LazyLocalAISettings />
+          </Suspense>
         );
       case "orb":
         return <OrbSettings />;

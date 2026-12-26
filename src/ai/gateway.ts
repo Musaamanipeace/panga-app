@@ -25,6 +25,10 @@ import {
   ModelNotFoundError,
   resolveDefaultModel,
 } from "./providers";
+import { runLocalChatCompletion } from "./local/llmClient";
+import { isLocalAiModeEnabled } from "./local/models";
+
+export type ChatProviderId = AIProviderId | "local";
 
 export type AITaskType =
   | "assistant"
@@ -44,7 +48,7 @@ export interface ChatMessage {
 
 export interface ChatResult {
   text: string;
-  provider: AIProviderId;
+  provider: ChatProviderId;
   model: string;
 }
 
@@ -78,6 +82,8 @@ export interface ChatCompletionOptions {
   timeoutMs?: number;
   cacheKey?: string;
   validate?: (text: string) => boolean;
+  provider?: ChatProviderId;
+  onToken?: (delta: string, fullText: string) => void;
   onCountdown?: (secondsRemaining: number) => void;
   trimContext?: (
     messages: ChatMessage[],
@@ -1204,6 +1210,16 @@ export async function runGatewayChatCompletion(
 ): Promise<ChatResult> {
   if (opts?.signal?.aborted) {
     throw new DOMException("Stopped", "AbortError");
+  }
+
+  // Hard boundary: local mode NEVER falls back to any cloud provider.
+  if (opts?.provider === "local" || (!opts?.provider && isLocalAiModeEnabled())) {
+    return runLocalChatCompletion(messages, {
+      system: opts?.system,
+      signal: opts?.signal,
+      maxOutputTokens: opts?.maxOutputTokens,
+      onToken: opts?.onToken,
+    });
   }
 
   const profile = resolveTaskProfile(messages, opts);

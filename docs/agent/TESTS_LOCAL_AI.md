@@ -25,9 +25,9 @@ Every stage of `Panga Local AI` stops here until automated checks are recorded a
 | 1 | `/define` looks up offline dictionary without AI call | Agent | Submit `/define ephemeral` with no AI key saved. | Calls `lookupDictionary("ephemeral", { allowAi: false })` and never calls `chatCompletion`. | Passed | Automated (`slashCommands.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
 | 1 | `/find` searches across workspaces | Agent | Submit `/find budget` with `Budget plan` note present. | Returns matching line with workspace label and zero writes / zero AI calls. | Passed | Automated (`slashCommands.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
 | 1 | Unknown `/` command gives friendly help | Agent | Submit `/unknown foo`. | Does **not** call any cloud AI provider; explains command is unknown and points to `/help`. | Passed | Automated (`slashCommands.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
-| 1 | `/` commands work in airplane mode (no model downloaded) | Owner | Turn on **airplane mode** on phone (no AI key / no model). Open Assistant and run `/help`, `/task`, `/sub`, `/note`, `/move`, `/first`, `/define`, `/find`. | Every command works locally with zero errors or network spinners. | Not run | |
-| 1 | Approve, Dismiss, and Undo on phone | Owner | On phone, run `/task`, `/note`, `/move`, `/first`. Dismiss one card, approve the others, then tap **Undo**. | Dismissed card writes nothing; approved cards apply cleanly; Undo restores the exact previous state. | Not run | |
-| 1 | Ambiguous name shows choices on phone | Owner | Create two tasks with the same name (e.g. `Draft`). Run `/first Draft` and `/sub Draft > Review`, then tap a choice chip. | Shows clickable clarification chips identifying each match cleanly (e.g. list / workspace) and completes the chosen command. | Not run | |
+| 1 | `/` commands work in airplane mode (no model downloaded) | Owner | Turn on **airplane mode** on phone (no AI key / no model). Open Assistant and run `/help`, `/task`, `/sub`, `/note`, `/move`, `/first`, `/define`, `/find`. | Every command works locally with zero errors or network spinners. | Skipped by owner | 2026-12-26 — owner replied "Proceed" without device test results |
+| 1 | Approve, Dismiss, and Undo on phone | Owner | On phone, run `/task`, `/note`, `/move`, `/first`. Dismiss one card, approve the others, then tap **Undo**. | Dismissed card writes nothing; approved cards apply cleanly; Undo restores the exact previous state. | Skipped by owner | 2026-12-26 — owner replied "Proceed" without device test results |
+| 1 | Ambiguous name shows choices on phone | Owner | Create two tasks with the same name (e.g. `Draft`). Run `/first Draft` and `/sub Draft > Review`, then tap a choice chip. | Shows clickable clarification chips identifying each match cleanly (e.g. list / workspace) and completes the chosen command. | Skipped by owner | 2026-12-26 — owner replied "Proceed" without device test results |
 | 1 | Failed download / model load | N/A | N/A — no model download or loader exists in Stage 1. | Will be tested starting in Stage 2 / Stage 3. | Skipped (N/A) | No model in Stage 1 |
 
 ### Automated CI record (Stage 1)
@@ -41,5 +41,107 @@ Every stage of `Panga Local AI` stops here until automated checks are recorded a
 - `lint_applet` → succeeded (`0 errors, 245 warnings`)
 
 ### Owner approval (Stage 1)
+- Status: **Approved to proceed** (`2026-12-26` — owner replied `"Proceed"`; unrun owner device checks recorded as `Skipped by owner`)
+
+---
+
+## Stage 2: Model manager (`Settings → Local AI`) — Test plan
+
+**Verified starting models (checked 2026-12-26):**
+- `LiquidAI/LFM2.5-350M-ONNX` (`q4`, **LFM Open License v1.0** — free under $10M annual revenue, `~276 MB`)
+- `onnx-community/Qwen3-0.6B-ONNX` (`q4f16`, **Apache 2.0**, `~570 MB`; note `model_q4.onnx` is `~919 MB`, so `q4f16` is the phone-friendly default)
+- `onnx-community/SmolLM2-360M-Instruct-ONNX` (`q4`, **Apache 2.0**, `~363 MB`; uses the ONNX export repo rather than `HuggingFaceTB/SmolLM2-360M-Instruct`)
+
+**Done when:** a model downloads, survives a restart, loads in airplane mode and can be deleted.
+
+| Stage | Test | Run by | Steps | Expected result | Status | Device, date, notes |
+|---|---|---|---|---|---|---|
+| 2 | Catalog renders size, licence, and controls | Agent | Open `Settings → Local AI`. | All 3 curated models appear with label, repo ID, dtype, licence, verified size, and Download/Use/Delete controls as applicable. | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 2 | Download asks confirmation & warns on mobile data | Agent | Mock `navigator.connection` as cellular and click **Download**. Cancel first, then confirm. | Confirmation dialog appears mentioning size and mobile data warning; cancel makes zero network requests; confirm starts download with progress callback. | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 2 | Failed download shows clear error & cleans partial state | Agent | Simulate network failure / non-200 response mid-download. | Friendly error explains what happened; model is NOT marked downloaded or active; retry works afterward. | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 2 | Active selection (`Use`) & `Delete` persist cleanly | Agent | Mark a model downloaded in cache, click **Use**, reload prefs, then click **Delete**. | Active model persists in local storage; **Delete** removes cached files from Cache API and clears active model if it was selected. (Also verified shared-repo dtype deletion keeps shared metadata intact.) | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 2 | Storage meter & persistent storage request | Agent | Render `Settings → Local AI` with mocked `navigator.storage.estimate` & `persist`. | Displays used/free browser storage clearly and lets user request persistent storage (reporting granted/not granted honestly). | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 2 | "Add your own" validates repo ID & badges Experimental | Agent | Paste invalid string (`http://evil`, `bad`), then paste `org/my-model-onnx`. | Invalid strings show validation error without saving; valid `owner/repo` saves with **Experimental** badge and can be removed. | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 2 | Download survives restart & loads in airplane mode | Owner | On phone/PC, download `LFM2.5 350M` (or `SmolLM2 360M`) on Wi-Fi, close & reopen Panga, turn on **airplane mode**, open `Settings → Local AI`. | Model still shows as **Downloaded** / **In use** and its cached files remain readable offline without re-downloading. | Skipped by owner | 2026-12-26 — owner replied "No tests done yet. Proceed however" |
+| 2 | Mobile data warning on cellular | Owner | On phone on cellular data, tap **Download**. | Warning clearly states mobile data will be used and asks before downloading. | Skipped by owner | 2026-12-26 — owner replied "No tests done yet. Proceed however" |
+| 2 | Failed download / airplane mode download | Owner | Start a download while offline (or cancel halfway). | Shows a clear error message, does not freeze the app, and leaves the model as not downloaded. | Skipped by owner | 2026-12-26 — owner replied "No tests done yet. Proceed however" |
+| 2 | Delete frees storage | Owner | Delete a downloaded model in `Settings → Local AI`. | Status returns to not downloaded and browser storage usage drops after refresh. | Skipped by owner | 2026-12-26 — owner replied "No tests done yet. Proceed however" |
+| 2 | Approve, reject, Undo | N/A | N/A — model manager writes no workspace notes/tasks/lists (model deletion asks confirmation before removing cached weights). | Workspace data is untouched. | Skipped (N/A) | No workspace writes in Stage 2 |
+
+### Automated CI record (Stage 2)
+- Date: `2026-12-26`
+- Commit: `N/A` (sandbox has no `.git` directory)
+- `npm run check:stack` → exit `0` (`366 src files scanned, 0 warning(s)`)
+- `npm run lint` → exit `0` (`0 errors, 246 warnings`, `378 files`)
+- `NODE_ENV=production npm run build` → exit `0` (`dist/assets/index-dFKM_HrK.js` `508.03 kB` / `159.75 kB` gzip; lazy `LocalAISettings-B2Dx7CeD.js` `18.69 kB` / `6.31 kB` gzip; PWA precache `144` entries / `4617.66 KiB`)
+- `npx vitest run --reporter=dot --maxWorkers=2` → exit `0` (`110/110` test files, `611/611` tests passed; includes `7/7` in `modelManager.test.tsx`)
+- `compile_applet` → succeeded
+- `lint_applet` → succeeded (`0 errors, 246 warnings`)
+
+### Owner approval (Stage 2)
+- Status: **Approved to proceed** (`2026-12-26` — owner replied `"No tests done yet. Proceed however"`; unrun owner device checks recorded as `Skipped by owner`)
+
+---
+
+## Stage 3: Run the model (`llm.worker.ts` + `"local"` provider) — Test plan
+
+**Done when:** `"add a task to call mum tomorrow"` gives a correct card offline.
+
+| Stage | Test | Run by | Steps | Expected result | Status | Device, date, notes |
+|---|---|---|---|---|---|---|
+| 3 | Local mode routes `chatCompletion` to local worker & NEVER falls back to cloud | Agent | Enable local mode (even with a cloud API key saved). Call `chatCompletion` when local model is missing or errors. | Rejects with a plain-English local error; makes zero HTTP calls to any cloud provider (`fetch` not called). | Passed | Automated (`localRuntime.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 3 | Per-model tool-call adapters parse Qwen3, LFM2.5, SmolLM2 & Panga ACTION format | Agent | Pass sample outputs for Qwen3 (`<think>…</think><tool_call>…</tool_call>`), LFM2.5 (`<|tool_call_start|>[create_task(...)]<|tool_call_end|>`), SmolLM2 (fenced JSON / `<tool_call>`), and `ACTION:{…}` into the adapter. | Produces exact normalized `AgentAction` / `ReadCall` objects and strips thinking/tool markup cleanly from prose. | Passed | Automated (`localRuntime.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 3 | Small local prompt selects at most 8 tools | Agent | Call `buildLocalSystemPrompt` / `selectLocalTools` for task, note, dictionary, and general requests. | Every prompt lists `<= 8` tools relevant to the request and stays compact. | Passed | Automated (`localRuntime.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 3 | Unknown tool or invalid fields retry once, then ask user | Agent | Mock local `chatCompletion` returning an unknown tool or missing `title` twice, and once followed by a valid `create_task`. | First case retries exactly once, rejects both invalid outputs, and returns a `clarify` prompt with zero actions; second case recovers on retry and returns a valid `create_task` card. | Passed | Automated (`localRuntime.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 3 | `"add a task to call mum tomorrow"` produces approval card + Undo (no write before approval) | Agent | Run `runAgentTurn` in local mode with a local adapter reply proposing `create_task("Call mum", dueDate: tomorrow)`. | Returns `create_task` action with tomorrow's local date; DB is empty before approval; `executeAgentAction` writes it; `undo()` deletes it. | Passed | Automated (`localRuntime.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 3 | Local mode forces approval card even if autonomy is `auto_create` / `auto_all_safe` | Agent | Set autonomy to `auto_all_safe`, enable local mode, submit prompt returning `create_task` in `ChatSheet` (or approval gate check). | Never auto-executes; queues approval card with Approve/Dismiss. | Passed | Automated (`localRuntime.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 3 | Streaming text, Stop abort & clear low-memory / unsupported-browser errors | Agent | Stream deltas via `onToken`, abort via `AbortSignal` mid-generation, and pass simulated OOM / WebGPU-unsupported errors through `formatLocalModelError`. | Streams incremental text cleanly; abort rejects with `AbortError` and stops worker; low-memory and unsupported-browser errors produce plain-English guidance. | Passed | Automated (`localRuntime.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 3 | Worker loads cached model in airplane mode & generates task card | Owner | On phone/PC with a downloaded model in **airplane mode**, turn on **Use on-device model** in `Settings → Local AI`, open Assistant, type `"add a task to call mum tomorrow"`. | Model loads from device cache (no cloud call), streams reply, shows `create_task` card for tomorrow. | Skipped by owner | 2026-12-26 — owner replied "Not run tests yet. Proceed however" |
+| 3 | Approve, Dismiss, and Undo on phone | Owner | Dismiss one proposed card from the local model, approve another, then tap **Undo**. | Dismissed card writes nothing; approved card saves; Undo restores previous state. | Skipped by owner | 2026-12-26 — owner replied "Not run tests yet. Proceed however" |
+| 3 | Stop button interrupts slow generation | Owner | Ask a longer prompt on phone, tap **Stop** mid-reply. | Generation stops promptly and shows `"Stopped."` without freezing UI. | Skipped by owner | 2026-12-26 — owner replied "Not run tests yet. Proceed however" |
+| 3 | Failed model load / no model selected message | Owner | Turn on **Use on-device model** with no model downloaded (or delete active model) and send a message. | Shows a clear message telling you to download a model in `Settings → Local AI`; never falls back to cloud. | Skipped by owner | 2026-12-26 — owner replied "Not run tests yet. Proceed however" |
+
+### Automated CI record (Stage 3)
+- Date: `2026-12-26`
+- Commit: `N/A` (sandbox has no `.git` directory)
+- `npm run check:stack` → exit `0` (`370 src files scanned, 0 warning(s)`)
+- `npm run lint` → exit `0` (`0 errors, 247 warnings`, `382 files`)
+- `NODE_ENV=production npm run build` → exit `0` (`dist/assets/index-BNp9LOp-.js` `508.03 kB` / `159.76 kB` gzip; lazy `LocalAISettings-DouIk0YC.js` `9.67 kB` / `3.25 kB` gzip; `ChatSheet-BV05tSaH.js` `150.53 kB` / `36.91 kB` gzip; PWA precache `145` entries / `5174.49 KiB`)
+- `npx vitest run --reporter=dot --maxWorkers=2` → exit `0` (`111/111` test files, `618/618` tests passed; includes `7/7` in `localRuntime.test.tsx`)
+- `compile_applet` → succeeded
+- `lint_applet` → succeeded (`0 errors, 247 warnings`)
+
+### Owner approval (Stage 3)
+- Status: **Approved to proceed** (`2026-12-26` — owner replied `"Not run tests yet. Proceed however"`; unrun owner device checks recorded as `Skipped by owner`)
+
+---
+
+## Stage 4: App skills — Test plan
+
+**Done when:** all six app skills work cleanly offline with editable task/subtask proposals, reorder previews, offline-only dictionary lookups, tick-box move plans, clarification on unclear requests, and `AI output` labels on brainstorm replies.
+
+| Stage | Test | Run by | Steps | Expected result | Status | Device, date, notes |
+|---|---|---|---|---|---|---|
+| 4 | "Make tasks from this note or thought" proposes editable task + subtasks with Undo | Agent | Seed a note with bullet lines and run `"make tasks from this note"`. Edit proposed parent title and subtask in `PlanCard` before approving, then Approve and Undo. | Shows parent `create_task` + child subtask proposals linked via `parentTaskTitle`; user edits apply before saving; nothing writes before Approve; Undo removes created tasks. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 4 | "Put X first and Y second" shows exact new order preview before applying + Undo | Agent | Seed tasks `Alpha`, `Beta`, `Gamma`. Run `"put Gamma first and Alpha second"`. | Proposes `reorder_tasks` whose description/preview shows `1. Gamma · 2. Alpha · 3. Beta`; Approve reorders siblings; Undo restores `[Alpha, Beta, Gamma]`. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 4 | Dictionary always uses `lookup_dictionary` offline (never invents definition) | Agent | Run `"define ephemeral"` and `"what does zzznotaword mean"` with local mode enabled and zero cloud calls. | Calls `lookupDictionary(..., { allowAi: false })` directly; returns real offline definition or honest "not found in your offline dictionary" message — never lets the model invent a definition. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 4 | "Organise workspace" proposes list of moves with tick boxes | Agent | Seed misplaced/matching items across two workspaces and run `"organise workspace"`. Untick one move in `PlanCard`, then click **Approve selected**. | `PlanCard` opens review list automatically with one tick box per proposed move; only ticked moves execute; Undo restores moved items. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 4 | Unclear request asks a short clarifying question | Agent | Run vague request like `"make tasks from it"` (no note named / multiple notes match) or `"put it first"`. | Returns a `clarify` prompt with options and writes nothing to IndexedDB. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 4 | Brainstorm replies carry visible `"AI output"` label | Agent | Run `"brainstorm ideas for weekend"` in local mode with a mocked local reply. | Assistant message begins with / displays clear **`AI output`** label so generated ideas are clearly distinguished from saved user notes. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 4 | All Stage 4 skills in airplane mode on phone | Owner | In **airplane mode**, test `"make tasks from this note"`, `"put X first and Y second"`, `"define …"`, `"organise workspace"`, an unclear request, and a brainstorm prompt. | Each skill behaves cleanly offline with approve/reject/Undo intact. | Not run | |
+| 4 | Edit task/subtask & tick-box move approval on phone | Owner | Edit a proposed task title before approving, untick one proposed move, approve, then tap **Undo**. | Only edited/ticked items apply; Undo restores prior state. | Not run | |
+| 4 | Failed model load / missing dictionary entry | Owner | Ask to define an unknown word offline and test a brainstorm with no model downloaded. | Unknown word says honestly it is not in your offline dictionary (never invents one); missing model shows clear message with zero cloud fallback. | Not run | |
+
+### Automated CI record (Stage 4)
+- Date: `2026-12-26`
+- Commit: `N/A` (sandbox has no `.git` directory)
+- `npm run check:stack` → exit `0` (`372 src files scanned, 0 warning(s)`)
+- `npm run lint` → exit `0` (`0 errors, 247 warnings`, `384 files`)
+- `NODE_ENV=production npm run build` → exit `0` (`dist/assets/index-DPrQRAuu.js` `508.03 kB` / `159.76 kB` gzip; lazy `LocalAISettings-BcLjWRQb.js` `9.67 kB` / `3.25 kB` gzip; `ChatSheet-BSH3-iYL.js` `159.74 kB` / `39.67 kB` gzip; PWA precache `145` entries / `5183.71 KiB`)
+- `npx vitest run --reporter=dot --maxWorkers=2` → exit `0` (`112/112` test files, `624/624` tests passed; includes `appSkills.test.tsx`)
+- `compile_applet` → succeeded
+- `lint_applet` → succeeded (`0 errors, 247 warnings`)
+
+### Owner approval (Stage 4)
 - Status: **Pending**
-- Question to ask: *"Which of these tests did you run, on which device, and what happened? Do you approve this stage?"*
+- Question to ask after automated tests: *"Which of these tests did you run, on which device, and what happened? Do you approve this stage?"*

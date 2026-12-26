@@ -11,6 +11,8 @@ import {
 } from "../../data/conversations";
 import { type ChatMessage } from "../../ai/chat";
 import { ModelNotFoundError } from "../../ai/providers";
+import { LocalModelError } from "../../ai/local/llmClient";
+import { isLocalAiModeEnabled } from "../../ai/local/models";
 import {
   executeAgentAction,
   isDestructiveAction,
@@ -71,8 +73,11 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
   const [failedMessages, setFailedMessages] = useState<Record<string, string>>({});
   const [toolStepsByMessage, setToolStepsByMessage] = useState<Record<string, string>>({});
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null);
+  const [streamingText, setStreamingText] = useState("");
+  const [localMode, setLocalMode] = useState(() => isLocalAiModeEnabled());
   const [error, setError] = useState<string | null>(null);
   const [isModelError, setIsModelError] = useState(false);
+  const [isLocalError, setIsLocalError] = useState(false);
   const [dragOffsetY, setDragOffsetY] = useState(0);
   const [viewportStyle, setViewportStyle] = useState<{ height?: string; top?: string }>({});
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
@@ -96,6 +101,16 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
 
   useEffect(() => {
     pruneExpiredConversations();
+  }, []);
+
+  useEffect(() => {
+    const syncLocalMode = () => setLocalMode(isLocalAiModeEnabled());
+    window.addEventListener("panga-local-ai-mode-updated", syncLocalMode);
+    window.addEventListener("panga-settings-updated", syncLocalMode);
+    return () => {
+      window.removeEventListener("panga-local-ai-mode-updated", syncLocalMode);
+      window.removeEventListener("panga-settings-updated", syncLocalMode);
+    };
   }, []);
 
   useEffect(() => {
@@ -421,7 +436,9 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
 
     setError(null);
     setIsModelError(false);
+    setIsLocalError(false);
     setWaitSeconds(null);
+    setStreamingText("");
     setClarifying(null);
     setComposing(true);
 
@@ -463,8 +480,10 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       const turn = await runAgentTurn(workingMessages, currentRoute, navigate, {
         signal: ac.signal,
         onCountdown: (sec) => setWaitSeconds(sec),
+        onToken: (_delta, fullText) => setStreamingText(fullText),
       });
       setWaitSeconds(null);
+      setStreamingText("");
 
       if (turn.clarify) {
         setClarifying(turn.clarify);
@@ -497,10 +516,13 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
         }));
 
         const autonomy = getAssistantAutonomy();
+        const forceAsk = isLocalAiModeEnabled();
         const autoRun: PendingApproval[] = [];
         const needAsk: PendingApproval[] = [];
         for (const item of queued) {
-          if (autonomy === "auto_all_safe" && !item.destructive) {
+          if (forceAsk) {
+            needAsk.push(item);
+          } else if (autonomy === "auto_all_safe" && !item.destructive) {
             autoRun.push(item);
           } else if (autonomy === "auto_create" && !item.destructive && isCreateAction(item.action.type)) {
             autoRun.push(item);
@@ -518,8 +540,12 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       }
     } catch (err) {
       setWaitSeconds(null);
+      setStreamingText("");
       if (err instanceof DOMException && err.name === "AbortError") {
         setError("Stopped.");
+      } else if (err instanceof LocalModelError) {
+        setIsLocalError(true);
+        setError(err.message);
       } else {
         const msg = reportUserError(err, { action: "get an AI reply", area: "ai", scope: "ChatSheet.turn" });
         if (err instanceof ModelNotFoundError) {
@@ -536,6 +562,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
         abortControllerRef.current = null;
       }
       setWaitSeconds(null);
+      setStreamingText("");
       setComposing(false);
     }
   }
@@ -576,6 +603,37 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
   function handleDismissIds(ids: string[]) {
     const idSet = new Set(ids);
     setApprovals((prev) => prev.filter((a) => !idSet.has(a.id)));
+  }
+
+  function handleEditApprovalTitle(id: string, nextTitle: string) {
+    setApprovals((prev) => {
+      const target = prev.find((a) => a.id === id);
+      if (!target) return prev;
+      const oldTitle = String(target.action.data?.title ?? "");
+      const isParent = !target.action.data?.parentTaskTitle;
+      return prev.map((a) => {
+        if (a.id === id) {
+          return {
+            ...a,
+            action: {
+              ...a.action,
+              description: isParent ? `Task: ${nextTitle}` : `Subtask: ${nextTitle}`,
+              data: { ...a.action.data, title: nextTitle },
+            },
+          };
+        }
+        if (isParent && oldTitle && a.action.data?.parentTaskTitle === oldTitle) {
+          return {
+            ...a,
+            action: {
+              ...a.action,
+              data: { ...a.action.data, parentTaskTitle: nextTitle },
+            },
+          };
+        }
+        return a;
+      });
+    });
   }
 
   if (!open) return null;
@@ -641,7 +699,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
               className="assistant-workspace-chip"
               title={`Reads all workspaces. New items save to Main unless you name another workspace (viewing: ${workspaceLabel})`}
             >
-              All workspaces · Default: Main
+              {localMode ? "On-device · Default: Main" : "All workspaces · Default: Main"}
             </span>
           </div>
           <div className="btn-row assistant-header-actions">
@@ -723,12 +781,25 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
                         Choose model
                       </button>
                     )}
+                    {isLocalError && (
+                      <button
+                        type="button"
+                        className="btn-primary btn-small clickable"
+                        onClick={() => {
+                          closeSheet();
+                          navigate("/settings?section=local-ai");
+                        }}
+                      >
+                        Local AI settings
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn-secondary btn-small clickable"
                       onClick={() => {
                         setError(null);
                         setIsModelError(false);
+                        setIsLocalError(false);
                       }}
                     >
                       Dismiss
@@ -745,6 +816,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
                 approvals={approvals}
                 composing={composing}
                 waitSeconds={waitSeconds}
+                streamingText={streamingText}
                 referenceIndex={refIndex}
                 activeWorkspaceId={activeWsId}
                 onOpenReference={handleOpenReference}
@@ -754,6 +826,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
                 onPickSuggestion={(prompt) => void sendMessage(prompt)}
                 onApproveIds={handleApproveIds}
                 onDismissIds={handleDismissIds}
+                onEditApprovalTitle={handleEditApprovalTitle}
               />
 
               <UndoSnackbar
