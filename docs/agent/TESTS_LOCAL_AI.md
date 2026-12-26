@@ -176,3 +176,30 @@ Every stage of `Panga Local AI` stops here until automated checks are recorded a
 ### Owner approval (Stage 5)
 - Status: **Pending**
 - Question to ask after automated tests: *"Which of these tests did you run, on which device, and what happened? Do you approve this stage?"*
+
+---
+
+## Fix plan (`PLAN_FIX_LOCAL_CRASH_a20513f6.md`) — Step 1: Stream model downloads
+
+**Goal:** Write each model file directly to Cache Storage as chunks arrive instead of buffering the whole file in JS memory with extra copies.
+
+| Step | Test | Run by | Steps | Expected result | Status | Device, date, notes |
+|---|---|---|---|---|---|---|
+| Fix 1 | Chunks stream directly into Cache Storage with incremental progress | Agent | Serve a multi-chunk `ReadableStream` for `onnx/model_q4.onnx` and run `downloadLocalModel()`. | Reports incremental byte progress (`4`, `10`), stores exact bytes in `transformers-cache`, and `isModelCached()` returns `true`. | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| Fix 1 | Failed stream leaves no cached entry | Agent | Emit a chunk and error the `ReadableStream` mid-transfer (with `preserveCompletedFiles: true` and a fake `cache.put` that writes a partial placeholder before draining the body). | Rejects with the stream error, deletes the partial entry from `transformers-cache`, leaves `downloadedManifest[model.id]` empty, and `isModelCached()` returns `false`. | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| Fix 1 | Cancelled stream leaves no cached entry | Agent | Abort `AbortController` mid-stream (with `preserveCompletedFiles: true` and partial-write fake `cache.put`). | Cancels the underlying reader, rejects with `AbortError`, deletes the partial entry from `transformers-cache`, leaves `downloadedManifest[model.id]` empty, and `isModelCached()` returns `false`. | Passed | Automated (`modelManager.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| Fix 1 | Download LFM2.5 350M on phone, close & reopen Panga | Owner | On phone, open `Settings → Local AI`, download **LFM2.5 350M**, close Panga completely, reopen Panga, and return to `Settings → Local AI`. | Completes without an "Aw, Snap" crash and still shows as **Downloaded** after restart. | Not run | Waiting for owner phone test |
+
+### Automated CI record (Fix plan — Step 1)
+- Date: `2026-12-26`
+- Commit: `N/A` (sandbox has no `.git` directory)
+- `npm run check:stack` → exit `0` (`378 src files scanned, 0 warning(s)`)
+- `npx tsc -b` → exit `0`
+- `npx vitest run src/ai/local/__tests__/modelManager.test.tsx src/pwa/__tests__/offlineDownloads.test.tsx src/ai/local/__tests__/modelBenchmark.test.tsx` → exit `0` (`3/3` files, `20/20` tests passed; `modelManager.test.tsx` `10/10`)
+- `compile_applet` → succeeded
+- `lint_applet` → succeeded (`0 errors, 252 warnings`, `390 files`)
+- `NODE_ENV=production npm run build && npx vitest run src/components/__tests__/phase4BundleSize.test.tsx` → exit `0` (`2/2` tests passed)
+
+### Owner approval (Fix plan — Step 1)
+- Status: **Pending** (waiting for owner test & approval before starting Step 2: make crashes traceable without a PC)
+

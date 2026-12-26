@@ -42,7 +42,10 @@ function installFakeCaches() {
       return {
         put: vi.fn(async (req: RequestInfo | URL, res: Response) => {
           const url = typeof req === "string" ? req : req instanceof URL ? req.href : req.url;
-          store.set(url, { url, response: res.clone() });
+          // Mirror streaming Cache Storage: a partial entry may exist while reading the body.
+          store.set(url, { url, response: new Response("", { status: res.status, headers: res.headers }) });
+          const body = await res.arrayBuffer();
+          store.set(url, { url, response: new Response(body, { status: res.status, headers: res.headers }) });
         }),
         match: vi.fn(async (req: RequestInfo | URL) => {
           const url = typeof req === "string" ? req : req instanceof URL ? req.href : req.url;
@@ -423,5 +426,132 @@ describe("Local AI model manager (Stage 2)", () => {
     });
     await settle();
     expect(host!.querySelector('[data-testid="local-ai-model-custom:org/my-model-onnx:q4"]')).toBeNull();
+  });
+
+  it("streams chunks directly into Cache Storage with incremental progress", async () => {
+    const model = LOCAL_MODELS[0];
+    const progressBytes: number[] = [];
+    const chunkA = new Uint8Array([1, 2, 3, 4]);
+    const chunkB = new Uint8Array([5, 6, 7, 8, 9, 10]);
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/models/")) {
+        return new Response(
+          JSON.stringify([{ type: "file", path: "onnx/model_q4.onnx", size: 10 }]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(chunkA);
+          setTimeout(() => {
+            controller.enqueue(chunkB);
+            controller.close();
+          }, 5);
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream", "content-length": "10" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const result = await downloadLocalModel(model, {
+      onProgress: (p) => {
+        if (p.phase === "downloading" && p.loadedBytes > 0) {
+          progressBytes.push(p.loadedBytes);
+        }
+      },
+    });
+
+    expect(result.bytes).toBe(10);
+    expect(progressBytes).toEqual([4, 10]);
+    expect(await isModelCached(model)).toBe(true);
+    const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
+    const cached = await cache.match(result.urls[0]);
+    expect(cached).toBeDefined();
+    expect(new Uint8Array(await cached!.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+  });
+
+  it("leaves no cached entry when a download stream fails mid-transfer", async () => {
+    const model = LOCAL_MODELS[0];
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/models/")) {
+        return new Response(
+          JSON.stringify([{ type: "file", path: "onnx/model_q4.onnx", size: 100 }]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(16));
+          setTimeout(() => {
+            controller.error(new Error("network drop"));
+          }, 5);
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream", "content-length": "100" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(downloadLocalModel(model, { preserveCompletedFiles: true })).rejects.toThrow("network drop");
+    expect(fakeCache.getUrls()).toHaveLength(0);
+    expect(await isModelCached(model)).toBe(false);
+    expect(loadLocalModelPrefs().downloadedManifest[model.id]).toBeUndefined();
+  });
+
+  it("leaves no cached entry when a download stream is cancelled mid-transfer", async () => {
+    const model = LOCAL_MODELS[0];
+    const controller = new AbortController();
+    let readerCancelled = false;
+
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/api/models/")) {
+        return new Response(
+          JSON.stringify([{ type: "file", path: "onnx/model_q4.onnx", size: 100 }]),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      const stream = new ReadableStream<Uint8Array>({
+        start(streamController) {
+          streamController.enqueue(new Uint8Array(16));
+        },
+        pull() {
+          // Wait until aborted/cancelled.
+        },
+        cancel() {
+          readerCancelled = true;
+        },
+      });
+      return new Response(stream, {
+        status: 200,
+        headers: { "content-type": "application/octet-stream", "content-length": "100" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const downloadPromise = downloadLocalModel(model, {
+      signal: controller.signal,
+      preserveCompletedFiles: true,
+      onProgress: (p) => {
+        if (p.phase === "downloading" && p.loadedBytes >= 16 && !controller.signal.aborted) {
+          controller.abort();
+        }
+      },
+    });
+
+    await expect(downloadPromise).rejects.toMatchObject({ name: "AbortError" });
+    expect(readerCancelled).toBe(true);
+    expect(fakeCache.getUrls()).toHaveLength(0);
+    expect(await isModelCached(model)).toBe(false);
+    expect(loadLocalModelPrefs().downloadedManifest[model.id]).toBeUndefined();
   });
 });

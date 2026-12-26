@@ -227,49 +227,168 @@ export async function listDownloadedModelIds(
   return new Set(results.filter((r) => r.cached).map((r) => r.id));
 }
 
-async function readResponseWithProgress(
+function makeAbortError(): DOMException {
+  return new DOMException("Download canceled", "AbortError");
+}
+
+function isAbortError(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
+async function streamFileToCache(
+  cache: Cache,
+  url: string,
   response: Response,
+  expectedBytes: number,
   onChunk: (chunkBytes: number) => void,
   signal?: AbortSignal
-): Promise<ArrayBuffer> {
-  if (!response.body || typeof response.body.getReader !== "function") {
-    const buf = await response.arrayBuffer();
+): Promise<number> {
+  if (signal?.aborted) {
+    throw makeAbortError();
+  }
+
+  const contentType = response.headers.get("content-type") || "application/octet-stream";
+  const headerLen = response.headers.get("content-length");
+  const parsedHeaderLen = headerLen ? Number(headerLen) : 0;
+  const knownLen =
+    Number.isFinite(parsedHeaderLen) && parsedHeaderLen > 0
+      ? parsedHeaderLen
+      : expectedBytes > 0
+        ? expectedBytes
+        : 0;
+
+  const headers = new Headers({
+    "content-type": contentType,
+  });
+  if (knownLen > 0) {
+    headers.set("content-length", String(knownLen));
+  }
+
+  if (
+    !response.body ||
+    typeof response.body.getReader !== "function" ||
+    typeof ReadableStream === "undefined"
+  ) {
+    const blob = await response.blob();
     if (signal?.aborted) {
-      throw new DOMException("Download canceled", "AbortError");
+      throw makeAbortError();
     }
-    onChunk(buf.byteLength);
-    return buf;
+    const size = blob.size;
+    headers.set("content-length", String(size));
+    try {
+      await cache.put(url, new Response(blob, { status: 200, headers }));
+      if (signal?.aborted) {
+        await cache.delete(url).catch(() => false);
+        throw makeAbortError();
+      }
+      onChunk(size);
+      return size;
+    } catch (err) {
+      await cache.delete(url).catch(() => false);
+      throw signal?.aborted ? makeAbortError() : err;
+    }
   }
 
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
+  let fileBytes = 0;
+  let cancelled = false;
+  let settled = false;
+  let failure: unknown = null;
+  let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+
+  const cancelReader = () => {
+    if (cancelled) return;
+    cancelled = true;
+    void reader.cancel().catch(() => {});
+  };
+
+  const failStream = (err: unknown) => {
+    if (settled) return;
+    settled = true;
+    failure = err;
+    cancelReader();
+    try {
+      streamController?.error(err);
+    } catch {
+      // Controller may already be closed or errored.
+    }
+  };
+
+  const onAbort = () => {
+    failStream(makeAbortError());
+  };
+
+  signal?.addEventListener("abort", onAbort, { once: true });
+
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      streamController = controller;
+    },
+    async pull(controller) {
+      if (settled) return;
+      if (signal?.aborted) {
+        failStream(makeAbortError());
+        return;
+      }
+      try {
+        const { done, value } = await reader.read();
+        if (settled) return;
+        if (signal?.aborted) {
+          failStream(makeAbortError());
+          return;
+        }
+        if (done) {
+          settled = true;
+          controller.close();
+          return;
+        }
+        if (value && value.byteLength > 0) {
+          fileBytes += value.byteLength;
+          controller.enqueue(value);
+          onChunk(value.byteLength);
+        }
+      } catch (err) {
+        failStream(signal?.aborted ? makeAbortError() : err);
+      }
+    },
+    cancel() {
+      if (!settled) {
+        settled = true;
+        if (signal?.aborted && !failure) {
+          failure = makeAbortError();
+        }
+      }
+      cancelReader();
+    },
+  });
 
   try {
-    while (true) {
-      if (signal?.aborted) {
-        await reader.cancel().catch(() => {});
-        throw new DOMException("Download canceled", "AbortError");
-      }
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (value && value.byteLength > 0) {
-        chunks.push(value);
-        total += value.byteLength;
-        onChunk(value.byteLength);
-      }
+    await cache.put(url, new Response(stream, { status: 200, headers }));
+    if (failure) {
+      throw failure;
     }
+    if (signal?.aborted) {
+      throw makeAbortError();
+    }
+    return fileBytes;
+  } catch (err) {
+    // Always remove any partial entry left by a failed or cancelled stream.
+    await cache.delete(url).catch(() => false);
+    if (signal?.aborted) {
+      throw makeAbortError();
+    }
+    throw failure ?? err;
   } finally {
-    reader.releaseLock();
+    signal?.removeEventListener("abort", onAbort);
+    try {
+      reader.releaseLock();
+    } catch {
+      // Lock may already be released after error or cancel.
+    }
   }
-
-  const merged = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    merged.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return merged.buffer;
 }
 
 export async function downloadLocalModel(
@@ -283,6 +402,7 @@ export async function downloadLocalModel(
   const cache = await openModelCache();
   const writtenUrls: string[] = [];
   const allUrls: string[] = [];
+  let inProgressUrl: string | null = null;
   const preserveCompleted = opts.preserveCompletedFiles === true;
 
   try {
@@ -357,9 +477,12 @@ export async function downloadLocalModel(
         throw new Error(`Could not download ${fileName}.`);
       }
 
-      const contentType = res.headers.get("content-type") || "application/octet-stream";
-      const data = await readResponseWithProgress(
+      inProgressUrl = url;
+      await streamFileToCache(
+        cache,
+        url,
         res,
+        file.size,
         (chunkBytes) => {
           loadedBytes += chunkBytes;
           const denom = Math.max(totalBytes, loadedBytes);
@@ -375,12 +498,7 @@ export async function downloadLocalModel(
         },
         opts.signal
       );
-
-      const headers = new Headers({
-        "content-type": contentType,
-        "content-length": String(data.byteLength),
-      });
-      await cache.put(url, new Response(data, { status: 200, headers }));
+      inProgressUrl = null;
       writtenUrls.push(url);
       allUrls.push(url);
     }
@@ -405,9 +523,11 @@ export async function downloadLocalModel(
 
     return { urls: allUrls, bytes: loadedBytes };
   } catch (err) {
-    const isAbort =
-      (err instanceof DOMException && err.name === "AbortError") ||
-      (err instanceof Error && err.name === "AbortError");
+    if (inProgressUrl) {
+      await cache.delete(inProgressUrl).catch(() => false);
+      inProgressUrl = null;
+    }
+    const isAbort = isAbortError(err);
     if (isAbort || !preserveCompleted) {
       // Explicit cancel or non-resumable download: remove partial files written during this attempt.
       await Promise.all(writtenUrls.map((url) => cache.delete(url).catch(() => false)));

@@ -1,5 +1,15 @@
 # NEXT.md — next phase
 
+## Fix Plan (`PLAN_FIX_LOCAL_CRASH_a20513f6.md`) — Step 1: Stream model downloads (2026-12-26)
+- [x] Replaced in-memory whole-file buffering in `src/ai/local/modelCache.ts` with direct streaming into Cache Storage (`streamFileToCache`) and partial-entry cleanup on failure/abort.
+- [x] Added streaming progress, failed-stream cleanup, and cancelled-stream cleanup tests in `src/ai/local/__tests__/modelManager.test.tsx` (`10/10` passed) and recorded results in `docs/agent/TESTS_LOCAL_AI.md`.
+- [ ] **STOP — Waiting for owner phone test & approval before Step 2:**
+  - [ ] Download **LFM2.5 350M**, close and reopen Panga, and check it shows as **Downloaded** (`Settings → Local AI`).
+- [ ] Step 2 (pending approval): Make crashes traceable without a PC.
+- [ ] Step 3 (pending): Speech download states, `localWhisper.ts` waiter fix, Cancel & Retry.
+- [ ] Step 4 (pending): Protect low-memory phones (one model in memory, >400 MB warning, single-model phone benchmark).
+- [ ] Step 5 (pending): Finish Stage 5 on LFM2.5.
+
 ## Persistent Background Offline Downloads (2026-12-26)
 - [x] Built shared registry (`src/pwa/offlineDownloads.ts`), non-aborting resumable Local AI background downloader (`src/ai/local/modelCache.ts`, `LocalAISettings.tsx`), deduplicated shared Whisper progress (`localWhisper.ts`, `VoiceSettings.tsx`, `InstallSettings.tsx`), dictionary pack mirroring (`src/dict/packs.ts`), and global `OfflineDownloadsBar` (`src/components/AppShell.tsx`).
 - [ ] **Owner device check:** Start a Local AI model, speech model, or dictionary pack download; switch tabs/routes and reload mid-download; confirm progress persists and **Resume** continues without re-fetching completed files.
