@@ -1,15 +1,25 @@
 # NEXT.md — next phase
 
+## Persistent Background Offline Downloads (2026-12-26)
+- [x] Built shared registry (`src/pwa/offlineDownloads.ts`), non-aborting resumable Local AI background downloader (`src/ai/local/modelCache.ts`, `LocalAISettings.tsx`), deduplicated shared Whisper progress (`localWhisper.ts`, `VoiceSettings.tsx`, `InstallSettings.tsx`), dictionary pack mirroring (`src/dict/packs.ts`), and global `OfflineDownloadsBar` (`src/components/AppShell.tsx`).
+- [ ] **Owner device check:** Start a Local AI model, speech model, or dictionary pack download; switch tabs/routes and reload mid-download; confirm progress persists and **Resume** continues without re-fetching completed files.
+
+## Panga Local AI — Stage 5: Compare models (`Settings → Local AI → Test`) (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
+- [x] Wrote Stage 5 test plan in `docs/agent/TESTS_LOCAL_AI.md` before coding.
+- [x] Built `src/ai/local/modelBenchmark.ts` (20 fixed commands: 15 EN + 5 Kiswahili, temporary sandbox workspace only, sequential **Try both** with `unloadLocalModel()` between models, device-local storage, manual copy report), `src/ai/local/LocalAITestTab.tsx`, **Models | Test** tabs in `src/ai/local/LocalAISettings.tsx`, CSS rules in `src/styles/panga-ui.css`, and `src/ai/local/__tests__/modelBenchmark.test.tsx` (`5/5` tests).
+- [x] Passed full CI checks (`check:stack`, `lint`, production `build`, `compile_applet`, `lint_applet`, and all 113 Vitest files with `phase4BundleSize.test.tsx` verified right after production build).
+- [ ] **STOP — Waiting for owner Galaxy A07 + PC results & approval** (`docs/agent/TESTS_LOCAL_AI.md`):
+  - [ ] Run the 20-command benchmark on the **Galaxy A07** in airplane mode and copy results.
+  - [ ] Run the 20-command benchmark on a **PC** and compare **Try both** on English & Kiswahili prompts.
+  - [ ] Test **Stop** mid-benchmark and an undownloaded/low-memory model error.
+- [ ] **After Stage 5 approval:** decide which model is recommended on phones vs PCs, remove any model that is too slow or wrong too often, and only then consider fine-tuning on Panga's tools.
+- [ ] Deferred plan: Panga Wheel Typer separate-repository Android APK (paused while Panga Local AI is built first).
+
 ## Panga Local AI — Stage 4: App skills (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
 - [x] Wrote Stage 4 test plan in `docs/agent/TESTS_LOCAL_AI.md` before coding.
 - [x] Built `src/ai/local/appSkills.ts`, wired `tryLocalAppSkill()` and `ensureAiOutputLabel()` in `src/ai/agent.ts`, gated `lookup_dictionary` READ tool to `{ allowAi: !isLocalAiModeEnabled() }`, added auto-open tick-box review & inline title editing with parent→subtask cascade in `PlanCard.tsx` / `MessageList.tsx` / `ChatSheet.tsx`, and added `src/ai/local/__tests__/appSkills.test.tsx`.
 - [x] Passed full CI sequence (`check:stack`, `lint`, production `build`, `112/112` Vitest files / `624/624` tests, `compile_applet`, `lint_applet`).
-- [ ] **STOP — Waiting for owner tests & approval before starting Stage 5** (`docs/agent/TESTS_LOCAL_AI.md`):
-  - [ ] All Stage 4 skills work cleanly in airplane mode on phone (`make tasks from this note`, `put X first and Y second`, `define …`, `organise workspace`, unclear request, brainstorm).
-  - [ ] Edit task/subtask titles and untick proposed moves before approving, then test Undo.
-  - [ ] Unknown dictionary word honestly says not found offline; missing model shows clear message with zero cloud fallback.
-- [ ] Stage 5 (Compare models: `Settings → Local AI → Test`) — **blocked until owner approves Stage 4**.
-- [ ] Deferred plan: Panga Wheel Typer separate-repository Android APK (paused while Panga Local AI is built first).
+- [x] Approved to proceed (`2026-12-26` — owner replied `"Proceed"`; unrun owner device checks recorded as `Skipped by owner`).
 
 ## Panga Local AI — Stage 3: Run the model (`llm.worker.ts` + `"local"` provider) (`docs/agent/TESTS_LOCAL_AI.md`, 2026-12-26)
 - [x] Wrote Stage 3 test plan in `docs/agent/TESTS_LOCAL_AI.md` before coding.

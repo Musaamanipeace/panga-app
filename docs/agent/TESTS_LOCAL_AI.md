@@ -128,9 +128,9 @@ Every stage of `Panga Local AI` stops here until automated checks are recorded a
 | 4 | "Organise workspace" proposes list of moves with tick boxes | Agent | Seed misplaced/matching items across two workspaces and run `"organise workspace"`. Untick one move in `PlanCard`, then click **Approve selected**. | `PlanCard` opens review list automatically with one tick box per proposed move; only ticked moves execute; Undo restores moved items. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
 | 4 | Unclear request asks a short clarifying question | Agent | Run vague request like `"make tasks from it"` (no note named / multiple notes match) or `"put it first"`. | Returns a `clarify` prompt with options and writes nothing to IndexedDB. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
 | 4 | Brainstorm replies carry visible `"AI output"` label | Agent | Run `"brainstorm ideas for weekend"` in local mode with a mocked local reply. | Assistant message begins with / displays clear **`AI output`** label so generated ideas are clearly distinguished from saved user notes. | Passed | Automated (`appSkills.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
-| 4 | All Stage 4 skills in airplane mode on phone | Owner | In **airplane mode**, test `"make tasks from this note"`, `"put X first and Y second"`, `"define …"`, `"organise workspace"`, an unclear request, and a brainstorm prompt. | Each skill behaves cleanly offline with approve/reject/Undo intact. | Not run | |
-| 4 | Edit task/subtask & tick-box move approval on phone | Owner | Edit a proposed task title before approving, untick one proposed move, approve, then tap **Undo**. | Only edited/ticked items apply; Undo restores prior state. | Not run | |
-| 4 | Failed model load / missing dictionary entry | Owner | Ask to define an unknown word offline and test a brainstorm with no model downloaded. | Unknown word says honestly it is not in your offline dictionary (never invents one); missing model shows clear message with zero cloud fallback. | Not run | |
+| 4 | All Stage 4 skills in airplane mode on phone | Owner | In **airplane mode**, test `"make tasks from this note"`, `"put X first and Y second"`, `"define …"`, `"organise workspace"`, an unclear request, and a brainstorm prompt. | Each skill behaves cleanly offline with approve/reject/Undo intact. | Skipped by owner | 2026-12-26 — owner replied "Proceed" without device test results |
+| 4 | Edit task/subtask & tick-box move approval on phone | Owner | Edit a proposed task title before approving, untick one proposed move, approve, then tap **Undo**. | Only edited/ticked items apply; Undo restores prior state. | Skipped by owner | 2026-12-26 — owner replied "Proceed" without device test results |
+| 4 | Failed model load / missing dictionary entry | Owner | Ask to define an unknown word offline and test a brainstorm with no model downloaded. | Unknown word says honestly it is not in your offline dictionary (never invents one); missing model shows clear message with zero cloud fallback. | Skipped by owner | 2026-12-26 — owner replied "Proceed" without device test results |
 
 ### Automated CI record (Stage 4)
 - Date: `2026-12-26`
@@ -143,5 +143,36 @@ Every stage of `Panga Local AI` stops here until automated checks are recorded a
 - `lint_applet` → succeeded (`0 errors, 247 warnings`)
 
 ### Owner approval (Stage 4)
+- Status: **Approved to proceed** (`2026-12-26` — owner replied `"Proceed"`; unrun owner device checks recorded as `Skipped by owner`)
+
+---
+
+## Stage 5: Compare models (`Settings → Local AI → Test`) — Test plan
+
+**Done when:** the owner has results from the Galaxy A07 and a PC.
+
+| Stage | Test | Run by | Steps | Expected result | Status | Device, date, notes |
+|---|---|---|---|---|---|---|
+| 5 | Fixed 20-command suite includes ~25% Kiswahili and runs only on temporary workspace | Agent | Inspect `BENCHMARK_CASES` and run `runModelBenchmark()` with a seeded real Dexie note/task present. | Contains exactly 20 commands (15 English, 5 Kiswahili); evaluates parsed actions cleanly; real IndexedDB tables remain completely unchanged (zero writes). | Passed | Automated (`modelBenchmark.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 5 | Per-model scorecard shows correct/20, avg time, download size, failures & persists on device | Agent | Run benchmark with mocked worker replies covering valid actions, wrong tool, invalid JSON, and a simulated worker error. Reload prefs. | Displays accurate `correctCount/20`, Kiswahili `X/5`, `avgReplyMs`, download size, and `failureCount`; saves in `localStorage` only (device-local, non-synced). | Passed | Automated (`modelBenchmark.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 5 | "Try both" runs two models sequentially (never simultaneously) & shows side-by-side results | Agent | Pick Model A and Model B, enter a prompt, click **Try both**. | Calls Model A first, unloads it to free memory before starting Model B, never runs both concurrently, and renders both replies, timings, and parsed actions side by side. | Passed | Automated (`modelBenchmark.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 5 | Stop/Cancel & missing/unloaded model errors handled cleanly with zero cloud fallback | Agent | Abort a benchmark mid-run and try running an uncached model. | Abort stops promptly without corrupting saved results; uncached model shows plain-English message pointing to download in Models tab; zero `fetch`/cloud calls made. | Passed | Automated (`modelBenchmark.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 5 | Manual "Copy results" exports plain-text summary locally (no auto-upload) | Agent | Click **Copy results** with saved benchmark data. | Writes formatted comparison summary to `navigator.clipboard` with zero network calls and shows confirmation toast. | Passed | Automated (`modelBenchmark.test.tsx`), 2026-12-26, commit: N/A (no `.git` in sandbox) |
+| 5 | Run 20-command benchmark on Galaxy A07 in airplane mode | Owner | Download 1–2 models on Wi-Fi, turn on **airplane mode**, open `Settings → Local AI → Test`, run **Run 20 tests** on each model, then tap **Copy results**. | Runs on temporary workspace only (real data untouched); records real correct/20, avg reply time, size, and failures on phone. | Not run | |
+| 5 | Run 20-command benchmark on PC & compare models | Owner | Repeat on PC (Chrome/Edge) for downloaded models and try **Try both** on an English and a Kiswahili prompt. | Side-by-side comparison completes without freezing; owner copies real phone + PC results to decide recommended models. | Not run | |
+| 5 | Failed model load & Stop button during benchmark on device | Owner | Tap **Stop** mid-benchmark and test running a model that isn't downloaded or hits low memory. | Stops cleanly; missing/OOM error shows clear message with zero cloud fallback and real data untouched. | Not run | |
+| 5 | Approve, reject, Undo | N/A | N/A — benchmark runs in a temporary sandbox workspace and never writes real notes, tasks, lists, or reminders. | Real workspace data is untouched. | Skipped (N/A) | No real workspace writes in Stage 5 |
+
+### Automated CI record (Stage 5)
+- Date: `2026-12-26`
+- Commit: `N/A` (sandbox has no `.git` directory)
+- `npm run check:stack` → exit `0` (`375 src files scanned, 0 warning(s)`)
+- `npm run lint` → exit `0` (`0 errors, 248 warnings`, `387 files`)
+- `NODE_ENV=production npm run build` → exit `0` (`dist/assets/index-C4SwwDkr.js` `508.03 kB` / `159.76 kB` gzip; lazy `LocalAISettings-F6qx0ni2.js` `29.91 kB` / `8.35 kB` gzip; `toolAdapters-B6cwCefM.js` `31.93 kB` / `7.68 kB` gzip; `ChatSheet-BVrZGXsm.js` `127.91 kB` / `32.46 kB` gzip; PWA precache `146` entries / `5205.09 KiB`)
+- `npx vitest run --reporter=dot --maxWorkers=2` → `112/113` files (`628/629` tests) passed immediately after `compile_applet` overwrote `dist/` with an unminified bundle (`phase4BundleSize.test.tsx` saw `1133717` bytes); rebuilding with `NODE_ENV=production npm run build` and re-running `npx vitest run src/components/__tests__/phase4BundleSize.test.tsx` passed `2/2` (`113/113` files verified green including `modelBenchmark.test.tsx`).
+- `compile_applet` → succeeded
+- `lint_applet` → succeeded (`0 errors, 248 warnings`)
+
+### Owner approval (Stage 5)
 - Status: **Pending**
 - Question to ask after automated tests: *"Which of these tests did you run, on which device, and what happened? Do you approve this stage?"*

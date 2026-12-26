@@ -15,6 +15,13 @@ import {
 import { promoteStagingEntries, verifyAndWriteChunk } from "./installerCore";
 import type { DictWorkerEvent, DictWorkerRequest } from "./installer.worker";
 import {
+  clearOfflineDownloadControls,
+  makeDownloadKey,
+  registerOfflineDownloadControls,
+  removeOfflineDownload,
+  upsertOfflineDownload,
+} from "../pwa/offlineDownloads";
+import {
   DEFAULT_PACK_CATALOG,
   type DictCatalogManifest,
   type DictPackManifest,
@@ -68,7 +75,60 @@ const workerResolvers = new Map<
   { resolve: (pack: InstalledDictPack | null) => void; reject: (err: Error) => void }
 >();
 
+const mirroredPackKeys = new Set<string>();
+
+function syncDictDownloadsToGlobalStore(): void {
+  const nextKeys = new Set<string>();
+  for (const [packId, dl] of Object.entries(storeState.activeDownloads)) {
+    const key = makeDownloadKey("files", packId);
+    nextKeys.add(key);
+    const title =
+      storeState.catalog.find((p) => p.id === packId)?.title ||
+      storeState.installed[packId]?.title ||
+      packId;
+    const pct =
+      dl.bytesTotal > 0
+        ? Math.min(100, Math.round((dl.bytesDone / dl.bytesTotal) * 100))
+        : dl.chunksTotal > 0
+          ? Math.min(100, Math.round((dl.chunksDone / dl.chunksTotal) * 100))
+          : null;
+
+    if (dl.status === "downloading") {
+      registerOfflineDownloadControls(key, {
+        onPause: () => pausePackInstall(packId),
+        onCancel: () => cancelPackInstall(packId),
+      });
+    } else {
+      registerOfflineDownloadControls(key, {
+        onCancel: () => cancelPackInstall(packId),
+      });
+    }
+
+    upsertOfflineDownload({
+      id: packId,
+      kind: "files",
+      label: title,
+      status: dl.status === "error" ? "error" : dl.status,
+      percent: pct,
+      loadedBytes: dl.bytesDone,
+      totalBytes: dl.bytesTotal,
+      route: "/settings?section=dictionaries",
+      error: dl.error ?? null,
+    });
+    mirroredPackKeys.add(key);
+  }
+
+  for (const prevKey of Array.from(mirroredPackKeys)) {
+    if (!nextKeys.has(prevKey)) {
+      mirroredPackKeys.delete(prevKey);
+      clearOfflineDownloadControls(prevKey);
+      removeOfflineDownload(prevKey);
+    }
+  }
+}
+
 function emit(): void {
+  syncDictDownloadsToGlobalStore();
   for (const listener of listeners) {
     try {
       listener();

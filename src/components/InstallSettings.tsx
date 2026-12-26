@@ -12,7 +12,10 @@ import { isTouchOnly } from "../wheel/device";
 import { WHISPER_MODELS, type WhisperModelKey } from "../voice/models";
 import { useVoicePrefs } from "../voice/prefs";
 import { isEngineSupported } from "../voice/engines";
-import { preloadWhisperModel } from "../voice/engines/localWhisper";
+import {
+  preloadWhisperModel,
+  useWhisperDownloadState,
+} from "../voice/engines/localWhisper";
 import {
   estimateDeviceStorage,
   getDictStoreState,
@@ -43,11 +46,7 @@ export default function InstallSettings() {
   });
   const [voiceStatus, setVoiceStatus] = useState<VoiceStatus | null>(null);
   const [counts, setCounts] = useState<HomeTabCounts | null>(null);
-  const [dl, setDl] = useState<{ busy: boolean; progress: number | null; error: string | null }>({
-    busy: false,
-    progress: null,
-    error: null,
-  });
+  const dl = useWhisperDownloadState();
 
   const touchOnly = isTouchOnly();
   const driveAuth = getGoogleAuthState();
@@ -110,12 +109,10 @@ export default function InstallSettings() {
     (counts?.Clipboard ?? 0);
 
   async function handleDownloadSpeech(key: WhisperModelKey) {
-    setDl({ busy: true, progress: null, error: null });
     try {
-      await preloadWhisperModel(key, (p) => setDl({ busy: true, progress: p, error: null }));
-      setDl({ busy: false, progress: null, error: null });
-    } catch (err) {
-      setDl({ busy: false, progress: null, error: formatUserError(err) });
+      await preloadWhisperModel(key);
+    } catch {
+      // Shared download state captures and surfaces the error across all screens.
     }
   }
 
@@ -188,7 +185,7 @@ export default function InstallSettings() {
                 ~{selectedModel.approxMb} MB ·{" "}
                 {voiceModelReady ? "Downloaded for offline dictation." : "Not downloaded yet."}
               </span>
-              {dl.error && <span className="offline-row-error">{dl.error}</span>}
+              {dl.error && <span className="offline-row-error">{formatUserError(dl.error)}</span>}
             </div>
             <div className="offline-row-actions">
               {voiceModelReady && !dl.busy ? (

@@ -60,6 +60,7 @@ import {
 import { startReminderScheduler } from "../data/reminders";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
+import OfflineDownloadsBar from "./OfflineDownloadsBar";
 import { shareApp } from "../utils/shareApp";
 import ScreenLinkExtractOverlay from "./ScreenLinkExtractOverlay";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
@@ -1127,6 +1128,7 @@ export default function AppShell() {
       )}
       <GlobalWorkspacePrompt />
       <ReminderAlertBanner />
+      <OfflineDownloadsBar />
       <SelectionCopy />
       <ScreenLinkExtractOverlay />
       {drive.modalOpen && (

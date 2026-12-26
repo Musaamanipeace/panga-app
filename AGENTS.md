@@ -37,6 +37,7 @@ Whenever a CI job or build fails, fix the root cause **and** add the prevention 
 - **In-memory TTL caches missing mutation events**: When caching cross-table reads like `loadReferenceIndex()` (`src/data/referenceRoutes.ts`), invalidate on **every** mutation event (including `panga-clips-updated` and `panga-local-mutated`, not just `panga-data-updated`) and guard writes with a version counter so in-flight requests started before an invalidation cannot overwrite fresh state.
 - **Borderline 5000ms Vitest timeouts on multi-tab jsdom integration tests**: Give multi-tab end-to-end tests that already run near 4–5s solo (e.g., `globalGodWorkspace.test.tsx:206`) an explicit timeout (`15000`) so parallel CI workers don't flake.
 - **New `HOME_TABS` entries**: Update `src/components/__tests__/screenDropdowns.test.tsx` and `src/__tests__/shortcuts.test.ts` whenever adding or reordering Home tabs.
+- **`phase4BundleSize.test.tsx` failing after `compile_applet`**: `compile_applet` can overwrite `dist/assets/index-*.js` with an unminified bundle (`> 1 MB`). Always run `NODE_ENV=production npm run build` immediately before `phase4BundleSize.test.tsx` / full `npm test` when verifying bundle size.
 
 ## Skill index
 

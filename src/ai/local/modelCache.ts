@@ -2,6 +2,16 @@
 // Manages downloading, verifying, and deleting offline Hugging Face ONNX models
 // in the browser Cache API (`transformers-cache`) so Stage 3's worker can reuse them offline.
 
+import { useEffect, useState } from "react";
+import {
+  clearOfflineDownloadControls,
+  getOfflineDownloads,
+  makeDownloadKey,
+  registerOfflineDownloadControls,
+  removeOfflineDownload,
+  subscribeOfflineDownloads,
+  upsertOfflineDownload,
+} from "../../pwa/offlineDownloads";
 import {
   clearDownloadedModelMeta,
   loadLocalModelPrefs,
@@ -267,10 +277,13 @@ export async function downloadLocalModel(
   opts: {
     signal?: AbortSignal;
     onProgress?: (progress: ModelDownloadProgress) => void;
+    preserveCompletedFiles?: boolean;
   } = {}
 ): Promise<{ urls: string[]; bytes: number }> {
   const cache = await openModelCache();
   const writtenUrls: string[] = [];
+  const allUrls: string[] = [];
+  const preserveCompleted = opts.preserveCompletedFiles === true;
 
   try {
     opts.onProgress?.({
@@ -306,6 +319,28 @@ export async function downloadLocalModel(
       const file = files[i];
       const url = getResolveUrl(model.repo, file.path);
       const fileName = file.path.split("/").pop() ?? file.path;
+
+      // When resuming a background download, reuse files that already finished cleanly.
+      if (preserveCompleted) {
+        const cachedMatch = await cache.match(url).catch(() => undefined);
+        if (cachedMatch) {
+          const cachedLenHeader = Number(cachedMatch.headers.get("content-length") ?? "0");
+          const cachedBytes = cachedLenHeader > 0 ? cachedLenHeader : file.size;
+          loadedBytes += cachedBytes;
+          allUrls.push(url);
+          const denom = Math.max(totalBytes, loadedBytes);
+          opts.onProgress?.({
+            phase: "downloading",
+            fileName,
+            fileIndex: i + 1,
+            fileCount: files.length,
+            loadedBytes,
+            totalBytes: denom,
+            percent: denom > 0 ? Math.min(99, Math.round((loadedBytes / denom) * 100)) : 0,
+          });
+          continue;
+        }
+      }
 
       opts.onProgress?.({
         phase: "downloading",
@@ -347,12 +382,13 @@ export async function downloadLocalModel(
       });
       await cache.put(url, new Response(data, { status: 200, headers }));
       writtenUrls.push(url);
+      allUrls.push(url);
     }
 
     recordDownloadedModel(model.id, {
       repo: model.repo,
       dtype: model.dtype,
-      urls: writtenUrls,
+      urls: allUrls,
       bytes: loadedBytes,
       downloadedAt: Date.now(),
     });
@@ -367,13 +403,218 @@ export async function downloadLocalModel(
       percent: 100,
     });
 
-    return { urls: writtenUrls, bytes: loadedBytes };
+    return { urls: allUrls, bytes: loadedBytes };
   } catch (err) {
-    // Clean up any partial files written during a failed or canceled download.
-    await Promise.all(writtenUrls.map((url) => cache.delete(url).catch(() => false)));
-    clearDownloadedModelMeta(model.id);
+    const isAbort =
+      (err instanceof DOMException && err.name === "AbortError") ||
+      (err instanceof Error && err.name === "AbortError");
+    if (isAbort || !preserveCompleted) {
+      // Explicit cancel or non-resumable download: remove partial files written during this attempt.
+      await Promise.all(writtenUrls.map((url) => cache.delete(url).catch(() => false)));
+      clearDownloadedModelMeta(model.id);
+    }
     throw err;
   }
+}
+
+export interface LocalModelBackgroundSnapshot {
+  downloadingId: string | null;
+  progressByModel: Record<string, ModelDownloadProgress>;
+  errorsByModel: Record<string, string>;
+  interruptedByModel: Record<string, number | null>;
+  completedVersion: number;
+}
+
+const bgControllers = new Map<string, AbortController>();
+const bgPromises = new Map<string, Promise<void>>();
+const bgProgress: Record<string, ModelDownloadProgress> = {};
+const bgErrors: Record<string, string> = {};
+const bgListeners = new Set<() => void>();
+let bgCompletedVersion = 0;
+
+function emitBg() {
+  for (const fn of bgListeners) {
+    try {
+      fn();
+    } catch {
+      // Ignore subscriber errors.
+    }
+  }
+}
+
+function buildBgSnapshot(): LocalModelBackgroundSnapshot {
+  const downloadingId = bgControllers.keys().next().value ?? null;
+  const interruptedByModel: Record<string, number | null> = {};
+  for (const entry of getOfflineDownloads()) {
+    if (entry.kind === "assistant" && entry.status === "interrupted") {
+      interruptedByModel[entry.id] = entry.percent;
+    }
+  }
+  return {
+    downloadingId,
+    progressByModel: { ...bgProgress },
+    errorsByModel: { ...bgErrors },
+    interruptedByModel,
+    completedVersion: bgCompletedVersion,
+  };
+}
+
+let cachedBgSnapshot: LocalModelBackgroundSnapshot = buildBgSnapshot();
+
+subscribeOfflineDownloads(() => {
+  cachedBgSnapshot = buildBgSnapshot();
+  emitBg();
+});
+
+function refreshAndEmitBg() {
+  cachedBgSnapshot = buildBgSnapshot();
+  emitBg();
+}
+
+export function getLocalModelDownloadSnapshot(): LocalModelBackgroundSnapshot {
+  return cachedBgSnapshot;
+}
+
+export function subscribeLocalModelDownloads(listener: () => void): () => void {
+  bgListeners.add(listener);
+  return () => {
+    bgListeners.delete(listener);
+  };
+}
+
+export function useLocalModelDownloadSnapshot(): LocalModelBackgroundSnapshot {
+  const [snap, setSnap] = useState<LocalModelBackgroundSnapshot>(() =>
+    getLocalModelDownloadSnapshot()
+  );
+  useEffect(() => {
+    setSnap(getLocalModelDownloadSnapshot());
+    return subscribeLocalModelDownloads(() => {
+      setSnap(getLocalModelDownloadSnapshot());
+    });
+  }, []);
+  return snap;
+}
+
+export function clearLocalModelDownloadError(modelId: string): void {
+  if (!(modelId in bgErrors)) return;
+  delete bgErrors[modelId];
+  removeOfflineDownload(makeDownloadKey("assistant", modelId));
+  refreshAndEmitBg();
+}
+
+export function cancelBackgroundLocalModelDownload(modelId: string): void {
+  const controller = bgControllers.get(modelId);
+  if (controller) {
+    controller.abort();
+  }
+}
+
+export function startBackgroundLocalModelDownload(
+  model: LocalModelSpec,
+  onDone?: () => void
+): Promise<void> {
+  const existing = bgPromises.get(model.id);
+  if (existing) return existing;
+
+  const key = makeDownloadKey("assistant", model.id);
+  const controller = new AbortController();
+  bgControllers.set(model.id, controller);
+  delete bgErrors[model.id];
+  const initialProgress: ModelDownloadProgress = {
+    phase: "listing",
+    fileName: "",
+    fileIndex: 0,
+    fileCount: 0,
+    loadedBytes: 0,
+    totalBytes: model.sizeBytes,
+    percent: 0,
+  };
+  bgProgress[model.id] = initialProgress;
+
+  registerOfflineDownloadControls(key, {
+    onCancel: () => cancelBackgroundLocalModelDownload(model.id),
+  });
+  upsertOfflineDownload({
+    id: model.id,
+    kind: "assistant",
+    label: model.label,
+    status: "downloading",
+    percent: 0,
+    loadedBytes: 0,
+    totalBytes: model.sizeBytes,
+    route: "/settings?section=local-ai",
+    error: null,
+  });
+  refreshAndEmitBg();
+
+  const task = downloadLocalModel(model, {
+    signal: controller.signal,
+    preserveCompletedFiles: true,
+    onProgress: (p) => {
+      bgProgress[model.id] = p;
+      upsertOfflineDownload({
+        id: model.id,
+        kind: "assistant",
+        label: model.label,
+        status: p.phase === "done" ? "done" : "downloading",
+        percent: p.percent,
+        loadedBytes: p.loadedBytes,
+        totalBytes: p.totalBytes,
+        fileName: p.fileName || undefined,
+        fileIndex: p.fileIndex || undefined,
+        fileCount: p.fileCount || undefined,
+        route: "/settings?section=local-ai",
+        error: null,
+      });
+      refreshAndEmitBg();
+    },
+  })
+    .then(() => {
+      delete bgProgress[model.id];
+      clearOfflineDownloadControls(key);
+      removeOfflineDownload(key);
+      bgCompletedVersion += 1;
+      onDone?.();
+    })
+    .catch((err) => {
+      delete bgProgress[model.id];
+      clearOfflineDownloadControls(key);
+      const isAbort =
+        (err instanceof DOMException && err.name === "AbortError") ||
+        (err instanceof Error && err.name === "AbortError");
+      const msg = isAbort
+        ? "Download canceled. Partial files were cleared."
+        : err instanceof Error &&
+            /(Repository "|Could not read file list|No .* ONNX model file|Could not download|Offline model storage|Unexpected repository)/.test(
+              err.message
+            )
+          ? `${err.message} Completed files were kept so you can retry.`
+          : err instanceof Error && err.message
+            ? `${err.message} Completed files were kept so you can retry.`
+            : "Could not finish the download. Completed files were kept so you can retry.";
+      bgErrors[model.id] = msg;
+      if (isAbort) {
+        removeOfflineDownload(key);
+      } else {
+        upsertOfflineDownload({
+          id: model.id,
+          kind: "assistant",
+          label: model.label,
+          status: "error",
+          percent: null,
+          route: "/settings?section=local-ai",
+          error: msg,
+        });
+      }
+    })
+    .finally(() => {
+      bgControllers.delete(model.id);
+      bgPromises.delete(model.id);
+      refreshAndEmitBg();
+    });
+
+  bgPromises.set(model.id, task);
+  return task;
 }
 
 export async function deleteLocalModel(model: LocalModelSpec): Promise<number> {

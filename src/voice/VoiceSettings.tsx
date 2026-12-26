@@ -10,7 +10,11 @@ import {
   type WhisperQuality,
 } from "./models";
 import { isEngineSupported, probeServerEngine } from "./engines";
-import { getWhisperRuntime, preloadWhisperModel } from "./engines/localWhisper";
+import {
+  getWhisperRuntime,
+  preloadWhisperModel,
+  useWhisperDownloadState,
+} from "./engines/localWhisper";
 import { getWarmupState, subscribeWarmup, type WarmupState } from "./warmup";
 import type { EngineId } from "./types";
 
@@ -34,11 +38,7 @@ const ENGINE_INFO: Record<EngineId, { title: string; detail: string }> = {
 export default function VoiceSettings() {
   const prefs = useVoicePrefs();
   const [serverOk, setServerOk] = useState(false);
-  const [dl, setDl] = useState<{ busy: boolean; progress: number | null; error: string | null }>({
-    busy: false,
-    progress: null,
-    error: null,
-  });
+  const dl = useWhisperDownloadState();
   const [warmup, setWarmup] = useState<WarmupState>(getWarmupState);
 
   useEffect(() => {
@@ -51,12 +51,10 @@ export default function VoiceSettings() {
   const needsMultilingual = prefs.lang !== "en" && !model.multilingual;
 
   async function download(key: WhisperModelKey) {
-    setDl({ busy: true, progress: null, error: null });
     try {
-      await preloadWhisperModel(key, (p) => setDl({ busy: true, progress: p, error: null }));
-      setDl({ busy: false, progress: null, error: null });
-    } catch (e) {
-      setDl({ busy: false, progress: null, error: e instanceof Error ? e.message : "Download failed" });
+      await preloadWhisperModel(key);
+    } catch {
+      // Shared download state captures and surfaces the error across all screens.
     }
   }
 

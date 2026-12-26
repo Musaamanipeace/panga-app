@@ -1,12 +1,67 @@
+import { useEffect, useState } from "react";
 import { WHISPER_MODELS, LANGUAGES, type WhisperModelKey } from "../models";
 import { startSegmentedCapture, isCaptureSupported, type CaptureHandle } from "../audio";
 import { cleanTranscript } from "../transcript";
 import { markModelReady, getVoicePrefs } from "../prefs";
+import {
+  clearOfflineDownloadControls,
+  makeDownloadKey,
+  removeOfflineDownload,
+  upsertOfflineDownload,
+} from "../../pwa/offlineDownloads";
 import type { EngineEvents, EngineOptions, VoiceEngine } from "../types";
 
 const IDLE_TERMINATE_MS = 5 * 60 * 1000;
 
 type Progress = (fraction: number | null) => void;
+
+export interface WhisperDownloadState {
+  busy: boolean;
+  model: WhisperModelKey | null;
+  progress: number | null;
+  error: string | null;
+}
+
+const whisperDlListeners = new Set<() => void>();
+let whisperDlState: WhisperDownloadState = {
+  busy: false,
+  model: null,
+  progress: null,
+  error: null,
+};
+
+function setWhisperDlState(next: WhisperDownloadState) {
+  whisperDlState = next;
+  for (const listener of whisperDlListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors.
+    }
+  }
+}
+
+export function getWhisperDownloadState(): WhisperDownloadState {
+  return whisperDlState;
+}
+
+export function subscribeWhisperDownloadState(listener: () => void): () => void {
+  whisperDlListeners.add(listener);
+  return () => {
+    whisperDlListeners.delete(listener);
+  };
+}
+
+export function useWhisperDownloadState(): WhisperDownloadState {
+  const [state, setState] = useState<WhisperDownloadState>(() => getWhisperDownloadState());
+  useEffect(() => {
+    setState(getWhisperDownloadState());
+    return subscribeWhisperDownloadState(() => {
+      setState(getWhisperDownloadState());
+    });
+  }, []);
+  return state;
+}
 
 /** Owns the Whisper web worker: loads a model once, then transcribes phrases. */
 class WhisperClient {
@@ -15,8 +70,11 @@ class WhisperClient {
   private nextId = 1;
   private pending = new Map<number, { resolve(t: string): void; reject(e: Error): void }>();
   private loadWaiter: { resolve(): void; reject(e: Error): void } | null = null;
+  private loadPromise: Promise<void> | null = null;
+  private loadingRepo = "";
+  private loadingModel: WhisperModelKey | null = null;
   private files = new Map<string, { loaded: number; total: number }>();
-  private onProgress: Progress | null = null;
+  private progressListeners = new Set<Progress>();
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
   private runtimeDevice = "wasm";
   private notice = "";
@@ -30,6 +88,34 @@ class WhisperClient {
     return w;
   }
 
+  private emitProgress(fraction: number | null) {
+    for (const cb of this.progressListeners) {
+      try {
+        cb(fraction);
+      } catch {
+        // Ignore listener errors.
+      }
+    }
+    if (this.loadingModel) {
+      const pct = fraction === null ? null : Math.min(99, Math.round(fraction * 100));
+      setWhisperDlState({
+        busy: true,
+        model: this.loadingModel,
+        progress: fraction,
+        error: null,
+      });
+      upsertOfflineDownload({
+        id: this.loadingModel,
+        kind: "speech",
+        label: `Speech · ${WHISPER_MODELS[this.loadingModel].label}`,
+        status: "downloading",
+        percent: pct,
+        route: "/settings?section=voice",
+        error: null,
+      });
+    }
+  }
+
   private onMessage(m: any) {
     if (m.type === "notice") {
       this.notice = m.message ?? "";
@@ -37,7 +123,7 @@ class WhisperClient {
       const p = m.p ?? {};
       if (p.status === "reset") {
         this.files.clear();
-        this.onProgress?.(null);
+        this.emitProgress(null);
       } else if (p.status === "progress" && p.file && typeof p.total === "number") {
         this.files.set(p.file, { loaded: p.loaded ?? 0, total: p.total });
         let loaded = 0;
@@ -46,7 +132,7 @@ class WhisperClient {
           loaded += f.loaded;
           total += f.total;
         });
-        this.onProgress?.(total > 0 ? Math.min(1, loaded / total) : null);
+        this.emitProgress(total > 0 ? Math.min(1, loaded / total) : null);
       }
     } else if (m.type === "ready") {
       this.runtimeDevice = m.device ?? "wasm";
@@ -75,24 +161,80 @@ class WhisperClient {
     this.dispose();
   }
 
-  load(model: WhisperModelKey, onProgress: Progress): Promise<void> {
+  load(model: WhisperModelKey, onProgress?: Progress): Promise<void> {
     const repo = WHISPER_MODELS[model].repo;
     this.touch();
     if (this.worker && this.loadedRepo === repo) return Promise.resolve();
+
+    if (onProgress) this.progressListeners.add(onProgress);
+
+    // Deduplicate concurrent calls for the same model so background warmup and Settings
+    // share one live progress stream instead of clobbering each other.
+    if (this.loadPromise && this.loadingRepo === repo) {
+      if (onProgress && whisperDlState.progress !== null) {
+        onProgress(whisperDlState.progress);
+      }
+      return this.loadPromise.finally(() => {
+        if (onProgress) this.progressListeners.delete(onProgress);
+      });
+    }
+
     this.files.clear();
-    this.onProgress = onProgress;
+    this.loadingRepo = repo;
+    this.loadingModel = model;
+    const key = makeDownloadKey("speech", model);
+    setWhisperDlState({ busy: true, model, progress: null, error: null });
+    upsertOfflineDownload({
+      id: model,
+      kind: "speech",
+      label: `Speech · ${WHISPER_MODELS[model].label}`,
+      status: "downloading",
+      percent: null,
+      route: "/settings?section=voice",
+      error: null,
+    });
+
     const w = this.ensureWorker();
-    return new Promise<void>((resolve, reject) => {
+    const promise = new Promise<void>((resolve, reject) => {
       this.loadWaiter = {
         resolve: () => {
           this.loadedRepo = repo;
           markModelReady(model);
+          setWhisperDlState({ busy: false, model, progress: 1, error: null });
+          clearOfflineDownloadControls(key);
+          removeOfflineDownload(key);
           resolve();
         },
-        reject,
+        reject: (err: Error) => {
+          const message = err.message || "Speech download failed";
+          setWhisperDlState({ busy: false, model, progress: null, error: message });
+          clearOfflineDownloadControls(key);
+          upsertOfflineDownload({
+            id: model,
+            kind: "speech",
+            label: `Speech · ${WHISPER_MODELS[model].label}`,
+            status: "error",
+            percent: whisperDlState.progress === null ? null : Math.round(whisperDlState.progress * 100),
+            route: "/settings?section=voice",
+            error: message,
+          });
+          reject(err);
+        },
       };
       w.postMessage({ type: "load", repo });
+    }).finally(() => {
+      if (this.loadPromise === promise) {
+        this.loadPromise = null;
+        this.loadingRepo = "";
+        this.loadingModel = null;
+        this.progressListeners.clear();
+      } else if (onProgress) {
+        this.progressListeners.delete(onProgress);
+      }
     });
+
+    this.loadPromise = promise;
+    return promise;
   }
 
   transcribe(pcm: Float32Array, language?: string, partial = false): Promise<string> {
@@ -108,7 +250,9 @@ class WhisperClient {
   /** Free the model's memory after a few idle minutes; reloading from cache is fast. */
   private touch() {
     if (this.idleTimer) clearTimeout(this.idleTimer);
-    this.idleTimer = setTimeout(() => this.dispose(), IDLE_TERMINATE_MS);
+    this.idleTimer = setTimeout(() => {
+      if (!this.loadPromise) this.dispose();
+    }, IDLE_TERMINATE_MS);
   }
 
   getRuntime(): { device: string; notice: string } {
@@ -121,13 +265,17 @@ class WhisperClient {
     this.worker?.terminate();
     this.worker = null;
     this.loadedRepo = "";
+    this.loadPromise = null;
+    this.loadingRepo = "";
+    this.loadingModel = null;
+    this.progressListeners.clear();
   }
 }
 
 const client = new WhisperClient();
 
 /** Downloads a model ahead of time so dictation works offline later. */
-export function preloadWhisperModel(model: WhisperModelKey, onProgress: Progress): Promise<void> {
+export function preloadWhisperModel(model: WhisperModelKey, onProgress?: Progress): Promise<void> {
   return client.load(model, onProgress);
 }
 

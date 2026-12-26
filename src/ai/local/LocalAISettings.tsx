@@ -1,22 +1,24 @@
 // src/ai/local/LocalAISettings.tsx
 // Settings -> Local AI: download, choose, and delete offline ONNX models on this device.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { confirmAction, showToast } from "../../components/ui";
-import { reportUserError } from "../../utils/userMessages";
 import {
+  cancelBackgroundLocalModelDownload,
+  clearLocalModelDownloadError,
   deleteLocalModel,
   detectCellularConnection,
-  downloadLocalModel,
   estimateStorageSpace,
   formatBytes,
   getStoragePersistenceState,
   listDownloadedModelIds,
   requestPersistentStorage,
-  type ModelDownloadProgress,
+  startBackgroundLocalModelDownload,
+  useLocalModelDownloadSnapshot,
   type StorageEstimateInfo,
   type StoragePersistenceState,
 } from "./modelCache";
+import { LocalAITestTab } from "./LocalAITestTab";
 import {
   addCustomLocalModel,
   getAllLocalModels,
@@ -31,6 +33,7 @@ import {
 } from "./models";
 
 export default function LocalAISettings() {
+  const [activeTab, setActiveTab] = useState<"models" | "test">("models");
   const [prefs, setPrefs] = useState<LocalModelPrefs>(() => loadLocalModelPrefs());
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(() => new Set());
   const [checkingCache, setCheckingCache] = useState(true);
@@ -44,10 +47,8 @@ export default function LocalAISettings() {
   const [persistenceMessage, setPersistenceMessage] = useState<string | null>(null);
   const [requestingPersist, setRequestingPersist] = useState(false);
 
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [progress, setProgress] = useState<ModelDownloadProgress | null>(null);
-  const [modelErrors, setModelErrors] = useState<Record<string, string>>({});
-  const abortRef = useRef<AbortController | null>(null);
+  const bgDownloads = useLocalModelDownloadSnapshot();
+  const downloadingId = bgDownloads.downloadingId;
 
   const [customRepo, setCustomRepo] = useState("");
   const [customDtype, setCustomDtype] = useState<LocalModelDtype>("q4");
@@ -72,10 +73,7 @@ export default function LocalAISettings() {
 
   useEffect(() => {
     void refreshDeviceState();
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, [refreshDeviceState]);
+  }, [refreshDeviceState, bgDownloads.completedVersion]);
 
   const handleRequestPersist = async () => {
     setRequestingPersist(true);
@@ -117,66 +115,15 @@ export default function LocalAISettings() {
     });
     if (!ok) return;
 
-    setModelErrors((prev) => {
-      const next = { ...prev };
-      delete next[model.id];
-      return next;
-    });
-
-    const controller = new AbortController();
-    abortRef.current = controller;
-    setDownloadingId(model.id);
-    setProgress({
-      phase: "listing",
-      fileName: "",
-      fileIndex: 0,
-      fileCount: 0,
-      loadedBytes: 0,
-      totalBytes: model.sizeBytes,
-      percent: 0,
-    });
-
-    try {
-      await downloadLocalModel(model, {
-        signal: controller.signal,
-        onProgress: (p) => setProgress(p),
-      });
-      await refreshDeviceState();
+    clearLocalModelDownloadError(model.id);
+    await startBackgroundLocalModelDownload(model, () => {
       showToast(`${model.label} downloaded for offline use.`, "success");
-    } catch (err) {
-      const isAbort =
-        (err instanceof DOMException && err.name === "AbortError") ||
-        (err instanceof Error && err.name === "AbortError");
-      if (isAbort) {
-        setModelErrors((prev) => ({
-          ...prev,
-          [model.id]: "Download canceled. Partial files were cleared.",
-        }));
-      } else {
-        const msg =
-          err instanceof Error &&
-          /(Repository "|Could not read file list|No .* ONNX model file|Could not download|Offline model storage|Unexpected repository)/.test(
-            err.message
-          )
-            ? `${err.message} Partial files were cleared.`
-            : reportUserError(err, {
-                action: `download ${model.label}`,
-                area: "storage",
-                safety: "Partial files were cleared and your workspace data is safe.",
-                scope: "LocalAISettings.download",
-              });
-        setModelErrors((prev) => ({ ...prev, [model.id]: msg }));
-      }
-      await refreshDeviceState();
-    } finally {
-      abortRef.current = null;
-      setDownloadingId(null);
-      setProgress(null);
-    }
+    });
+    await refreshDeviceState();
   };
 
-  const handleCancelDownload = () => {
-    abortRef.current?.abort();
+  const handleCancelDownload = (modelId: string) => {
+    cancelBackgroundLocalModelDownload(modelId);
   };
 
   const handleUse = (model: LocalModelSpec) => {
@@ -200,11 +147,7 @@ export default function LocalAISettings() {
     if (!ok) return;
 
     await deleteLocalModel(model);
-    setModelErrors((prev) => {
-      const next = { ...prev };
-      delete next[model.id];
-      return next;
-    });
+    clearLocalModelDownloadError(model.id);
     await refreshDeviceState();
     showToast(`${model.label} removed from this device.`, "success");
   };
@@ -238,6 +181,35 @@ export default function LocalAISettings() {
       data-settings-section="local-ai"
       className="settings-section local-ai-settings"
     >
+      <div className="local-ai-tabs" role="tablist" aria-label="Local AI sections">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "models"}
+          className={`local-ai-tab-btn${activeTab === "models" ? " is-active" : ""}`}
+          onClick={() => setActiveTab("models")}
+        >
+          Models
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "test"}
+          className={`local-ai-tab-btn${activeTab === "test" ? " is-active" : ""}`}
+          onClick={() => setActiveTab("test")}
+        >
+          Test
+        </button>
+      </div>
+
+      {activeTab === "test" ? (
+        <LocalAITestTab
+          models={models}
+          downloadedIds={downloadedIds}
+          activeModelId={prefs.activeModelId}
+        />
+      ) : (
+        <>
       <div className="local-ai-intro">
         <label className="local-ai-mode-toggle">
           <input
@@ -334,7 +306,10 @@ export default function LocalAISettings() {
             const anotherBusy = Boolean(downloadingId && downloadingId !== model.id);
             const metaBytes = prefs.downloadedManifest[model.id]?.bytes ?? 0;
             const displaySize = metaBytes > 0 ? formatBytes(metaBytes) : model.sizeLabel;
-            const errorMsg = modelErrors[model.id];
+            const progress = bgDownloads.progressByModel[model.id] ?? null;
+            const errorMsg = bgDownloads.errorsByModel[model.id];
+            const interruptedPct = bgDownloads.interruptedByModel[model.id];
+            const isInterrupted = !isBusy && !isDownloaded && interruptedPct !== undefined;
 
             return (
               <article
@@ -356,9 +331,11 @@ export default function LocalAISettings() {
                         ? "In use"
                         : isDownloaded
                           ? "Downloaded"
-                          : checkingCache
-                            ? "Checking…"
-                            : "Not downloaded"}
+                          : isInterrupted
+                            ? `Interrupted (${interruptedPct ?? 0}%)`
+                            : checkingCache
+                              ? "Checking…"
+                              : "Not downloaded"}
                   </span>
                 </div>
 
@@ -394,6 +371,12 @@ export default function LocalAISettings() {
                   </div>
                 ) : null}
 
+                {isInterrupted ? (
+                  <p className="local-ai-model-note">
+                    Previous download was interrupted{interruptedPct !== null ? ` at ${interruptedPct}%` : ""}. Completed files are kept on this device — tap <strong>Resume</strong> to continue.
+                  </p>
+                ) : null}
+
                 {errorMsg ? (
                   <p className="local-ai-error" role="alert">
                     {errorMsg}
@@ -405,7 +388,7 @@ export default function LocalAISettings() {
                     <button
                       type="button"
                       className="btn-secondary local-ai-btn"
-                      onClick={handleCancelDownload}
+                      onClick={() => handleCancelDownload(model.id)}
                     >
                       Cancel
                     </button>
@@ -436,7 +419,7 @@ export default function LocalAISettings() {
                         onClick={() => void handleDownload(model)}
                         disabled={anotherBusy}
                       >
-                        Download
+                        {isInterrupted ? "Resume" : "Download"}
                       </button>
                       {model.experimental ? (
                         <button
@@ -503,6 +486,8 @@ export default function LocalAISettings() {
           </p>
         ) : null}
       </form>
+        </>
+      )}
     </section>
   );
 }

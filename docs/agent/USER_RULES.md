@@ -281,3 +281,6 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "The layout should be clearly devided. Document this. Componets, cards, shouldt be touching re each other"
 - Every screen, drawer, and card must separate distinct sections (header, composer/controls, filter bar, card list, pagination, footer) with clear spacing (`>= 8px` between sibling buttons/controls, `12px` between cards, `14px` between major stacked sections) and subtle `1px` dividers where logical zones change. No sibling cards, button rows, or components may touch each other.
 
+## 2026-12-26 — Background Download Progress Must Never Be Lost
+- "Background download progress musnt be lost for offline ckntent like models. Speech, assistant, or files."
+- Offline downloads (Local AI assistant models, Whisper speech models, and offline dictionary/file packs) must keep running across tab switches, route changes, and component unmounts, persist progress/interrupted status in device storage across reloads, reuse already-completed files on resume/retry, and surface live status app-wide via `OfflineDownloadsBar`.
