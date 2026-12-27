@@ -5,7 +5,8 @@
 // Results stay device-local in localStorage; sharing is manual copy only.
 
 import { runLocalModelWithWorker, unloadLocalModel, formatLocalModelError } from "./llmClient";
-import { isModelCached } from "./modelCache";
+import { getPackIdForLocalModelId } from "../../offline/manifest";
+import { getPackStatus } from "../../offline/store";
 import type { LocalModelSpec } from "./models";
 import {
   buildLocalSystemPrompt,
@@ -386,7 +387,8 @@ export async function runModelBenchmark(
     cases?: ReadonlyArray<BenchmarkCase>;
   } = {}
 ): Promise<BenchmarkRunResult> {
-  const cached = await isModelCached(model);
+  const packId = model.packId ?? getPackIdForLocalModelId(model.id);
+  const cached = packId ? (await getPackStatus(packId)).ready : false;
   if (!cached) {
     throw new Error(
       `${model.label} is not downloaded on this device. Download it in the Models tab first.`
@@ -505,7 +507,8 @@ async function runSingleSide(
   prompt: string,
   signal?: AbortSignal
 ): Promise<TryBothSideResult> {
-  const cached = await isModelCached(model);
+  const packId = model.packId ?? getPackIdForLocalModelId(model.id);
+  const cached = packId ? (await getPackStatus(packId)).ready : false;
   if (!cached) {
     return {
       modelId: model.id,

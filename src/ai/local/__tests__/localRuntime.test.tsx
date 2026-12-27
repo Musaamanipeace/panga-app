@@ -73,8 +73,19 @@ function installFakeWorker() {
   });
 }
 
+import * as offlineStore from "../../../offline/store";
+
 function installFakeCaches(urls: string[] = []) {
   const stored = new Set(urls);
+  vi.spyOn(offlineStore, "getPackStatus").mockResolvedValue({
+    ready: true,
+    cachedFiles: 10,
+    totalFiles: 10,
+    cachedBytes: 100,
+    totalBytes: 100,
+    ortReady: true,
+    missingFiles: [],
+  });
   Object.defineProperty(globalThis, "caches", {
     configurable: true,
     value: {

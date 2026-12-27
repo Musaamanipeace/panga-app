@@ -4,13 +4,13 @@ import InstallButton from "./InstallButton";
 import WheelExtensionModal from "./apps/WheelExtensionModal";
 import { useInstallState } from "../pwa/install";
 import {
-  checkServiceWorkerReady,
   evaluateOfflineChecklist,
   useOfflineSetupPrefs,
 } from "../pwa/offlineSetup";
+import { getAllManifestPacks, getManifestPack, formatPackSize } from "../offline/manifest";
+import { getAllPackStatuses } from "../offline/store";
+import { subscribePackDownloads } from "../offline/download";
 import { isTouchOnly } from "../wheel/device";
-import { WHISPER_MODELS } from "../voice/models";
-import { useVoicePrefs } from "../voice/prefs";
 import { useWhisperDownloadState } from "../voice/engines/localWhisper";
 import {
   estimateDeviceStorage,
@@ -29,10 +29,10 @@ import { formatUserError } from "../utils/userMessages";
 export default function InstallSettings() {
   const navigate = useNavigate();
   const state = useInstallState();
-  const voicePrefs = useVoicePrefs();
-  const { prefs: offlinePrefs, resetReminders, setStorageChoice } = useOfflineSetupPrefs();
+  const { prefs: offlinePrefs, mute: muteReminders, resetReminders, setStorageChoice } = useOfflineSetupPrefs();
   const [extModalOpen, setExtModalOpen] = useState(false);
-  const [swReady, setSwReady] = useState(false);
+  const [assistantReady, setAssistantReady] = useState(false);
+  const [voiceModelReady, setVoiceModelReady] = useState(false);
   const [dictStore, setDictStore] = useState<DictStoreSnapshot>(() => getDictStoreState());
   const [storage, setStorage] = useState<DeviceStorageEstimate>({
     usageBytes: 0,
@@ -46,16 +46,23 @@ export default function InstallSettings() {
 
   const touchOnly = isTouchOnly();
   const driveAuth = getGoogleAuthState();
-  const selectedModel = WHISPER_MODELS[voicePrefs.model];
-  const voiceModelReady = Boolean(voicePrefs.ready[voicePrefs.model]);
+  const assistantPack = getManifestPack("assistant-lfm");
+  const voicePack = getManifestPack("voice-en");
 
   useEffect(() => {
     let cancelled = false;
+    const refreshPacks = () => {
+      void getAllPackStatuses().then((statuses) => {
+        if (cancelled) return;
+        const packs = getAllManifestPacks();
+        setAssistantReady(packs.some((p) => p.capability === "assistant" && statuses[p.id]?.ready));
+        setVoiceModelReady(packs.some((p) => p.capability === "voice" && statuses[p.id]?.ready));
+      });
+    };
+    refreshPacks();
     const unsubDict = subscribeDictStore(() => setDictStore(getDictStoreState()));
+    const unsubDl = subscribePackDownloads(refreshPacks);
     void refreshInstalledPacksState().catch(() => {});
-    void checkServiceWorkerReady().then((ok) => {
-      if (!cancelled) setSwReady(ok);
-    });
     void estimateDeviceStorage().then((est) => {
       if (!cancelled) setStorage(est);
     });
@@ -70,6 +77,7 @@ export default function InstallSettings() {
     return () => {
       cancelled = true;
       unsubDict();
+      unsubDl();
     };
   }, []);
 
@@ -83,11 +91,10 @@ export default function InstallSettings() {
   );
 
   const summary = evaluateOfflineChecklist({
-    installed: state.installed,
-    swReady,
+    assistantReady,
     voiceModelReady,
-    dictPacksReady: readyDictPacks.length,
     readAloudReady: voiceStatus?.kind === "ready",
+    dictPacksReady: readyDictPacks.length,
   });
 
   const progressPct = Math.round((summary.readyCount / summary.totalCount) * 100);
@@ -152,26 +159,33 @@ export default function InstallSettings() {
         <ul className="offline-checklist" aria-label="Offline readiness items">
           <li className="offline-row">
             <div className="offline-row-main">
-              <strong>App &amp; offline shell</strong>
+              <strong>Assistant</strong>
               <span className="offline-row-meta">
-                {state.installed
-                  ? "Installed on this device."
-                  : swReady
-                    ? "Cached for offline open in this browser."
-                    : "Install or reload online once to cache the app shell."}
+                {assistantPack ? `${formatPackSize(assistantPack.totalBytes)} · ` : ""}
+                {assistantReady ? "Ready to use without internet." : "Not downloaded yet."}
               </span>
             </div>
-            <span className={`offline-status ${summary.appReady ? "is-ready" : ""}`}>
-              {summary.appReady ? "Ready" : "Pending"}
-            </span>
+            <div className="offline-row-actions">
+              {assistantReady ? (
+                <span className="offline-status is-ready">Ready</span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => navigate("/downloads?tab=models&focus=assistant")}
+                >
+                  Get assistant
+                </button>
+              )}
+            </div>
           </li>
 
           <li className="offline-row">
             <div className="offline-row-main">
-              <strong>Speech model · {selectedModel.label}</strong>
+              <strong>Voice typing</strong>
               <span className="offline-row-meta">
-                ~{selectedModel.approxMb} MB ·{" "}
-                {voiceModelReady ? "Downloaded for offline dictation." : "Not downloaded yet."}
+                {voicePack ? `${formatPackSize(voicePack.totalBytes)} · ` : ""}
+                {voiceModelReady ? "Ready for offline dictation." : "Not downloaded yet."}
               </span>
               {dl.error && <span className="offline-row-error">{formatUserError(dl.error)}</span>}
             </div>
@@ -182,9 +196,9 @@ export default function InstallSettings() {
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
-                  onClick={() => navigate("/downloads?tab=models")}
+                  onClick={() => navigate("/downloads?tab=models&focus=voice")}
                 >
-                  Downloads
+                  Get voice typing
                 </button>
               )}
               <button
@@ -199,7 +213,34 @@ export default function InstallSettings() {
 
           <li className="offline-row">
             <div className="offline-row-main">
-              <strong>Offline dictionaries</strong>
+              <strong>Read aloud</strong>
+              <span className="offline-row-meta">
+                {voiceStatus?.kind === "ready"
+                  ? "Local offline voice available on this device."
+                  : voiceStatus?.kind === "online-only"
+                    ? "Only online voices found — download a device voice for offline reading."
+                    : voiceStatus?.kind === "not-supported"
+                      ? "Read aloud is not supported in this browser."
+                      : "No offline voice detected yet."}
+              </span>
+            </div>
+            <div className="offline-row-actions">
+              <span className={`offline-status ${summary.readAloudReady ? "is-ready" : ""}`}>
+                {summary.readAloudReady ? "Ready" : "Not ready"}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => navigate("/downloads?tab=models&focus=read")}
+              >
+                Get read aloud
+              </button>
+            </div>
+          </li>
+
+          <li className="offline-row">
+            <div className="offline-row-main">
+              <strong>Dictionary</strong>
               <span className="offline-row-meta">
                 {readyDictPacks.length > 0
                   ? `${readyDictPacks.length} pack${readyDictPacks.length === 1 ? "" : "s"} installed (${formatBytes(dictUsedBytes)}). Built-in lexicon also ready.`
@@ -213,36 +254,9 @@ export default function InstallSettings() {
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
-                onClick={() => navigate("/downloads?tab=dictionaries")}
+                onClick={() => navigate("/downloads?tab=dictionaries&focus=dictionary")}
               >
-                Manage
-              </button>
-            </div>
-          </li>
-
-          <li className="offline-row">
-            <div className="offline-row-main">
-              <strong>Read aloud voice</strong>
-              <span className="offline-row-meta">
-                {voiceStatus?.kind === "ready"
-                  ? "Local offline voice available on this device."
-                  : voiceStatus?.kind === "online-only"
-                    ? "Only online voices found — download a device voice for offline reading."
-                    : voiceStatus?.kind === "not-supported"
-                      ? "Read aloud is not supported in this browser."
-                      : "No offline voice detected yet."}
-              </span>
-            </div>
-            <div className="offline-row-actions">
-              <span className={`offline-status ${summary.readAloudReady ? "is-ready" : ""}`}>
-                {summary.readAloudReady ? "Ready" : "Optional"}
-              </span>
-              <button
-                type="button"
-                className="btn-secondary btn-small clickable"
-                onClick={() => navigate("/settings?section=read-aloud")}
-              >
-                Set up
+                Get dictionary
               </button>
             </div>
           </li>
@@ -258,34 +272,37 @@ export default function InstallSettings() {
             </div>
             <span className="offline-status is-ready">Local</span>
           </li>
-
-          <li className="offline-row">
-            <div className="offline-row-main">
-              <strong>Courses &amp; activities</strong>
-              <span className="offline-row-meta">
-                No downloadable course packs yet (planned for a later step).
-              </span>
-            </div>
-            <span className="offline-status">Later</span>
-          </li>
         </ul>
 
-        {(offlinePrefs.muted || reminderSnoozed) && (
-          <div className="offline-reminder-reset">
-            <span className="offline-row-meta">
-              {offlinePrefs.muted
-                ? "Offline setup reminders are turned off."
-                : "Offline setup reminders are snoozed for now."}
-            </span>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={() => resetReminders()}
-            >
-              Turn reminders back on
-            </button>
-          </div>
-        )}
+        <div className="offline-reminder-reset">
+          {offlinePrefs.muted || reminderSnoozed ? (
+            <>
+              <span className="offline-row-meta">
+                {offlinePrefs.muted
+                  ? "Offline setup reminders are turned off."
+                  : "Offline setup reminders are snoozed for now."}
+              </span>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => resetReminders()}
+              >
+                Turn reminders back on
+              </button>
+            </>
+          ) : (
+            <>
+              <span className="offline-row-meta">Home banner reminds you until all 4 items are ready.</span>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => muteReminders()}
+              >
+                Stop reminding
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       <div className="offline-card" data-testid="offline-storage-choice">

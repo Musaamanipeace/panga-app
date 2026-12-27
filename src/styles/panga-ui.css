@@ -10293,4 +10293,77 @@ button.sk-card-body:focus-visible {
   margin: 4px 0;
 }
 
+.downloads-row.is-focused {
+  outline: 2px solid var(--color-accent-primary, #d97706);
+  outline-offset: 2px;
+}
 
+.downloads-more-choices {
+  margin-top: 4px;
+  border-top: 1px solid var(--color-border);
+  padding-top: 8px;
+}
+
+.downloads-more-choices summary,
+.downloads-about summary {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.downloads-more-choices summary::-webkit-details-marker,
+.downloads-about summary::-webkit-details-marker {
+  display: none;
+}
+
+.downloads-more-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.downloads-subcard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg, var(--color-surface));
+}
+
+.downloads-tryit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.downloads-tryit textarea {
+  width: 100%;
+  min-height: 76px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-bg, var(--color-surface));
+  color: var(--color-text);
+  font-size: 14px;
+  box-sizing: border-box;
+}
+
+.offline-banner-actions .btn-small {
+  min-height: 44px;
+  padding: 0 14px;
+}
+
+.offline-banner-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}

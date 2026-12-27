@@ -6,7 +6,6 @@ import { useCallback, useEffect, useState } from "react";
 import { useInRouterContext, useNavigate } from "react-router-dom";
 import { showToast } from "../../components/ui";
 import {
-  formatBytes,
   listDownloadedModelIds,
   useLocalModelDownloadSnapshot,
 } from "./modelCache";
@@ -42,6 +41,9 @@ function RouterManageModelsButton() {
 }
 
 export default function LocalAISettings() {
+  const isDebug =
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("debug") === "1";
   const [activeTab, setActiveTab] = useState<"models" | "test">("models");
   const [prefs, setPrefs] = useState<LocalModelPrefs>(() => loadLocalModelPrefs());
   const [downloadedIds, setDownloadedIds] = useState<Set<string>>(() => new Set());
@@ -62,38 +64,37 @@ export default function LocalAISettings() {
   }, [refreshDeviceState, bgDownloads.completedVersion]);
 
   const activeModel =
-    models.find((m) => m.id === prefs.activeModelId && downloadedIds.has(m.id)) ??
-    models.find((m) => downloadedIds.has(m.id)) ??
-    null;
-  const activeBytes = activeModel ? (prefs.downloadedManifest[activeModel.id]?.bytes ?? 0) : 0;
+    models.find((m) => m.id === prefs.activeModelId && downloadedIds.has(m.id)) ?? null;
 
   return (
     <section
       data-settings-section="local-ai"
       className="settings-section local-ai-settings"
     >
-      <div className="local-ai-tabs" role="tablist" aria-label="Local AI sections">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "models"}
-          className={`local-ai-tab-btn${activeTab === "models" ? " is-active" : ""}`}
-          onClick={() => setActiveTab("models")}
-        >
-          Models
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeTab === "test"}
-          className={`local-ai-tab-btn${activeTab === "test" ? " is-active" : ""}`}
-          onClick={() => setActiveTab("test")}
-        >
-          Test
-        </button>
-      </div>
+      {isDebug && (
+        <div className="local-ai-tabs" role="tablist" aria-label="Local AI sections">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "models"}
+            className={`local-ai-tab-btn${activeTab === "models" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("models")}
+          >
+            Models
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === "test"}
+            className={`local-ai-tab-btn${activeTab === "test" ? " is-active" : ""}`}
+            onClick={() => setActiveTab("test")}
+          >
+            Test
+          </button>
+        </div>
+      )}
 
-      {activeTab === "test" ? (
+      {isDebug && activeTab === "test" ? (
         <LocalAITestTab
           models={models}
           downloadedIds={downloadedIds}
@@ -141,7 +142,7 @@ export default function LocalAISettings() {
             </div>
             <p className="local-ai-storage-summary">
               {activeModel
-                ? `${activeModel.label} · ${activeModel.dtype} · ${activeBytes > 0 ? formatBytes(activeBytes) : activeModel.sizeLabel}`
+                ? `${activeModel.label} · ${activeModel.sizeLabel}`
                 : "No local model downloaded yet."}
             </p>
             <p className="local-ai-muted">

@@ -12,17 +12,18 @@ import {
   subscribeOfflineDownloads,
   upsertOfflineDownload,
 } from "../../pwa/offlineDownloads";
-import {
-  abortBackgroundFetchJob,
-  getActiveBackgroundFetchRegistrations,
-  isBackgroundFetchSupported,
-  parseBgFetchJobId,
-  startBackgroundFetchJob,
-  subscribeBackgroundFetchMessages,
-  type BgFetchEventMessage,
-} from "../../pwa/backgroundFetch";
 import { clearCrashTrace, recordCrashTrace } from "../../pwa/crashTrace";
-import { WHISPER_MODELS, type WhisperModelKey } from "../../voice/models";
+import {
+  getPackIdForLocalModelId,
+  getPackIdForVoiceModelKey,
+  type OfflinePackId,
+} from "../../offline/manifest";
+import { getPackStatus, deletePackCache } from "../../offline/store";
+import {
+  cancelPackDownload,
+  startPackDownload,
+} from "../../offline/download";
+import { type WhisperModelKey } from "../../voice/models";
 import { markModelReady, unmarkModelReady } from "../../voice/prefs";
 import {
   clearDownloadedModelMeta,
@@ -75,12 +76,14 @@ interface HfTreeEntry {
 const METADATA_FILENAMES = new Set([
   "config.json",
   "generation_config.json",
+  "preprocessor_config.json",
   "tokenizer.json",
   "tokenizer_config.json",
   "special_tokens_map.json",
   "added_tokens.json",
   "vocab.json",
   "merges.txt",
+  "normalizer.json",
   "tokenizer.model",
   "chat_template.jinja",
 ]);
@@ -218,6 +221,11 @@ export async function isModelCached(
   model: LocalModelSpec,
   prefs: LocalModelPrefs = loadLocalModelPrefs()
 ): Promise<boolean> {
+  const packId = model.packId ?? getPackIdForLocalModelId(model.id);
+  if (packId) {
+    const status = await getPackStatus(packId);
+    return status.ready;
+  }
   if (typeof caches === "undefined" || typeof caches.open !== "function") {
     return false;
   }
@@ -645,147 +653,33 @@ export function clearLocalModelDownloadError(modelId: string): void {
   refreshAndEmitBg();
 }
 
-const activeBgWatchers = new Map<string, () => void>();
-
-function stopBgWatcher(key: string): void {
-  const stop = activeBgWatchers.get(key);
-  if (!stop) return;
-  activeBgWatchers.delete(key);
-  try {
-    stop();
-  } catch {
-    // Ignore listener cleanup errors.
-  }
-}
-
 export function cancelBackgroundLocalModelDownload(modelId: string): void {
-  stopBgWatcher(makeDownloadKey("assistant", modelId));
+  const packId = getPackIdForLocalModelId(modelId);
+  if (packId) {
+    void cancelPackDownload(packId);
+    return;
+  }
   const controller = bgControllers.get(modelId);
   if (controller) {
     controller.abort();
   }
-  void abortBackgroundFetchJob({
-    cacheName: TRANSFORMERS_CACHE_NAME,
-    kind: "assistant",
-    id: modelId,
-  });
-}
-
-async function listRepoDownloadUrls(
-  repo: string,
-  selector: (entries: ReadonlyArray<HfTreeEntry>) => Array<{ path: string; size: number }>
-): Promise<{ urls: string[]; totalBytes: number }> {
-  const treeRes = await fetch(getTreeApiUrl(repo));
-  if (!treeRes.ok) {
-    throw new Error(
-      treeRes.status === 404
-        ? `Repository "${repo}" was not found on Hugging Face.`
-        : `Could not read file list for "${repo}".`
-    );
-  }
-  const treeData = (await treeRes.json()) as unknown;
-  if (!Array.isArray(treeData)) {
-    throw new Error("Unexpected repository file list from Hugging Face.");
-  }
-  const files = selector(treeData as HfTreeEntry[]);
-  const urls = files.map((f) => getResolveUrl(repo, f.path));
-  const totalBytes = files.reduce((sum, f) => sum + f.size, 0);
-  return { urls, totalBytes };
-}
-
-function selectSpeechRepoFiles(
-  entries: ReadonlyArray<HfTreeEntry>
-): Array<{ path: string; size: number }> {
-  const files = entries.filter(
-    (e): e is { type: "file"; path: string; size?: number } =>
-      e.type === "file" && typeof e.path === "string" && e.path.length > 0 && !e.path.includes("..")
-  );
-  const metadata = files.filter((f) => {
-    const name = f.path.split("/").pop()?.toLowerCase() ?? "";
-    return !f.path.includes("/") && METADATA_FILENAMES.has(name);
-  });
-  const onnxWeights = files.filter((f) => {
-    const lower = f.path.toLowerCase();
-    return (
-      lower.endsWith("_quantized.onnx") ||
-      lower.endsWith("_q8.onnx") ||
-      lower.endsWith("_int8.onnx") ||
-      lower.endsWith("_q4.onnx") ||
-      lower.endsWith(".onnx_data") ||
-      lower.endsWith(".onnx.data")
-    );
-  });
-  const fallbackOnnx = onnxWeights.length > 0
-    ? onnxWeights
-    : files.filter((f) => f.path.toLowerCase().endsWith(".onnx"));
-  if (fallbackOnnx.length === 0) {
-    throw new Error("No ONNX speech model files were found in this repository.");
-  }
-  return [...metadata, ...fallbackOnnx].map((f) => ({
-    path: f.path,
-    size: typeof f.size === "number" && f.size > 0 ? f.size : 0,
-  }));
-}
-
-function watchBgFetchRegistration(
-  kind: "assistant" | "speech",
-  id: string,
-  label: string,
-  route: string,
-  reg: {
-    downloaded: number;
-    downloadTotal: number;
-    addEventListener: (type: "progress", listener: () => void) => void;
-    removeEventListener: (type: "progress", listener: () => void) => void;
-  },
-  onProgress?: (p: ModelDownloadProgress) => void
-): () => void {
-  const key = makeDownloadKey(kind, id);
-  stopBgWatcher(key);
-  const onBgProgress = () => {
-    const totalBytes = reg.downloadTotal > 0 ? reg.downloadTotal : 0;
-    const loadedBytes = reg.downloaded > 0 ? reg.downloaded : 0;
-    const percent = totalBytes > 0 ? Math.min(99, Math.round((loadedBytes / totalBytes) * 100)) : 0;
-    recordCrashTrace({
-      feature: kind,
-      model: label,
-      step: "downloading",
-      percent,
-    });
-    const progress: ModelDownloadProgress = {
-      phase: "downloading",
-      fileName: "",
-      fileIndex: 0,
-      fileCount: 0,
-      loadedBytes,
-      totalBytes,
-      percent,
-    };
-    onProgress?.(progress);
-    upsertOfflineDownload({
-      id,
-      kind,
-      label,
-      status: "downloading",
-      transport: "background_fetch",
-      percent,
-      loadedBytes,
-      totalBytes,
-      route,
-      error: null,
-    });
-  };
-  reg.addEventListener("progress", onBgProgress);
-  const cleanup = () => reg.removeEventListener("progress", onBgProgress);
-  activeBgWatchers.set(key, cleanup);
-  onBgProgress();
-  return () => stopBgWatcher(key);
 }
 
 export function startBackgroundLocalModelDownload(
   model: LocalModelSpec,
   onDone?: () => void
 ): Promise<void> {
+  const packId = (model.packId ?? getPackIdForLocalModelId(model.id)) as OfflinePackId | null;
+  if (packId) {
+    return startPackDownload(packId).then((snap) => {
+      if (snap.state === "ready") {
+        bgCompletedVersion += 1;
+        refreshAndEmitBg();
+        onDone?.();
+      }
+    });
+  }
+
   const existing = bgPromises.get(model.id);
   if (existing) return existing;
 
@@ -818,46 +712,16 @@ export function startBackgroundLocalModelDownload(
     kind: "assistant",
     label: model.label,
     status: "downloading",
-    transport: isBackgroundFetchSupported() ? "background_fetch" : "streaming",
+    transport: "streaming",
     percent: 0,
     loadedBytes: 0,
     totalBytes: model.sizeBytes,
-    route: "/downloads?tab=models",
+    route: "/downloads?tab=models&focus=assistant",
     error: null,
   });
   refreshAndEmitBg();
 
   const task = (async () => {
-    if (isBackgroundFetchSupported()) {
-      try {
-        const listed = await listRepoDownloadUrls(model.repo, (entries) =>
-          selectRepoFilesForDtype(entries, model.dtype)
-        );
-        const reg = await startBackgroundFetchJob({
-          meta: { cacheName: TRANSFORMERS_CACHE_NAME, kind: "assistant", id: model.id },
-          title: `Downloading ${model.label}`,
-          urls: listed.urls,
-          downloadTotal: listed.totalBytes > 0 ? listed.totalBytes : model.sizeBytes,
-        });
-        if (reg) {
-          watchBgFetchRegistration(
-            "assistant",
-            model.id,
-            model.label,
-            "/downloads?tab=models",
-            reg,
-            (p) => {
-              bgProgress[model.id] = p;
-              refreshAndEmitBg();
-            }
-          );
-          return;
-        }
-      } catch {
-        // Fall through cleanly to streaming Cache Storage download below.
-      }
-    }
-
     await downloadLocalModel(model, {
       signal: controller.signal,
       preserveCompletedFiles: true,
@@ -932,7 +796,6 @@ export function startBackgroundLocalModelDownload(
 }
 
 const speechBgControllers = new Map<string, AbortController>();
-const speechBgPromises = new Map<string, Promise<void>>();
 const speechBgErrors: Record<string, string> = {};
 const speechBgProgress: Record<string, ModelDownloadProgress> = {};
 const speechBgListeners = new Set<() => void>();
@@ -1003,13 +866,12 @@ export function useSpeechModelDownloadSnapshot(): SpeechDownloadSnapshot {
 }
 
 export function cancelBackgroundSpeechModelDownload(modelKey: WhisperModelKey): void {
-  stopBgWatcher(makeDownloadKey("speech", modelKey));
+  const packId = getPackIdForVoiceModelKey(modelKey);
+  if (packId) {
+    void cancelPackDownload(packId);
+    return;
+  }
   speechBgControllers.get(modelKey)?.abort();
-  void abortBackgroundFetchJob({
-    cacheName: TRANSFORMERS_CACHE_NAME,
-    kind: "speech",
-    id: modelKey,
-  });
 }
 
 export function clearSpeechModelDownloadError(modelKey: WhisperModelKey): void {
@@ -1019,435 +881,53 @@ export function clearSpeechModelDownloadError(modelKey: WhisperModelKey): void {
   refreshSpeechSnapshot();
 }
 
-/** Downloads a Whisper speech model straight to Cache Storage without loading WASM into phone RAM. */
+/** Downloads a Whisper speech pack via the unified resumable offline downloader. */
 export function startBackgroundSpeechModelDownload(
   modelKey: WhisperModelKey,
   onDone?: () => void
 ): Promise<void> {
-  const existing = speechBgPromises.get(modelKey);
-  if (existing) return existing;
-
-  const spec = WHISPER_MODELS[modelKey];
-  const key = makeDownloadKey("speech", modelKey);
-  const controller = new AbortController();
-  speechBgControllers.set(modelKey, controller);
-  delete speechBgErrors[modelKey];
-  const approxBytes = spec.approxMb * 1024 * 1024;
-  speechBgProgress[modelKey] = {
-    phase: "listing",
-    fileName: "",
-    fileIndex: 0,
-    fileCount: 0,
-    loadedBytes: 0,
-    totalBytes: approxBytes,
-    percent: 0,
-  };
-
-  registerOfflineDownloadControls(key, {
-    onCancel: () => cancelBackgroundSpeechModelDownload(modelKey),
-  });
-  recordCrashTrace({
-    feature: "speech",
-    model: spec.label,
-    step: "downloading",
-    percent: 0,
-  });
-  upsertOfflineDownload({
-    id: modelKey,
-    kind: "speech",
-    label: `Speech · ${spec.label}`,
-    status: "downloading",
-    transport: isBackgroundFetchSupported() ? "background_fetch" : "streaming",
-    percent: 0,
-    loadedBytes: 0,
-    totalBytes: approxBytes,
-    route: "/downloads?tab=models",
-    error: null,
-  });
-  refreshSpeechSnapshot();
-
-  const task = (async () => {
-    if (isBackgroundFetchSupported()) {
-      try {
-        const listed = await listRepoDownloadUrls(spec.repo, selectSpeechRepoFiles);
-        const reg = await startBackgroundFetchJob({
-          meta: { cacheName: TRANSFORMERS_CACHE_NAME, kind: "speech", id: modelKey },
-          title: `Downloading Speech · ${spec.label}`,
-          urls: listed.urls,
-          downloadTotal: listed.totalBytes > 0 ? listed.totalBytes : approxBytes,
-        });
-        if (reg) {
-          watchBgFetchRegistration(
-            "speech",
-            modelKey,
-            `Speech · ${spec.label}`,
-            "/downloads?tab=models",
-            reg,
-            (p) => {
-              speechBgProgress[modelKey] = p;
-              refreshSpeechSnapshot();
-            }
-          );
-          return;
-        }
-      } catch {
-        // Fall through cleanly to streaming Cache Storage download below.
-      }
-    }
-
-    const cache = await openModelCache();
-    const writtenUrls: string[] = [];
-    let inProgressUrl: string | null = null;
-    try {
-      const treeRes = await fetch(getTreeApiUrl(spec.repo), { signal: controller.signal });
-      if (!treeRes.ok) {
-        throw new Error(`Could not read file list for "${spec.repo}".`);
-      }
-      const treeData = (await treeRes.json()) as unknown;
-      if (!Array.isArray(treeData)) {
-        throw new Error("Unexpected repository file list from Hugging Face.");
-      }
-      const files = selectSpeechRepoFiles(treeData as HfTreeEntry[]);
-      const knownTotal = files.reduce((sum, f) => sum + f.size, 0);
-      const totalBytes = knownTotal > 0 ? knownTotal : approxBytes;
-      let loadedBytes = 0;
-
-      for (let i = 0; i < files.length; i += 1) {
-        const file = files[i];
-        const url = getResolveUrl(spec.repo, file.path);
-        const fileName = file.path.split("/").pop() ?? file.path;
-
-        const existingMatch = await cache.match(url).catch(() => undefined);
-        if (existingMatch) {
-          const cachedLen = Number(existingMatch.headers.get("content-length") ?? "0");
-          loadedBytes += cachedLen > 0 ? cachedLen : file.size;
-          continue;
-        }
-
-        const res = await fetch(url, { signal: controller.signal });
-        if (!res.ok) {
-          throw new Error(`Could not download ${fileName}.`);
-        }
-
-        inProgressUrl = url;
-        await streamFileToCache(
-          cache,
-          url,
-          res,
-          file.size,
-          (chunkBytes) => {
-            loadedBytes += chunkBytes;
-            const denom = Math.max(totalBytes, loadedBytes);
-            const percent = denom > 0 ? Math.min(99, Math.round((loadedBytes / denom) * 100)) : 0;
-            const progress: ModelDownloadProgress = {
-              phase: "downloading",
-              fileName,
-              fileIndex: i + 1,
-              fileCount: files.length,
-              loadedBytes,
-              totalBytes: denom,
-              percent,
-            };
-            speechBgProgress[modelKey] = progress;
-            recordCrashTrace({
-              feature: "speech",
-              model: spec.label,
-              step: percent >= 99 ? "saving" : "downloading",
-              percent,
-            });
-            upsertOfflineDownload({
-              id: modelKey,
-              kind: "speech",
-              label: `Speech · ${spec.label}`,
-              status: "downloading",
-              transport: "streaming",
-              percent,
-              loadedBytes,
-              totalBytes: denom,
-              fileName,
-              fileIndex: i + 1,
-              fileCount: files.length,
-              route: "/downloads?tab=models",
-              error: null,
-            });
-            refreshSpeechSnapshot();
-          },
-          controller.signal
-        );
-        inProgressUrl = null;
-        writtenUrls.push(url);
-      }
-
+  const packId = getPackIdForVoiceModelKey(modelKey);
+  if (!packId) {
+    return Promise.reject(new Error(`Unknown voice model "${modelKey}".`));
+  }
+  return startPackDownload(packId).then((snap) => {
+    if (snap.state === "ready") {
       markModelReady(modelKey);
-      clearCrashTrace();
-      delete speechBgProgress[modelKey];
-      clearOfflineDownloadControls(key);
-      removeOfflineDownload(key);
       speechCompletedVersion += 1;
-      onDone?.();
-    } catch (err) {
-      if (inProgressUrl) {
-        await cache.delete(inProgressUrl).catch(() => false);
-      }
-      if (isAbortError(err)) {
-        await Promise.all(writtenUrls.map((u) => cache.delete(u).catch(() => false)));
-        unmarkModelReady(modelKey);
-      }
-      throw err;
-    }
-  })()
-    .catch((err) => {
-      clearCrashTrace();
-      delete speechBgProgress[modelKey];
-      clearOfflineDownloadControls(key);
-      const isAbort = isAbortError(err);
-      const msg = isAbort
-        ? "Download canceled. Partial files were cleared."
-        : err instanceof Error && err.message
-          ? `${err.message} Completed files were kept so you can retry.`
-          : "Could not finish the speech model download.";
-      speechBgErrors[modelKey] = msg;
-      if (isAbort) {
-        removeOfflineDownload(key);
-      } else {
-        upsertOfflineDownload({
-          id: modelKey,
-          kind: "speech",
-          label: `Speech · ${spec.label}`,
-          status: "error",
-          transport: "streaming",
-          percent: null,
-          route: "/downloads?tab=models",
-          error: msg,
-        });
-      }
-    })
-    .finally(() => {
-      speechBgControllers.delete(modelKey);
-      speechBgPromises.delete(modelKey);
       refreshSpeechSnapshot();
-    });
-
-  speechBgPromises.set(modelKey, task);
-  return task;
+      onDone?.();
+    } else if (snap.state === "error" && snap.error) {
+      speechBgErrors[modelKey] = snap.error;
+      refreshSpeechSnapshot();
+    }
+  });
 }
 
 export async function isSpeechModelCached(modelKey: WhisperModelKey): Promise<boolean> {
-  if (typeof caches === "undefined" || typeof caches.open !== "function") return false;
-  try {
-    const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
-    const keys = await cache.keys();
-    const prefix = repoCachePrefix(WHISPER_MODELS[modelKey].repo).toLowerCase();
-    return keys.some((req) => req.url.toLowerCase().startsWith(prefix) && req.url.toLowerCase().includes(".onnx"));
-  } catch {
-    return false;
-  }
+  const packId = getPackIdForVoiceModelKey(modelKey);
+  if (!packId) return false;
+  const status = await getPackStatus(packId);
+  return status.ready;
 }
 
 export async function deleteSpeechModel(modelKey: WhisperModelKey): Promise<number> {
-  let deleted = 0;
-  const prefix = repoCachePrefix(WHISPER_MODELS[modelKey].repo).toLowerCase();
-  if (typeof caches !== "undefined" && typeof caches.open === "function") {
-    try {
-      const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
-      const keys = await cache.keys();
-      const targets = keys.filter((req) => req.url.toLowerCase().startsWith(prefix));
-      const results = await Promise.all(targets.map((req) => cache.delete(req)));
-      deleted = results.filter(Boolean).length;
-    } catch {
-      // Still clear local ready state.
-    }
+  const packId = getPackIdForVoiceModelKey(modelKey);
+  if (packId) {
+    await deletePackCache(packId);
   }
   unmarkModelReady(modelKey);
   clearSpeechModelDownloadError(modelKey);
-  return deleted;
-}
-
-let bgEventsInitialized = false;
-
-function handleBgFetchMessage(msg: BgFetchEventMessage): void {
-  const key = makeDownloadKey(msg.kind, msg.id);
-  stopBgWatcher(key);
-  clearCrashTrace();
-  if (msg.type === "BG_FETCH_SUCCESS") {
-    if (msg.kind === "assistant") {
-      const model = loadLocalModelPrefs();
-      const matchRepo =
-        model.customModels.find((m) => m.id === msg.id)?.repo ??
-        msg.urls[0]?.match(/\/([^/]+\/[^/]+)\/resolve\//)?.[1] ??
-        "";
-      const matchDtype: LocalModelDtype = msg.id.endsWith(":q8")
-        ? "q8"
-        : msg.id.endsWith(":q4f16")
-          ? "q4f16"
-          : "q4";
-      recordDownloadedModel(msg.id, {
-        repo: matchRepo,
-        dtype: matchDtype,
-        urls: msg.urls,
-        bytes: msg.bytes,
-        downloadedAt: Date.now(),
-      });
-      delete bgProgress[msg.id];
-      bgCompletedVersion += 1;
-      refreshAndEmitBg();
-    } else {
-      markModelReady(msg.id as WhisperModelKey);
-      delete speechBgProgress[msg.id];
-      speechCompletedVersion += 1;
-      refreshSpeechSnapshot();
-    }
-    clearOfflineDownloadControls(key);
-    removeOfflineDownload(key);
-    return;
-  }
-
-  if (msg.type === "BG_FETCH_ABORT") {
-    clearOfflineDownloadControls(key);
-    removeOfflineDownload(key);
-    delete bgProgress[msg.id];
-    delete speechBgProgress[msg.id];
-    refreshAndEmitBg();
-    refreshSpeechSnapshot();
-    return;
-  }
-
-  const errMsg = msg.reason || "Background download failed. Tap Retry to try again.";
-  clearOfflineDownloadControls(key);
-  if (msg.kind === "assistant") {
-    delete bgProgress[msg.id];
-    bgErrors[msg.id] = errMsg;
-    refreshAndEmitBg();
-  } else {
-    delete speechBgProgress[msg.id];
-    speechBgErrors[msg.id] = errMsg;
-    refreshSpeechSnapshot();
-  }
-  upsertOfflineDownload({
-    id: msg.id,
-    kind: msg.kind,
-    label: msg.kind === "speech" ? `Speech · ${WHISPER_MODELS[msg.id as WhisperModelKey]?.label ?? msg.id}` : msg.id,
-    status: "error",
-    transport: "background_fetch",
-    percent: null,
-    route: "/downloads?tab=models",
-    error: errMsg,
-  });
-}
-
-/** Reconciles any OS-managed Background Fetch jobs still active or completed while Panga was closed. */
-export async function reconcileBackgroundFetchDownloads(): Promise<void> {
-  if (!bgEventsInitialized) {
-    bgEventsInitialized = true;
-    subscribeBackgroundFetchMessages(handleBgFetchMessage);
-  }
-  if (!isBackgroundFetchSupported()) {
-    for (const entry of getOfflineDownloads()) {
-      if (entry.transport !== "background_fetch" || entry.status !== "downloading") continue;
-      if (entry.kind === "assistant" && bgPromises.has(entry.id)) continue;
-      if (entry.kind === "speech" && speechBgPromises.has(entry.id)) continue;
-      stopBgWatcher(entry.key);
-      clearOfflineDownloadControls(entry.key);
-      upsertOfflineDownload({
-        ...entry,
-        status: "interrupted",
-        error: "Background download ended before finishing. Tap Resume to continue.",
-      });
-    }
-    return;
-  }
-  const regs = await getActiveBackgroundFetchRegistrations();
-  const activeKeys = new Set<string>();
-  for (const reg of regs) {
-    const meta = parseBgFetchJobId(reg.id);
-    if (!meta) continue;
-    const key = makeDownloadKey(meta.kind, meta.id);
-    const label =
-      meta.kind === "speech"
-        ? `Speech · ${WHISPER_MODELS[meta.id as WhisperModelKey]?.label ?? meta.id}`
-        : meta.id;
-    if (reg.result === "") {
-      activeKeys.add(key);
-      if (!activeBgWatchers.has(key)) {
-        watchBgFetchRegistration(
-          meta.kind,
-          meta.id,
-          label,
-          "/downloads?tab=models",
-          reg
-        );
-        registerOfflineDownloadControls(key, {
-          onCancel: () => {
-            stopBgWatcher(key);
-            void abortBackgroundFetchJob(meta);
-          },
-        });
-      }
-      continue;
-    }
-
-    stopBgWatcher(key);
-    clearOfflineDownloadControls(key);
-    if (reg.result === "failure") {
-      const errMsg = reg.failureReason || "Background download failed. Tap Retry to try again.";
-      if (meta.kind === "assistant") {
-        delete bgProgress[meta.id];
-        bgErrors[meta.id] = errMsg;
-        refreshAndEmitBg();
-      } else {
-        delete speechBgProgress[meta.id];
-        speechBgErrors[meta.id] = errMsg;
-        refreshSpeechSnapshot();
-      }
-      upsertOfflineDownload({
-        id: meta.id,
-        kind: meta.kind,
-        label,
-        status: "error",
-        transport: "background_fetch",
-        percent: null,
-        route: "/downloads?tab=models",
-        error: errMsg,
-      });
-    } else if (reg.result === "success") {
-      if (meta.kind === "speech") {
-        const cached = await isSpeechModelCached(meta.id as WhisperModelKey);
-        if (cached) {
-          markModelReady(meta.id as WhisperModelKey);
-          delete speechBgProgress[meta.id];
-          speechCompletedVersion += 1;
-          refreshSpeechSnapshot();
-          removeOfflineDownload(key);
-          continue;
-        }
-      }
-      const existing = getOfflineDownloads().find((e) => e.key === key);
-      if (existing && existing.status === "downloading") {
-        upsertOfflineDownload({
-          ...existing,
-          status: "interrupted",
-          error: "Background download ended before finishing. Tap Resume to continue.",
-        });
-      }
-    }
-  }
-
-  for (const entry of getOfflineDownloads()) {
-    if (entry.transport !== "background_fetch" || entry.status !== "downloading") continue;
-    if (activeKeys.has(entry.key)) continue;
-    if (entry.kind === "assistant" && bgPromises.has(entry.id)) continue;
-    if (entry.kind === "speech" && speechBgPromises.has(entry.id)) continue;
-    stopBgWatcher(entry.key);
-    clearOfflineDownloadControls(entry.key);
-    upsertOfflineDownload({
-      ...entry,
-      status: "interrupted",
-      error: "Background download ended before finishing. Tap Resume to continue.",
-    });
-  }
+  return packId ? 1 : 0;
 }
 
 export async function deleteLocalModel(model: LocalModelSpec): Promise<number> {
+  const packId = model.packId ?? getPackIdForLocalModelId(model.id);
+  if (packId) {
+    await deletePackCache(packId);
+    clearDownloadedModelMeta(model.id);
+    return 1;
+  }
+
   let deleted = 0;
   const prefs = loadLocalModelPrefs();
   const manifestUrls = new Set(prefs.downloadedManifest[model.id]?.urls ?? []);
@@ -1484,3 +964,4 @@ export async function deleteLocalModel(model: LocalModelSpec): Promise<number> {
   clearDownloadedModelMeta(model.id);
   return deleted;
 }
+

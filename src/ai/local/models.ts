@@ -2,6 +2,8 @@
 // Curated starting catalog and device-local preferences for offline Local AI models.
 // Model prefs are intentionally device-local (localStorage only, never synced).
 
+import { formatPackSize, getManifestPack } from "../../offline/manifest";
+
 export type LocalModelDtype = "q4" | "q4f16" | "q8";
 
 export interface LocalModelSpec {
@@ -15,6 +17,8 @@ export interface LocalModelSpec {
   sizeLabel: string;
   notes?: string;
   experimental?: boolean;
+  revision?: string;
+  packId?: string;
 }
 
 export interface DownloadedModelMeta {
@@ -34,40 +38,52 @@ export interface LocalModelPrefs {
 
 const PREFS_STORAGE_KEY = "panga-local-ai-models-v1";
 const HF_REPO_RE = /^[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
-const MB = 1024 * 1024;
+
+function manifestBackedModel(
+  id: string,
+  packId: "assistant-lfm" | "assistant-qwen" | "assistant-smollm",
+  label: string,
+  licenceNote: string | undefined,
+  notes: string,
+): LocalModelSpec {
+  const pack = getManifestPack(packId)!;
+  return {
+    id,
+    packId: pack.id,
+    repo: pack.repo,
+    revision: pack.revision,
+    dtype: pack.dtype,
+    label,
+    licence: pack.licence,
+    ...(licenceNote ? { licenceNote } : {}),
+    sizeBytes: pack.totalBytes,
+    sizeLabel: formatPackSize(pack.totalBytes),
+    notes,
+  };
+}
 
 export const LOCAL_MODELS: ReadonlyArray<LocalModelSpec> = [
-  {
-    id: "lfm2.5-350m-q4",
-    repo: "LiquidAI/LFM2.5-350M-ONNX",
-    dtype: "q4",
-    label: "LFM2.5 350M",
-    licence: "LFM Open License v1.0",
-    licenceNote: "Free below $10M USD annual revenue.",
-    sizeBytes: Math.round(276 * MB),
-    sizeLabel: "~276 MB",
-    notes: "Smallest starting model. Good fit for phones and lower-RAM devices.",
-  },
-  {
-    id: "qwen3-0.6b-q4f16",
-    repo: "onnx-community/Qwen3-0.6B-ONNX",
-    dtype: "q4f16",
-    label: "Qwen3 0.6B",
-    licence: "Apache 2.0",
-    sizeBytes: Math.round(570 * MB),
-    sizeLabel: "~570 MB",
-    notes: "Stronger reasoning in q4f16 format (q4 is ~919 MB, so q4f16 is the phone-friendly default).",
-  },
-  {
-    id: "smollm2-360m-q4",
-    repo: "onnx-community/SmolLM2-360M-Instruct-ONNX",
-    dtype: "q4",
-    label: "SmolLM2 360M Instruct",
-    licence: "Apache 2.0",
-    sizeBytes: Math.round(363 * MB),
-    sizeLabel: "~363 MB",
-    notes: "Compact Apache 2.0 model using the onnx-community ONNX export.",
-  },
+  manifestBackedModel(
+    "lfm2.5-350m-q4",
+    "assistant-lfm",
+    "LFM2.5 350M",
+    "Free below $10M USD annual revenue.",
+    "Fast, compact offline assistant. Good fit for phones and lower-RAM devices.",
+  ),
+  manifestBackedModel(
+    "qwen3-0.6b-q4f16",
+    "assistant-qwen",
+    "Qwen3 0.6B",
+    undefined,
+    "Larger offline assistant for devices with 16-bit graphics acceleration.",
+  ),
+  manifestBackedModel(
+    "smollm2-360m-q4",
+    "assistant-smollm",
+    "SmolLM2 360M Instruct",
+    undefined,
+    "Alternative compact offline assistant.",
+  ),
 ];
 
 function emptyPrefs(): LocalModelPrefs {
@@ -261,14 +277,37 @@ export function addCustomLocalModel(
 
 export function removeCustomLocalModel(modelId: string): LocalModelPrefs {
   const prefs = loadLocalModelPrefs();
+  const removed = prefs.customModels.find((m) => m.id === modelId);
+  const removedUrls = new Set(prefs.downloadedManifest[modelId]?.urls ?? []);
   const nextManifest = { ...prefs.downloadedManifest };
   delete nextManifest[modelId];
   const next: LocalModelPrefs = {
     activeModelId: prefs.activeModelId === modelId ? null : prefs.activeModelId,
     customModels: prefs.customModels.filter((m) => m.id !== modelId),
     downloadedManifest: nextManifest,
+    localModeEnabled: prefs.localModeEnabled,
   };
   saveLocalModelPrefs(next);
+
+  // Best-effort cleanup of cached files belonging to the removed custom model.
+  if (typeof caches !== "undefined" && typeof caches.open === "function" && (removedUrls.size > 0 || removed)) {
+    const repoLower = removed?.repo.toLowerCase() ?? "";
+    void caches
+      .open("transformers-cache")
+      .then(async (cache) => {
+        const keys = await cache.keys();
+        await Promise.all(
+          keys
+            .filter(
+              (req) =>
+                removedUrls.has(req.url) ||
+                (repoLower && req.url.toLowerCase().includes(`/${repoLower}/resolve/`)),
+            )
+            .map((req) => cache.delete(req)),
+        );
+      })
+      .catch(() => {});
+  }
   return next;
 }
 

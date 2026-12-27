@@ -9,7 +9,6 @@ import { WHEEL_WINDOW_PATH } from "./wheel/openWindow";
 import { ToastContainer, ConfirmDialogHost, Loading, useLoadingBorderSignal } from "./components/ui";
 import PangaLogo from "./components/PangaLogo";
 import { resolveColdStartRestoreRoute } from "./pwa/lastRoute";
-import { reconcileBackgroundFetchDownloads } from "./ai/local/modelCache";
 import "./index.css";
 
 const Landing = lazy(() => import("./pages/Landing"));
@@ -81,21 +80,9 @@ function App() {
       }
       setReady(true);
       if (!isWheelWindow) {
-        void reconcileBackgroundFetchDownloads().catch(() => {});
         warmupVoiceModel();
       }
     });
-  }, [isWheelWindow]);
-
-  useEffect(() => {
-    if (isWheelWindow || typeof document === "undefined") return;
-    const onVis = () => {
-      if (document.visibilityState === "visible") {
-        void reconcileBackgroundFetchDownloads().catch(() => {});
-      }
-    };
-    document.addEventListener("visibilitychange", onVis);
-    return () => document.removeEventListener("visibilitychange", onVis);
   }, [isWheelWindow]);
 
   if (!ready) {

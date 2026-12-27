@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { formatPackSize, getManifestPack } from "../offline/manifest";
 
 export type OfflineStorageChoice = "device" | "drive_media";
 
@@ -21,23 +22,35 @@ export const DEFAULT_OFFLINE_SETUP_PREFS: OfflineSetupPrefs = {
   storageChoice: "device",
 };
 
+export type OfflineNextKind = "assistant" | "voice" | "read" | "dictionary";
+
+export interface OfflineNextItem {
+  kind: OfflineNextKind;
+  label: string;
+  sizeLabel: string | null;
+  buttonLabel: string;
+  route: string;
+}
+
 export interface OfflineChecklistInput {
-  installed: boolean;
-  swReady: boolean;
+  assistantReady: boolean;
   voiceModelReady: boolean;
-  dictPacksReady: number;
   readAloudReady: boolean;
+  dictPacksReady: number;
+  installed?: boolean;
+  swReady?: boolean;
 }
 
 export interface OfflineChecklistSummary {
-  appReady: boolean;
+  assistantReady: boolean;
   voiceReady: boolean;
-  dictionariesReady: boolean;
   readAloudReady: boolean;
+  dictionariesReady: boolean;
   readyCount: number;
   totalCount: number;
   allReady: boolean;
   missingLabels: string[];
+  nextItem: OfflineNextItem | null;
 }
 
 export function readOfflineSetupPrefs(): OfflineSetupPrefs {
@@ -97,30 +110,68 @@ export function setOfflineStorageChoice(storageChoice: OfflineStorageChoice): Of
 }
 
 export function evaluateOfflineChecklist(input: OfflineChecklistInput): OfflineChecklistSummary {
-  const appReady = input.installed || input.swReady;
+  const assistantReady = input.assistantReady;
   const voiceReady = input.voiceModelReady;
-  // Built-in offline lexicon ships with Panga; downloadable packs add extra coverage.
-  const dictionariesReady = input.dictPacksReady > 0;
   const readAloudReady = input.readAloudReady;
+  const dictionariesReady = input.dictPacksReady > 0;
 
   const missingLabels: string[] = [];
-  if (!appReady) missingLabels.push("install app");
-  if (!voiceReady) missingLabels.push("speech model");
-  if (!dictionariesReady) missingLabels.push("dictionary packs");
-  if (!readAloudReady) missingLabels.push("read-aloud voice");
+  if (!assistantReady) missingLabels.push("assistant");
+  if (!voiceReady) missingLabels.push("voice typing");
+  if (!readAloudReady) missingLabels.push("read aloud");
+  if (!dictionariesReady) missingLabels.push("dictionary");
 
-  const readyCount = [appReady, voiceReady, dictionariesReady, readAloudReady].filter(Boolean).length;
+  const assistantPack = getManifestPack("assistant-lfm");
+  const voicePack = getManifestPack("voice-en");
+
+  let nextItem: OfflineNextItem | null = null;
+  if (!assistantReady) {
+    nextItem = {
+      kind: "assistant",
+      label: "Assistant",
+      sizeLabel: assistantPack ? formatPackSize(assistantPack.totalBytes) : null,
+      buttonLabel: "Get assistant",
+      route: "/downloads?tab=models&focus=assistant",
+    };
+  } else if (!voiceReady) {
+    nextItem = {
+      kind: "voice",
+      label: "Voice typing",
+      sizeLabel: voicePack ? formatPackSize(voicePack.totalBytes) : null,
+      buttonLabel: "Get voice typing",
+      route: "/downloads?tab=models&focus=voice",
+    };
+  } else if (!readAloudReady) {
+    nextItem = {
+      kind: "read",
+      label: "Read aloud",
+      sizeLabel: null,
+      buttonLabel: "Get read aloud",
+      route: "/downloads?tab=models&focus=read",
+    };
+  } else if (!dictionariesReady) {
+    nextItem = {
+      kind: "dictionary",
+      label: "Dictionary",
+      sizeLabel: null,
+      buttonLabel: "Get dictionary",
+      route: "/downloads?tab=dictionaries&focus=dictionary",
+    };
+  }
+
+  const readyCount = [assistantReady, voiceReady, readAloudReady, dictionariesReady].filter(Boolean).length;
   const totalCount = 4;
 
   return {
-    appReady,
+    assistantReady,
     voiceReady,
-    dictionariesReady,
     readAloudReady,
+    dictionariesReady,
     readyCount,
     totalCount,
     allReady: readyCount === totalCount,
     missingLabels,
+    nextItem,
   };
 }
 

@@ -203,3 +203,30 @@ Every stage of `Panga Local AI` stops here until automated checks are recorded a
 ### Owner approval (Fix plan — Step 1)
 - Status: **Pending** (waiting for owner test & approval before starting Step 2: make crashes traceable without a PC)
 
+---
+
+## Offline production plan (`PLAN_OFFLINE_PRODUCTION__1__f09ade7c.md`) — Steps 1–6
+
+**Goal:** Reliable offline Assistant, Voice typing, and Read aloud on Android Galaxy A07 and PC via pinned manifest packs, single-queue 16 MB resumable downloader, single `"Ready"` definition, plain-language Downloads screen, strict offline workers, and unified Home banner.
+
+| Step | Summary | Automated status | Owner Galaxy A07 / PC test |
+|---|---|---|---|
+| 1 | Pinned manifest (`tools/model-manifest/build.mjs`, `src/offline/manifest.json`, `src/offline/manifest.ts`) covering 6 packs + `onnxruntime-web 1.31.0-dev.20260914-8d85527a0` | Passed | Not run |
+| 2 | Single-queue resumable downloader (`src/offline/store.ts`, `src/offline/download.ts`), removed `backgroundFetch.ts` & `bg-fetch-sw.js`, wired startup abort/prune | Passed (`downloadEngine.test.ts`, `offlineDownloads.test.tsx`, `pwaLifecycle.test.tsx`) | Not run |
+| 3 | Single definition of `"Ready"` (`getPackStatus` / `getAllPackStatuses` checking exact manifest bytes + both `/ort/` runtime files) across `llmClient.ts`, `modelBenchmark.ts`, `LocalAISettings.tsx`, `warmup.ts`, `VoiceSettings.tsx`, `VoiceProvider.tsx`, `localWhisper.ts` | Passed (`modelBenchmark.test.tsx`, `modelManager.test.tsx`) | Not run |
+| 4 | Plain-language 3-card **Downloads** hub (**Assistant**, **Voice typing**, **Read aloud**), `<details>More choices</details>` / `<details>About this model</details>`, `shader-f16` gating, `?debug=1` gating for **Add your own** and **Test** tab, 4-item Home banner (`offlineSetup.ts`, `PangaHome.tsx`, `InstallSettings.tsx`) | Passed (`offlineSetup.test.tsx`, `modelManager.test.tsx`, `pwaLifecycle.test.tsx`, `modelBenchmark.test.tsx`) | Not run |
+| 5 | Voice typing worker pinned to WASM `q8` with manifest `revision` and `env.fetch` cache-only guard; mic tap prompts `"Voice typing needs a {size} download"` instead of silent download | Passed (`offlineDownloads.test.tsx`, `pwaLifecycle.test.tsx`) | Not run |
+| 6 | Assistant worker manifest `revision` + `env.fetch` cache-only guard, 90s first-word timeout, single `"generating"` crash breadcrumb, `"Starting the assistant…"` with **Stop**, B11 `removeCustomLocalModel` preserving `localModeEnabled` | Passed (`appSkills.test.tsx`, `localRuntime.test.tsx`, `modelManager.test.tsx`) | Not run |
+| 7 | Offline Read aloud voice (`kokoro-js` / eSpeak NG) | **Blocked** — awaiting owner GPL-3.0 licence answer | Not run |
+| 8 | Release cleanup (`new-prod-phase`, `workspace/panga-workspace-archive.zip`, CSP cleanup, MIT `LICENSE`, README/privacy, Google OAuth secret rotation confirmation) | **Blocked** — awaiting owner approval & licence name | Not run |
+
+### Automated CI record (Offline production plan — Steps 1–6)
+- Date: `2026-12-27`
+- Commit: `N/A` (sandbox has no `.git` directory)
+- `npm run check:stack && npx tsc -b && npm run lint && NODE_ENV=production npm run build && npx vitest run --reporter=dot --maxWorkers=2` → exit `0`
+- Tests: `116/116` test files, `654/654` tests passed (`0` failed, `0` unhandled rejections).
+- Note: All Owner real-phone (Galaxy A07) and PC checks remain **Not run**.
+- Note: `ziip.zip` is already absent at repo root; `new-prod-phase` (4.6 KB) and `workspace/panga-workspace-archive.zip` (1.44 MB) still exist pending owner approval. `puter`, `resend`, and `sendgrid` have zero usages in `src/` (present only in `vercel.json` CSP).
+
+
+

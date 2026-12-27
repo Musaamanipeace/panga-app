@@ -12,6 +12,9 @@ import {
 import { isEngineSupported, probeServerEngine } from "./engines";
 import { getWhisperRuntime, useWhisperDownloadState } from "./engines/localWhisper";
 import { getWarmupState, subscribeWarmup, type WarmupState } from "./warmup";
+import { getPackIdForVoiceModelKey, getManifestPack, formatPackSize } from "../offline/manifest";
+import { getAllPackStatuses } from "../offline/store";
+import { subscribePackDownloads } from "../offline/download";
 import type { EngineId } from "./types";
 
 function ManageSpeechModelsButton() {
@@ -47,8 +50,7 @@ const ENGINE_INFO: Record<EngineId, { title: string; detail: string }> = {
   },
   browser: {
     title: "Browser speech recognition (needs internet)",
-    detail:
-      "Shows words as you speak. Your browser sends the audio to the speech service of whoever made the browser.",
+    detail: "Sends audio to your browser maker. Needs internet.",
   },
   server: {
     title: "Panga server",
@@ -61,14 +63,32 @@ export default function VoiceSettings() {
   const [serverOk, setServerOk] = useState(false);
   const dl = useWhisperDownloadState();
   const [warmup, setWarmup] = useState<WarmupState>(getWarmupState);
+  const [readyByModel, setReadyByModel] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     void probeServerEngine().then(setServerOk);
-    return subscribeWarmup(setWarmup);
+    const unsubWarmup = subscribeWarmup(setWarmup);
+    const refreshReady = () => {
+      void getAllPackStatuses().then((statuses) => {
+        const next: Record<string, boolean> = {};
+        for (const opt of WHISPER_QUALITY_OPTIONS) {
+          const packId = getPackIdForVoiceModelKey(opt.model);
+          next[opt.model] = packId ? Boolean(statuses[packId]?.ready) : false;
+        }
+        setReadyByModel(next);
+      });
+    };
+    refreshReady();
+    const unsubDl = subscribePackDownloads(refreshReady);
+    return () => {
+      unsubWarmup();
+      unsubDl();
+    };
   }, []);
 
   const engines: EngineId[] = serverOk ? ["local", "browser", "server"] : ["local", "browser"];
   const model = WHISPER_MODELS[prefs.model];
+  const selectedReady = Boolean(readyByModel[prefs.model]);
   const needsMultilingual = prefs.lang !== "en" && !model.multilingual;
 
   return (
@@ -135,12 +155,17 @@ export default function VoiceSettings() {
               value={qualityForModel(prefs.model)}
               onChange={(e) => setVoicePrefs({ model: modelForQuality(e.target.value as WhisperQuality) })}
             >
-              {WHISPER_QUALITY_OPTIONS.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.label} — {WHISPER_MODELS[o.model].label} (~{WHISPER_MODELS[o.model].approxMb} MB
-                  {prefs.ready[o.model] ? ", downloaded" : ""})
-                </option>
-              ))}
+              {WHISPER_QUALITY_OPTIONS.map((o) => {
+                const packId = getPackIdForVoiceModelKey(o.model);
+                const pack = packId ? getManifestPack(packId) : undefined;
+                const sizeText = pack ? formatPackSize(pack.totalBytes) : `${WHISPER_MODELS[o.model].approxMb} MB`;
+                return (
+                  <option key={o.id} value={o.id}>
+                    {o.label} — {WHISPER_MODELS[o.model].label} ({sizeText}
+                    {readyByModel[o.model] ? ", downloaded" : ""})
+                  </option>
+                );
+              })}
             </select>
           </label>
         )}
@@ -159,7 +184,7 @@ export default function VoiceSettings() {
           </p>
           <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
             <ManageSpeechModelsButton />
-            {prefs.ready[prefs.model] && !dl.busy && (
+            {selectedReady && !dl.busy && (
               <span style={{ fontSize: 13, color: "var(--color-text-muted)" }}>
                 {model.label} ready for offline use
               </span>

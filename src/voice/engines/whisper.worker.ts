@@ -2,7 +2,7 @@
 import { pipeline, env } from "@huggingface/transformers";
 
 type Msg =
-  | { type: "load"; repo: string }
+  | { type: "load"; repo: string; revision?: string }
   | { type: "transcribe"; id: number; audio: Float32Array; language?: string; partial?: boolean };
 
 const ctx = self as unknown as {
@@ -19,7 +19,6 @@ function isOldSafari(): boolean {
   const m = /Version\/(\d+)/.exec(ua);
   return !!m && Number(m[1]) < 26 && !("gpu" in navigator);
 }
-const isMobileUa = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
 const suffix = isOldSafari() ? "" : ".asyncify";
 env.allowLocalModels = false;
 env.useWasmCache = false;
@@ -37,37 +36,29 @@ onnxEnv.wasm.numThreads = (self as unknown as { crossOriginIsolated?: boolean })
   : 1;
 onnxEnv.wasm.proxy = false;
 
+const nativeFetch = globalThis.fetch.bind(globalThis);
+const MISSING_MODEL_MSG = "This model file is missing. Open Downloads and tap Repair.";
+env.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  // Allow same-origin runtime files (/ort/*). Model files must already live in transformers-cache.
+  if (url.startsWith(self.location.origin) || url.startsWith("/")) {
+    return nativeFetch(input, init);
+  }
+  throw new Error(MISSING_MODEL_MSG);
+};
+
 let transcriber: any = null;
-let loadedRepo = "";
-let device = "wasm";
+let loadedKey = "";
+const device = "wasm";
 let job: Promise<unknown> = Promise.resolve();
 
-async function build(repo: string, progress_callback: (p: unknown) => void) {
-  const gpu = !isMobileUa && typeof navigator !== "undefined" ? (navigator as any).gpu : undefined;
-  if (gpu) {
-    try {
-      const adapter = await gpu.requestAdapter();
-      if (adapter) {
-        const model = await (pipeline as any)("automatic-speech-recognition", repo, {
-          device: "webgpu",
-          dtype: "fp16",
-          progress_callback,
-        });
-        device = "webgpu";
-        return model;
-      }
-    } catch {
-      // Not all Whisper ONNX graphs run on WebGPU; fall back to the optimised WASM build.
-      ctx.postMessage({ type: "progress", p: { status: "reset" } });
-      ctx.postMessage({ type: "notice", message: "WebGPU is unavailable for this model — using WASM." });
-    }
-  }
+async function build(repo: string, revision: string | undefined, progress_callback: (p: unknown) => void) {
   const model = await (pipeline as any)("automatic-speech-recognition", repo, {
     device: "wasm",
     dtype: "q8",
+    ...(revision ? { revision } : {}),
     progress_callback,
   });
-  device = "wasm";
   return model;
 }
 
@@ -75,10 +66,11 @@ ctx.onmessage = async (e) => {
   const m = e.data;
   try {
     if (m.type === "load") {
-      if (!transcriber || loadedRepo !== m.repo) {
+      const nextKey = `${m.repo}::${m.revision ?? "main"}`;
+      if (!transcriber || loadedKey !== nextKey) {
         transcriber = null;
-        transcriber = await build(m.repo, (p: unknown) => ctx.postMessage({ type: "progress", p }));
-        loadedRepo = m.repo;
+        transcriber = await build(m.repo, m.revision, (p: unknown) => ctx.postMessage({ type: "progress", p }));
+        loadedKey = nextKey;
       }
       ctx.postMessage({ type: "ready", device });
     } else if (m.type === "transcribe") {

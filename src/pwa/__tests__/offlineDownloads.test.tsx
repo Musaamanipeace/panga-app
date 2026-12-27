@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import Downloads from "../../pages/Downloads";
 import {
   cancelBackgroundLocalModelDownload,
   clearLocalModelDownloadError,
@@ -11,9 +10,8 @@ import {
   startBackgroundLocalModelDownload,
   TRANSFORMERS_CACHE_NAME,
 } from "../../ai/local/modelCache";
-import { LOCAL_MODELS } from "../../ai/local/models";
+import type { LocalModelSpec } from "../../ai/local/models";
 import OfflineDownloadsBar from "../../components/OfflineDownloadsBar";
-import { ConfirmDialogHost } from "../../components/ui";
 import {
   OFFLINE_DOWNLOADS_STORAGE_KEY,
   getOfflineDownloads,
@@ -23,6 +21,30 @@ import {
 } from "../offlineDownloads";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const CUSTOM_MODEL_A: LocalModelSpec = {
+  id: "custom:org/test-a:q4",
+  label: "Test Model A",
+  repo: "org/test-a",
+  dtype: "q4",
+  sizeLabel: "~1 MB",
+  sizeBytes: 30,
+  licence: "MIT",
+  licenceNote: "Test",
+  experimental: true,
+};
+
+const CUSTOM_MODEL_B: LocalModelSpec = {
+  id: "custom:org/test-b:q4",
+  label: "Test Model B",
+  repo: "org/test-b",
+  dtype: "q4",
+  sizeLabel: "~1 MB",
+  sizeBytes: 30,
+  licence: "MIT",
+  licenceNote: "Test",
+  experimental: true,
+};
 
 function installFakeCaches() {
   const stores = new Map<string, Map<string, Response>>();
@@ -102,16 +124,17 @@ describe("Background offline downloads persistence", () => {
     });
     host.remove();
     vi.restoreAllMocks();
+    vi.doUnmock("../../offline/store");
     for (const d of getOfflineDownloads()) {
       removeOfflineDownload(d.key);
     }
-    clearLocalModelDownloadError(LOCAL_MODELS[0].id);
+    clearLocalModelDownloadError(CUSTOM_MODEL_A.id);
+    clearLocalModelDownloadError(CUSTOM_MODEL_B.id);
     if (origCaches) Object.defineProperty(globalThis, "caches", origCaches);
     if (origStorage) Object.defineProperty(navigator, "storage", origStorage);
   });
 
-  it("keeps a Local AI model download running when LocalAISettings unmounts and shows live progress on remount", async () => {
-    const model = LOCAL_MODELS[0];
+  it("keeps a custom local model download running and updates the shared downloads registry", async () => {
     let releaseWeights!: () => void;
     const weightsGate = new Promise<void>((resolve) => {
       releaseWeights = resolve;
@@ -143,54 +166,36 @@ describe("Background offline downloads persistence", () => {
 
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/downloads?tab=models"]}>
-          <Downloads />
-          <ConfirmDialogHost />
+        <MemoryRouter initialEntries={["/home"]}>
+          <OfflineDownloadsBar />
         </MemoryRouter>
       );
     });
-    await settle();
 
-    // Start background download (simulates clicking Download).
-    const task = startBackgroundLocalModelDownload(model);
+    const task = startBackgroundLocalModelDownload(CUSTOM_MODEL_A);
     await settle(40);
 
-    // Unmount Downloads (simulates switching tabs/routes).
-    await act(async () => {
-      root.unmount();
-    });
-
-    // Download MUST still be alive in the shared registry with progress persisted.
-    const active = getOfflineDownloads().filter((d) => d.kind === "assistant" && d.id === model.id);
+    // Download MUST stay alive in the shared registry with progress persisted.
+    const active = getOfflineDownloads().filter(
+      (d) => d.kind === "assistant" && d.id === CUSTOM_MODEL_A.id
+    );
     expect(active).toHaveLength(1);
     expect(active[0].status).toBe("downloading");
     expect(active[0].percent).toBeGreaterThan(0);
+    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).not.toBeNull();
 
-    // Remount Downloads and verify progress bar + Cancel button reappear immediately.
-    root = createRoot(host);
-    await act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={["/downloads?tab=models"]}>
-          <Downloads />
-        </MemoryRouter>
-      );
-    });
-    await settle();
-    expect(host.querySelector('[data-testid="local-ai-progress"]')).not.toBeNull();
-    expect(host.textContent).toContain("Cancel");
-
-    // Let download finish and confirm it clears cleanly and caches all files.
     releaseWeights();
     await act(async () => {
       await task;
     });
     await settle();
     expect(fakeCache.getUrls()).toHaveLength(2);
-    expect(getOfflineDownloads().filter((d) => d.kind === "assistant" && d.id === model.id)).toHaveLength(0);
+    expect(
+      getOfflineDownloads().filter((d) => d.kind === "assistant" && d.id === CUSTOM_MODEL_A.id)
+    ).toHaveLength(0);
   });
 
   it("preserves completed files on non-abort failure and skips re-fetching them on resume, while Cancel cleans up", async () => {
-    const model = LOCAL_MODELS[0];
     let shouldFail = true;
     let configFetches = 0;
 
@@ -222,14 +227,14 @@ describe("Background offline downloads persistence", () => {
     );
 
     await expect(
-      downloadLocalModel(model, { preserveCompletedFiles: true })
+      downloadLocalModel(CUSTOM_MODEL_A, { preserveCompletedFiles: true })
     ).rejects.toThrow(/model_q4\.onnx/);
     expect(configFetches).toBe(1);
     expect(fakeCache.getUrls()).toHaveLength(1);
 
     // Retry reuses cached config.json without re-fetching it.
     shouldFail = false;
-    const out = await downloadLocalModel(model, { preserveCompletedFiles: true });
+    const out = await downloadLocalModel(CUSTOM_MODEL_A, { preserveCompletedFiles: true });
     expect(out.urls).toHaveLength(2);
     expect(configFetches).toBe(1);
 
@@ -245,29 +250,28 @@ describe("Background offline downloads persistence", () => {
           })
       )
     );
-    const bgTask = startBackgroundLocalModelDownload(LOCAL_MODELS[1]);
+    const bgTask = startBackgroundLocalModelDownload(CUSTOM_MODEL_B);
     await settle(15);
-    cancelBackgroundLocalModelDownload(LOCAL_MODELS[1].id);
+    cancelBackgroundLocalModelDownload(CUSTOM_MODEL_B.id);
     await bgTask;
-    expect(getOfflineDownloads().filter((d) => d.id === LOCAL_MODELS[1].id)).toHaveLength(0);
+    expect(getOfflineDownloads().filter((d) => d.id === CUSTOM_MODEL_B.id)).toHaveLength(0);
   });
 
-  it("restores an interrupted download after reload and shows Resume in LocalAISettings", async () => {
-    const model = LOCAL_MODELS[0];
+  it("restores an interrupted download after reload and shows Resume on the Downloads Assistant card", async () => {
     localStorage.setItem(
       OFFLINE_DOWNLOADS_STORAGE_KEY,
       JSON.stringify([
         {
-          key: `assistant:${model.id}`,
-          id: model.id,
+          key: `assistant:${CUSTOM_MODEL_A.id}`,
+          id: CUSTOM_MODEL_A.id,
           kind: "assistant",
-          label: model.label,
+          label: CUSTOM_MODEL_A.label,
           status: "downloading",
           percent: 42,
           fileName: "model_q4.onnx",
           fileIndex: 2,
           fileCount: 2,
-          route: "/settings?section=local-ai",
+          route: "/downloads?tab=models&focus=assistant",
           updatedAt: Date.now(),
         },
       ])
@@ -279,16 +283,42 @@ describe("Background offline downloads persistence", () => {
     expect(restored[0].status).toBe("interrupted");
     expect(restored[0].percent).toBe(42);
 
+    // Seed an interrupted unified manifest pack snapshot and reload Downloads freshly.
+    localStorage.setItem(
+      "panga-offline-pack-downloads-v1",
+      JSON.stringify({
+        "assistant-lfm": {
+          packId: "assistant-lfm",
+          capability: "assistant",
+          label: "Standard assistant",
+          state: "downloading",
+          bytesDone: 50 * 1024 * 1024,
+          bytesTotal: 283 * 1024 * 1024,
+          percent: 18,
+          currentFile: "config.json",
+          error: null,
+          updatedAt: Date.now(),
+        },
+      })
+    );
+
+    vi.resetModules();
+    const { default: FreshDownloads } = await import("../../pages/Downloads");
+    const { ConfirmDialogHost } = await import("../../components/ui");
+
     await act(async () => {
       root.render(
         <MemoryRouter initialEntries={["/downloads?tab=models"]}>
-          <Downloads />
+          <FreshDownloads />
+          <ConfirmDialogHost />
         </MemoryRouter>
       );
     });
     await settle();
-    const card = host.querySelector(`[data-testid="local-ai-model-${model.id}"]`)!;
-    expect(card.textContent).toContain("Interrupted at 42%");
+
+    const card = host.querySelector('[data-testid="capability-card-assistant"]')!;
+    expect(card).not.toBeNull();
+    expect(card.textContent).toContain("Paused");
     expect(card.textContent).toContain("Resume");
   });
 
@@ -323,12 +353,10 @@ describe("Background offline downloads persistence", () => {
 
     const bar = host.querySelector('[data-testid="offline-downloads-bar"]')!;
     expect(bar).not.toBeNull();
-    // Single slim row prioritizes the actively downloading item and summarizes the extra count.
     expect(bar.textContent).toContain("Downloading Speech · Tiny English · 55% (+1)");
     expect(bar.textContent).toContain("Downloads");
     expect(bar.textContent).not.toContain("open to resume");
 
-    // Removing the active item promotes the interrupted item with Dismiss.
     await act(async () => {
       removeOfflineDownload("speech:tiny.en");
     });
@@ -342,7 +370,6 @@ describe("Background offline downloads persistence", () => {
     });
     expect(host.querySelector('[data-testid="offline-downloads-bar"]')).toBeNull();
 
-    // Hidden on /downloads even when an entry exists.
     await act(async () => {
       upsertOfflineDownload({
         id: "dict-core",
@@ -389,6 +416,24 @@ describe("Background offline downloads persistence", () => {
 
     vi.stubGlobal("Worker", MockWorker);
     vi.resetModules();
+    vi.doMock("../../offline/store", async () => {
+      const actual = await vi.importActual<typeof import("../../offline/store")>(
+        "../../offline/store"
+      );
+      return {
+        ...actual,
+        getPackStatus: vi.fn(async () => ({
+          ready: true,
+          cachedFiles: 12,
+          totalFiles: 12,
+          cachedBytes: 43_000_000,
+          totalBytes: 43_000_000,
+          ortReady: true,
+          missingFiles: [],
+        })),
+      };
+    });
+
     const { preloadWhisperModel, getWhisperDownloadState } = await import(
       "../../voice/engines/localWhisper"
     );
@@ -399,8 +444,10 @@ describe("Background offline downloads persistence", () => {
     const p1 = preloadWhisperModel("tiny.en", (f) => seenA.push(f));
     const p2 = preloadWhisperModel("tiny.en", (f) => seenB.push(f));
 
+    await settle(15);
     // Exactly ONE worker load message should be sent even with two concurrent callers.
     expect(posted).toHaveLength(1);
+    expect(workerInstance).not.toBeNull();
 
     workerInstance!.onmessage!({
       data: {

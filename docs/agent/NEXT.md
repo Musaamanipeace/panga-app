@@ -1,5 +1,15 @@
 # NEXT.md — next phase
 
+## Offline Production Plan (`PLAN_OFFLINE_PRODUCTION__1__f09ade7c.md`, 2026-12-27)
+- [x] **Steps 1–6 implemented & verified**: pinned manifest (`src/offline/manifest.json`), single-queue 16 MB resumable downloader (`src/offline/download.ts`, removed `backgroundFetch.ts`/`bg-fetch-sw.js`), single `"Ready"` definition (`src/offline/store.ts`), plain-language 3-card Downloads hub + 4-item Home banner + `?debug=1` gating, WASM `q8` cache-only Voice typing guard, Assistant manifest `revision`/90s timeout/Stop/B11 fix. Verified `check:stack`, `tsc -b`, `lint`, production `build`, and `116/116` Vitest files (`654/654` tests).
+- [ ] **Step 7 — Waiting for owner licence answer before touching `kokoro-js`**: eSpeak NG is GPL-3.0 while Panga is planned as MIT.
+- [ ] **Step 8 — Waiting for owner approval**:
+  - [ ] Confirm deleting `new-prod-phase` (4.6 KB) and `workspace/panga-workspace-archive.zip` (1.44 MB); `ziip.zip` is already absent.
+  - [ ] Provide chosen name for the MIT `LICENSE`.
+  - [ ] Confirm removing unused `puter`, `resend`, and `sendgrid` entries from `vercel.json` CSP (zero usages in `src/`).
+  - [ ] Confirm Google OAuth client secret rotation status.
+- [ ] **Owner Galaxy A07 & PC checks (`Not run`)**: verify Downloads, offline Voice typing, offline Assistant, and Home banner on real devices (`docs/agent/TESTS_LOCAL_AI.md`).
+
 ## Scroll-Into-Empty-Space While Editing (2026-12-27)
 - [x] Added `data-text-input-open` + smart `data-text-overscroll` ancestor tracking (`src/keyboard/keyboardInputMode.ts`) and `--text-overscroll-pad` runway on `body`, scrollable sheets/modals, `.thought-editor-textarea`, `.thought-editor-body .notes-preview-pane`, and `.notes-body-input` (`src/styles/panga-ui.css`), skipping chat logs, dropdowns, and tiny non-scrolling dialogs.
 - [x] Added regression test in `src/keyboard/__tests__/keyboard.test.tsx` and verified `check:stack`, `tsc -b`, `compile_applet`, `lint_applet` (`0` errors), `31/31` targeted tests, production `build`, `phase4BundleSize.test.tsx` (`2/2`), and Playwright Chromium `1247` (`390×844`, `0` errors).

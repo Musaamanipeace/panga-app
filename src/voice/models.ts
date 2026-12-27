@@ -1,24 +1,40 @@
+import { getManifestPack } from "../offline/manifest";
+
+const voiceEn = getManifestPack("voice-en")!;
+const voiceBase = getManifestPack("voice-en-sw")!;
+const voiceSmall = getManifestPack("voice-en-sw-large")!;
+const toMb = (bytes: number) => Math.round(bytes / (1024 * 1024));
+
 export const WHISPER_MODELS = {
   "tiny.en": {
-    repo: "onnx-community/whisper-tiny.en",
-    label: "Tiny (English only)",
-    approxMb: 40,
+    packId: voiceEn.id,
+    repo: voiceEn.repo,
+    revision: voiceEn.revision,
+    label: "English (fast)",
+    approxMb: toMb(voiceEn.totalBytes),
+    sizeBytes: voiceEn.totalBytes,
     multilingual: false,
-    note: "Fastest. Good for clear English.",
+    note: "Speak instead of typing. Works without internet.",
   },
   base: {
-    repo: "onnx-community/whisper-base",
-    label: "Base (multilingual)",
-    approxMb: 80,
+    packId: voiceBase.id,
+    repo: voiceBase.repo,
+    revision: voiceBase.revision,
+    label: "English + Kiswahili",
+    approxMb: toMb(voiceBase.totalBytes),
+    sizeBytes: voiceBase.totalBytes,
     multilingual: true,
-    note: "Balanced speed and accuracy; adds Swahili and other languages.",
+    note: "Balanced speed and accuracy; adds Kiswahili.",
   },
   small: {
-    repo: "onnx-community/whisper-small",
-    label: "Small (multilingual)",
-    approxMb: 260,
+    packId: voiceSmall.id,
+    repo: voiceSmall.repo,
+    revision: voiceSmall.revision,
+    label: "English + Kiswahili (higher accuracy)",
+    approxMb: toMb(voiceSmall.totalBytes),
+    sizeBytes: voiceSmall.totalBytes,
     multilingual: true,
-    note: "Most accurate (best for Swahili), but slow on older phones.",
+    note: "Most accurate offline dictation. Larger download.",
   },
 } as const;
 

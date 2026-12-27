@@ -3,6 +3,8 @@ import { WHISPER_MODELS, LANGUAGES, type WhisperModelKey } from "../models";
 import { startSegmentedCapture, isCaptureSupported, type CaptureHandle } from "../audio";
 import { cleanTranscript } from "../transcript";
 import { markModelReady, getVoicePrefs } from "../prefs";
+import { formatPackSize, getManifestPack, getPackIdForVoiceModelKey } from "../../offline/manifest";
+import { getPackStatus } from "../../offline/store";
 import {
   clearOfflineDownloadControls,
   makeDownloadKey,
@@ -111,10 +113,7 @@ class WhisperClient {
     }
     if (this.loadingModel) {
       const pct = fraction === null ? null : Math.min(99, Math.round(fraction * 100));
-      const isAlreadyDownloaded = Boolean(getVoicePrefs().ready[this.loadingModel]);
-      const phase: WhisperLoadPhase = isAlreadyDownloaded || (fraction !== null && fraction >= 0.99)
-        ? "loading"
-        : "downloading";
+      const phase: WhisperLoadPhase = "loading";
       setWhisperDlState({
         phase,
         busy: true,
@@ -193,8 +192,18 @@ class WhisperClient {
     this.dispose();
   }
 
-  load(model: WhisperModelKey, onProgress?: Progress): Promise<void> {
-    const repo = WHISPER_MODELS[model].repo;
+  async load(model: WhisperModelKey, onProgress?: Progress): Promise<void> {
+    const packId = getPackIdForVoiceModelKey(model);
+    const pack = packId ? getManifestPack(packId) : undefined;
+    if (packId) {
+      const status = await getPackStatus(packId);
+      if (!status.ready) {
+        const sizeLabel = pack ? formatPackSize(pack.totalBytes) : `${WHISPER_MODELS[model].approxMb} MB`;
+        throw new Error(`Voice typing needs a ${sizeLabel} download`);
+      }
+    }
+    const repo = pack?.repo ?? WHISPER_MODELS[model].repo;
+    const revision = pack?.revision ?? WHISPER_MODELS[model].revision;
     this.touch();
     if (this.worker && this.loadedRepo === repo) {
       setWhisperDlState({ phase: "ready", busy: false, model, progress: 1, error: null });
@@ -242,8 +251,7 @@ class WhisperClient {
     this.loadingRepo = repo;
     this.loadingModel = model;
     const key = makeDownloadKey("speech", model);
-    const alreadyCached = Boolean(getVoicePrefs().ready[model]);
-    const initialPhase: WhisperLoadPhase = alreadyCached ? "loading" : "downloading";
+    const initialPhase: WhisperLoadPhase = "loading";
 
     setWhisperDlState({ phase: initialPhase, busy: true, model, progress: null, error: null });
     void import("../../pwa/crashTrace")
@@ -318,7 +326,7 @@ class WhisperClient {
           reject(err);
         },
       };
-      w.postMessage({ type: "load", repo });
+      w.postMessage({ type: "load", repo, revision });
     }).finally(() => {
       if (this.loadToken === token && this.loadPromise === promise) {
         this.loadPromise = null;

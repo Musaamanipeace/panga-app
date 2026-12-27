@@ -11,10 +11,14 @@ import './index.css'
 import './styles/panga-ui.css'
 import { applyTheme } from './theme/theme'
 import { setupAutoUpdateReload } from './pwa/autoReload'
+import { abortLegacyBackgroundFetches } from './offline/download'
+import { pruneUnlistedTransformersCache } from './offline/store'
 import App from './App.tsx'
 import AppErrorBoundary from './components/AppErrorBoundary.tsx'
 
 setupAutoUpdateReload(() => import('virtual:pwa-register'))
+void abortLegacyBackgroundFetches()
+void pruneUnlistedTransformersCache()
 
 applyTheme()
 

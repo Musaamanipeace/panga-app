@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-27T09:43:34.850Z",
+  "ortRuntime": {
+    "version": "1.31.0-dev.20260914-8d85527a0",
+    "files": [
+      {
+        "path": "/ort/ort-wasm-simd-threaded.asyncify.mjs",
+        "size": 53057
+      },
+      {
+        "path": "/ort/ort-wasm-simd-threaded.asyncify.wasm",
+        "size": 26861777
+      },
+      {
+        "path": "/ort/ort-wasm-simd-threaded.mjs",
+        "size": 24381
+      },
+      {
+        "path": "/ort/ort-wasm-simd-threaded.wasm",
+        "size": 14264838
+      }
+    ]
+  },
+  "packs": [
+    {
+      "id": "assistant-lfm",
+      "capability": "assistant",
+      "label": "LFM2.5 350M",
+      "description": "Fast, compact offline assistant for tasks, notes, and everyday commands.",
+      "languages": "English",
+      "repo": "LiquidAI/LFM2.5-350M-ONNX",
+      "revision": "d11593fd9eb408e322667926656598896c2d5ff9",
+      "dtype": "q4",
+      "recommended": true,
+      "requiresShaderF16": false,
+      "licence": "LFM Open License v1.0",
+      "licenceUrl": "https://huggingface.co/LiquidAI/LFM2.5-350M-ONNX/blob/main/LICENSE",
+      "totalBytes": 297118588,
+      "files": [
+        {
+          "path": "chat_template.jinja",
+          "size": 2553
+        },
+        {
+          "path": "config.json",
+          "size": 1443
+        },
+        {
+          "path": "generation_config.json",
+          "size": 136
+        },
+        {
+          "path": "onnx/model_q4.onnx",
+          "size": 183442
+        },
+        {
+          "path": "onnx/model_q4.onnx_data",
+          "size": 293629952
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 3269
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 3297793
+        }
+      ]
+    },
+    {
+      "id": "assistant-qwen",
+      "capability": "assistant",
+      "label": "Qwen3 0.6B",
+      "description": "Larger offline assistant for devices with 16-bit graphics acceleration.",
+      "languages": "English and multilingual",
+      "repo": "onnx-community/Qwen3-0.6B-ONNX",
+      "revision": "79346d370dfae34801d26993fda9ae2372900fd0",
+      "dtype": "q4f16",
+      "recommended": false,
+      "requiresShaderF16": true,
+      "licence": "Apache 2.0",
+      "licenceUrl": "https://huggingface.co/onnx-community/Qwen3-0.6B-ONNX",
+      "totalBytes": 583372412,
+      "files": [
+        {
+          "path": "added_tokens.json",
+          "size": 707
+        },
+        {
+          "path": "chat_template.jinja",
+          "size": 4116
+        },
+        {
+          "path": "config.json",
+          "size": 912
+        },
+        {
+          "path": "generation_config.json",
+          "size": 219
+        },
+        {
+          "path": "merges.txt",
+          "size": 1671853
+        },
+        {
+          "path": "onnx/model_q4f16.onnx",
+          "size": 569789750
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 613
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 10369
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 9117040
+        },
+        {
+          "path": "vocab.json",
+          "size": 2776833
+        }
+      ]
+    },
+    {
+      "id": "assistant-smollm",
+      "capability": "assistant",
+      "label": "SmolLM2 360M",
+      "description": "Alternative compact offline assistant.",
+      "languages": "English",
+      "repo": "onnx-community/SmolLM2-360M-Instruct-ONNX",
+      "revision": "fe7c7db4c8921c9e3fa1c65cfd296fb3b1b1a8f9",
+      "dtype": "q4",
+      "recommended": false,
+      "requiresShaderF16": false,
+      "licence": "Apache 2.0",
+      "licenceUrl": "https://huggingface.co/onnx-community/SmolLM2-360M-Instruct-ONNX",
+      "totalBytes": 391291501,
+      "files": [
+        {
+          "path": "config.json",
+          "size": 961
+        },
+        {
+          "path": "generation_config.json",
+          "size": 132
+        },
+        {
+          "path": "merges.txt",
+          "size": 466391
+        },
+        {
+          "path": "onnx/model_q4.onnx",
+          "size": 386495938
+        },
+        {
+          "path": "quantize_config.json",
+          "size": 312
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 655
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 3794
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 3522656
+        },
+        {
+          "path": "vocab.json",
+          "size": 800662
+        }
+      ]
+    },
+    {
+      "id": "voice-en",
+      "capability": "voice",
+      "label": "English (fast)",
+      "description": "Speak instead of typing. Works without internet.",
+      "languages": "English",
+      "repo": "onnx-community/whisper-tiny.en",
+      "revision": "794207fec2761281fe63a23a94b7e9f53a4efbc1",
+      "dtype": "q8",
+      "recommended": true,
+      "requiresShaderF16": false,
+      "licence": "Apache 2.0",
+      "licenceUrl": "https://huggingface.co/onnx-community/whisper-tiny.en",
+      "totalBytes": 45081321,
+      "files": [
+        {
+          "path": "added_tokens.json",
+          "size": 34604
+        },
+        {
+          "path": "config.json",
+          "size": 2197
+        },
+        {
+          "path": "generation_config.json",
+          "size": 1646
+        },
+        {
+          "path": "merges.txt",
+          "size": 456318
+        },
+        {
+          "path": "normalizer.json",
+          "size": 52666
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 30718858
+        },
+        {
+          "path": "onnx/encoder_model_quantized.onnx",
+          "size": 10124993
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 2173
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282662
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2405679
+        },
+        {
+          "path": "vocab.json",
+          "size": 999186
+        }
+      ]
+    },
+    {
+      "id": "voice-en-sw",
+      "capability": "voice",
+      "label": "English + Kiswahili",
+      "description": "Dictation in English and Kiswahili without internet.",
+      "languages": "English, Kiswahili",
+      "repo": "onnx-community/whisper-base",
+      "revision": "27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c",
+      "dtype": "q8",
+      "recommended": false,
+      "requiresShaderF16": false,
+      "licence": "Apache 2.0",
+      "licenceUrl": "https://huggingface.co/onnx-community/whisper-base",
+      "totalBytes": 81284108,
+      "files": [
+        {
+          "path": "added_tokens.json",
+          "size": 34604
+        },
+        {
+          "path": "config.json",
+          "size": 2243
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3832
+        },
+        {
+          "path": "merges.txt",
+          "size": 493869
+        },
+        {
+          "path": "normalizer.json",
+          "size": 52666
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 53693315
+        },
+        {
+          "path": "onnx/encoder_model_quantized.onnx",
+          "size": 23201314
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 2194
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282682
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480466
+        },
+        {
+          "path": "vocab.json",
+          "size": 1036584
+        }
+      ]
+    },
+    {
+      "id": "voice-en-sw-large",
+      "capability": "voice",
+      "label": "English + Kiswahili (higher accuracy)",
+      "description": "Most accurate offline dictation. Larger download.",
+      "languages": "English, Kiswahili",
+      "repo": "onnx-community/whisper-small",
+      "revision": "36050c46d777d46dc4b5f43f6d90574fc38f8732",
+      "dtype": "q8",
+      "recommended": false,
+      "requiresShaderF16": false,
+      "licence": "Apache 2.0",
+      "licenceUrl": "https://huggingface.co/onnx-community/whisper-small",
+      "totalBytes": 253466530,
+      "files": [
+        {
+          "path": "added_tokens.json",
+          "size": 34604
+        },
+        {
+          "path": "config.json",
+          "size": 2227
+        },
+        {
+          "path": "generation_config.json",
+          "size": 3893
+        },
+        {
+          "path": "merges.txt",
+          "size": 493869
+        },
+        {
+          "path": "normalizer.json",
+          "size": 52666
+        },
+        {
+          "path": "onnx/decoder_model_merged_quantized.onnx",
+          "size": 156750845
+        },
+        {
+          "path": "onnx/encoder_model_quantized.onnx",
+          "size": 92326160
+        },
+        {
+          "path": "preprocessor_config.json",
+          "size": 339
+        },
+        {
+          "path": "special_tokens_map.json",
+          "size": 2194
+        },
+        {
+          "path": "tokenizer_config.json",
+          "size": 282683
+        },
+        {
+          "path": "tokenizer.json",
+          "size": 2480466
+        },
+        {
+          "path": "vocab.json",
+          "size": 1036584
+        }
+      ]
+    }
+  ]
+}

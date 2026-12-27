@@ -36,38 +36,38 @@ afterEach(() => {
 });
 
 describe("offlineSetup helpers", () => {
-  it("evaluates real checklist progress and missing items accurately", () => {
+  it("evaluates real checklist progress and next missing item in exact order", () => {
     const partial = evaluateOfflineChecklist({
-      installed: false,
-      swReady: false,
-      voiceModelReady: true,
-      dictPacksReady: 0,
+      assistantReady: true,
+      voiceModelReady: false,
       readAloudReady: false,
+      dictPacksReady: 0,
     });
     expect(partial.readyCount).toBe(1);
     expect(partial.totalCount).toBe(4);
     expect(partial.allReady).toBe(false);
-    expect(partial.missingLabels).toEqual(["install app", "dictionary packs", "read-aloud voice"]);
+    expect(partial.missingLabels).toEqual(["voice typing", "read aloud", "dictionary"]);
+    expect(partial.nextItem?.buttonLabel).toBe("Get voice typing");
+    expect(partial.nextItem?.route).toBe("/downloads?tab=models&focus=voice");
 
     const complete = evaluateOfflineChecklist({
-      installed: true,
-      swReady: false,
+      assistantReady: true,
       voiceModelReady: true,
-      dictPacksReady: 2,
       readAloudReady: true,
+      dictPacksReady: 2,
     });
     expect(complete.readyCount).toBe(4);
     expect(complete.allReady).toBe(true);
     expect(complete.missingLabels).toEqual([]);
+    expect(complete.nextItem).toBeNull();
   });
 
   it("reminds until ready while honoring Later snooze and Stop reminding", () => {
     const summary = evaluateOfflineChecklist({
-      installed: false,
-      swReady: false,
+      assistantReady: false,
       voiceModelReady: false,
-      dictPacksReady: 0,
       readAloudReady: false,
+      dictPacksReady: 0,
     });
     const now = 1_700_000_000_000;
 
@@ -87,11 +87,10 @@ describe("offlineSetup helpers", () => {
 
     // All ready never reminds
     const done = evaluateOfflineChecklist({
-      installed: true,
-      swReady: true,
+      assistantReady: true,
       voiceModelReady: true,
-      dictPacksReady: 1,
       readAloudReady: true,
+      dictPacksReady: 1,
     });
     expect(shouldShowOfflineSetupReminder(done, restored, now)).toBe(false);
   });
@@ -105,7 +104,7 @@ describe("offlineSetup helpers", () => {
 });
 
 describe("InstallSettings offline workspace checklist", () => {
-  it("renders checklist, honest courses note, reminder restore button when muted, and storage choice toggle", async () => {
+  it("renders 4-item checklist without courses row, reminder controls, and storage choice toggle", async () => {
     muteOfflineSetupReminder();
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -122,11 +121,12 @@ describe("InstallSettings offline workspace checklist", () => {
     const checklist = host.querySelector('[data-testid="offline-workspace-checklist"]')!;
     expect(checklist).not.toBeNull();
     expect(checklist.textContent).toContain("Offline workspace");
-    expect(checklist.textContent).toContain("Speech model");
-    expect(checklist.textContent).toContain("Offline dictionaries");
-    expect(checklist.textContent).toContain("Read aloud voice");
+    expect(checklist.textContent).toContain("Assistant");
+    expect(checklist.textContent).toContain("Voice typing");
+    expect(checklist.textContent).toContain("Read aloud");
+    expect(checklist.textContent).toContain("Dictionary");
     expect(checklist.textContent).toContain("Documents & media on this device");
-    expect(checklist.textContent).toContain("No downloadable course packs yet");
+    expect(checklist.textContent).not.toContain("Courses & activities");
 
     // Re-enable reminders button appears because reminders are muted
     const resetBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>

@@ -191,6 +191,14 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
       configurable: true,
       value: "Mozilla/5.0 (Linux; Android 14; SM-A075F) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36",
     });
+    Object.defineProperty(navigator, "gpu", {
+      configurable: true,
+      value: {
+        requestAdapter: vi.fn(async () => ({
+          features: { has: (f: string) => f === "shader-f16" },
+        })),
+      },
+    });
 
     await act(async () => {
       root.render(
@@ -203,13 +211,15 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
     await settle();
 
     // All tabs render cleanly.
-    expect(host.textContent).toContain("Assistant models");
-    expect(host.textContent).toContain("Speech models");
+    expect(host.textContent).toContain("Assistant");
+    expect(host.textContent).toContain("Voice typing");
+    expect(host.textContent).toContain("Read aloud");
     expect(host.textContent).toContain("Dictionaries");
     expect(host.textContent).toContain("Workspaces & backups");
 
     // Large model (>400 MB) warns phone users before downloading.
-    const largeCard = host.querySelector('[data-testid="local-ai-model-qwen3-0.6b-q4f16"]')!;
+    const largeCard = host.querySelector('[data-testid="pack-option-assistant-qwen"]')!;
+    expect(largeCard).not.toBeNull();
     const dlBtn = Array.from(largeCard.querySelectorAll("button")).find(
       (b) => b.textContent?.trim() === "Download"
     )!;
@@ -217,7 +227,7 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
       dlBtn.click();
     });
     await settle();
-    expect(document.body.textContent).toContain("over 400 MB");
+    expect(document.body.textContent).toContain("Large download for phone");
     const cancelBtn = Array.from(document.body.querySelectorAll("button")).find(
       (b) => b.textContent?.trim() === "Cancel"
     )!;
@@ -233,7 +243,7 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
       wsTab.click();
     });
     expect(host.textContent).toContain("Full account backup");
-    expect(host.textContent).not.toContain("Speech models");
+    expect(host.textContent).not.toContain("Voice typing");
   });
 
   it("rejects cancelled/superseded Whisper load cleanly via cancelWhisperLoad", async () => {
@@ -248,15 +258,34 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
     }
     vi.stubGlobal("Worker", MockWorker);
     vi.resetModules();
+    vi.doMock("../../offline/store", async () => {
+      const actual = await vi.importActual<typeof import("../../offline/store")>(
+        "../../offline/store"
+      );
+      return {
+        ...actual,
+        getPackStatus: vi.fn(async () => ({
+          ready: true,
+          cachedFiles: 12,
+          totalFiles: 12,
+          cachedBytes: 77_500_000,
+          totalBytes: 77_500_000,
+          ortReady: true,
+          missingFiles: [],
+        })),
+      };
+    });
     const { preloadWhisperModel, cancelWhisperLoad, getWhisperDownloadState } = await import(
       "../../voice/engines/localWhisper"
     );
 
     const p = preloadWhisperModel("base");
+    await settle(15);
     cancelWhisperLoad();
     await expect(p).rejects.toMatchObject({ name: "AbortError" });
     expect(terminated).toBe(true);
     expect(getWhisperDownloadState().busy).toBe(false);
+    vi.doUnmock("../../offline/store");
   });
 
   it("updates --active-kb-height when Panga keyboard opens and closes", () => {
@@ -294,73 +323,30 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
     vi.useRealTimers();
   });
 
-  it("deduplicates Background Fetch progress listeners and marks missing jobs interrupted", async () => {
+  it("aborts legacy panga-dl: Background Fetch registrations on startup", async () => {
     vi.resetModules();
-    const addListener = vi.fn();
-    const removeListener = vi.fn();
-    const mockReg = {
-      id: "panga-dl:transformers-cache:speech:base",
-      downloaded: 10,
-      downloadTotal: 100,
-      result: "" as const,
-      abort: vi.fn(async () => true),
-      addEventListener: addListener,
-      removeEventListener: removeListener,
-    };
-
-    const origBg = (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager;
+    const abortLegacy = vi.fn(async () => true);
+    const abortOther = vi.fn(async () => true);
     const origSw = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
-    (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager = function () {};
-    let regs = [mockReg];
     Object.defineProperty(navigator, "serviceWorker", {
       configurable: true,
       value: {
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
         ready: Promise.resolve({
           backgroundFetch: {
-            getIds: async () => regs.map((r) => r.id),
-            get: async (id: string) => regs.find((r) => r.id === id),
-            fetch: vi.fn(),
+            getIds: async () => ["panga-dl:transformers-cache:speech:base", "other-job"],
+            get: async (id: string) =>
+              id.startsWith("panga-dl:") ? { abort: abortLegacy } : { abort: abortOther },
           },
         }),
       },
     });
 
     try {
-      const { upsertOfflineDownload, getOfflineDownloads } = await import("../offlineDownloads");
-      const { reconcileBackgroundFetchDownloads } = await import("../../ai/local/modelCache");
-
-      upsertOfflineDownload({
-        id: "stale-model",
-        kind: "speech",
-        label: "Speech · Tiny",
-        status: "downloading",
-        transport: "background_fetch",
-        percent: 25,
-        route: "/downloads?tab=models",
-        error: null,
-      });
-
-      await reconcileBackgroundFetchDownloads();
-      await reconcileBackgroundFetchDownloads();
-      expect(addListener).toHaveBeenCalledTimes(1);
-
-      const stale = getOfflineDownloads().find((e) => e.id === "stale-model");
-      expect(stale?.status).toBe("interrupted");
-
-      // Clearing active registrations marks the remaining job interrupted too.
-      regs = [];
-      await reconcileBackgroundFetchDownloads();
-      const finished = getOfflineDownloads().find((e) => e.id === "base");
-      expect(finished?.status).toBe("interrupted");
-      expect(removeListener).toHaveBeenCalledTimes(1);
+      const { abortLegacyBackgroundFetches } = await import("../../offline/download");
+      await abortLegacyBackgroundFetches();
+      expect(abortLegacy).toHaveBeenCalledTimes(1);
+      expect(abortOther).not.toHaveBeenCalled();
     } finally {
-      if (origBg === undefined) {
-        delete (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager;
-      } else {
-        (window as { BackgroundFetchManager?: unknown }).BackgroundFetchManager = origBg;
-      }
       if (origSw) Object.defineProperty(navigator, "serviceWorker", origSw);
       else delete (navigator as { serviceWorker?: unknown }).serviceWorker;
     }

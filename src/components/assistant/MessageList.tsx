@@ -12,6 +12,8 @@ interface Props {
   toolStepsByMessage: Record<string, string>;
   approvals: PendingApproval[];
   composing: boolean;
+  localMode?: boolean;
+  onStop?: () => void;
   waitSeconds?: number | null;
   streamingText?: string;
   referenceIndex?: ReferenceIndex | null;
@@ -87,6 +89,8 @@ export default function MessageList({
   toolStepsByMessage,
   approvals,
   composing,
+  localMode,
+  onStop,
   waitSeconds,
   streamingText,
   referenceIndex,
@@ -205,9 +209,23 @@ export default function MessageList({
           </div>
         ) : (
           <div className="assistant-thinking-row" role="status" aria-live="polite">
-            {waitSeconds !== null && waitSeconds !== undefined
-              ? `Rate limit — retrying in ${waitSeconds}s…`
-              : "Thinking…"}
+            <span>
+              {waitSeconds !== null && waitSeconds !== undefined
+                ? `Rate limit — retrying in ${waitSeconds}s…`
+                : localMode
+                  ? "Starting the assistant…"
+                  : "Thinking…"}
+            </span>
+            {localMode && onStop && (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={onStop}
+                style={{ marginLeft: 8 }}
+              >
+                Stop
+              </button>
+            )}
           </div>
         )
       )}

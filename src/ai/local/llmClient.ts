@@ -1,8 +1,12 @@
 // src/ai/local/llmClient.ts
 // Main-thread client for llm.worker.ts. Never falls back to any cloud provider.
 
-import { isModelCached } from "./modelCache";
+import { getManifestPack, getPackIdForLocalModelId } from "../../offline/manifest";
+import { getPackStatus } from "../../offline/store";
 import { getActiveLocalModel, type LocalModelSpec } from "./models";
+
+const FIRST_WORD_TIMEOUT_MS = 90_000;
+const FIRST_WORD_TIMEOUT_MSG = "This phone could not start the model. Try a smaller one.";
 
 export interface LocalChatMessage {
   role: "system" | "user" | "assistant";
@@ -257,6 +261,11 @@ export async function runLocalModelWithWorker(
     )
     .catch(() => {});
 
+  const packId = model.packId ?? getPackIdForLocalModelId(model.id);
+  const revision = (packId ? getManifestPack(packId)?.revision : undefined) ?? model.revision;
+  let recordedGenerating = false;
+  let sawFirstToken = false;
+
   const worker = getOrCreateWorker();
   const id = nextJobId++;
   const workerMessages = buildWorkerMessages(messages, opts.system);
@@ -265,6 +274,19 @@ export async function runLocalModelWithWorker(
     const clearTrace = () => {
       void import("../../pwa/crashTrace").then((m) => m.clearCrashTrace()).catch(() => {});
     };
+
+    const firstWordTimer = setTimeout(() => {
+      if (sawFirstToken) return;
+      try {
+        worker.postMessage({ type: "stop", id });
+      } catch {
+        // Ignore postMessage errors when timing out.
+      }
+      pendingJobs.delete(id);
+      cleanup();
+      clearTrace();
+      reject(new LocalModelError("load_failed", FIRST_WORD_TIMEOUT_MSG));
+    }, FIRST_WORD_TIMEOUT_MS);
 
     const onAbort = () => {
       try {
@@ -279,6 +301,7 @@ export async function runLocalModelWithWorker(
     };
 
     const cleanup = () => {
+      clearTimeout(firstWordTimer);
       opts.signal?.removeEventListener("abort", onAbort);
     };
 
@@ -292,16 +315,23 @@ export async function runLocalModelWithWorker(
         reject(err);
       },
       onToken: (delta, fullText) => {
-        void import("../../pwa/crashTrace")
-          .then((m) =>
-            m.recordCrashTrace({
-              feature: "assistant",
-              model: model.label,
-              step: "generating",
-              percent: null,
-            })
-          )
-          .catch(() => {});
+        if (!sawFirstToken) {
+          sawFirstToken = true;
+          clearTimeout(firstWordTimer);
+        }
+        if (!recordedGenerating) {
+          recordedGenerating = true;
+          void import("../../pwa/crashTrace")
+            .then((m) =>
+              m.recordCrashTrace({
+                feature: "assistant",
+                model: model.label,
+                step: "generating",
+                percent: null,
+              })
+            )
+            .catch(() => {});
+        }
         opts.onToken?.(delta, fullText);
       },
       onProgress: opts.onProgress,
@@ -317,6 +347,7 @@ export async function runLocalModelWithWorker(
         id,
         repo: model.repo,
         dtype: model.dtype,
+        ...(revision ? { revision } : {}),
         messages: workerMessages,
         maxNewTokens: opts.maxOutputTokens ?? 256,
       });
@@ -341,7 +372,8 @@ export async function runLocalChatCompletion(
     );
   }
 
-  const cached = await isModelCached(model);
+  const packId = model.packId ?? getPackIdForLocalModelId(model.id);
+  const cached = packId ? (await getPackStatus(packId)).ready : false;
   if (!cached) {
     throw new LocalModelError(
       "not_downloaded",

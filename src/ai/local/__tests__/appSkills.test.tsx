@@ -308,18 +308,15 @@ describe("Local AI app skills (Stage 4)", () => {
     const qwen = LOCAL_MODELS.find((m) => m.id.includes("qwen3"))!;
     setLocalAiModeEnabled(true);
     setActiveLocalModelId(qwen.id);
-    const onnxUrl = `https://huggingface.co/${qwen.repo}/resolve/main/onnx/model_q4f16.onnx`;
-
-    Object.defineProperty(globalThis, "caches", {
-      configurable: true,
-      value: {
-        open: vi.fn(async () => ({
-          put: vi.fn(async () => {}),
-          match: vi.fn(async (req: string) => (req === onnxUrl ? new Response("ok") : undefined)),
-          delete: vi.fn(async () => true),
-          keys: vi.fn(async () => [new Request(onnxUrl)]),
-        })),
-      },
+    const offlineStore = await import("../../../offline/store");
+    vi.spyOn(offlineStore, "getPackStatus").mockResolvedValue({
+      ready: true,
+      cachedFiles: 10,
+      totalFiles: 10,
+      cachedBytes: 100,
+      totalBytes: 100,
+      ortReady: true,
+      missingFiles: [],
     });
 
     class FakeWorker {

@@ -822,6 +822,8 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
                 toolStepsByMessage={toolStepsByMessage}
                 approvals={approvals}
                 composing={composing}
+                localMode={localMode}
+                onStop={handleStop}
                 waitSeconds={waitSeconds}
                 streamingText={streamingText}
                 referenceIndex={refIndex}

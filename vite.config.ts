@@ -58,11 +58,10 @@ export default defineConfig({
       workbox: {
         skipWaiting: false,
         clientsClaim: false,
-        importScripts: ["/bg-fetch-sw.js"],
         globPatterns: ["**/*.{js,css,html,svg,png,ico,woff2}"],
         // The speech runtime (WebAssembly) is ~40 MB. Never precache it at
         // install time; it is cached the first time voice input is used.
-        globIgnores: ["ort/**", "assets/aistudio/**", "extensions/**", "bg-fetch-sw.js"],
+        globIgnores: ["ort/**", "assets/aistudio/**", "extensions/**"],
         // The speech-model worker bundle is larger than Workbox's 2 MB default.
         maximumFileSizeToCacheInBytes: 8 * 1024 * 1024,
         navigateFallback: "index.html",
@@ -76,7 +75,6 @@ export default defineConfig({
           /^\/icons\//,
           /^\/voice\//,
           /^\/sw\.js$/,
-          /^\/bg-fetch-sw\.js$/,
           /^\/registerSW\.js$/,
           /^\/manifest\.webmanifest$/,
           /^\/privacy\.html/,

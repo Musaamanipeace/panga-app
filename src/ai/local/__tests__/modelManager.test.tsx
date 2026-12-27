@@ -12,12 +12,17 @@ import {
 } from "../modelCache";
 import {
   getActiveLocalModelId,
+  isLocalAiModeEnabled,
   LOCAL_MODELS,
   loadLocalModelPrefs,
   recordDownloadedModel,
+  removeCustomLocalModel,
   setActiveLocalModelId,
+  setLocalAiModeEnabled,
   validateCustomHfRepo,
+  type LocalModelSpec,
 } from "../models";
+import { getPackStatus } from "../../../offline/store";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -25,6 +30,18 @@ interface FakeCacheEntry {
   url: string;
   response: Response;
 }
+
+const CUSTOM_MODEL: LocalModelSpec = {
+  id: "custom:org/test-model:q4",
+  label: "Test Model",
+  repo: "org/test-model",
+  dtype: "q4",
+  sizeLabel: "~1 MB",
+  sizeBytes: 40,
+  licence: "MIT",
+  licenceNote: "Test only",
+  experimental: true,
+};
 
 function installFakeCaches() {
   const stores = new Map<string, Map<string, FakeCacheEntry>>();
@@ -43,7 +60,6 @@ function installFakeCaches() {
       return {
         put: vi.fn(async (req: RequestInfo | URL, res: Response) => {
           const url = typeof req === "string" ? req : req instanceof URL ? req.href : req.url;
-          // Mirror streaming Cache Storage: a partial entry may exist while reading the body.
           store.set(url, { url, response: new Response("", { status: res.status, headers: res.headers }) });
           const body = await res.arrayBuffer();
           store.set(url, { url, response: new Response(body, { status: res.status, headers: res.headers }) });
@@ -87,13 +103,13 @@ async function settle(ms = 25) {
   });
 }
 
-async function mountSettings() {
+async function mountDownloads(initialEntry = "/downloads?tab=models") {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
   await act(async () => {
     root!.render(
-      <MemoryRouter initialEntries={["/downloads?tab=models"]}>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <Downloads />
         <ConfirmDialogHost />
       </MemoryRouter>
@@ -102,7 +118,7 @@ async function mountSettings() {
   await settle();
 }
 
-async function unmountSettings() {
+async function unmountDownloads() {
   if (root) {
     await act(async () => root!.unmount());
     root = null;
@@ -146,7 +162,7 @@ beforeEach(() => {
 
 afterEach(async () => {
   vi.restoreAllMocks();
-  await unmountSettings();
+  await unmountDownloads();
   localStorage.clear();
   if (originalCaches) {
     Object.defineProperty(globalThis, "caches", originalCaches);
@@ -165,85 +181,77 @@ afterEach(async () => {
   }
 });
 
-describe("Local AI model manager (Stage 2)", () => {
-  it("renders all 3 curated models with verified repo ID, dtype, size, and licence", async () => {
-    await mountSettings();
+describe("Offline Downloads model manager", () => {
+  it("renders 3 plain-language cards (Assistant, Voice typing, Read aloud) without technical jargon", async () => {
+    await mountDownloads("/downloads?tab=models");
 
-    const text = host!.textContent ?? "";
-    for (const model of LOCAL_MODELS) {
-      expect(text).toContain(model.label);
-      expect(text).toContain(model.dtype);
-      expect(text).toContain(model.sizeLabel);
-      expect(text).toContain(model.licence);
-    }
-    expect(text).toContain("Free below $10M USD annual revenue.");
-    expect(text).toContain("q4 is ~919 MB");
+    const assistantCard = host!.querySelector('[data-testid="capability-card-assistant"]')!;
+    const voiceCard = host!.querySelector('[data-testid="capability-card-voice"]')!;
+    const readCard = host!.querySelector('[data-testid="capability-card-read"]')!;
+
+    expect(assistantCard).not.toBeNull();
+    expect(voiceCard).not.toBeNull();
+    expect(readCard).not.toBeNull();
+
+    // Remove closed <details> content to check visible copy.
+    const visibleClone = host!.cloneNode(true) as HTMLElement;
+    visibleClone.querySelectorAll("details").forEach((d) => {
+      d.querySelectorAll("*:not(summary)").forEach((n) => n.remove());
+    });
+    const visibleText = visibleClone.textContent ?? "";
+
+    expect(visibleText).toContain("Assistant");
+    expect(visibleText).toContain("Voice typing");
+    expect(visibleText).toContain("Read aloud");
+    expect(visibleText).not.toContain("onnx-community/");
+    expect(visibleText).not.toContain("LiquidAI/");
+    expect(visibleText).not.toMatch(/\bq4\b/i);
+    expect(visibleText).not.toMatch(/\bONNX\b/i);
+    expect(visibleText).not.toMatch(/\bWASM\b/i);
+    expect(visibleText).not.toMatch(/\bWhisper\b/i);
+
+    // Extra options and licence sit inside closed <details>.
+    expect(assistantCard.querySelector("details.downloads-more-choices")).not.toBeNull();
+    expect(assistantCard.querySelector("details.downloads-about")).not.toBeNull();
+    expect(host!.querySelector("form.downloads-custom-form")).toBeNull();
   });
 
-  it("asks confirmation with mobile data warning on cellular; cancel makes zero fetch calls and confirm downloads with progress", async () => {
+  it("asks confirmation with mobile data warning on cellular and makes zero fetch calls on Cancel", async () => {
     Object.defineProperty(navigator, "connection", {
       configurable: true,
       value: { type: "cellular", saveData: false },
     });
 
-    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
-      const url = String(input);
-      if (url.includes("/api/models/")) {
-        return new Response(
-          JSON.stringify([
-            { type: "file", path: "config.json", size: 12 },
-            { type: "file", path: "onnx/model_q4.onnx", size: 16 },
-          ]),
-          { status: 200, headers: { "content-type": "application/json" } }
-        );
-      }
-      if (url.endsWith("config.json")) {
-        return new Response('{"ok":true}', { status: 200, headers: { "content-type": "application/json" } });
-      }
-      return new Response(new Uint8Array(16), { status: 200, headers: { "content-type": "application/octet-stream" } });
-    });
+    const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    await mountSettings();
+    await mountDownloads("/downloads?tab=models");
 
-    const lfmCard = host!.querySelector('[data-testid="local-ai-model-lfm2.5-350m-q4"]')!;
-    const downloadBtn = findButton(lfmCard, "Download")!;
+    const assistantCard = host!.querySelector('[data-testid="capability-card-assistant"]')!;
     await act(async () => {
-      downloadBtn.click();
+      findButton(assistantCard, "Download")!.click();
     });
     await settle();
 
-    // Dialog should mention size and cellular mobile data warning.
     const dialogText = document.body.textContent ?? "";
-    expect(dialogText).toContain("~276 MB");
     expect(dialogText.toLowerCase()).toContain("mobile data");
+    expect(dialogText).toContain("283");
 
-    // Cancel first -> zero network calls.
     await act(async () => {
       findButton(document.body, "Cancel")!.click();
     });
     await settle();
     expect(fetchMock).not.toHaveBeenCalled();
-
-    // Download again and confirm.
-    await act(async () => {
-      findButton(lfmCard, "Download")!.click();
-    });
-    await settle();
-    await act(async () => {
-      findButton(document.body, "Download on mobile data")!.click();
-    });
-    await settle(60);
-
-    expect(fetchMock).toHaveBeenCalledTimes(3);
-    expect(fakeCache.getUrls()).toHaveLength(2);
-    expect(lfmCard.textContent).toContain("Ready");
-    expect(findButton(lfmCard, "Use")).toBeDefined();
-    expect(findButton(lfmCard, "Delete")).toBeDefined();
   });
 
-  it("shows a clear error and clears partial cache entries when download fails", async () => {
-    const model = LOCAL_MODELS[0];
+  it("reports a manifest pack as NOT ready when /ort/ runtime files or manifest files are missing", async () => {
+    const manifestPackStatus = await getPackStatus("assistant-lfm");
+    expect(manifestPackStatus.ready).toBe(false);
+    expect(manifestPackStatus.ortReady).toBe(false);
+    expect(await isModelCached(LOCAL_MODELS[0])).toBe(false);
+  });
+
+  it("shows a clear error and clears partial cache entries when a custom model download fails", async () => {
     let shouldFail = true;
 
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
@@ -267,67 +275,25 @@ describe("Local AI model manager (Stage 2)", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(downloadLocalModel(model)).rejects.toThrow("Could not download model_q4.onnx.");
+    await expect(downloadLocalModel(CUSTOM_MODEL)).rejects.toThrow("Could not download model_q4.onnx.");
     expect(fakeCache.getUrls()).toHaveLength(0);
-    expect(await isModelCached(model)).toBe(false);
-    expect(loadLocalModelPrefs().downloadedManifest[model.id]).toBeUndefined();
+    expect(await isModelCached(CUSTOM_MODEL)).toBe(false);
+    expect(loadLocalModelPrefs().downloadedManifest[CUSTOM_MODEL.id]).toBeUndefined();
 
     // Retry succeeds cleanly.
     shouldFail = false;
-    const result = await downloadLocalModel(model);
+    const result = await downloadLocalModel(CUSTOM_MODEL);
     expect(result.urls).toHaveLength(2);
-    expect(await isModelCached(model)).toBe(true);
+    expect(await isModelCached(CUSTOM_MODEL)).toBe(true);
   });
 
-  it("persists active model selection via Use and removes cached entries via Delete", async () => {
-    const model = LOCAL_MODELS[2];
-    const configUrl = `https://huggingface.co/${model.repo}/resolve/main/config.json`;
-    const onnxUrl = `https://huggingface.co/${model.repo}/resolve/main/onnx/model_q4.onnx`;
-    fakeCache.seed(configUrl, "{}");
-    fakeCache.seed(onnxUrl, "weights");
-    recordDownloadedModel(model.id, {
-      repo: model.repo,
-      dtype: model.dtype,
-      urls: [configUrl, onnxUrl],
-      bytes: 1024,
-      downloadedAt: Date.now(),
-    });
-
-    await mountSettings();
-    const card = host!.querySelector(`[data-testid="local-ai-model-${model.id}"]`)!;
-    expect(card.textContent).toContain("Ready");
-
-    await act(async () => {
-      findButton(card, "Use")!.click();
-    });
-    await settle();
-    expect(getActiveLocalModelId()).toBe(model.id);
-    expect(card.textContent).toContain("In use");
-
-    // Remount to confirm persistence.
-    await unmountSettings();
-    await mountSettings();
-    const remountedCard = host!.querySelector(`[data-testid="local-ai-model-${model.id}"]`)!;
-    expect(remountedCard.textContent).toContain("In use");
-
-    // Delete after confirmation.
-    await act(async () => {
-      findButton(remountedCard, "Delete")!.click();
-    });
-    await settle();
-    await act(async () => {
-      findButton(document.body, "Delete model")!.click();
-    });
-    await settle();
-
-    expect(fakeCache.getUrls()).toHaveLength(0);
-    expect(getActiveLocalModelId()).toBeNull();
-    expect(remountedCard.textContent).toContain("Not downloaded");
-  });
-
-  it("keeps shared repo files intact when deleting one dtype of a repo used by another downloaded model", async () => {
-    const modelA = LOCAL_MODELS[0];
-    const modelB = { ...modelA, id: `custom:${modelA.repo.toLowerCase()}:q8`, dtype: "q8" as const };
+  it("keeps shared repo files intact when deleting one dtype of a custom repo used by another downloaded model", async () => {
+    const modelA = CUSTOM_MODEL;
+    const modelB: LocalModelSpec = {
+      ...CUSTOM_MODEL,
+      id: `custom:${CUSTOM_MODEL.repo.toLowerCase()}:q8`,
+      dtype: "q8",
+    };
     const sharedConfig = `https://huggingface.co/${modelA.repo}/resolve/main/config.json`;
     const q4Url = `https://huggingface.co/${modelA.repo}/resolve/main/onnx/model_q4.onnx`;
     const q8Url = `https://huggingface.co/${modelA.repo}/resolve/main/onnx/model_q8.onnx`;
@@ -358,22 +324,25 @@ describe("Local AI model manager (Stage 2)", () => {
   });
 
   it("displays device storage estimate and handles persistent storage request honestly", async () => {
-    await mountSettings();
+    await mountDownloads("/downloads?tab=models");
 
     const storageBox = host!.querySelector('[data-testid="local-ai-storage"]')!;
     expect(storageBox.textContent).toContain("120 MB");
     expect(storageBox.textContent).toContain("1.00 GB");
-    expect(host!.querySelector('[data-testid="local-ai-persistence-state"]')!.textContent).toBe("Not persistent");
+    expect(host!.querySelector('[data-testid="local-ai-persistence-state"]')!.textContent).toBe(
+      "Not persistent"
+    );
 
     await act(async () => {
       findButton(storageBox, "Keep storage safe")!.click();
     });
     await settle();
 
-    expect(host!.querySelector('[data-testid="local-ai-persistence-state"]')!.textContent).toBe("Persistent");
+    expect(host!.querySelector('[data-testid="local-ai-persistence-state"]')!.textContent).toBe(
+      "Persistent"
+    );
 
-    // Denied case on fresh mount.
-    await unmountSettings();
+    await unmountDownloads();
     Object.defineProperty(navigator, "storage", {
       configurable: true,
       value: {
@@ -382,7 +351,7 @@ describe("Local AI model manager (Stage 2)", () => {
         persist: vi.fn(async () => false),
       },
     });
-    await mountSettings();
+    await mountDownloads("/downloads?tab=models");
     await act(async () => {
       findButton(host!, "Keep storage safe")!.click();
     });
@@ -390,17 +359,22 @@ describe("Local AI model manager (Stage 2)", () => {
     expect(host!.textContent).toContain("Not granted by this browser.");
   });
 
-  it("validates custom Hugging Face repo IDs, badges them Experimental, and removes them", async () => {
+  it("gates Add your own behind ?debug=1, validates custom repos, removes them, and preserves localModeEnabled (B11)", async () => {
     expect(validateCustomHfRepo("http://evil").ok).toBe(false);
     expect(validateCustomHfRepo("bad").ok).toBe(false);
     expect(validateCustomHfRepo("org/../escape").ok).toBe(false);
     expect(validateCustomHfRepo("org/my-model-onnx")).toEqual({ ok: true, repo: "org/my-model-onnx" });
 
-    await mountSettings();
-    const input = host!.querySelector<HTMLInputElement>('input[aria-label="Hugging Face repository ID"]')!;
+    // Hidden without ?debug=1
+    await mountDownloads("/downloads?tab=models");
+    expect(host!.querySelector("form.downloads-custom-form")).toBeNull();
+    await unmountDownloads();
+
+    // Visible with ?debug=1
+    await mountDownloads("/downloads?tab=models&debug=1");
+    const input = host!.querySelector<HTMLInputElement>('input[aria-label="Repository ID"]')!;
     const form = host!.querySelector("form.downloads-custom-form")!;
 
-    // Reject invalid input.
     await act(async () => {
       setInputValue(input, "http://evil");
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
@@ -408,28 +382,21 @@ describe("Local AI model manager (Stage 2)", () => {
     await settle();
     expect(host!.textContent).toContain("Paste only owner/repo");
 
-    // Accept valid repo ID.
     await act(async () => {
       setInputValue(input, "org/my-model-onnx");
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     await settle();
+    expect(host!.textContent).toContain("my-model-onnx");
 
-    const customCard = host!.querySelector('[data-testid="local-ai-model-custom:org/my-model-onnx:q4"]')!;
-    expect(customCard).not.toBeNull();
-    expect(customCard.textContent).toContain("Experimental");
-    expect(customCard.textContent).toContain("org/my-model-onnx");
-
-    // Remove custom model.
-    await act(async () => {
-      findButton(customCard, "Remove")!.click();
-    });
-    await settle();
-    expect(host!.querySelector('[data-testid="local-ai-model-custom:org/my-model-onnx:q4"]')).toBeNull();
+    // Enabling local mode must survive removing a custom model (B11 fix).
+    setLocalAiModeEnabled(true);
+    expect(isLocalAiModeEnabled()).toBe(true);
+    removeCustomLocalModel("custom:org/my-model-onnx:q4");
+    expect(isLocalAiModeEnabled()).toBe(true);
   });
 
-  it("streams chunks directly into Cache Storage with incremental progress", async () => {
-    const model = LOCAL_MODELS[0];
+  it("streams chunks directly into Cache Storage with incremental progress for custom models", async () => {
     const progressBytes: number[] = [];
     const chunkA = new Uint8Array([1, 2, 3, 4]);
     const chunkB = new Uint8Array([5, 6, 7, 8, 9, 10]);
@@ -458,7 +425,7 @@ describe("Local AI model manager (Stage 2)", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const result = await downloadLocalModel(model, {
+    const result = await downloadLocalModel(CUSTOM_MODEL, {
       onProgress: (p) => {
         if (p.phase === "downloading" && p.loadedBytes > 0) {
           progressBytes.push(p.loadedBytes);
@@ -468,16 +435,16 @@ describe("Local AI model manager (Stage 2)", () => {
 
     expect(result.bytes).toBe(10);
     expect(progressBytes).toEqual([4, 10]);
-    expect(await isModelCached(model)).toBe(true);
+    expect(await isModelCached(CUSTOM_MODEL)).toBe(true);
     const cache = await caches.open(TRANSFORMERS_CACHE_NAME);
     const cached = await cache.match(result.urls[0]);
     expect(cached).toBeDefined();
-    expect(new Uint8Array(await cached!.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]));
+    expect(new Uint8Array(await cached!.arrayBuffer())).toEqual(
+      new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+    );
   });
 
-  it("leaves no cached entry when a download stream fails mid-transfer", async () => {
-    const model = LOCAL_MODELS[0];
-
+  it("leaves no cached entry when a custom download stream fails mid-transfer", async () => {
     const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.includes("/api/models/")) {
@@ -501,14 +468,15 @@ describe("Local AI model manager (Stage 2)", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    await expect(downloadLocalModel(model, { preserveCompletedFiles: true })).rejects.toThrow("network drop");
+    await expect(
+      downloadLocalModel(CUSTOM_MODEL, { preserveCompletedFiles: true })
+    ).rejects.toThrow("network drop");
     expect(fakeCache.getUrls()).toHaveLength(0);
-    expect(await isModelCached(model)).toBe(false);
-    expect(loadLocalModelPrefs().downloadedManifest[model.id]).toBeUndefined();
+    expect(await isModelCached(CUSTOM_MODEL)).toBe(false);
+    expect(loadLocalModelPrefs().downloadedManifest[CUSTOM_MODEL.id]).toBeUndefined();
   });
 
-  it("leaves no cached entry when a download stream is cancelled mid-transfer", async () => {
-    const model = LOCAL_MODELS[0];
+  it("leaves no cached entry when a custom download stream is cancelled mid-transfer", async () => {
     const controller = new AbortController();
     let readerCancelled = false;
 
@@ -524,9 +492,7 @@ describe("Local AI model manager (Stage 2)", () => {
         start(streamController) {
           streamController.enqueue(new Uint8Array(16));
         },
-        pull() {
-          // Wait until aborted/cancelled.
-        },
+        pull() {},
         cancel() {
           readerCancelled = true;
         },
@@ -538,7 +504,7 @@ describe("Local AI model manager (Stage 2)", () => {
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    const downloadPromise = downloadLocalModel(model, {
+    const downloadPromise = downloadLocalModel(CUSTOM_MODEL, {
       signal: controller.signal,
       preserveCompletedFiles: true,
       onProgress: (p) => {
@@ -551,7 +517,7 @@ describe("Local AI model manager (Stage 2)", () => {
     await expect(downloadPromise).rejects.toMatchObject({ name: "AbortError" });
     expect(readerCancelled).toBe(true);
     expect(fakeCache.getUrls()).toHaveLength(0);
-    expect(await isModelCached(model)).toBe(false);
-    expect(loadLocalModelPrefs().downloadedManifest[model.id]).toBeUndefined();
+    expect(await isModelCached(CUSTOM_MODEL)).toBe(false);
+    expect(loadLocalModelPrefs().downloadedManifest[CUSTOM_MODEL.id]).toBeUndefined();
   });
 });

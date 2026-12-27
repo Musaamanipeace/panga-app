@@ -18,7 +18,7 @@ import {
 import { selectLocalTools } from "../toolAdapters";
 
 const mocks = vi.hoisted(() => ({
-  isModelCached: vi.fn(),
+  getPackStatus: vi.fn(),
   runLocalModelWithWorker: vi.fn(),
   unloadLocalModel: vi.fn(),
   listDownloadedModelIds: vi.fn(),
@@ -35,11 +35,18 @@ vi.mock("../llmClient", async () => {
   };
 });
 
+vi.mock("../../../offline/store", async () => {
+  const actual = await vi.importActual<typeof import("../../../offline/store")>("../../../offline/store");
+  return {
+    ...actual,
+    getPackStatus: mocks.getPackStatus,
+  };
+});
+
 vi.mock("../modelCache", async () => {
   const actual = await vi.importActual<typeof import("../modelCache")>("../modelCache");
   return {
     ...actual,
-    isModelCached: mocks.isModelCached,
     listDownloadedModelIds: mocks.listDownloadedModelIds,
     estimateStorageSpace: mocks.estimateStorageSpace,
     getStoragePersistenceState: mocks.getStoragePersistenceState,
@@ -65,10 +72,11 @@ describe("Stage 5: Local AI model benchmark & comparison", () => {
 
   beforeEach(() => {
     (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+    window.history.replaceState(null, "", "/?debug=1");
     localStorage.clear();
     clearBenchmarkResults();
     vi.clearAllMocks();
-    mocks.isModelCached.mockResolvedValue(true);
+    mocks.getPackStatus.mockResolvedValue({ ready: true });
     mocks.listDownloadedModelIds.mockResolvedValue(new Set([lfm.id, qwen.id]));
     mocks.estimateStorageSpace.mockResolvedValue({
       supported: true,
@@ -88,7 +96,20 @@ describe("Stage 5: Local AI model benchmark & comparison", () => {
       root.unmount();
     });
     container.remove();
+    window.history.replaceState(null, "", "/");
     vi.restoreAllMocks();
+  });
+
+  it("hides the Test tab unless ?debug=1 is present", async () => {
+    window.history.replaceState(null, "", "/");
+    await act(async () => {
+      root.render(<LocalAISettings />);
+    });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const tabs = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+    expect(tabs.find((b) => b.textContent?.trim() === "Test")).toBeUndefined();
   });
 
   it("includes 20 fixed commands (15 EN, 5 SW), matches tool selection, and never writes real Dexie data", async () => {
@@ -241,12 +262,12 @@ describe("Stage 5: Local AI model benchmark & comparison", () => {
   it("handles abort mid-benchmark and rejects uncached models with zero cloud fetch calls", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");
 
-    mocks.isModelCached.mockResolvedValueOnce(false);
+    mocks.getPackStatus.mockResolvedValueOnce({ ready: false });
     await expect(runModelBenchmark(lfm)).rejects.toThrow(/not downloaded/i);
     expect(fetchSpy).not.toHaveBeenCalled();
 
     const controller = new AbortController();
-    mocks.isModelCached.mockResolvedValue(true);
+    mocks.getPackStatus.mockResolvedValue({ ready: true });
     mocks.runLocalModelWithWorker.mockImplementation(async () => {
       controller.abort();
       throw new DOMException("Stopped", "AbortError");

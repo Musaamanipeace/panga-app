@@ -5,6 +5,8 @@ import { getVoicePrefs } from "./prefs";
 import { resolveEngineId } from "./engines";
 import { preloadWhisperModel } from "./engines/localWhisper";
 import type { WhisperModelKey } from "./models";
+import { getPackIdForVoiceModelKey } from "../offline/manifest";
+import { getPackStatus } from "../offline/store";
 
 export interface WarmupState {
   phase: "idle" | "warming" | "ready" | "error";
@@ -50,17 +52,21 @@ export function warmupVoiceModel(): void {
   if (typeof window === "undefined") return;
   const prefs = getVoicePrefs();
   if (resolveEngineId(prefs.engine) !== "local") return;
-  if (!prefs.ready[prefs.model]) return;
   if (isMobileOrConstrainedDevice()) return;
+  const packId = getPackIdForVoiceModelKey(prefs.model);
+  if (!packId) return;
 
   const run = () => {
     const latest = getVoicePrefs();
-    if (!latest.ready[latest.model]) return;
-    const model = latest.model;
-    set({ phase: "warming", model, progress: null, device: null, message: "Warming up speech model…" });
-    void preloadWhisperModel(model, (progress) => {
-      set({ phase: "warming", model, progress, device: null, message: "Warming up speech model…" });
-    })
+    const latestPackId = getPackIdForVoiceModelKey(latest.model);
+    if (!latestPackId) return;
+    void getPackStatus(latestPackId).then((status) => {
+      if (!status.ready) return;
+      const model = latest.model;
+      set({ phase: "warming", model, progress: null, device: null, message: "Warming up speech model…" });
+      void preloadWhisperModel(model, (progress) => {
+        set({ phase: "warming", model, progress, device: null, message: "Warming up speech model…" });
+      })
       .then(() => set({ phase: "ready", model, progress: null, device: null, message: "Speech model ready" }))
       .catch((err: unknown) =>
         set({
@@ -71,6 +77,7 @@ export function warmupVoiceModel(): void {
           message: err instanceof Error ? err.message : "Speech model failed to load",
         })
       );
+    });
   };
 
   // Keep the first render quick: warm up once the browser is otherwise idle.

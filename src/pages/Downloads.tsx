@@ -1,31 +1,19 @@
 // src/pages/Downloads.tsx
-// Dedicated offline downloads hub for Assistant models, Speech models,
-// Dictionary packs, and Workspace / full account exports.
+// Dedicated offline downloads hub for Assistant, Voice typing, Read aloud,
+// Dictionaries, and Workspace backups.
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { SectionShell } from "../components/skeleton";
 import { confirmAction, showErrorToast, showToast } from "../components/ui";
 import {
-  cancelBackgroundLocalModelDownload,
-  cancelBackgroundSpeechModelDownload,
-  clearLocalModelDownloadError,
-  clearSpeechModelDownloadError,
-  deleteLocalModel,
-  deleteSpeechModel,
   detectCellularConnection,
   estimateStorageSpace,
   formatBytes,
   getStoragePersistenceState,
   isPhoneDevice,
-  isSpeechModelCached,
   LARGE_MODEL_WARNING_BYTES,
-  listDownloadedModelIds,
   requestPersistentStorage,
-  startBackgroundLocalModelDownload,
-  startBackgroundSpeechModelDownload,
-  useLocalModelDownloadSnapshot,
-  useSpeechModelDownloadSnapshot,
   type StorageEstimateInfo,
   type StoragePersistenceState,
 } from "../ai/local/modelCache";
@@ -35,13 +23,38 @@ import {
   loadLocalModelPrefs,
   removeCustomLocalModel,
   setActiveLocalModelId,
+  setLocalAiModeEnabled,
   type LocalModelDtype,
   type LocalModelPrefs,
   type LocalModelSpec,
 } from "../ai/local/models";
-import { WHISPER_MODELS, type WhisperModelKey } from "../voice/models";
-import { setVoicePrefs, useVoicePrefs } from "../voice/prefs";
-import { useWhisperDownloadState } from "../voice/engines/localWhisper";
+import { findConfiguredAIProvider } from "../data/settings";
+import {
+  formatPackSize,
+  getAssistantPacks,
+  getLocalModelIdForPackId,
+  getVoiceModelKeyForPackId,
+  getVoicePacks,
+  type ManifestPack,
+} from "../offline/manifest";
+import { getAllPackStatuses, type PackCacheStatus } from "../offline/store";
+import {
+  cancelPackDownload,
+  deletePack,
+  KEEP_OPEN_MESSAGE,
+  pausePackDownload,
+  refreshAllPackStatuses,
+  startPackDownload,
+  usePackDownloadSnapshots,
+  type PackDownloadSnapshot,
+} from "../offline/download";
+import { getVoicePrefs, setVoicePrefs, useVoicePrefs } from "../voice/prefs";
+import {
+  getVoiceStatus,
+  speak,
+  stopSpeaking,
+  type VoiceStatus,
+} from "../speech/tts";
 import {
   cancelPackInstall,
   fetchPackCatalog,
@@ -58,7 +71,6 @@ import { DICT_DOMAIN_LABEL, type DictPackManifest } from "../dict/packTypes";
 import { isWorkspaceDeleted, listWorkspaces } from "../data/workspaceState";
 import { shareOrDownloadWorkspaceBundle } from "../data/workspaceShare";
 import { downloadSnapshot } from "../sync/snapshot";
-import { isBackgroundFetchSupported } from "../pwa/backgroundFetch";
 import {
   dismissPendingCrashTrace,
   formatCrashTraceCopyText,
@@ -80,8 +92,6 @@ const TABS: ReadonlyArray<{ id: DownloadsTab; label: string }> = [
 
 const WORKSPACE_EXPORTS_KEY = "panga_workspace_exports_v1";
 const FULL_BACKUP_KEY = "__full_backup__";
-
-const SPEECH_KEYS: ReadonlyArray<WhisperModelKey> = ["tiny.en", "base", "small"];
 
 function parseTab(raw: string | null): DownloadsTab {
   if (raw === "models" || raw === "dictionaries" || raw === "workspaces") return raw;
@@ -122,15 +132,62 @@ function formatShortTime(ts?: number): string {
   }
 }
 
+function packSubtitle(pack: ManifestPack): string {
+  if (pack.id === "voice-en") return `English · ${formatPackSize(pack.totalBytes)}`;
+  if (pack.id === "voice-en-sw") return `English and Kiswahili · ${formatPackSize(pack.totalBytes)}`;
+  if (pack.id === "voice-en-sw-large") return `English and Kiswahili, more accurate · ${formatPackSize(pack.totalBytes)}`;
+  return formatPackSize(pack.totalBytes);
+}
+
+function statusLabelForPack(snap: PackDownloadSnapshot, ready: boolean): string {
+  if (ready) return "Ready";
+  if (snap.state === "downloading") return `Downloading ${snap.percent}%`;
+  if (snap.state === "saving") return "Saving…";
+  if (snap.state === "queued") return "Queued";
+  if (snap.state === "paused") return snap.bytesDone > 0 ? `Paused ${snap.percent}%` : "Paused";
+  if (snap.state === "error") return "Needs attention";
+  return "Not downloaded";
+}
+
+function friendlyPackName(pack: ManifestPack): string {
+  if (pack.capability === "assistant") {
+    if (pack.recommended) return "Standard assistant";
+    if (pack.id === "assistant-smollm") return "Compact alternative";
+    return "Larger desktop option";
+  }
+  if (pack.id === "voice-en") return "English";
+  if (pack.id === "voice-en-sw") return "English and Kiswahili";
+  return "English and Kiswahili (higher accuracy)";
+}
+
+async function detectShaderF16(): Promise<boolean> {
+  if (typeof navigator === "undefined") return false;
+  const gpu = (navigator as Navigator & {
+    gpu?: { requestAdapter: () => Promise<{ features?: { has?: (name: string) => boolean } } | null> };
+  }).gpu;
+  if (!gpu?.requestAdapter) return false;
+  try {
+    const adapter = await gpu.requestAdapter();
+    return Boolean(adapter?.features?.has?.("shader-f16"));
+  } catch {
+    return false;
+  }
+}
+
 export default function Downloads() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseTab(searchParams.get("tab"));
+  const focusParam = searchParams.get("focus");
+  const isDebug = searchParams.get("debug") === "1";
 
   const [prefs, setPrefs] = useState<LocalModelPrefs>(() => loadLocalModelPrefs());
-  const [downloadedIds, setDownloadedIds] = useState<Set<string>>(() => new Set());
-  const [checkingCache, setCheckingCache] = useState(true);
-  const [speechCached, setSpeechCached] = useState<Record<string, boolean>>({});
+  const [packStatuses, setPackStatuses] = useState<Record<string, PackCacheStatus>>({});
+  const [hasShaderF16, setHasShaderF16] = useState(false);
+  const [hasCloudKey, setHasCloudKey] = useState(false);
+  const [readStatus, setReadStatus] = useState<VoiceStatus | null>(null);
+  const [testingVoice, setTestingVoice] = useState(false);
+  const [voiceTryItOpen, setVoiceTryItOpen] = useState(false);
 
   const [storage, setStorage] = useState<StorageEstimateInfo>({
     supported: false,
@@ -152,45 +209,57 @@ export default function Downloads() {
   const [exportTimes, setExportTimes] = useState<Record<string, number>>(() => readExportTimes());
   const [exportingId, setExportingId] = useState<string | null>(null);
 
-  const bgModels = useLocalModelDownloadSnapshot();
-  const bgSpeech = useSpeechModelDownloadSnapshot();
-  const voicePrefs = useVoicePrefs();
-  const whisperRuntime = useWhisperDownloadState();
+  const assistantCardRef = useRef<HTMLElement | null>(null);
+  const voiceCardRef = useRef<HTMLElement | null>(null);
+  const readCardRef = useRef<HTMLElement | null>(null);
+  const dictSectionRef = useRef<HTMLElement | null>(null);
+  const tryItInputRef = useRef<HTMLTextAreaElement | null>(null);
 
-  const models = useMemo(() => getAllLocalModels(prefs), [prefs]);
-  const workspaces = useMemo(
-    () => listWorkspaces().filter((w) => !isWorkspaceDeleted(w)),
-    []
-  );
-  const bgFetchSupported = isBackgroundFetchSupported();
+  const snapshots = usePackDownloadSnapshots();
+  const snapById = useMemo(() => {
+    const map: Record<string, PackDownloadSnapshot> = {};
+    for (const s of snapshots) map[s.packId] = s;
+    return map;
+  }, [snapshots]);
+  const voicePrefs = useVoicePrefs();
   const phoneDevice = isPhoneDevice();
 
+  const assistantPacks = useMemo(
+    () =>
+      getAssistantPacks().filter((p) => p.id !== "assistant-qwen" || hasShaderF16),
+    [hasShaderF16],
+  );
+  const voicePacks = useMemo(() => getVoicePacks(), []);
+  const customModels = useMemo(
+    () => getAllLocalModels(prefs).filter((m) => m.experimental),
+    [prefs],
+  );
+  const workspaces = useMemo(
+    () => listWorkspaces().filter((w) => !isWorkspaceDeleted(w)),
+    [],
+  );
+
   const refreshDeviceState = useCallback(async (nextPrefs?: LocalModelPrefs) => {
-    const current = nextPrefs ?? loadLocalModelPrefs();
-    const list = getAllLocalModels(current);
-    setPrefs(current);
-    const [cached, est, pers, tinyOk, baseOk, smallOk] = await Promise.all([
-      listDownloadedModelIds(list, current),
+    setPrefs(nextPrefs ?? loadLocalModelPrefs());
+    await refreshAllPackStatuses().catch(() => {});
+    const [statuses, est, pers, cloudProvider, tts] = await Promise.all([
+      getAllPackStatuses(),
       estimateStorageSpace(),
       getStoragePersistenceState(),
-      isSpeechModelCached("tiny.en"),
-      isSpeechModelCached("base"),
-      isSpeechModelCached("small"),
+      findConfiguredAIProvider().catch(() => null),
+      getVoiceStatus(false),
     ]);
-    setDownloadedIds(cached);
+    setPackStatuses(statuses);
     setStorage(est);
     setPersistence(pers);
-    setSpeechCached({
-      "tiny.en": tinyOk || Boolean(voicePrefs.ready["tiny.en"]),
-      base: baseOk || Boolean(voicePrefs.ready.base),
-      small: smallOk || Boolean(voicePrefs.ready.small),
-    });
-    setCheckingCache(false);
-  }, [voicePrefs.ready]);
+    setHasCloudKey(Boolean(cloudProvider));
+    setReadStatus(tts.status);
+  }, []);
 
   useEffect(() => {
+    void detectShaderF16().then(setHasShaderF16);
     void refreshDeviceState();
-  }, [refreshDeviceState, bgModels.completedVersion, bgSpeech.completedVersion]);
+  }, [refreshDeviceState]);
 
   useEffect(() => {
     const unsubDict = subscribeDictStore(() => setDictStore(getDictStoreState()));
@@ -199,8 +268,35 @@ export default function Downloads() {
     return () => {
       unsubDict();
       unsubCrash();
+      stopSpeaking();
     };
   }, []);
+
+  // Scroll to and outline the focused card when coming from the Home banner or Settings.
+  useEffect(() => {
+    if (!focusParam) return;
+    const target =
+      focusParam === "assistant"
+        ? assistantCardRef.current
+        : focusParam === "voice"
+          ? voiceCardRef.current
+          : focusParam === "read"
+            ? readCardRef.current
+            : focusParam === "dictionary"
+              ? dictSectionRef.current
+              : null;
+    if (!target) return;
+    const id = window.setTimeout(() => {
+      target.scrollIntoView({ behavior: "smooth", block: "center" });
+    }, 60);
+    return () => window.clearTimeout(id);
+  }, [focusParam, activeTab]);
+
+  useEffect(() => {
+    if (voiceTryItOpen) {
+      window.setTimeout(() => tryItInputRef.current?.focus(), 40);
+    }
+  }, [voiceTryItOpen]);
 
   const setTab = (tab: DownloadsTab) => {
     const next = new URLSearchParams(searchParams);
@@ -209,44 +305,103 @@ export default function Downloads() {
     setSearchParams(next, { replace: true });
   };
 
-  const confirmLargeOrCellular = async (params: {
-    label: string;
-    sizeBytes: number;
-    sizeLabel: string;
-    detail?: string;
-  }): Promise<boolean> => {
+  const confirmLargeOrCellular = async (pack: ManifestPack): Promise<boolean> => {
     const onCellular = detectCellularConnection();
-    const largeOnPhone = phoneDevice && params.sizeBytes >= LARGE_MODEL_WARNING_BYTES;
+    const largeOnPhone = phoneDevice && pack.totalBytes >= LARGE_MODEL_WARNING_BYTES;
+    const isResume = (snapById[pack.id]?.bytesDone ?? 0) > 0;
+    if (isResume && !onCellular) return true;
+    const displayLabel = pack.capability === "voice" ? "Voice typing" : "Assistant";
     return confirmAction({
-      title: `Download ${params.label}?`,
+      title: `${isResume ? "Resume" : "Download"} ${displayLabel}?`,
       message: (
         <>
-          This downloads <strong>{params.sizeLabel}</strong>
-          {params.detail ? (
-            <>
-              {" "}
-              from <code>{params.detail}</code>
-            </>
-          ) : null}{" "}
-          to this device for offline use.
+          This downloads <strong>{formatPackSize(pack.totalBytes)}</strong> to this device for offline use.
           {largeOnPhone ? (
             <>
               <br />
               <br />
-              <strong>Large model for phone:</strong> This download is over 400 MB and may use a lot of phone memory and storage. Smaller models are safer on phones.
+              <strong>Large download for phone:</strong> Make sure you have enough free space before starting.
             </>
           ) : null}
           {onCellular ? (
             <>
               <br />
               <br />
-              <strong>Mobile data warning:</strong> You appear to be on cellular data or Data Saver. This download may use mobile data charges.
+              <strong>Mobile data warning:</strong> You appear to be on mobile data or Data Saver.
             </>
           ) : null}
         </>
       ),
-      confirmLabel: onCellular ? "Download on mobile data" : "Download",
+      confirmLabel: onCellular ? "Download on mobile data" : isResume ? "Resume" : "Download",
     });
+  };
+
+  const handleStartOrResumePack = async (pack: ManifestPack) => {
+    const ok = await confirmLargeOrCellular(pack);
+    if (!ok) return;
+
+    const result = await startPackDownload(pack.id);
+    await refreshDeviceState();
+
+    if (result.state === "ready") {
+      if (pack.capability === "assistant") {
+        const modelId = getLocalModelIdForPackId(pack.id);
+        if (modelId) {
+          setActiveLocalModelId(modelId);
+        }
+        const cloud = await findConfiguredAIProvider().catch(() => null);
+        if (!cloud) {
+          setPrefs(setLocalAiModeEnabled(true));
+          showToast("Offline assistant is ready and turned on.", "success");
+        } else {
+          setPrefs(loadLocalModelPrefs());
+          showToast("Offline assistant is ready. Tap Use offline assistant to switch.", "success");
+        }
+      } else {
+        const voiceKey = getVoiceModelKeyForPackId(pack.id);
+        if (voiceKey) {
+          const currentVoice = getVoicePrefs();
+          const currentPackId = currentVoice.model ? `voice-${currentVoice.model === "tiny.en" ? "en" : currentVoice.model === "base" ? "en-sw" : "en-sw-large"}` : "";
+          const currentReady = Boolean(packStatuses[currentPackId]?.ready);
+          if (!currentReady || currentVoice.engine !== "local") {
+            setVoicePrefs({ engine: "local", model: voiceKey });
+          }
+        }
+        showToast("Voice typing is ready. Tap the mic in any text box.", "success");
+      }
+    }
+  };
+
+  const handleDeletePack = async (pack: ManifestPack) => {
+    const displayLabel = pack.capability === "voice" ? "Voice typing" : "Assistant";
+    const ok = await confirmAction({
+      title: `Delete ${displayLabel}?`,
+      message: `This removes the downloaded files (${formatPackSize(pack.totalBytes)}) from this device. Your notes and tasks are not affected.`,
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+    await deletePack(pack.id);
+    await refreshDeviceState();
+    showToast(`${displayLabel} deleted from this device.`, "success");
+  };
+
+  const handleUseAssistantPack = (pack: ManifestPack) => {
+    const modelId = getLocalModelIdForPackId(pack.id);
+    if (modelId) {
+      setActiveLocalModelId(modelId);
+    }
+    const next = setLocalAiModeEnabled(true);
+    setPrefs(next);
+    showToast("Switched to offline assistant.", "success");
+  };
+
+  const handleUseVoicePack = (pack: ManifestPack) => {
+    const voiceKey = getVoiceModelKeyForPackId(pack.id);
+    if (voiceKey) {
+      setVoicePrefs({ engine: "local", model: voiceKey });
+      showToast("Voice typing updated.", "success");
+    }
   };
 
   const handleRequestPersist = async () => {
@@ -278,49 +433,6 @@ export default function Downloads() {
     }
   };
 
-  const handleDownloadAssistant = async (model: LocalModelSpec) => {
-    if (bgModels.downloadingId) return;
-    const sizeText = model.sizeBytes > 0 ? model.sizeLabel : "an unknown size (checked before downloading)";
-    const ok = await confirmLargeOrCellular({
-      label: model.label,
-      sizeBytes: model.sizeBytes,
-      sizeLabel: sizeText,
-      detail: model.repo,
-    });
-    if (!ok) return;
-
-    clearLocalModelDownloadError(model.id);
-    await startBackgroundLocalModelDownload(model, () => {
-      showToast(`${model.label} downloaded for offline use.`, "success");
-    });
-    await refreshDeviceState();
-  };
-
-  const handleDeleteAssistant = async (model: LocalModelSpec) => {
-    const ok = await confirmAction({
-      title: `Delete ${model.label}?`,
-      message: (
-        <>
-          This removes the downloaded files for <strong>{model.label}</strong> from this device. Your notes, tasks, and lists are not affected.
-        </>
-      ),
-      confirmLabel: "Delete model",
-      danger: true,
-    });
-    if (!ok) return;
-    await deleteLocalModel(model);
-    clearLocalModelDownloadError(model.id);
-    await refreshDeviceState();
-    showToast(`${model.label} removed from this device.`, "success");
-  };
-
-  const handleUseAssistant = (model: LocalModelSpec) => {
-    if (!downloadedIds.has(model.id)) return;
-    const next = setActiveLocalModelId(model.id);
-    setPrefs(next);
-    showToast(`${model.label} selected as your local model.`, "success");
-  };
-
   const handleRemoveCustom = (model: LocalModelSpec) => {
     const next = removeCustomLocalModel(model.id);
     void refreshDeviceState(next);
@@ -340,46 +452,20 @@ export default function Downloads() {
     showToast(`Added experimental model ${result.model.repo}.`, "success");
   };
 
-  const handleDownloadSpeech = async (key: WhisperModelKey) => {
-    if (bgSpeech.downloadingId) return;
-    const spec = WHISPER_MODELS[key];
-    const approxBytes = spec.approxMb * 1024 * 1024;
-    const ok = await confirmLargeOrCellular({
-      label: `Speech · ${spec.label}`,
-      sizeBytes: approxBytes,
-      sizeLabel: `~${spec.approxMb} MB`,
-      detail: spec.repo,
-    });
-    if (!ok) return;
-
-    clearSpeechModelDownloadError(key);
-    await startBackgroundSpeechModelDownload(key, () => {
-      showToast(`${spec.label} speech model downloaded for offline use.`, "success");
-    });
-    await refreshDeviceState();
-  };
-
-  const handleDeleteSpeech = async (key: WhisperModelKey) => {
-    const spec = WHISPER_MODELS[key];
-    const ok = await confirmAction({
-      title: `Delete Speech · ${spec.label}?`,
-      message: (
-        <>
-          This removes the downloaded speech model files for <strong>{spec.label}</strong> from this device.
-        </>
-      ),
-      confirmLabel: "Delete model",
-      danger: true,
-    });
-    if (!ok) return;
-    await deleteSpeechModel(key);
-    await refreshDeviceState();
-    showToast(`${spec.label} speech model removed.`, "success");
-  };
-
-  const handleUseSpeech = (key: WhisperModelKey) => {
-    setVoicePrefs({ engine: "local", model: key });
-    showToast(`${WHISPER_MODELS[key].label} selected for offline voice input.`, "success");
+  const handleTestVoice = async () => {
+    if (testingVoice) {
+      stopSpeaking();
+      setTestingVoice(false);
+      return;
+    }
+    setTestingVoice(true);
+    try {
+      await speak("Read aloud is working on this device.");
+    } catch (err) {
+      showErrorToast(err, { action: "test voice", area: "general", scope: "Downloads.testVoice" });
+    } finally {
+      setTestingVoice(false);
+    }
   };
 
   const handleRefreshCatalog = async () => {
@@ -440,7 +526,7 @@ export default function Downloads() {
           res.method === "shared"
             ? `${name} workspace ready to share.`
             : `${name} workspace downloaded.`,
-          "success"
+          "success",
         );
       }
     } catch (err) {
@@ -448,6 +534,257 @@ export default function Downloads() {
     } finally {
       setExportingId(null);
     }
+  };
+
+  const renderPackControls = (pack: ManifestPack, options: { isPrimary?: boolean } = {}) => {
+    const snap = snapById[pack.id];
+    const ready = Boolean(packStatuses[pack.id]?.ready);
+    const active = snap?.state === "downloading" || snap?.state === "saving" || snap?.state === "queued";
+    const paused = snap?.state === "paused";
+    const hasError = snap?.state === "error";
+    const missingFileError = Boolean(snap?.error && snap.error.toLowerCase().includes("missing"));
+
+    const isAssistant = pack.capability === "assistant";
+    const localModelId = isAssistant ? getLocalModelIdForPackId(pack.id) : null;
+    const isActiveAssistant = isAssistant && ready && prefs.localModeEnabled === true && prefs.activeModelId === localModelId;
+
+    const voiceKey = !isAssistant ? getVoiceModelKeyForPackId(pack.id) : null;
+    const isSelectedVoice = !isAssistant && ready && voicePrefs.engine === "local" && voicePrefs.model === voiceKey;
+
+    return (
+      <>
+        {active && snap ? (
+          <div className="downloads-progress">
+            <div
+              className="local-ai-meter"
+              role="progressbar"
+              aria-label={`Downloading ${friendlyPackName(pack)}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={snap.percent}
+            >
+              <div className="local-ai-meter-fill" style={{ width: `${snap.percent}%` }} />
+            </div>
+            <p className="downloads-note">
+              {snap.state === "queued"
+                ? "Waiting for the current download to finish."
+                : snap.state === "saving"
+                  ? "Saving files on this device…"
+                  : `${formatPackSize(snap.bytesDone)} of ${formatPackSize(snap.bytesTotal)} · ${snap.percent}%`}
+            </p>
+            <p className="downloads-muted">{KEEP_OPEN_MESSAGE}</p>
+          </div>
+        ) : null}
+
+        {paused && snap ? (
+          <p className="downloads-note">
+            Paused at {formatPackSize(snap.bytesDone)} of {formatPackSize(snap.bytesTotal)}. {KEEP_OPEN_MESSAGE}
+          </p>
+        ) : null}
+
+        {hasError && snap?.error ? (
+          <p className="local-ai-error" role="alert">
+            {snap.error}
+          </p>
+        ) : null}
+
+        <div className="downloads-actions">
+          {active ? (
+            <>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => pausePackDownload(pack.id)}
+              >
+                Pause
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => void cancelPackDownload(pack.id).then(() => refreshDeviceState())}
+              >
+                Cancel
+              </button>
+            </>
+          ) : ready ? (
+            <>
+              {isAssistant && (hasCloudKey || !prefs.localModeEnabled || !isActiveAssistant) ? (
+                <button
+                  type="button"
+                  className="btn-primary btn-small clickable"
+                  onClick={() => handleUseAssistantPack(pack)}
+                >
+                  Use offline assistant
+                </button>
+              ) : null}
+              {!isAssistant && options.isPrimary ? (
+                <button
+                  type="button"
+                  className="btn-primary btn-small clickable"
+                  onClick={() => setVoiceTryItOpen((v) => !v)}
+                >
+                  {voiceTryItOpen ? "Hide try it" : "Try it"}
+                </button>
+              ) : null}
+              {!isAssistant && !isSelectedVoice ? (
+                <button
+                  type="button"
+                  className="btn-secondary btn-small clickable"
+                  onClick={() => handleUseVoicePack(pack)}
+                >
+                  Use this
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className="btn-secondary btn-small is-danger clickable"
+                onClick={() => void handleDeletePack(pack)}
+              >
+                Delete
+              </button>
+            </>
+          ) : paused || hasError ? (
+            <>
+              <button
+                type="button"
+                className="btn-primary btn-small clickable"
+                onClick={() => void handleStartOrResumePack(pack)}
+              >
+                {missingFileError ? "Repair" : "Resume"}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => void cancelPackDownload(pack.id).then(() => refreshDeviceState())}
+              >
+                Cancel
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className="btn-primary btn-small clickable"
+              onClick={() => void handleStartOrResumePack(pack)}
+            >
+              Download
+            </button>
+          )}
+        </div>
+
+        <details className="downloads-about">
+          <summary>About this model</summary>
+          <p className="downloads-muted">
+            Licence: {pack.licence}. Runs offline on this device after download.
+          </p>
+        </details>
+      </>
+    );
+  };
+
+  const renderCapabilityCard = (params: {
+    refEl: React.RefObject<HTMLElement | null>;
+    focusKey: "assistant" | "voice";
+    title: string;
+    description: string;
+    packs: ReadonlyArray<ManifestPack>;
+    readyNote: string;
+  }) => {
+    const primary = params.packs.find((p) => p.recommended) ?? params.packs[0];
+    if (!primary) return null;
+    const extras = params.packs.filter((p) => p.id !== primary.id);
+    const primarySnap = snapById[primary.id] ?? {
+      packId: primary.id,
+      capability: primary.capability,
+      label: primary.label,
+      state: "not_downloaded" as const,
+      bytesDone: 0,
+      bytesTotal: primary.totalBytes,
+      percent: 0,
+      currentFile: null,
+      error: null,
+      updatedAt: 0,
+    };
+    const primaryReady = Boolean(packStatuses[primary.id]?.ready);
+    const isFocused = focusParam === params.focusKey;
+
+    return (
+      <article
+        ref={params.refEl}
+        className={`downloads-row${primaryReady ? " is-active" : ""}${isFocused ? " is-focused" : ""}`}
+        data-testid={`capability-card-${params.focusKey}`}
+      >
+        <div className="downloads-row-head">
+          <div className="downloads-row-title-wrap">
+            <h3>{params.title}</h3>
+            <p className="downloads-note">{primaryReady ? params.readyNote : params.description}</p>
+            <p className="downloads-meta-line">{packSubtitle(primary)}</p>
+          </div>
+          <span
+            className={`downloads-status${primarySnap.state === "error" ? " is-error" : primaryReady ? " is-ready" : ""}`}
+          >
+            {statusLabelForPack(primarySnap, primaryReady)}
+          </span>
+        </div>
+
+        {renderPackControls(primary, { isPrimary: true })}
+
+        {params.focusKey === "voice" && primaryReady && voiceTryItOpen ? (
+          <div className="downloads-tryit">
+            <label className="downloads-meta-line" htmlFor="voice-tryit-input">
+              Tap the mic that appears and speak.
+            </label>
+            <textarea
+              id="voice-tryit-input"
+              ref={tryItInputRef}
+              placeholder="Say something to test voice typing…"
+            />
+          </div>
+        ) : null}
+
+        {extras.length > 0 ? (
+          <details className="downloads-more-choices">
+            <summary>More choices</summary>
+            <div className="downloads-more-list">
+              {extras.map((extra) => {
+                const extraSnap = snapById[extra.id] ?? {
+                  packId: extra.id,
+                  capability: extra.capability,
+                  label: extra.label,
+                  state: "not_downloaded" as const,
+                  bytesDone: 0,
+                  bytesTotal: extra.totalBytes,
+                  percent: 0,
+                  currentFile: null,
+                  error: null,
+                  updatedAt: 0,
+                };
+                const extraReady = Boolean(packStatuses[extra.id]?.ready);
+                return (
+                  <div
+                    key={extra.id}
+                    className="downloads-subcard"
+                    data-testid={`pack-option-${extra.id}`}
+                  >
+                    <div className="downloads-row-head">
+                      <div className="downloads-row-title-wrap">
+                        <strong>{friendlyPackName(extra)}</strong>
+                        <p className="downloads-meta-line">{packSubtitle(extra)}</p>
+                      </div>
+                      <span
+                        className={`downloads-status${extraSnap.state === "error" ? " is-error" : extraReady ? " is-ready" : ""}`}
+                      >
+                        {statusLabelForPack(extraSnap, extraReady)}
+                      </span>
+                    </div>
+                    {renderPackControls(extra)}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        ) : null}
+      </article>
+    );
   };
 
   const usagePercent =
@@ -459,13 +796,15 @@ export default function Downloads() {
   const showDictionaries = activeTab === "all" || activeTab === "dictionaries";
   const showWorkspaces = activeTab === "all" || activeTab === "workspaces";
 
+  const readReady = readStatus?.kind === "ready";
+
   return (
     <div className="page downloads-page">
       <SectionShell
         sectionName="Downloads"
         showWorkspaceSwitcher={false}
         pageTitle="Downloads"
-        pageSubtitle="Offline models, dictionaries, and workspace backups on this device"
+        pageSubtitle="Offline tools, dictionaries, and workspace backups on this device"
         pageBackLabel="Back to Home"
         onPageBack={() => navigate("/home?tab=Home")}
         hasAddFab={false}
@@ -531,11 +870,7 @@ export default function Downloads() {
             )}
 
             <div className="downloads-storage-foot">
-              <p className="downloads-muted">
-                {bgFetchSupported
-                  ? "Large model downloads can continue in the background on this browser."
-                  : "On this browser, large downloads save incrementally as you wait. If interrupted, tap Resume."}
-              </p>
+              <p className="downloads-muted">{KEEP_OPEN_MESSAGE}</p>
               {persistence === "not_persistent" ? (
                 <button
                   type="button"
@@ -571,327 +906,143 @@ export default function Downloads() {
           {showModels && (
             <section className="downloads-section" aria-label="Models">
               <div className="downloads-section-head">
-                <h2>Assistant models</h2>
-                <span className="downloads-muted">Device-only · Not synced</span>
+                <h2>Offline tools</h2>
+                <span className="downloads-muted">Stored on this device only</span>
               </div>
 
               <div className="downloads-list">
-                {models.map((model) => {
-                  const isDownloaded = downloadedIds.has(model.id);
-                  const isActive = isDownloaded && prefs.activeModelId === model.id;
-                  const isBusy = bgModels.downloadingId === model.id;
-                  const anotherBusy = Boolean(bgModels.downloadingId && bgModels.downloadingId !== model.id);
-                  const metaBytes = prefs.downloadedManifest[model.id]?.bytes ?? 0;
-                  const displaySize = metaBytes > 0 ? formatBytes(metaBytes) : model.sizeLabel;
-                  const progress = bgModels.progressByModel[model.id] ?? null;
-                  const errorMsg = bgModels.errorsByModel[model.id];
-                  const interruptedPct = bgModels.interruptedByModel[model.id];
-                  const isInterrupted = !isBusy && !isDownloaded && interruptedPct !== undefined;
-
-                  const statusText = isBusy
-                    ? `Downloading${progress ? ` ${progress.percent}%` : "…"}`
-                    : isActive
-                      ? "Ready · In use"
-                      : isDownloaded
-                        ? "Ready"
-                        : isInterrupted
-                          ? `Interrupted${interruptedPct !== null ? ` at ${interruptedPct}%` : ""}`
-                          : errorMsg
-                            ? "Failed"
-                            : checkingCache
-                              ? "Checking…"
-                              : "Not downloaded";
-
-                  return (
-                    <article
-                      key={model.id}
-                      className={`downloads-row${isActive ? " is-active" : ""}`}
-                      data-testid={`local-ai-model-${model.id}`}
-                    >
-                      <div className="downloads-row-head">
-                        <div className="downloads-row-title-wrap">
-                          <h3>{model.label}</h3>
-                          <p className="downloads-meta-line">
-                            {model.experimental ? `${model.repo} · ` : ""}
-                            {model.dtype} · {displaySize} · {model.licence}
-                            {model.experimental ? " · Experimental" : ""}
-                          </p>
-                        </div>
-                        <span className={`downloads-status${errorMsg ? " is-error" : isDownloaded ? " is-ready" : ""}`}>
-                          {statusText}
-                        </span>
-                      </div>
-
-                      {model.notes ? <p className="downloads-note">{model.notes}</p> : null}
-                      {model.licenceNote ? <p className="downloads-note">{model.licenceNote}</p> : null}
-
-                      {isBusy && progress ? (
-                        <div className="downloads-progress" data-testid="local-ai-progress">
-                          <div
-                            className="local-ai-meter"
-                            role="progressbar"
-                            aria-label={`Downloading ${model.label}`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={progress.percent}
-                          >
-                            <div className="local-ai-meter-fill" style={{ width: `${progress.percent}%` }} />
-                          </div>
-                          <p className="downloads-note">
-                            {progress.phase === "listing"
-                              ? "Checking model files…"
-                              : progress.fileName
-                                ? `Downloading ${progress.fileName} (${progress.fileIndex}/${progress.fileCount}) · ${progress.percent}%`
-                                : `Downloading · ${progress.percent}%`}
-                          </p>
-                        </div>
-                      ) : null}
-
-                      {isInterrupted ? (
-                        <p className="downloads-note">
-                          Previous download was interrupted{interruptedPct !== null ? ` at ${interruptedPct}%` : ""}. Completed files were kept — tap Resume to continue.
-                        </p>
-                      ) : null}
-
-                      {errorMsg ? (
-                        <p className="local-ai-error" role="alert">
-                          {errorMsg}
-                        </p>
-                      ) : null}
-
-                      <div className="downloads-actions">
-                        {isBusy ? (
-                          <button
-                            type="button"
-                            className="btn-secondary btn-small clickable"
-                            onClick={() => cancelBackgroundLocalModelDownload(model.id)}
-                          >
-                            Cancel
-                          </button>
-                        ) : isDownloaded ? (
-                          <>
-                            {!isActive ? (
-                              <button
-                                type="button"
-                                className="btn-primary btn-small clickable"
-                                onClick={() => handleUseAssistant(model)}
-                              >
-                                Use
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="btn-secondary btn-small is-danger clickable"
-                              onClick={() => void handleDeleteAssistant(model)}
-                            >
-                              Delete
-                            </button>
-                          </>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="btn-primary btn-small clickable"
-                              onClick={() => void handleDownloadAssistant(model)}
-                              disabled={anotherBusy}
-                            >
-                              {isInterrupted ? "Resume" : errorMsg ? "Retry" : "Download"}
-                            </button>
-                            {model.experimental ? (
-                              <button
-                                type="button"
-                                className="btn-secondary btn-small clickable"
-                                onClick={() => handleRemoveCustom(model)}
-                              >
-                                Remove
-                              </button>
-                            ) : null}
-                          </>
-                        )}
-                      </div>
-                    </article>
-                  );
+                {renderCapabilityCard({
+                  refEl: assistantCardRef,
+                  focusKey: "assistant",
+                  title: "Assistant",
+                  description: "Ask questions and run actions without internet.",
+                  readyNote: "Ready. Runs on this device without internet.",
+                  packs: assistantPacks,
                 })}
-              </div>
 
-              <form className="downloads-custom-form" onSubmit={handleAddCustom} noValidate>
-                <div className="downloads-section-head">
-                  <h3>Add your own</h3>
-                  <span className="downloads-muted">Experimental</span>
-                </div>
-                <p className="downloads-muted">
-                  Paste a public Hugging Face ONNX repo ID (<code>owner/model-name</code>). Only download models you trust.
-                </p>
-                <div className="local-ai-custom-row">
-                  <input
-                    type="text"
-                    className="local-ai-input"
-                    aria-label="Hugging Face repository ID"
-                    placeholder="owner/model-onnx"
-                    value={customRepo}
-                    onChange={(e) => {
-                      setCustomRepo(e.target.value);
-                      if (customError) setCustomError(null);
-                    }}
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                  />
-                  <select
-                    className="local-ai-select"
-                    aria-label="Model quantization format"
-                    value={customDtype}
-                    onChange={(e) => setCustomDtype(e.target.value as LocalModelDtype)}
-                  >
-                    <option value="q4">q4</option>
-                    <option value="q4f16">q4f16</option>
-                    <option value="q8">q8</option>
-                  </select>
-                  <button type="submit" className="btn-secondary btn-small clickable">
-                    Add model
-                  </button>
-                </div>
-                {customError ? (
-                  <p className="local-ai-error" role="alert">
-                    {customError}
-                  </p>
-                ) : null}
-              </form>
-
-              <div className="downloads-subsection-divider" />
-
-              <div className="downloads-section-head">
-                <h2>Speech models</h2>
-                <span className="downloads-muted">Offline dictation · Whisper</span>
-              </div>
-
-              <div className="downloads-list">
-                {SPEECH_KEYS.map((key) => {
-                  const spec = WHISPER_MODELS[key];
-                  const isDownloaded = Boolean(speechCached[key] || voicePrefs.ready[key]);
-                  const isSelected = voicePrefs.model === key && voicePrefs.engine === "local";
-                  const isBusy = bgSpeech.downloadingId === key;
-                  const anotherBusy = Boolean(bgSpeech.downloadingId && bgSpeech.downloadingId !== key);
-                  const isLoadingMemory = whisperRuntime.phase === "loading" && whisperRuntime.model === key;
-                  const progress = bgSpeech.progressByModel[key] ?? null;
-                  const errorMsg = bgSpeech.errorsByModel[key];
-                  const interruptedPct = bgSpeech.interruptedByModel[key];
-                  const isInterrupted = !isBusy && !isDownloaded && interruptedPct !== undefined;
-
-                  const statusText = isBusy
-                    ? `Downloading${progress ? ` ${progress.percent}%` : "…"}`
-                    : isLoadingMemory
-                      ? "Loading into memory…"
-                      : isSelected && isDownloaded
-                        ? "Ready · In use"
-                        : isDownloaded
-                          ? "Ready"
-                          : isInterrupted
-                            ? `Interrupted${interruptedPct !== null ? ` at ${interruptedPct}%` : ""}`
-                            : errorMsg
-                              ? "Failed"
-                              : "Not downloaded";
-
-                  return (
-                    <article
-                      key={key}
-                      className={`downloads-row${isSelected && isDownloaded ? " is-active" : ""}`}
-                      data-testid={`speech-model-${key}`}
-                    >
-                      <div className="downloads-row-head">
-                        <div className="downloads-row-title-wrap">
-                          <h3>{spec.label}</h3>
-                          <p className="downloads-meta-line">
-                            ~{spec.approxMb} MB · {spec.multilingual ? "Multilingual" : "English only"}
-                          </p>
-                        </div>
-                        <span className={`downloads-status${errorMsg ? " is-error" : isDownloaded ? " is-ready" : ""}`}>
-                          {statusText}
-                        </span>
-                      </div>
-
-                      <p className="downloads-note">{spec.note}</p>
-
-                      {isBusy && progress ? (
-                        <div className="downloads-progress">
-                          <div
-                            className="local-ai-meter"
-                            role="progressbar"
-                            aria-label={`Downloading Speech ${spec.label}`}
-                            aria-valuemin={0}
-                            aria-valuemax={100}
-                            aria-valuenow={progress.percent}
-                          >
-                            <div className="local-ai-meter-fill" style={{ width: `${progress.percent}%` }} />
-                          </div>
-                          <p className="downloads-note">
-                            {progress.fileName
-                              ? `Downloading ${progress.fileName} (${progress.fileIndex}/${progress.fileCount}) · ${progress.percent}%`
-                              : `Downloading · ${progress.percent}%`}
-                          </p>
-                        </div>
-                      ) : null}
-
-                      {isInterrupted ? (
-                        <p className="downloads-note">
-                          Previous download stopped{interruptedPct !== null ? ` at ${interruptedPct}%` : ""}. Tap Resume to continue.
-                        </p>
-                      ) : null}
-
-                      {errorMsg ? (
-                        <p className="local-ai-error" role="alert">
-                          {errorMsg}
-                        </p>
-                      ) : null}
-
-                      <div className="downloads-actions">
-                        {isBusy ? (
-                          <button
-                            type="button"
-                            className="btn-secondary btn-small clickable"
-                            onClick={() => cancelBackgroundSpeechModelDownload(key)}
-                          >
-                            Cancel
-                          </button>
-                        ) : isDownloaded ? (
-                          <>
-                            {!isSelected ? (
-                              <button
-                                type="button"
-                                className="btn-primary btn-small clickable"
-                                onClick={() => handleUseSpeech(key)}
-                              >
-                                Use
-                              </button>
-                            ) : null}
-                            <button
-                              type="button"
-                              className="btn-secondary btn-small is-danger clickable"
-                              onClick={() => void handleDeleteSpeech(key)}
-                            >
-                              Delete
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            type="button"
-                            className="btn-primary btn-small clickable"
-                            onClick={() => void handleDownloadSpeech(key)}
-                            disabled={anotherBusy}
-                          >
-                            {isInterrupted ? "Resume" : errorMsg ? "Retry" : "Download"}
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  );
+                {renderCapabilityCard({
+                  refEl: voiceCardRef,
+                  focusKey: "voice",
+                  title: "Voice typing",
+                  description: "Speak instead of typing. Works without internet.",
+                  readyNote: "Ready. Tap the mic in any text box.",
+                  packs: voicePacks,
                 })}
+
+                <article
+                  ref={readCardRef}
+                  className={`downloads-row${readReady ? " is-active" : ""}${focusParam === "read" ? " is-focused" : ""}`}
+                  data-testid="capability-card-read"
+                >
+                  <div className="downloads-row-head">
+                    <div className="downloads-row-title-wrap">
+                      <h3>Read aloud</h3>
+                      <p className="downloads-note">
+                        {readReady
+                          ? "Ready. Your device has an offline voice installed."
+                          : "Listen to notes and replies without internet."}
+                      </p>
+                      <p className="downloads-meta-line">
+                        {readReady
+                          ? readStatus?.label || "Device voice"
+                          : "Uses your phone or computer voice settings."}
+                      </p>
+                    </div>
+                    <span className={`downloads-status${readReady ? " is-ready" : ""}`}>
+                      {readReady ? "Ready" : "Device voice needed"}
+                    </span>
+                  </div>
+
+                  {!readReady ? (
+                    <p className="downloads-note">
+                      On Android, open Settings → Accessibility → Text-to-speech → Speech Services and download an offline voice.
+                    </p>
+                  ) : null}
+
+                  <div className="downloads-actions">
+                    <button
+                      type="button"
+                      className="btn-primary btn-small clickable"
+                      onClick={() => void handleTestVoice()}
+                    >
+                      {testingVoice ? "Stop" : "Test voice"}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary btn-small clickable"
+                      onClick={() => navigate("/settings?section=read-aloud")}
+                    >
+                      Voice options
+                    </button>
+                  </div>
+                </article>
               </div>
+
+              {isDebug && (
+                <form className="downloads-custom-form" onSubmit={handleAddCustom} noValidate>
+                  <div className="downloads-section-head">
+                    <h3>Add your own</h3>
+                    <span className="downloads-muted">Debug only</span>
+                  </div>
+                  <div className="local-ai-custom-row">
+                    <input
+                      type="text"
+                      className="local-ai-input"
+                      aria-label="Repository ID"
+                      placeholder="owner/model-name"
+                      value={customRepo}
+                      onChange={(e) => {
+                        setCustomRepo(e.target.value);
+                        if (customError) setCustomError(null);
+                      }}
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                    />
+                    <select
+                      className="local-ai-select"
+                      aria-label="Model format"
+                      value={customDtype}
+                      onChange={(e) => setCustomDtype(e.target.value as LocalModelDtype)}
+                    >
+                      <option value="q4">q4</option>
+                      <option value="q4f16">q4f16</option>
+                      <option value="q8">q8</option>
+                    </select>
+                    <button type="submit" className="btn-secondary btn-small clickable">
+                      Add model
+                    </button>
+                  </div>
+                  {customError ? (
+                    <p className="local-ai-error" role="alert">
+                      {customError}
+                    </p>
+                  ) : null}
+                  {customModels.map((model) => (
+                    <div key={model.id} className="downloads-subcard">
+                      <div className="downloads-row-head">
+                        <strong>{model.label}</strong>
+                        <button
+                          type="button"
+                          className="btn-secondary btn-small clickable"
+                          onClick={() => handleRemoveCustom(model)}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </form>
+              )}
             </section>
           )}
 
           {showDictionaries && (
-            <section className="downloads-section" aria-label="Dictionaries">
+            <section
+              ref={dictSectionRef}
+              className={`downloads-section${focusParam === "dictionary" ? " downloads-row is-focused" : ""}`}
+              aria-label="Dictionaries"
+            >
               <div className="downloads-section-head">
                 <h2>Dictionaries</h2>
                 <div className="downloads-head-controls">

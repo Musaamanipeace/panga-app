@@ -7,13 +7,14 @@ import TabGuideModal, { type TabGuideItem } from "../components/TabGuideModal";
 import { getVoiceStatus } from "../speech/tts";
 import { useInstallState } from "../pwa/install";
 import {
-  checkServiceWorkerReady,
   evaluateOfflineChecklist,
   shouldShowOfflineSetupReminder,
   useOfflineSetupPrefs,
   type OfflineChecklistSummary,
 } from "../pwa/offlineSetup";
-import { useVoicePrefs } from "../voice/prefs";
+import { getAllManifestPacks } from "../offline/manifest";
+import { getAllPackStatuses } from "../offline/store";
+import { subscribePackDownloads } from "../offline/download";
 import { getDictStoreState, refreshInstalledPacksState, subscribeDictStore } from "../dict/packs";
 import { useSyncIndicator } from "../sync/syncStatus";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
@@ -137,30 +138,35 @@ export default function PangaHome() {
   }, [tab, viewParam, listId, navigate]);
 
   const installState = useInstallState();
-  const voicePrefs = useVoicePrefs();
-  const { prefs: offlinePrefs, snooze: snoozeOffline, mute: muteOffline } = useOfflineSetupPrefs();
+  const { prefs: offlinePrefs, snooze: snoozeOffline } = useOfflineSetupPrefs();
   const [offlineSummary, setOfflineSummary] = useState<OfflineChecklistSummary | null>(null);
   const tutorial = useTutorialState();
 
-  // Check real offline workspace readiness on /home; honor "Later" and "Stop reminding".
+  // Check real offline workspace readiness on /home; honor "Later" and Settings mute.
   useEffect(() => {
     let cancelled = false;
     const computeSummary = async () => {
-      const [swReady, voiceRes] = await Promise.all([
-        checkServiceWorkerReady(),
+      const [statuses, voiceRes] = await Promise.all([
+        getAllPackStatuses(),
         getVoiceStatus(false),
       ]);
       if (cancelled) return;
+      const packs = getAllManifestPacks();
+      const assistantReady = packs.some(
+        (p) => p.capability === "assistant" && statuses[p.id]?.ready,
+      );
+      const voiceModelReady = packs.some(
+        (p) => p.capability === "voice" && statuses[p.id]?.ready,
+      );
       const dictPacksReady = Object.values(getDictStoreState().installed).filter(
         (p) => p.status === "ready",
       ).length;
       setOfflineSummary(
         evaluateOfflineChecklist({
-          installed: installState.installed,
-          swReady,
-          voiceModelReady: Boolean(voicePrefs.ready[voicePrefs.model]),
-          dictPacksReady,
+          assistantReady,
+          voiceModelReady,
           readAloudReady: voiceRes.status.kind === "ready",
+          dictPacksReady,
         }),
       );
     };
@@ -168,11 +174,13 @@ export default function PangaHome() {
       .catch(() => {})
       .finally(() => void computeSummary());
     const unsubDict = subscribeDictStore(() => void computeSummary());
+    const unsubPacks = subscribePackDownloads(() => void computeSummary());
     return () => {
       cancelled = true;
       unsubDict();
+      unsubPacks();
     };
-  }, [installState.installed, voicePrefs.model, voicePrefs.ready]);
+  }, [installState.installed]);
 
   useEffect(() => {
     if (!isHomeOverview) return;
@@ -251,41 +259,42 @@ export default function PangaHome() {
         </section>
       )}
 
-      {offlineSummary && shouldShowOfflineSetupReminder(offlineSummary, offlinePrefs) && (
-        <section
-          className="pg-card offline-banner"
-          role="status"
-          aria-label="Offline workspace setup reminder"
-        >
-          <span className="offline-banner-text">
-            <strong>Offline setup ({offlineSummary.readyCount}/{offlineSummary.totalCount}):</strong>{" "}
-            Missing {offlineSummary.missingLabels.join(", ")}.
-          </span>
-          <div className="offline-banner-actions">
-            <button
-              type="button"
-              className="btn-primary btn-small clickable"
-              onClick={() => navigate("/settings?section=install")}
-            >
-              Set up
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={() => snoozeOffline()}
-            >
-              Later
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={() => muteOffline()}
-            >
-              Stop reminding
-            </button>
-          </div>
-        </section>
-      )}
+      {offlineSummary &&
+        offlineSummary.nextItem &&
+        shouldShowOfflineSetupReminder(offlineSummary, offlinePrefs) && (
+          <section
+            className="pg-card offline-banner"
+            role="status"
+            aria-label="Offline workspace setup reminder"
+            data-testid="offline-home-banner"
+          >
+            <div className="offline-banner-body">
+              <strong className="offline-banner-text">
+                Offline setup: {offlineSummary.readyCount} of {offlineSummary.totalCount} ready
+              </strong>
+              <span className="offline-banner-text">
+                Next: {offlineSummary.nextItem.label}
+                {offlineSummary.nextItem.sizeLabel ? `, ${offlineSummary.nextItem.sizeLabel}` : ""}
+              </span>
+            </div>
+            <div className="offline-banner-actions">
+              <button
+                type="button"
+                className="btn-primary btn-small clickable"
+                onClick={() => navigate(offlineSummary.nextItem!.route)}
+              >
+                {offlineSummary.nextItem.buttonLabel}
+              </button>
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => snoozeOffline()}
+              >
+                Later
+              </button>
+            </div>
+          </section>
+        )}
 
       {isHomeOverview && tutorial.status === "idle" && (
         <section

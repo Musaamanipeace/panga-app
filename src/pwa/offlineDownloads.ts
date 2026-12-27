@@ -82,16 +82,12 @@ function loadInitialEntries(): Record<string, OfflineDownloadEntry> {
       ) {
         continue;
       }
-      // On a fresh page load, in-memory "loading" tasks are simply cleared, and any
-      // active Background Fetch continues via Service Worker reconciliation. Non-BF
-      // "downloading" tasks are marked "interrupted" with their last real progress.
+      // On a fresh page load, in-memory "loading" tasks are cleared and any
+      // in-flight "downloading" tasks become "interrupted" so Resume continues cleanly.
       if (obj.status === "loading" || obj.status === "done") continue;
-      const isBgFetch = obj.transport === "background_fetch";
       const status: OfflineDownloadStatus =
         obj.status === "downloading"
-          ? isBgFetch
-            ? "downloading"
-            : "interrupted"
+          ? "interrupted"
           : obj.status === "paused" ||
               obj.status === "interrupted" ||
               obj.status === "error"

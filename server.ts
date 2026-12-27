@@ -861,7 +861,6 @@ async function start() {
             res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
           } else if (
             rel === "sw.js" ||
-            rel === "bg-fetch-sw.js" ||
             rel === "index.html" ||
             rel === "manifest.webmanifest" ||
             rel.startsWith("workbox-") ||

@@ -12,12 +12,13 @@ import {
 type ChatMsg = { role: "system" | "user" | "assistant"; content: string };
 
 type WorkerRequest =
-  | { type: "load"; id: number; repo: string; dtype: "q4" | "q4f16" | "q8" }
+  | { type: "load"; id: number; repo: string; dtype: "q4" | "q4f16" | "q8"; revision?: string }
   | {
       type: "generate";
       id: number;
       repo: string;
       dtype: "q4" | "q4f16" | "q8";
+      revision?: string;
       messages: ChatMsg[];
       maxNewTokens?: number;
     }
@@ -54,6 +55,16 @@ onnxEnv.wasm.numThreads = (self as unknown as { crossOriginIsolated?: boolean })
   : 1;
 onnxEnv.wasm.proxy = false;
 
+const nativeFetch = globalThis.fetch.bind(globalThis);
+const MISSING_MODEL_MSG = "This model file is missing. Open Downloads and tap Repair.";
+env.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+  if (url.startsWith(self.location.origin) || url.startsWith("/")) {
+    return nativeFetch(input, init);
+  }
+  throw new Error(MISSING_MODEL_MSG);
+};
+
 type GeneratorPipeline = {
   tokenizer?: unknown;
   dispose?: () => Promise<void> | void;
@@ -85,9 +96,10 @@ async function unloadCurrentModel(): Promise<void> {
 async function ensureModelLoaded(
   repo: string,
   dtype: "q4" | "q4f16" | "q8",
+  revision: string | undefined,
   onProgress: (p: unknown) => void
 ): Promise<GeneratorPipeline> {
-  const nextKey = `${repo}::${dtype}`;
+  const nextKey = `${repo}::${dtype}::${revision ?? "main"}`;
   if (activeGenerator && loadedKey === nextKey) {
     return activeGenerator;
   }
@@ -110,6 +122,7 @@ async function ensureModelLoaded(
           {
             device: "webgpu",
             dtype,
+            ...(revision ? { revision } : {}),
             progress_callback: onProgress,
           }
         )) as GeneratorPipeline;
@@ -132,6 +145,7 @@ async function ensureModelLoaded(
     {
       device: "wasm",
       dtype,
+      ...(revision ? { revision } : {}),
       progress_callback: onProgress,
     }
   )) as GeneratorPipeline;
@@ -179,7 +193,7 @@ ctx.onmessage = async (event) => {
 
   if (msg.type === "load") {
     try {
-      await ensureModelLoaded(msg.repo, msg.dtype, (p) => {
+      await ensureModelLoaded(msg.repo, msg.dtype, msg.revision, (p) => {
         ctx.postMessage({ type: "progress", id: msg.id, p });
       });
       ctx.postMessage({ type: "ready", id: msg.id, device: activeDevice });
@@ -194,13 +208,13 @@ ctx.onmessage = async (event) => {
   }
 
   if (msg.type === "generate") {
-    const { id, repo, dtype, messages, maxNewTokens = 256 } = msg;
+    const { id, repo, dtype, revision, messages, maxNewTokens = 256 } = msg;
     const stopper = new InterruptableStoppingCriteria();
     stopCriteriaByJob.set(id, stopper);
     stoppedJobs.delete(id);
 
     try {
-      const gen = await ensureModelLoaded(repo, dtype, (p) => {
+      const gen = await ensureModelLoaded(repo, dtype, revision, (p) => {
         ctx.postMessage({ type: "progress", id, p });
       });
 

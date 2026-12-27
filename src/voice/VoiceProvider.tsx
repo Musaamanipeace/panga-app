@@ -4,8 +4,10 @@ import { isDictatable } from "./eligibility";
 import { insertAtCaret, type DictationTarget } from "./insertText";
 import { createEngine, probeServerEngine, resolveEngineId } from "./engines";
 import { useVoicePrefs } from "./prefs";
-import { WHISPER_MODELS } from "./models";
 import type { EngineEvents, EngineStatus, VoiceEngine } from "./types";
+import { confirmAction } from "../components/ui";
+import { formatPackSize, getManifestPack, getPackIdForVoiceModelKey } from "../offline/manifest";
+import { getPackStatus } from "../offline/store";
 import { getComposeTarget } from "../components/orb/orbCompose";
 import { isOrbVoiceHosted } from "../components/orb/orbHostState";
 import { getKeyboardDockState, KEYBOARD_STATE_EVENT } from "../keyboard/keyboardInputMode";
@@ -150,6 +152,27 @@ export default function VoiceProvider({ children, testEngine }: Props) {
       }
     }
     if (!el || !engineId || listeningRef.current) return;
+    if (!testEngine && engineId === "local") {
+      const packId = getPackIdForVoiceModelKey(prefs.model);
+      if (packId) {
+        const packStatus = await getPackStatus(packId);
+        if (!packStatus.ready) {
+          const pack = getManifestPack(packId);
+          const sizeText = pack ? formatPackSize(pack.totalBytes) : "43 MB";
+          const go = await confirmAction({
+            title: `Voice typing needs a ${sizeText} download`,
+            message: "Download Voice typing once to dictate offline in any text box.",
+            confirmLabel: "Get voice typing",
+            cancelLabel: "Not now",
+          });
+          if (go && typeof window !== "undefined") {
+            window.history.pushState(null, "", "/downloads?tab=models&focus=voice");
+            window.dispatchEvent(new PopStateEvent("popstate"));
+          }
+          return;
+        }
+      }
+    }
     setError(null);
     setInterim("");
     const engine = testEngine ?? createEngine(engineId);
@@ -178,7 +201,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
     } catch (e) {
       events.onError(friendlyError(e));
     }
-  }, [engineId, testEngine, prefs.lang, stopDictation]);
+  }, [engineId, testEngine, prefs.lang, prefs.model, stopDictation]);
 
   const toggle = useCallback((explicitTarget?: Element | null) => {
     if (listeningRef.current) void stopDictation();
@@ -285,10 +308,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
   if (error) label = error;
   else if (status.kind === "loading") {
     const pct = status.progress === null ? "" : ` ${Math.round(status.progress * 100)}%`;
-    const first = engineId === "local" && !prefs.ready[prefs.model];
-    label = first
-      ? `Downloading speech model (~${WHISPER_MODELS[prefs.model].approxMb} MB, one time)…${pct}`
-      : `Loading speech model…${pct}`;
+    label = `Loading speech model…${pct}`;
   } else if (status.kind === "transcribing") label = "Transcribing…";
   else if (listening && status.kind === "listening") label = interim || "Listening…";
   else if (listening) label = "Starting…";
