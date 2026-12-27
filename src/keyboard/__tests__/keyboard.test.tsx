@@ -899,6 +899,80 @@ describe("PangaKeyboard interactions, suggestions, and docking", () => {
       if (origInnerH) Object.defineProperty(window, "innerHeight", origInnerH);
     }
   });
+
+  it("enables scroll-past-bottom empty space while a text box is open and skips non-text inputs, tiny non-scrolling dialogs, and chat logs", async () => {
+    const css = readFileSync(resolve("src/styles/panga-ui.css"), "utf8");
+    expect(css).toContain("--text-overscroll-pad:");
+    expect(css).toContain(':root[data-text-input-open="true"] body');
+    expect(css).toContain(':root[data-text-input-open="true"] [data-text-overscroll="true"]');
+    expect(css).toContain('.thought-editor-textarea');
+    expect(css).toContain(':root[data-text-input-open="true"] .notes-body-input');
+
+    const stop = startKeyboardInputModeManager();
+    const wrap = document.createElement("div");
+    wrap.style.overflowY = "auto";
+    Object.defineProperty(wrap, "scrollHeight", { value: 900, configurable: true });
+    Object.defineProperty(wrap, "clientHeight", { value: 400, configurable: true });
+    const textInput = document.createElement("input");
+    textInput.type = "text";
+    wrap.appendChild(textInput);
+
+    const tinyWrap = document.createElement("div");
+    tinyWrap.style.overflowY = "auto";
+    Object.defineProperty(tinyWrap, "scrollHeight", { value: 180, configurable: true });
+    Object.defineProperty(tinyWrap, "clientHeight", { value: 180, configurable: true });
+    const tinyInput = document.createElement("input");
+    tinyInput.type = "text";
+    tinyWrap.appendChild(tinyInput);
+
+    const chatLog = document.createElement("div");
+    chatLog.className = "assistant-log";
+    chatLog.style.overflowY = "auto";
+    Object.defineProperty(chatLog, "scrollHeight", { value: 900, configurable: true });
+    Object.defineProperty(chatLog, "clientHeight", { value: 400, configurable: true });
+    const chatInput = document.createElement("input");
+    chatInput.type = "text";
+    chatLog.appendChild(chatInput);
+
+    const checkbox = document.createElement("input");
+    checkbox.type = "checkbox";
+
+    document.body.append(wrap, tinyWrap, chatLog, checkbox);
+    try {
+      // Focusing a checkbox does not activate scroll-past-bottom editing mode.
+      checkbox.focus();
+      expect(document.documentElement.hasAttribute("data-text-input-open")).toBe(false);
+
+      // Focusing a text input inside a scrollable sheet marks both root and that sheet.
+      textInput.focus();
+      expect(document.documentElement.getAttribute("data-text-input-open")).toBe("true");
+      expect(wrap.getAttribute("data-text-overscroll")).toBe("true");
+
+      // Non-scrollable tiny dialog does not get stretched.
+      tinyInput.focus();
+      expect(document.documentElement.getAttribute("data-text-input-open")).toBe("true");
+      expect(tinyWrap.hasAttribute("data-text-overscroll")).toBe(false);
+      expect(wrap.hasAttribute("data-text-overscroll")).toBe(false);
+
+      // Chat log is intentionally excluded so latest messages stay anchored to bottom.
+      chatInput.focus();
+      expect(document.documentElement.getAttribute("data-text-input-open")).toBe("true");
+      expect(chatLog.hasAttribute("data-text-overscroll")).toBe(false);
+
+      // Blurring clears the attribute after the brief tap-safety debounce.
+      chatInput.blur();
+      await act(async () => {
+        await new Promise((r) => setTimeout(r, 150));
+      });
+      expect(document.documentElement.hasAttribute("data-text-input-open")).toBe(false);
+    } finally {
+      wrap.remove();
+      tinyWrap.remove();
+      chatLog.remove();
+      checkbox.remove();
+      stop();
+    }
+  });
 });
 
 describe("matchSwipeWord (real EN and SW packs)", () => {

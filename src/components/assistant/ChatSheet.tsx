@@ -171,7 +171,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     return () => window.clearTimeout(timer);
   }, [activeSnackbar]);
 
-  // Keyboard-aware sizing via visualViewport.
+  // Keyboard-aware sizing via visualViewport (skip inline overrides when CSS --active-kb-height is managing the inset).
   useEffect(() => {
     if (!open) {
       setViewportStyle({});
@@ -180,6 +180,11 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     const vv = window.visualViewport;
     if (!vv) return;
     const updateViewport = () => {
+      const root = document.documentElement;
+      if (root.hasAttribute("data-panga-kb-open") || root.hasAttribute("data-native-kb-open")) {
+        setViewportStyle({});
+        return;
+      }
       if (vv.height < window.innerHeight - 80) {
         const targetH = Math.max(260, Math.floor(vv.height * 0.92));
         setViewportStyle({
@@ -193,9 +198,11 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     updateViewport();
     vv.addEventListener("resize", updateViewport);
     vv.addEventListener("scroll", updateViewport);
+    window.addEventListener("panga-kb-state", updateViewport);
     return () => {
       vv.removeEventListener("resize", updateViewport);
       vv.removeEventListener("scroll", updateViewport);
+      window.removeEventListener("panga-kb-state", updateViewport);
     };
   }, [open]);
 

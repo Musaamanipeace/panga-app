@@ -239,7 +239,9 @@ export function focusComposerSync(
     setTypingAssistantOpen(false);
   }
   try {
-    el.scrollIntoView?.({ block: "center", inline: "nearest" });
+    if (!el.closest?.(".thought-editor-sheet")) {
+      el.scrollIntoView?.({ block: "center", inline: "nearest" });
+    }
   } catch {
     /* ignore unsupported scrollIntoView options in synthetic DOM */
   }

@@ -15,6 +15,8 @@ import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import ResourceLinkPickerModal from "./ResourceLinkPickerModal";
 import { ProofreadTrigger } from "./ProofreadTrigger";
 import { NoteRichEditor, type NoteEditorMode } from "./home/NoteRichEditor";
+import { useModalScrollLock } from "../utils/modalScrollLock";
+import { KEYBOARD_STATE_EVENT } from "../keyboard/keyboardInputMode";
 
 const FONT_SIZE_KEY = "panga_thought_editor_font_size";
 const DEFAULT_FONT_SIZE = 18;
@@ -122,12 +124,13 @@ function scrollCaretIntoView(
   const lineTopPx = estimateLineTop(textarea.value, caretPos, fontSize, textarea.clientWidth);
 
   const margin = Math.max(36, Math.round(lineHeightPx * 1.5));
-  if (textarea.clientHeight > 0) {
+  if (textarea.clientHeight > 0 && textarea.scrollHeight > textarea.clientHeight + 2) {
     const lineBottom = lineTopPx + lineHeightPx;
+    const maxScroll = Math.max(0, textarea.scrollHeight - textarea.clientHeight);
     if (lineTopPx < textarea.scrollTop + margin) {
-      textarea.scrollTop = Math.max(0, lineTopPx - margin);
+      textarea.scrollTop = Math.max(0, Math.min(maxScroll, lineTopPx - margin));
     } else if (lineBottom > textarea.scrollTop + textarea.clientHeight - margin) {
-      textarea.scrollTop = Math.max(0, lineBottom - textarea.clientHeight + margin);
+      textarea.scrollTop = Math.max(0, Math.min(maxScroll, lineBottom - textarea.clientHeight + margin));
     }
   }
 
@@ -147,6 +150,7 @@ export default function ThoughtEditorSheet({
 }: Props) {
   const isCreateMode = mode === "create";
   const hasTarget = open && (isCreateMode || Boolean(thought));
+  useModalScrollLock(hasTarget);
   const [draft, setDraft] = useState("");
   const [editorMode, setEditorMode] = useState<NoteEditorMode>("edit");
   const [restoredFromDraft, setRestoredFromDraft] = useState(false);
@@ -227,7 +231,7 @@ export default function ThoughtEditorSheet({
     setScrollOffset((prev) => (prev === el.scrollTop ? prev : el.scrollTop));
   }, [hasTarget, draft, fontSize]);
 
-  // Track visualViewport for mobile keyboard avoidance.
+  // Track visualViewport for native mobile keyboard avoidance without fighting Panga keyboard's CSS bottom inset.
   useEffect(() => {
     if (!open) return;
     const vv = typeof window !== "undefined" ? window.visualViewport : null;
@@ -236,6 +240,16 @@ export default function ThoughtEditorSheet({
       return;
     }
     const update = () => {
+      const pangaKbOpen = document.documentElement.hasAttribute("data-panga-kb-open");
+      if (pangaKbOpen) {
+        setViewportStyle(null);
+        return;
+      }
+      const shrunk = vv.height < window.innerHeight - 40 || vv.offsetTop > 0;
+      if (!shrunk) {
+        setViewportStyle(null);
+        return;
+      }
       setViewportStyle({
         height: `${Math.max(260, Math.round(vv.height))}px`,
         top: `${Math.max(0, Math.round(vv.offsetTop))}px`,
@@ -244,9 +258,11 @@ export default function ThoughtEditorSheet({
     update();
     vv.addEventListener("resize", update);
     vv.addEventListener("scroll", update);
+    window.addEventListener(KEYBOARD_STATE_EVENT, update);
     return () => {
       vv.removeEventListener("resize", update);
       vv.removeEventListener("scroll", update);
+      window.removeEventListener(KEYBOARD_STATE_EVENT, update);
     };
   }, [open]);
 

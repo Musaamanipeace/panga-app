@@ -127,6 +127,8 @@ body {
 :where(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), textarea, select) {
   background: var(--color-bg-subtle);
   color: var(--color-text);
+  -webkit-text-fill-color: var(--color-text);
+  caret-color: var(--color-accent-primary);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   padding: 10px 12px;
@@ -784,8 +786,8 @@ body {
   background: var(--color-bg);
 }
 .notes-title-field:focus-within {
-  border-color: var(--color-accent);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent) 18%, transparent);
+  border-color: var(--color-accent-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent-primary) 18%, transparent);
 }
 .notes-title-label {
   flex: 0 0 auto;
@@ -2632,8 +2634,8 @@ button.header-menu-profile-slot:hover {
   position: fixed;
   inset: 0;
   width: 100%;
-  height: 100dvh;
-  max-height: 100dvh;
+  height: auto;
+  max-height: none;
   background: var(--color-surface);
   color: var(--color-text);
   display: flex;
@@ -2722,6 +2724,7 @@ button.header-menu-profile-slot:hover {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  padding-bottom: max(180px, calc(100dvh - var(--active-kb-height, 0px) - 220px));
 }
 .thought-editor-stage {
   position: relative;
@@ -2729,11 +2732,14 @@ button.header-menu-profile-slot:hover {
   max-width: 70ch;
   flex: 1;
   min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
 }
 .thought-editor-active-line {
   position: absolute;
   left: 0;
   right: 0;
+  z-index: 0;
   background: rgba(109, 40, 217, 0.08);
   border-radius: 6px;
   pointer-events: none;
@@ -2743,6 +2749,7 @@ button.header-menu-profile-slot:hover {
 }
 .thought-editor-textarea {
   position: relative;
+  z-index: 1;
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -2751,9 +2758,11 @@ button.header-menu-profile-slot:hover {
   outline: none;
   background: transparent;
   color: var(--color-text);
+  -webkit-text-fill-color: var(--color-text);
+  caret-color: var(--color-accent-primary);
   font-family: inherit;
   line-height: 1.6;
-  padding: 14px 12px;
+  padding: 14px 12px max(180px, calc(100dvh - var(--active-kb-height, 0px) - 220px));
   box-sizing: border-box;
   overflow-y: auto;
 }
@@ -3090,12 +3099,12 @@ button.header-menu-profile-slot:hover {
 .assistant-slash-item.is-active,
 .assistant-slash-item:hover,
 .assistant-slash-item:focus-visible {
-  background: color-mix(in srgb, var(--color-accent) 12%, var(--color-surface));
-  border-color: color-mix(in srgb, var(--color-accent) 36%, var(--color-border));
+  background: color-mix(in srgb, var(--color-accent-primary) 12%, var(--color-surface));
+  border-color: color-mix(in srgb, var(--color-accent-primary) 36%, var(--color-border));
 }
 .assistant-slash-cmd {
   font-weight: 700;
-  color: var(--color-accent);
+  color: var(--color-accent-primary);
   flex-shrink: 0;
 }
 .assistant-slash-desc {
@@ -8413,6 +8422,7 @@ button.sk-card-body:focus-visible {
 :root {
   --panga-kb-height: 0px;
   --active-kb-height: 0px;
+  --text-overscroll-pad: 0px;
 }
 
 :root[data-panga-kb-open="true"] {
@@ -8423,6 +8433,25 @@ button.sk-card-body:focus-visible {
 :root[data-native-kb-open="true"] {
   scroll-padding-top: 68px;
   scroll-padding-bottom: calc(var(--active-kb-height, 0px) + 32px);
+}
+
+:root[data-text-input-open="true"],
+:root[data-panga-kb-open="true"],
+:root[data-native-kb-open="true"] {
+  /* Extra scroll runway below the last component/line so it can scroll up to the top of the visible screen. */
+  --text-overscroll-pad: max(180px, calc(100dvh - var(--active-kb-height, 0px) - 88px));
+}
+
+:root[data-text-input-open="true"] body,
+:root[data-panga-kb-open="true"] body,
+:root[data-native-kb-open="true"] body {
+  padding-bottom: calc(var(--active-kb-height, 0px) + var(--text-overscroll-pad));
+}
+
+:root[data-text-input-open="true"] [data-text-overscroll="true"],
+:root[data-panga-kb-open="true"] [data-text-overscroll="true"],
+:root[data-native-kb-open="true"] [data-text-overscroll="true"] {
+  padding-bottom: var(--text-overscroll-pad);
 }
 
 /* Reclaim vertical height immediately when typing so the active field stays clearly visible. */
@@ -8464,15 +8493,16 @@ button.sk-card-body:focus-visible {
   flex-shrink: 0;
 }
 
+:root[data-text-input-open="true"] .notes-body-input,
 :root[data-panga-kb-open="true"] .notes-body-input,
 :root[data-native-kb-open="true"] .notes-body-input {
-  min-height: 24dvh !important;
-  max-height: calc(100dvh - var(--active-kb-height, 0px) - 180px);
+  padding-bottom: max(140px, calc(100dvh - var(--active-kb-height, 0px) - 220px));
 }
 
-:root[data-panga-kb-open="true"] .app-shell,
-:root[data-native-kb-open="true"] .app-shell {
-  padding-bottom: var(--active-kb-height, 0px);
+:root[data-panga-kb-open="true"] .notes-body-input,
+:root[data-native-kb-open="true"] .notes-body-input {
+  min-height: min(120px, 22dvh) !important;
+  max-height: max(120px, calc(100dvh - var(--active-kb-height, 0px) - 180px));
 }
 
 /* Lift every full-screen sheet, modal, drawer, and search overlay cleanly above either keyboard. */
@@ -8515,6 +8545,12 @@ button.sk-card-body:focus-visible {
 :root[data-panga-kb-open="true"] .modal,
 :root[data-native-kb-open="true"] .modal {
   max-height: calc(100dvh - var(--active-kb-height, 0px) - 24px);
+}
+:root[data-panga-kb-open="true"] .modal-body,
+:root[data-native-kb-open="true"] .modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 :root[data-panga-kb-open="true"] .toast-container,

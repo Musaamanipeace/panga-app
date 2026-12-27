@@ -1,5 +1,19 @@
 # NEXT.md — next phase
 
+## Scroll-Into-Empty-Space While Editing (2026-12-27)
+- [x] Added `data-text-input-open` + smart `data-text-overscroll` ancestor tracking (`src/keyboard/keyboardInputMode.ts`) and `--text-overscroll-pad` runway on `body`, scrollable sheets/modals, `.thought-editor-textarea`, `.thought-editor-body .notes-preview-pane`, and `.notes-body-input` (`src/styles/panga-ui.css`), skipping chat logs, dropdowns, and tiny non-scrolling dialogs.
+- [x] Added regression test in `src/keyboard/__tests__/keyboard.test.tsx` and verified `check:stack`, `tsc -b`, `compile_applet`, `lint_applet` (`0` errors), `31/31` targeted tests, production `build`, `phase4BundleSize.test.tsx` (`2/2`), and Playwright Chromium `1247` (`390×844`, `0` errors).
+- [ ] **Owner Galaxy A07 real-phone re-test (`Not run`)**: Focus a text box on Home, Thoughts (inline & expanded), Notes, and a long bottom sheet/modal, then scroll down to confirm the last component/line can smoothly reach the top of the screen, and confirm closing the text box restores normal scroll bounds without jump-missing taps.
+
+## Expanded Thoughts Editor & Repo-Wide Input Visibility Audit (2026-12-27)
+- [x] Audited all **114** `<input>`, `<textarea>`, and `<NoteRichEditor>` inputs and input methods (native, `PangaKeyboard`, voice dictation, `OrbWheelTyper`/`WheelTyperPanel`, browser extension bridge).
+- [x] Fixed `.thought-editor-sheet` keyboard overlap (`height: auto; max-height: none;`, clearing inline `visualViewport` style when Panga keyboard is active), added `useModalScrollLock`, clamped `scrollCaretIntoView`, removed render-time ref read, isolated `.thought-editor-stage` with explicit `z-index`/`-webkit-text-fill-color`/`caret-color`, stopped `ChatSheet` inline `visualViewport` double-shrink, prevented background scrolling behind fixed overlays (`keyboardInputMode.ts`, `PangaKeyboard.tsx`, `orbCompose.ts`), fixed undefined `var(--color-accent)` tokens, fixed `.notes-body-input` min/max clash, and added explicit text fill on `.otp-overlay input` and `.doc-entry-title-input`.
+- [x] Verified `check:stack` (`385` files, `0` warnings), `tsc -b`, `compile_applet`, `lint_applet` (`0` errors / `256` warnings), `thoughtEditor`/`thoughtsTab`/`keyboard` tests (`30/30`), production `build`, `phase4BundleSize.test.tsx` (`2/2`), and Playwright Chromium `1247` (`390×844` dark & light themes, `0` errors). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)
+- [ ] **Owner Galaxy A07 real-phone re-test (`Not run`)**:
+  - [ ] Open Thoughts tab, tap **Expand**, type multi-line text, move the cursor with arrow keys and taps in both dark and light themes, and confirm text stays visible above both Panga and native keyboards.
+  - [ ] Check **ChatSheet**, **Notes**, **OTP** overlay, and **doc title** inputs on phone with keyboard open.
+  - [ ] If text still turns invisible on Galaxy A07 specifically, please share a screenshot so we can inspect the exact device-specific rendering.
+
 ## Post-Launch Crash, Redirect Loop & Cache Hardening (2026-12-26)
 - [x] Fixed `ColdStartRestoreGuard` loop/overwrite (`src/App.tsx`), silent uncached Whisper preload (`src/voice/warmup.ts`), duplicate Background Fetch `progress` listeners & stale `"downloading"` entries (`src/ai/local/modelCache.ts`), `bg-fetch-sw.js` rewrite/no-cache rules & duplicate `SKIP_WAITING` (`vercel.json`, `server.ts`, `public/bg-fetch-sw.js`), `visualViewport` scroll loop (`src/keyboard/keyboardInputMode.ts`), and added root `AppErrorBoundary` (`src/components/AppErrorBoundary.tsx`, `src/main.tsx`).
 - [x] Verified `check:stack` (`385` files, `0` warnings), `tsc -b`, `compile_applet`, `lint_applet` (`0` errors / `256` warnings), `pwaLifecycle.test.tsx`, production `build`, `phase4BundleSize.test.tsx` (`2/2`), and 3 headless Chromium `1247` smoke tests (`0` errors). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)

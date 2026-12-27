@@ -1164,6 +1164,7 @@ button:active,
   background: var(--color-text);
   border: 1px solid var(--color-text-muted);
   color: var(--color-bg-subtle);
+  -webkit-text-fill-color: var(--color-bg-subtle);
 }
 .landing-cancel {
   background: transparent;
@@ -1235,6 +1236,7 @@ button:active,
   font-size: 15px;
   border: 1px solid transparent;
   background: transparent;
+  color: var(--color-text);
   padding: 4px 6px;
   border-radius: 4px;
 }

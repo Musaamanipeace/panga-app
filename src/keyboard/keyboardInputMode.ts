@@ -11,6 +11,24 @@ export const KEYBOARD_HEIGHT_VAR = "--panga-kb-height";
 export const ACTIVE_KEYBOARD_HEIGHT_VAR = "--active-kb-height";
 export const KEYBOARD_OPEN_ATTR = "data-panga-kb-open";
 export const NATIVE_KEYBOARD_OPEN_ATTR = "data-native-kb-open";
+export const TEXT_INPUT_OPEN_ATTR = "data-text-input-open";
+const TEXT_OVERSCROLL_ATTR = "data-text-overscroll";
+const OVERSCROLL_EXCLUDED_SELECTOR =
+  ".assistant-log, .assistant-slash-menu, .workspace-menu, .header-popover, .sk-card-menu, .shortcuts-picker-list, [data-panga-kb]";
+const OVERSCROLL_DEDICATED_SELECTOR =
+  ".thought-editor-textarea, .notes-body-input, .thought-editor-body .notes-preview-pane";
+const NON_TEXT_INPUT_TYPES = new Set([
+  "button",
+  "checkbox",
+  "color",
+  "file",
+  "hidden",
+  "image",
+  "radio",
+  "range",
+  "reset",
+  "submit",
+]);
 
 const SAVED_INPUTMODE_ATTR = "data-panga-orig-inputmode";
 const SAVED_AUTOCORRECT_ATTR = "data-panga-orig-autocorrect";
@@ -261,10 +279,85 @@ export function startKeyboardInputModeManager(): () => void {
     return el.isContentEditable || el.getAttribute("contenteditable") === "true";
   };
 
+  const isTextInputElement = (el: Element | null): el is HTMLElement => {
+    if (!isEditableElement(el)) return false;
+    if (el.closest("[data-panga-kb]")) return false;
+    if (el instanceof HTMLTextAreaElement) return !el.disabled && !el.readOnly;
+    if (el instanceof HTMLInputElement) {
+      if (el.disabled || el.readOnly) return false;
+      const type = (el.getAttribute("type") ?? el.type ?? "text").toLowerCase();
+      return !NON_TEXT_INPUT_TYPES.has(type);
+    }
+    return true;
+  };
+
+  const markedOverscrollEls = new Set<HTMLElement>();
+  const clearOverscrollAncestors = () => {
+    for (const el of markedOverscrollEls) {
+      el.removeAttribute(TEXT_OVERSCROLL_ATTR);
+    }
+    markedOverscrollEls.clear();
+  };
+
+  const syncOverscrollAncestors = (target: HTMLElement | null) => {
+    clearOverscrollAncestors();
+    if (!target) return;
+    let node: HTMLElement | null = target;
+    while (node && node !== document.body && node !== document.documentElement) {
+      const isDedicated = node.matches(OVERSCROLL_DEDICATED_SELECTOR);
+      const isExcluded = node.matches(OVERSCROLL_EXCLUDED_SELECTOR);
+      if (!isDedicated && !isExcluded) {
+        const overflowY = getComputedStyle(node).overflowY;
+        const canScroll = overflowY === "auto" || overflowY === "scroll";
+        if (canScroll && node.scrollHeight > node.clientHeight + 4) {
+          node.setAttribute(TEXT_OVERSCROLL_ATTR, "true");
+          markedOverscrollEls.add(node);
+        }
+      }
+      node = node.parentElement;
+    }
+  };
+
+  let textOverscrollBlurTimer: number | null = null;
+  const syncTextInputOpenState = (fromBlur = false) => {
+    if (typeof document === "undefined") return;
+    const root = document.documentElement;
+    const active = document.activeElement;
+    const textFocused = isTextInputElement(active) || currentDockState.open;
+    if (textFocused) {
+      if (textOverscrollBlurTimer !== null) {
+        window.clearTimeout(textOverscrollBlurTimer);
+        textOverscrollBlurTimer = null;
+      }
+      root.setAttribute(TEXT_INPUT_OPEN_ATTR, "true");
+      const target = isTextInputElement(active) ? active : currentDockState.target;
+      syncOverscrollAncestors(target);
+      return;
+    }
+    if (!fromBlur) {
+      root.removeAttribute(TEXT_INPUT_OPEN_ATTR);
+      clearOverscrollAncestors();
+      return;
+    }
+    if (textOverscrollBlurTimer !== null) window.clearTimeout(textOverscrollBlurTimer);
+    textOverscrollBlurTimer = window.setTimeout(() => {
+      textOverscrollBlurTimer = null;
+      const cur = document.activeElement;
+      if (isTextInputElement(cur) || currentDockState.open) {
+        root.setAttribute(TEXT_INPUT_OPEN_ATTR, "true");
+        syncOverscrollAncestors(isTextInputElement(cur) ? cur : currentDockState.target);
+        return;
+      }
+      root.removeAttribute(TEXT_INPUT_OPEN_ATTR);
+      clearOverscrollAncestors();
+    }, 120);
+  };
+
   let scrollEnsureTimer: number | null = null;
   const ensureVisibleAboveKeyboard = (target: HTMLElement | null) => {
     if (!target || !isEditableElement(target)) return;
     if (target.closest("[data-panga-kb]")) return;
+    if (target.closest(".thought-editor-sheet")) return;
     const kbPx = parseFloat(
       getComputedStyle(document.documentElement).getPropertyValue(ACTIVE_KEYBOARD_HEIGHT_VAR) || "0"
     );
@@ -328,6 +421,9 @@ export function startKeyboardInputModeManager(): () => void {
         }
       }
     }
+    if (!fromScroll) {
+      syncTextInputOpenState(false);
+    }
   };
   const onViewportResize = () => updateNativeKeyboardOpen(false);
   const onViewportScroll = () => updateNativeKeyboardOpen(true);
@@ -348,6 +444,7 @@ export function startKeyboardInputModeManager(): () => void {
       }
     }
     updateNativeKeyboardOpen(false);
+    syncTextInputOpenState(false);
     if (isEditableElement(target)) {
       scheduleEnsureVisible(target);
     }
@@ -359,6 +456,7 @@ export function startKeyboardInputModeManager(): () => void {
       nativeBlurTimer = null;
       updateNativeKeyboardOpen(false);
     }, 80);
+    syncTextInputOpenState(true);
   };
 
   const onPrefsChanged = () => {
@@ -390,6 +488,10 @@ export function startKeyboardInputModeManager(): () => void {
       window.clearTimeout(nativeBlurTimer);
       nativeBlurTimer = null;
     }
+    if (textOverscrollBlurTimer !== null) {
+      window.clearTimeout(textOverscrollBlurTimer);
+      textOverscrollBlurTimer = null;
+    }
     if (scrollEnsureTimer !== null) {
       window.clearTimeout(scrollEnsureTimer);
       scrollEnsureTimer = null;
@@ -405,8 +507,10 @@ export function startKeyboardInputModeManager(): () => void {
     window.removeEventListener("storage", onPrefsChanged);
     if (typeof document !== "undefined") {
       document.documentElement.removeAttribute(NATIVE_KEYBOARD_OPEN_ATTR);
+      document.documentElement.removeAttribute(TEXT_INPUT_OPEN_ATTR);
       document.documentElement.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, "0px");
     }
+    clearOverscrollAncestors();
     setKeyboardDockState({ open: false, height: 0, target: null });
   };
 

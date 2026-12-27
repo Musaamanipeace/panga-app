@@ -404,11 +404,15 @@ export default function PangaKeyboard() {
         }
         if (Math.abs(delta) < 2) return;
 
-        // Scroll nearest scrollable ancestor first; otherwise scroll window.
+        // Scroll nearest scrollable ancestor first; only scroll window when target is not inside a fixed overlay.
         let scrolled = false;
+        let insideFixed = false;
         let node = el.parentElement;
         while (node && node !== document.body && node !== document.documentElement) {
           const cs = window.getComputedStyle(node);
+          if (cs.position === "fixed") {
+            insideFixed = true;
+          }
           const canScrollY =
             (cs.overflowY === "auto" || cs.overflowY === "scroll") &&
             node.scrollHeight > node.clientHeight + 2;
@@ -422,10 +426,12 @@ export default function PangaKeyboard() {
           }
           node = node.parentElement;
         }
-        if (Math.abs(delta) >= 2 && typeof window.scrollBy === "function") {
-          window.scrollBy({ top: delta, behavior: "auto" });
-        } else if (!scrolled && (targetBottom > safeBottom || targetTop < safeTop)) {
-          el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+        if (!insideFixed) {
+          if (Math.abs(delta) >= 2 && typeof window.scrollBy === "function") {
+            window.scrollBy({ top: delta, behavior: "auto" });
+          } else if (!scrolled && (targetBottom > safeBottom || targetTop < safeTop)) {
+            el.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+          }
         }
       } catch {
         // ignore unsupported layout options
