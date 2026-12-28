@@ -393,10 +393,10 @@ describe("Local AI runtime (Stage 3)", () => {
     });
     await settle();
 
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     const form = host.querySelector("form.assistant-composer")!;
     await act(async () => {
-      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+      const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
       setter.call(input, "add a task to call mum");
       input.dispatchEvent(new Event("input", { bubbles: true }));
       form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));

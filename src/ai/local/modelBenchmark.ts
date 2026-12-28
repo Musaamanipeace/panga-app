@@ -391,7 +391,7 @@ export async function runModelBenchmark(
   const cached = packId ? (await getPackStatus(packId)).ready : false;
   if (!cached) {
     throw new Error(
-      `${model.label} is not downloaded on this device. Download it in the Models tab first.`
+      `${model.label} is not downloaded on this device. Download it in Downloads first.`
     );
   }
 
@@ -519,7 +519,7 @@ async function runSingleSide(
       parsedSummary: "Not downloaded",
       cleanText: "",
       rawText: "",
-      error: `${model.label} is not downloaded on this device. Download it in the Models tab first.`,
+      error: `${model.label} is not downloaded on this device. Download it in Downloads first.`,
     };
   }
 

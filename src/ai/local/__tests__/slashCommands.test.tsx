@@ -73,7 +73,7 @@ describe("Stage 1 offline slash commands", () => {
   it("renders the filterable menu in Composer and handles picking & Escape", async () => {
     const onChangeText = vi.fn();
     const onRunCommand = vi.fn();
-    const ref = createRef<HTMLInputElement>();
+    const ref = createRef<HTMLTextAreaElement>();
 
     host = document.createElement("div");
     document.body.appendChild(host);

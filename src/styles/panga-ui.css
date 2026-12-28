@@ -8438,8 +8438,8 @@ button.sk-card-body:focus-visible {
 :root[data-text-input-open="true"],
 :root[data-panga-kb-open="true"],
 :root[data-native-kb-open="true"] {
-  /* Extra scroll runway below the last component/line so it can scroll up to the top of the visible screen. */
-  --text-overscroll-pad: max(180px, calc(100dvh - var(--active-kb-height, 0px) - 88px));
+  /* Extra scroll room so the last component can be lifted to about mid-screen, then stops. */
+  --text-overscroll-pad: max(140px, calc((100dvh - var(--active-kb-height, 0px)) * 0.45));
 }
 
 :root[data-text-input-open="true"] body,
@@ -10325,4 +10325,69 @@ button.sk-card-body:focus-visible {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+/* ---- Scroll room below the last item on every screen ---- */
+.app-main::after {
+  content: "";
+  display: block;
+  height: 30dvh;
+}
+/* While typing, the body already adds its own room. */
+:root[data-text-input-open="true"] .app-main::after {
+  display: none;
+}
+
+/* ---- Assistant composer: full-width growing text box, actions underneath ---- */
+.assistant-composer {
+  flex-direction: column;
+}
+.assistant-composer textarea {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  max-height: min(172px, 30dvh); /* about 7 lines, then it scrolls inside */
+  padding: 10px 12px;
+  font-size: 16px;
+  line-height: 22px;
+  resize: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.assistant-composer-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.assistant-composer-actions > button {
+  min-height: 44px;
+}
+.assistant-start-btn {
+  align-self: center;
+  flex-shrink: 0;
+  width: 64px;
+  height: 64px;
+  margin: auto 0;
+  border-radius: 50%;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-accent-primary);
+  font-size: 32px;
+  line-height: 1;
+}
+/* Give the messages and text box the space while the keyboard is up. */
+:root[data-panga-kb-open="true"] .assistant-sheet .assistant-drag-handle,
+:root[data-native-kb-open="true"] .assistant-sheet .assistant-drag-handle,
+:root[data-panga-kb-open="true"] .assistant-sheet .panel-foot-row,
+:root[data-native-kb-open="true"] .assistant-sheet .panel-foot-row {
+  display: none;
+}
+:root[data-panga-kb-open="true"] .assistant-slash-menu,
+:root[data-native-kb-open="true"] .assistant-slash-menu {
+  max-height: 24dvh;
 }

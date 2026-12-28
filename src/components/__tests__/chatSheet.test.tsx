@@ -25,8 +25,8 @@ async function settle(ms = 40) {
   });
 }
 
-function setInputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!;
   setter.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -186,7 +186,7 @@ describe("Phase 2 ChatSheet redesign", () => {
     expect(host.querySelectorAll(".assistant-suggestion-chip").length).toBeGreaterThan(0);
 
     // Send and click Stop mid-turn
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input, "First attempt");
     });
@@ -202,7 +202,7 @@ describe("Phase 2 ChatSheet redesign", () => {
     expect(abortSignalSeen?.aborted).toBe(true);
 
     // Send normally -> triggers clarify chips
-    const input2 = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input2 = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input2, "Summarize");
     });
@@ -264,7 +264,7 @@ describe("Phase 2 ChatSheet redesign", () => {
     });
 
     await mountAssistant("/home");
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input, "Do both");
     });
@@ -346,7 +346,7 @@ describe("Phase 2 ChatSheet redesign", () => {
     });
 
     await mountAssistant("/home?tab=Notes");
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input, "What is next?");
     });

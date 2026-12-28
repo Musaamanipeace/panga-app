@@ -28,8 +28,8 @@ async function settle(ms = 40) {
   });
 }
 
-function setInputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!;
   setter.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
   input.dispatchEvent(new Event("change", { bubbles: true }));
@@ -111,7 +111,7 @@ describe("Local AI app skills (Stage 4)", () => {
     });
     await settle();
 
-    const chatInput = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const chatInput = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     const chatForm = host.querySelector("form.assistant-composer")!;
     await act(async () => {
       setInputValue(chatInput, "make tasks from this note");

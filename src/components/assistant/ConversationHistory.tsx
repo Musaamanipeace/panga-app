@@ -9,6 +9,7 @@ interface Props {
   activityEntries: UndoEntry[];
   onUndoEntry: (entry: UndoEntry) => void;
   onClearActivity: () => void;
+  onStartTyping: () => void;
 }
 
 export default function ConversationHistory({
@@ -20,6 +21,7 @@ export default function ConversationHistory({
   activityEntries,
   onUndoEntry,
   onClearActivity,
+  onStartTyping,
 }: Props) {
   return (
     <div className="assistant-history-view">
@@ -47,7 +49,7 @@ export default function ConversationHistory({
         {historyTab === "conversations" ? (
           conversations.length === 0 ? (
             <div className="empty-state" style={{ textAlign: "center", padding: 24 }}>
-              No conversations yet. Click New to start one.
+              No conversations yet. Tap + to start one.
             </div>
           ) : (
             <ul className="activity-list" style={{ flex: 1, overflow: "auto" }}>
@@ -110,6 +112,16 @@ export default function ConversationHistory({
               ))}
             </ul>
           </div>
+        )}
+        {historyTab === "conversations" && (
+          <button
+            type="button"
+            className="assistant-start-btn clickable"
+            aria-label="Start typing a new message"
+            onClick={onStartTyping}
+          >
+            +
+          </button>
         )}
       </div>
     </div>

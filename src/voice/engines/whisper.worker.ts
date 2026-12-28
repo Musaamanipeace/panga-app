@@ -1,5 +1,6 @@
 // Runs the Whisper speech model off the main thread so the UI never freezes.
 import { pipeline, env } from "@huggingface/transformers";
+import { createCacheOnlyFetch, pinModelRevision } from "../../offline/pinnedModelFetch";
 
 type Msg =
   | { type: "load"; repo: string; revision?: string }
@@ -36,16 +37,7 @@ onnxEnv.wasm.numThreads = (self as unknown as { crossOriginIsolated?: boolean })
   : 1;
 onnxEnv.wasm.proxy = false;
 
-const nativeFetch = globalThis.fetch.bind(globalThis);
-const MISSING_MODEL_MSG = "This model file is missing. Open Downloads and tap Repair.";
-env.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  // Allow same-origin runtime files (/ort/*). Model files must already live in transformers-cache.
-  if (url.startsWith(self.location.origin) || url.startsWith("/")) {
-    return nativeFetch(input, init);
-  }
-  throw new Error(MISSING_MODEL_MSG);
-};
+env.fetch = createCacheOnlyFetch(globalThis.fetch.bind(globalThis), self.location.origin);
 
 let transcriber: any = null;
 let loadedKey = "";
@@ -53,6 +45,7 @@ const device = "wasm";
 let job: Promise<unknown> = Promise.resolve();
 
 async function build(repo: string, revision: string | undefined, progress_callback: (p: unknown) => void) {
+  pinModelRevision(env, revision);
   const model = await (pipeline as any)("automatic-speech-recognition", repo, {
     device: "wasm",
     dtype: "q8",

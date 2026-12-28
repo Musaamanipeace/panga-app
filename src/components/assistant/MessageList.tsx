@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import type { Message } from "../../data/conversations";
 import type { ReferenceIndex, ReferenceRouteTarget } from "../../data/referenceRoutes";
 import { formatAssistantText } from "./formatAssistantText";
@@ -105,9 +106,31 @@ export default function MessageList({
   onEditApprovalTitle,
 }: Props) {
   const suggestions = getContextualSuggestions(routeKey);
+  const logRef = useRef<HTMLDivElement>(null);
+  const followRef = useRef(true);
+
+  // Show the newest message after sending or replying.
+  useEffect(() => {
+    followRef.current = true;
+  }, [messages.length]);
+
+  // While a reply streams in, follow it unless the user has scrolled up to read.
+  useEffect(() => {
+    const el = logRef.current;
+    if (el && followRef.current && messages.length > 0) el.scrollTop = el.scrollHeight;
+  }, [messages.length, composing, streamingText, approvals.length]);
 
   return (
-    <div className="assistant-log" role="log" aria-live="polite">
+    <div
+      ref={logRef}
+      className="assistant-log"
+      role="log"
+      aria-live="polite"
+      onScroll={(e) => {
+        const el = e.currentTarget;
+        followRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+      }}
+    >
       {messages.length === 0 ? (
         <div className="assistant-empty-state">
           <p className="empty-state" style={{ margin: 0, textAlign: "center" }}>

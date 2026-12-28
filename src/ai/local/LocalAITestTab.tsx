@@ -262,7 +262,7 @@ export function LocalAITestTab({
 
         {!isSelectedDownloaded && selectedModel ? (
           <p className="local-ai-muted">
-            Download <strong>{selectedModel.label}</strong> in the Models tab before running tests. Local mode never falls back to cloud providers.
+            Download <strong>{selectedModel.label}</strong> in Downloads before running tests. Local mode never falls back to cloud providers.
           </p>
         ) : null}
 

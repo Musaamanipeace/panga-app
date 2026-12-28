@@ -3,6 +3,7 @@
 
 import { getManifestPack, getPackIdForLocalModelId } from "../../offline/manifest";
 import { getPackStatus } from "../../offline/store";
+import { MISSING_MODEL_MSG } from "../../offline/pinnedModelFetch";
 import { getActiveLocalModel, type LocalModelSpec } from "./models";
 
 const FIRST_WORD_TIMEOUT_MS = 90_000;
@@ -67,6 +68,10 @@ export function formatLocalModelError(raw: unknown): LocalModelError {
       "unsupported",
       "This browser cannot run local AI models. Try a newer browser (Chrome, Edge, or Firefox) or use slash commands like /task and /note."
     );
+  }
+
+  if (lower.includes("could not locate file")) {
+    return new LocalModelError("load_failed", MISSING_MODEL_MSG);
   }
 
   if (

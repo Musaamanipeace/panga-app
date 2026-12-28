@@ -46,8 +46,8 @@ async function mountAssistant() {
   await settle();
 }
 
-function setInputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!;
   setter.call(input, value);
   input.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -86,7 +86,7 @@ describe("AssistantPanel Phase 1 quick fixes", () => {
 
     await mountAssistant();
 
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input, "Summarize my notes");
     });
@@ -115,7 +115,7 @@ describe("AssistantPanel Phase 1 quick fixes", () => {
 
     // Trigger another failure and test Edit puts text back in composer
     turnSpy.mockRejectedValueOnce(new Error("Timeout"));
-    const input2 = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input2 = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input2, "Second prompt");
     });
@@ -127,7 +127,7 @@ describe("AssistantPanel Phase 1 quick fixes", () => {
     await act(async () => {
       buttonByText("Edit")!.click();
     });
-    expect(host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!.value).toBe("Second prompt");
+    expect(host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!.value).toBe("Second prompt");
   });
 
   it("adds a Copy button under every assistant message that copies plain text and shows Copied", async () => {
@@ -146,7 +146,7 @@ describe("AssistantPanel Phase 1 quick fixes", () => {
 
     await mountAssistant();
 
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input, "Hi");
     });
@@ -195,7 +195,7 @@ describe("AssistantPanel Phase 1 quick fixes", () => {
 
     await mountAssistant();
 
-    const input = host.querySelector<HTMLInputElement>('input[aria-label="Your message"]')!;
+    const input = host.querySelector<HTMLTextAreaElement>('textarea[aria-label="Your message"]')!;
     await act(async () => {
       setInputValue(input, "Add groceries");
     });

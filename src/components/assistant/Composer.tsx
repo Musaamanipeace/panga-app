@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState, type RefObject } from "react";
 import { filterSlashCommands, type SlashCommandMeta } from "../../ai/local/slashCommands";
 import { spellCheckInputProps, useSpellCheckEnabled } from "../../data/useSpellCheck";
 
@@ -12,7 +12,7 @@ interface Props {
   onSubmit: (e: React.FormEvent) => void;
   onRunCommand?: (command: string) => void;
   onStop: () => void;
-  inputRef: RefObject<HTMLInputElement | null>;
+  inputRef: RefObject<HTMLTextAreaElement | null>;
 }
 
 export default function Composer({
@@ -34,6 +34,27 @@ export default function Composer({
 
   const slashMatches = useMemo(() => filterSlashCommands(text), [text]);
   const slashMenuOpen = !composing && !slashDismissed && slashMatches.length > 0;
+
+  // Grow with the text; CSS max-height caps it, after which it scrolls inside.
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    if (el.scrollHeight > 0) el.style.height = `${el.scrollHeight + el.offsetHeight - el.clientHeight}px`;
+  }, [text, inputRef]);
+
+  // Put the keyboard away after sending on phones; desktops keep the cursor.
+  function dismissKeyboard() {
+    if (window.matchMedia?.("(pointer: fine)").matches) return;
+    inputRef.current?.blur();
+  }
+
+  function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    if (!text.trim() || composing) return;
+    dismissKeyboard();
+    onSubmit(e);
+  }
 
   useEffect(() => {
     setSlashDismissed(false);
@@ -116,7 +137,50 @@ export default function Composer({
         </div>
       )}
 
-      <form className="assistant-composer" onSubmit={onSubmit}>
+      <form className="assistant-composer" onSubmit={handleSubmit}>
+        <textarea
+          ref={inputRef}
+          rows={1}
+          value={text}
+          onChange={(e) => onChangeText(e.target.value)}
+          onKeyDown={(e) => {
+            if (slashMenuOpen) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setActiveIndex((i) => (i + 1) % slashMatches.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setActiveIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
+                return;
+              }
+              if (e.key === "Tab" || (e.key === "Enter" && text.trim() === "/")) {
+                e.preventDefault();
+                pickSlashCommand(slashMatches[activeIndex]);
+                return;
+              }
+            }
+            // Physical keyboards: Enter sends, Shift+Enter is a new line.
+            // Touch keyboards: Enter is a new line and the Send button sends.
+            if (
+              e.key === "Enter" &&
+              !e.shiftKey &&
+              !e.nativeEvent.isComposing &&
+              window.matchMedia?.("(pointer: fine)").matches
+            ) {
+              e.preventDefault();
+              e.currentTarget.form?.requestSubmit();
+            }
+          }}
+          placeholder='Ask Panga or type "/" for commands…'
+          disabled={composing}
+          aria-label="Your message"
+          aria-expanded={slashMenuOpen}
+          aria-autocomplete="list"
+          {...spellInput}
+        />
+        <div className="assistant-composer-actions">
         <button
           type="button"
           className="btn-secondary btn-small clickable assistant-mic-btn"
@@ -132,50 +196,23 @@ export default function Composer({
             <line x1="8" y1="23" x2="16" y2="23" />
           </svg>
         </button>
-        <div className="inline-form" style={{ flex: 1, minWidth: 0, marginBottom: 0 }}>
-          <input
-            ref={inputRef}
-            type="text"
-            value={text}
-            onChange={(e) => onChangeText(e.target.value)}
-            onKeyDown={(e) => {
-              if (!slashMenuOpen) return;
-              if (e.key === "ArrowDown") {
-                e.preventDefault();
-                setActiveIndex((i) => (i + 1) % slashMatches.length);
-              } else if (e.key === "ArrowUp") {
-                e.preventDefault();
-                setActiveIndex((i) => (i - 1 + slashMatches.length) % slashMatches.length);
-              } else if (e.key === "Tab") {
-                e.preventDefault();
-                pickSlashCommand(slashMatches[activeIndex]);
-              } else if (e.key === "Enter" && text.trim() === "/") {
-                e.preventDefault();
-                pickSlashCommand(slashMatches[activeIndex]);
-              }
-            }}
-            placeholder='Ask Panga or type "/" for offline commands…'
-            disabled={composing}
-            aria-label="Your message"
-            aria-expanded={slashMenuOpen}
-            aria-autocomplete="list"
-            style={{ fontSize: 16 }}
-            {...spellInput}
-          />
+          {composing ? (
+            <button type="button" className="btn-secondary clickable assistant-stop-btn" onClick={onStop}>
+              Stop
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="btn-primary clickable"
+              disabled={!text.trim()}
+              // Keep the text box focused until the tap lands, so the layout cannot shift under the finger.
+              onPointerDown={(e) => e.preventDefault()}
+              onMouseDown={(e) => e.preventDefault()}
+            >
+              Send
+            </button>
+          )}
         </div>
-        {composing ? (
-          <button
-            type="button"
-            className="btn-secondary clickable assistant-stop-btn"
-            onClick={onStop}
-          >
-            Stop
-          </button>
-        ) : (
-          <button type="submit" className="btn-primary clickable" disabled={!text.trim()}>
-            Send
-          </button>
-        )}
       </form>
     </div>
   );

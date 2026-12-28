@@ -8,6 +8,7 @@ import {
   pipeline,
   TextStreamer,
 } from "@huggingface/transformers";
+import { createCacheOnlyFetch, pinModelRevision } from "../../offline/pinnedModelFetch";
 
 type ChatMsg = { role: "system" | "user" | "assistant"; content: string };
 
@@ -55,15 +56,7 @@ onnxEnv.wasm.numThreads = (self as unknown as { crossOriginIsolated?: boolean })
   : 1;
 onnxEnv.wasm.proxy = false;
 
-const nativeFetch = globalThis.fetch.bind(globalThis);
-const MISSING_MODEL_MSG = "This model file is missing. Open Downloads and tap Repair.";
-env.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-  const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-  if (url.startsWith(self.location.origin) || url.startsWith("/")) {
-    return nativeFetch(input, init);
-  }
-  throw new Error(MISSING_MODEL_MSG);
-};
+env.fetch = createCacheOnlyFetch(globalThis.fetch.bind(globalThis), self.location.origin);
 
 type GeneratorPipeline = {
   tokenizer?: unknown;
@@ -106,6 +99,7 @@ async function ensureModelLoaded(
 
   // Strictly keep at most one model in memory at a time.
   await unloadCurrentModel();
+  pinModelRevision(env, revision);
 
   const gpu =
     typeof navigator !== "undefined"

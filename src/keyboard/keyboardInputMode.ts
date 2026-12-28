@@ -393,7 +393,6 @@ export function startKeyboardInputModeManager(): () => void {
     }, 120);
   };
 
-  let lastNativeInset = -1;
   const updateNativeKeyboardOpen = (fromScroll = false) => {
     if (typeof document === "undefined" || typeof window === "undefined") return;
     const root = document.documentElement;
@@ -401,13 +400,13 @@ export function startKeyboardInputModeManager(): () => void {
     const isEditableFocused = isEditableElement(active);
     const vv = window.visualViewport;
     const nativeInset = vv ? Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop)) : 0;
-    const insetChanged = nativeInset !== lastNativeInset;
-    lastNativeInset = nativeInset;
-    const shrunk = nativeInset >= 120;
+    // Measured without offsetTop so panning the screen does not look like the keyboard closing.
+    const shrunk = Boolean(vv) && window.innerHeight - vv!.height >= 120;
     if (isEditableFocused && shrunk && !currentDockState.open) {
       root.setAttribute(NATIVE_KEYBOARD_OPEN_ATTR, "true");
       root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, `${nativeInset}px`);
-      if (!fromScroll || insetChanged) {
+      // A scroll is the user looking around; never pull the screen back.
+      if (!fromScroll) {
         scheduleEnsureVisible(active);
       }
     } else {
@@ -416,7 +415,7 @@ export function startKeyboardInputModeManager(): () => void {
         root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, "0px");
       } else if (currentDockState.open) {
         root.style.setProperty(ACTIVE_KEYBOARD_HEIGHT_VAR, `${currentDockState.height}px`);
-        if (!fromScroll || insetChanged) {
+        if (!fromScroll) {
           scheduleEnsureVisible(active as HTMLElement | null);
         }
       }

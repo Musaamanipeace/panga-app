@@ -1,5 +1,12 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-28: Offline model load, chat composer, keyboard and scroll fixes
+
+- Offline models: workers now write the pinned revision into `remotePathTemplate` (transformers.js#1893) and answer 404 for uncached files (`src/offline/pinnedModelFetch.ts`).
+- Assistant: multi-line growing composer, Send dismisses the touch keyboard, "+" in the history view, log follows new replies.
+- Keyboard: panning no longer re-centres the field. Downloads no longer re-scrolls on progress. UI audit in `docs/UI_MAP.md`.
+- Verification: `compile_applet` and `lint_applet` passed (0 errors); `npm run check:stack && npm run lint && NODE_ENV=production npm run build && npm test` passed (117/117 test files, 661/661 tests). Real-device test still needed.
+
 ## 2026-12-27 — Fix Missing Dictionary Selections on `/downloads`
 - **Root cause**: `src/pages/Downloads.tsx` stopped calling `fetchPackCatalog()` after replacing `DictionaryManagerContent`, so `dictStore.catalog` stayed at `DEFAULT_PACK_CATALOG` (`chunks: []`) and line 276 hid every dictionary pack — even though the live GitHub `dict-packs` catalog returns `HTTP 200` with all 6 downloadable packs.
 - **Fix (`src/pages/Downloads.tsx`)**: Auto-fetches `fetchPackCatalog()` when opening the `Files` tab without downloadable chunks (and retries on `online`), marks `oewn-en` as `recommended: true`, expands `More choices` automatically when arriving via `?focus=dictionary`, cleans up focus scrolling (prefers recommended item and guards `scrollIntoView`), and renders a clean loading / `"Couldn't load dictionaries"` + **Try again** fallback row when the catalog isn't loaded yet. Kept **Get dictionary** pointing to `/downloads?tab=files&focus=dictionary` (single Downloads hub; Vocabulary stays for lookup/use).

@@ -146,7 +146,7 @@ export default function LocalAISettings() {
                 : "No local model downloaded yet."}
             </p>
             <p className="local-ai-muted">
-              Download, switch, add custom repos, check device storage, or delete models in Downloads.
+              Download, switch, check device storage, or delete models in Downloads.
             </p>
             <div className="local-ai-actions">
               <ManageModelsButton />

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   listConversations,
@@ -63,6 +64,8 @@ interface Props {
 
 export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props) {
   const [conversationId, setConversationId] = useState<string | null>(null);
+  // A blank chat opened with "+"; the conversation is saved on the first send.
+  const [draft, setDraft] = useState(false);
   const [historyTab, setHistoryTab] = useState<"conversations" | "activity">("conversations");
   const [text, setText] = useState("");
   const [composing, setComposing] = useState(false);
@@ -84,7 +87,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
   const [activeWsId, setActiveWsId] = useState<string>(() => getActiveWorkspaceId());
 
   const sheetRef = useRef<HTMLDivElement>(null);
-  const composerInputRef = useRef<HTMLInputElement>(null);
+  const composerInputRef = useRef<HTMLTextAreaElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const dragStartYRef = useRef<number | null>(null);
   const lastFocusedBeforeOpenRef = useRef<HTMLElement | null>(null);
@@ -297,6 +300,19 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     onOpenChange(true);
     conversations.reload();
   }, [onOpenChange, conversations]);
+
+  const showHistory = conversationId === null && !draft;
+
+  function startTyping() {
+    // Render the text box inside the tap so phones allow the keyboard to open.
+    flushSync(() => {
+      setDraft(true);
+      setApprovals([]);
+      setClarifying(null);
+      setError(null);
+    });
+    focusComposerSync(composerInputRef.current, { label: "Assistant" });
+  }
 
   const contextActionRef = useRef<(action: string) => void>(() => {});
   contextActionRef.current = (action: string) => {
@@ -712,9 +728,10 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
           <div className="btn-row assistant-header-actions">
             <button
               type="button"
-              className={`btn-secondary btn-small clickable${conversationId === null ? " tab-btn-active" : ""}`}
-              aria-pressed={conversationId === null}
+              className={`btn-secondary btn-small clickable${showHistory ? " tab-btn-active" : ""}`}
+              aria-pressed={showHistory}
               onClick={() => {
+                setDraft(false);
                 setConversationId(null);
                 setError(null);
               }}
@@ -745,8 +762,9 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
         </header>
 
         <div className="drawer-body assistant-body">
-          {conversationId === null ? (
+          {showHistory ? (
             <ConversationHistory
+              onStartTyping={startTyping}
               historyTab={historyTab}
               onChangeTab={(nextTab) => {
                 if (nextTab === "activity") {

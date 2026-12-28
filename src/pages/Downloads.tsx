@@ -358,9 +358,15 @@ export default function Downloads() {
   const showDictFallbackGroup =
     !hasAnyDictionaryRow && (dictStore.catalogLoading || Boolean(dictStore.catalogError));
 
-  // Scroll to focused item from Home banner / Settings links.
+  // Scroll to focused item from Home banner / Settings links, once per link.
+  // Rows change on every progress tick, so without this the page keeps jumping back.
+  const scrolledFocusRef = useRef<string | null>(null);
   useEffect(() => {
-    if (activeTab !== "files" || !focusParam) return;
+    if (activeTab !== "files" || !focusParam) {
+      scrolledFocusRef.current = null;
+      return;
+    }
+    if (scrolledFocusRef.current === focusParam) return;
     const targetGroup =
       focusParam === "assistant" || focusParam === "voice" || focusParam === "dictionary"
         ? focusParam
@@ -372,6 +378,7 @@ export default function Downloads() {
     const el = match ? itemRefs.current[match.key] : null;
     if (!el || typeof el.scrollIntoView !== "function") return;
     const id = window.setTimeout(() => {
+      scrolledFocusRef.current = focusParam;
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 60);
     return () => window.clearTimeout(id);
