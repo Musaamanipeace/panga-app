@@ -38,6 +38,14 @@ function isOldSafari(): boolean {
   return !!m && Number(m[1]) < 26 && !("gpu" in navigator);
 }
 
+function isConstrainedDevice(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+  const mem = (navigator as Navigator & { deviceMemory?: number }).deviceMemory;
+  return typeof mem === "number" && mem <= 4;
+}
+
 const suffix = isOldSafari() ? "" : ".asyncify";
 env.allowLocalModels = false;
 env.useWasmCache = false;
@@ -51,9 +59,11 @@ onnxEnv.wasm.wasmPaths = {
   mjs: `${self.location.origin}/ort/ort-wasm-simd-threaded${suffix}.mjs`,
   wasm: `${self.location.origin}/ort/ort-wasm-simd-threaded${suffix}.wasm`,
 };
-onnxEnv.wasm.numThreads = (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated
-  ? Math.min(4, navigator.hardwareConcurrency || 2)
-  : 1;
+onnxEnv.wasm.numThreads =
+  !isConstrainedDevice() &&
+  (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated
+    ? Math.min(4, navigator.hardwareConcurrency || 2)
+    : 1;
 onnxEnv.wasm.proxy = false;
 
 env.fetch = createCacheOnlyFetch(globalThis.fetch.bind(globalThis), self.location.origin);
@@ -101,15 +111,24 @@ async function ensureModelLoaded(
   await unloadCurrentModel();
   pinModelRevision(env, revision);
 
+  const constrained = isConstrainedDevice();
   const gpu =
-    typeof navigator !== "undefined"
-      ? (navigator as Navigator & { gpu?: { requestAdapter: () => Promise<unknown> } }).gpu
+    !constrained && typeof navigator !== "undefined"
+      ? (
+          navigator as Navigator & {
+            gpu?: {
+              requestAdapter: () => Promise<{ features?: { has?: (f: string) => boolean } } | null>;
+            };
+          }
+        ).gpu
       : undefined;
 
   if (gpu) {
     try {
       const adapter = await gpu.requestAdapter();
-      if (adapter) {
+      const supportsF16 = Boolean(adapter?.features?.has?.("shader-f16"));
+      const canUseWebGpu = Boolean(adapter) && (dtype !== "q4f16" || supportsF16);
+      if (canUseWebGpu) {
         const gen = (await (pipeline as unknown as (...args: unknown[]) => Promise<GeneratorPipeline>)(
           "text-generation",
           repo,

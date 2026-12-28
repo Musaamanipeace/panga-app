@@ -240,11 +240,12 @@ class WhisperClient {
     }
 
     // Keep only one ML model in memory on phones / low-RAM devices.
-    if (isConstrainedDevice()) {
-      void import("../../ai/local/llmClient")
-        .then((m) => m.unloadLocalModel())
-        .catch(() => {});
-    }
+    const isConstrained = isConstrainedDevice();
+    const releaseOther = isConstrained
+      ? import("../../ai/local/llmClient")
+          .then((m) => m.unloadLocalModel())
+          .catch(() => {})
+      : null;
 
     const token = ++this.loadToken;
     this.files.clear();
@@ -326,7 +327,15 @@ class WhisperClient {
           reject(err);
         },
       };
-      w.postMessage({ type: "load", repo, revision });
+      if (releaseOther) {
+        void releaseOther.then(() => {
+          if (this.loadToken === token) {
+            w.postMessage({ type: "load", repo, revision });
+          }
+        });
+      } else {
+        w.postMessage({ type: "load", repo, revision });
+      }
     }).finally(() => {
       if (this.loadToken === token && this.loadPromise === promise) {
         this.loadPromise = null;

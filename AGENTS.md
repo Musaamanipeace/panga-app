@@ -16,19 +16,27 @@ Operating rules for every agent in this repo. Short and imperative. Skills live 
 
 ## Session start checklist
 
-- [ ] Read AGENTS.md, `docs/agent/USER_RULES.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md` before doing anything.
+- [ ] Read AGENTS.md, `docs/agent/USER_RULES.md`, `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, and `docs/agent/ERROR_REGISTRY.md` (specifically checking every `ERR-*` entry matching the files, subsystems, or processes you are about to touch) before doing anything.
 
 ## Session end checklist
 
-- [ ] Run the full CI sequence (`npm run check:stack && npm run lint && npm test && npm run build`) before finishing — not just targeted tests.
+- [ ] Run the full CI sequence (`npm run check:stack && npm run lint && NODE_ENV=production npm run build && npm test`) before finishing — not just targeted tests.
 - [ ] If `package.json` changed, verify `package-lock.json` is in sync with `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund`.
-- [ ] If a new failure or recurring mistake was found, document its cause and prevention rule in `AGENTS.md` (and `PROGRESS.md` / `DECISIONS.md`) so future agents avoid it.
+- [ ] If a new error, crash, CI failure, or recurring mistake was faced, classify and record it (ID, category, status, root cause, fix, prevention rule, verification) in `docs/agent/ERROR_REGISTRY.md` (and summarize it in `PROGRESS.md`, citing its `ERR-*` ID).
 - [ ] Update `docs/agent/PROGRESS.md`, `docs/agent/NEXT.md`, `docs/agent/USER_RULES.md` (if new rules were given), `docs/agent/DECISIONS.md` (if decisions were made).
 - [ ] Give the completion report.
 
+## Error Documentation & Classification (mandatory workflow)
+
+All faced errors, crashes, runtime failures, regressions, and CI failures must be classified and documented in **`docs/agent/ERROR_REGISTRY.md`**:
+
+- **Before implementing or modifying any feature**, search `docs/agent/ERROR_REGISTRY.md` for `ERR-*` entries covering similar processes, subsystems, or files (e.g., ML workers, Cache Storage, streaming replies, keyboard/viewport, offline downloads, TTL caches, CI/build). Follow their prevention rules and cite matching `ERR-*` IDs in `docs/agent/PROGRESS.md`.
+- **Whenever a new error or crash is faced**, add a classified entry to `docs/agent/ERROR_REGISTRY.md` using the taxonomy (`ERR-OOM`, `ERR-WORKER`, `ERR-CACHE`, `ERR-PARSE`, `ERR-RENDER`, `ERR-UI`, `ERR-SYNC`, `ERR-CI`) and an honest status (`Confirmed on device`, `Confirmed in code`, `Likely — needs device confirmation`, or `Resolved`) with exact root cause, fix, prevention rule, and verification status.
+- **Never hide uncertainty**: if an issue happened on a phone without a captured trace, explicitly mark it `Likely — needs device confirmation` rather than claiming it is proven fixed.
+
 ## CI & Failure Prevention (mandatory workflow)
 
-Whenever a CI job or build fails, fix the root cause **and** add the prevention check below so the same mistake never repeats:
+Whenever a CI job or build fails, fix the root cause **and** add the prevention check below (and in `docs/agent/ERROR_REGISTRY.md`) so the same mistake never repeats:
 
 - **Outdated `package-lock.json` (`npm ci` / `EUSAGE` failures)**: Never run `npm install --package-lock-only` in-place over Bun-managed `node_modules` (produces empty `resolved`/`integrity` entries). When `package.json` changes, regenerate `package-lock.json` in a clean temp directory containing only `package.json`, verify zero missing `resolved`/`integrity` entries and no root `engines` block, and confirm `ONNXRUNTIME_NODE_INSTALL=skip npm ci --dry-run --no-audit --no-fund` exits `0`.
 - **Running only targeted tests hides CI `web` push failures**: Always run the full `npm test` suite matching `.github/workflows/ci.yml` (`check:stack`, `lint`, `test`, `build`) after touching shared components (`SkeletonCard`, `CardActionsBar`, `NoteRichEditor`, `userMessages.ts`, routes, tabs).
@@ -66,7 +74,7 @@ MUST: open and follow the matching skill BEFORE starting any task that matches i
 - Issue → branch `type/<issue#>-short-name` from the up-to-date default branch → small commits → push → PR with `Closes #N`; never push to the default branch; merge only when mergeable and checks pass (issue-branch-merge).
 - One commit = one small, specific change; format `type(scope): imperative summary`; review `git diff --staged` before each commit (small-commits).
 - After each unit: update PROGRESS/NEXT; new user rules → USER_RULES (dated, in my words); decisions → DECISIONS (documentation-handoff).
-- Whenever a new CI/build failure or recurring mistake is found, document the fix and add a prevention check to `AGENTS.md` as part of the standard workflow.
+- Whenever a new error, crash, CI/build failure, or recurring mistake is found, classify and document its root cause, fix, confidence status, and prevention rule in `docs/agent/ERROR_REGISTRY.md` (and reference its `ERR-*` ID in `docs/agent/PROGRESS.md` and `AGENTS.md` when CI-relevant). Before implementing or modifying similar processes or files, read and apply the matching `ERR-*` prevention rules.
 - Propose anything that restricts or freezes development; wait for my approval (approval-for-locks).
 - UI/frontend: each fact shown on a screen appears once, in the best place (ui-no-redundancy).
 - UI/frontend layout division: separate every major section, button row, card, and footer with visible spacing (`>= 8px` between buttons/controls, `12px` between sibling cards, `14px` between stacked sections) and subtle `1px` dividers between logical zones. Never leave flex-column panels/lists without `gap`, so components and cards never touch.

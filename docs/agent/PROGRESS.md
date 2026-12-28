@@ -1,5 +1,18 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-27: Crash-on-send hardening & classified error registry (`ERR-*`)
+
+- **Error documentation & workflow**: Created `docs/agent/ERROR_REGISTRY.md` (taxonomy `ERR-OOM`, `ERR-WORKER`, `ERR-CACHE`, `ERR-PARSE`, `ERR-RENDER`, `ERR-UI`, `ERR-SYNC`, `ERR-CI`; confidence statuses; seeded history of all Panga errors so far). Updated `AGENTS.md` (Session start checklist, mandatory **Error Documentation & Classification** workflow, Session end checklist, Non-negotiable rules) and `docs/agent/USER_RULES.md` (dated `2026-12-27` owner rule).
+- **Fixes applied (honest classification — no phone trace captured yet)**:
+  - `ERR-OOM-002` (*Likely — needs device confirmation*, `src/ai/local/llm.worker.ts`): Added `isConstrainedDevice()`, skipped WebGPU on constrained mobile/low-RAM devices to load WASM directly (avoiding WebGPU→WASM double allocation), and required `shader-f16` before attempting WebGPU for `q4f16` models.
+  - `ERR-WORKER-002` (*Likely — needs device confirmation*, `src/ai/local/llm.worker.ts`): Capped `onnxEnv.wasm.numThreads = 1` on constrained devices even when `crossOriginIsolated` is true.
+  - `ERR-OOM-003` (*Likely — needs device confirmation*, `src/ai/local/llmClient.ts`, `src/voice/engines/localWhisper.ts`): `unloadLocalModel()` now terminates the idle worker (`dispose()` does not shrink WASM linear memory); both loaders now await each other's unload on constrained devices (with `signal.aborted` and `loadToken` guards).
+  - `ERR-OOM-004` (*Confirmed in code*, `src/offline/store.ts`): `getCachedResponseSize()` falls back to `blob().size` instead of `arrayBuffer()` when `Content-Length` is missing.
+  - `ERR-WORKER-003` (*Confirmed in code*, `src/ai/local/llmClient.ts`): Imported `recordCrashTrace` / `clearCrashTrace` statically so crash breadcrumbs persist synchronously before spawning/posting to the worker.
+  - `ERR-RENDER-002` (*Confirmed in code*, `src/ai/agent.ts`): Deduplicated `safeOnToken` streaming previews with `lastStreamPreview` to stop repeated empty/unchanged re-renders.
+  - `ERR-PARSE-002` (*Confirmed in code*, `src/ai/replyFilter.ts`): Replaced regex lookbehind with a capturing group for older mobile WebView / Safari compatibility.
+- **Tests & verification**: Added `src/ai/__tests__/crashGuards.test.ts` (5/5 passing). Passed `compile_applet`, `lint_applet` (0 errors / 264 warnings), `npm run check:stack`, `npm run lint`, `NODE_ENV=production npm run build` (`index-DKtwdn3s.js` `651.01 kB` / `209.79 kB` gzip; PWA precache `148` entries / `5278.70 KiB`), and `npx vitest run --reporter=dot --maxWorkers=2` (`119/119` files, `678/678` tests). Real-device confirmation on the affected phone is still needed; if it recurs, `/downloads` crash note / **Copy details** will capture the exact step.
+
 ## 2026-12-28: Assistant plan Stage 1 (users never see code)
 
 - Added shared reply filter (`src/ai/replyFilter.ts`) used by both `parseLocalModelReply` and `parseAgentReply`: runs recognised tool calls (`ACTION:`, `READ:`, `UI:`, `<tool_call>`, `<|tool_call_start|>`, fenced/bare JSON, OpenAI wrappers, bracketed and standalone Pythonic calls), unwraps `{"response": ...}` envelopes, hides malformed/unknown/cut-off tool markup and non-tool special tokens, and keeps JSON intact when the user asks for JSON.

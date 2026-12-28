@@ -284,3 +284,8 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 ## 2026-12-26 — Background Download Progress Must Never Be Lost
 - "Background download progress musnt be lost for offline ckntent like models. Speech, assistant, or files."
 - Offline downloads (Local AI assistant models, Whisper speech models, and offline dictionary/file packs) must keep running across tab switches, route changes, and component unmounts, persist progress/interrupted status in device storage across reloads, reuse already-completed files on resume/retry, and surface live status app-wide via `OfflineDownloadsBar`.
+
+## 2026-12-27 — Document, Classify & Cross-Reference All Faced Errors
+- "The app crashes with a similar trouble loading this page error when i try to send a prompt. Try fix it and add to the docu.entation process that all reasons for error must be documented and refered to where a feature is being implemented and it covers similar processesnor files. So in the agent files i would expectbinstructiins to document all faced errors. And the fixes thereof. Classificatiin even."
+- All faced errors/crashes/CI failures must be classified and documented in `docs/agent/ERROR_REGISTRY.md` (category `ERR-*`, honest confidence status, root cause, fix, prevention rule, verification) and referenced whenever implementing or editing features covering similar processes or files.
+

@@ -56,6 +56,11 @@ export async function getCachedResponseSize(cache: Cache, url: string): Promise<
     if (Number.isFinite(parsed) && parsed >= 0) return parsed;
   }
   try {
+    // Prefer Blob metadata size instead of arrayBuffer() so 300-600 MB model files never load into JS RAM.
+    if (typeof res.clone === "function" && typeof res.blob === "function") {
+      const blob = await res.clone().blob();
+      return blob.size;
+    }
     const buf = await res.clone().arrayBuffer();
     return buf.byteLength;
   } catch {

@@ -4,6 +4,7 @@
 import { getManifestPack, getPackIdForLocalModelId } from "../../offline/manifest";
 import { getPackStatus } from "../../offline/store";
 import { MISSING_MODEL_MSG } from "../../offline/pinnedModelFetch";
+import { clearCrashTrace, recordCrashTrace } from "../../pwa/crashTrace";
 import { getActiveLocalModel, type LocalModelSpec } from "./models";
 
 const FIRST_WORD_TIMEOUT_MS = 90_000;
@@ -217,6 +218,11 @@ export function disposeLocalWorker(): void {
 
 export function unloadLocalModel(): void {
   if (!workerInstance) return;
+  if (pendingJobs.size === 0) {
+    // Terminating releases WASM linear memory back to the OS (dispose() does not shrink the heap).
+    disposeLocalWorker();
+    return;
+  }
   try {
     workerInstance.postMessage({ type: "unload" });
   } catch {
@@ -245,26 +251,30 @@ export async function runLocalModelWithWorker(
   }
 
   // Keep only one ML model in memory on phones / low-RAM devices.
+  // Await unload before starting the LLM worker so both WASM heaps never overlap.
   const isConstrained =
     typeof navigator !== "undefined" &&
     (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") ||
       ((navigator as Navigator & { deviceMemory?: number }).deviceMemory ?? 8) <= 4);
   if (isConstrained) {
-    void import("../../voice/engines/localWhisper")
-      .then((m) => m.unloadWhisperModel())
-      .catch(() => {});
+    try {
+      const whisper = await import("../../voice/engines/localWhisper");
+      whisper.unloadWhisperModel();
+    } catch {
+      // Ignore unload failures when speech module is unavailable.
+    }
+    if (opts.signal?.aborted) {
+      throw new DOMException("Stopped", "AbortError");
+    }
   }
 
-  void import("../../pwa/crashTrace")
-    .then((m) =>
-      m.recordCrashTrace({
-        feature: "assistant",
-        model: model.label,
-        step: "loading",
-        percent: null,
-      })
-    )
-    .catch(() => {});
+  // Persist crash breadcrumb synchronously BEFORE spawning/posting to the worker.
+  recordCrashTrace({
+    feature: "assistant",
+    model: model.label,
+    step: "loading",
+    percent: null,
+  });
 
   const packId = model.packId ?? getPackIdForLocalModelId(model.id);
   const revision = (packId ? getManifestPack(packId)?.revision : undefined) ?? model.revision;
@@ -277,7 +287,7 @@ export async function runLocalModelWithWorker(
 
   return new Promise<string>((resolve, reject) => {
     const clearTrace = () => {
-      void import("../../pwa/crashTrace").then((m) => m.clearCrashTrace()).catch(() => {});
+      clearCrashTrace();
     };
 
     const firstWordTimer = setTimeout(() => {
@@ -326,16 +336,12 @@ export async function runLocalModelWithWorker(
         }
         if (!recordedGenerating) {
           recordedGenerating = true;
-          void import("../../pwa/crashTrace")
-            .then((m) =>
-              m.recordCrashTrace({
-                feature: "assistant",
-                model: model.label,
-                step: "generating",
-                percent: null,
-              })
-            )
-            .catch(() => {});
+          recordCrashTrace({
+            feature: "assistant",
+            model: model.label,
+            step: "generating",
+            percent: null,
+          });
         }
         opts.onToken?.(delta, fullText);
       },

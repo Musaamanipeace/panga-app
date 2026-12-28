@@ -862,9 +862,12 @@ export async function runAgentTurn(
   }
 
   const allowJson = userAskedForJson(latestUserText);
+  let lastStreamPreview = "";
   const safeOnToken = opts?.onToken
     ? (delta: string, fullText: string) => {
         const preview = filterStreamingPreview(fullText, { allowJson });
+        if (preview === lastStreamPreview) return;
+        lastStreamPreview = preview;
         opts.onToken!(delta, preview);
       }
     : undefined;

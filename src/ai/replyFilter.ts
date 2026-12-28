@@ -757,12 +757,15 @@ export function filterAssistantReply(
   });
 
   // 4. Panga native ACTION:{...} / READ:{...} / UI:{...} (including bullet/numbered lines).
-  const prefixRe = /(?:^|(?<=[\s\n*+>-]))(ACTION|READ|UI)\s*:\s*/g;
+  // Use a capturing group instead of lookbehind so older mobile WebViews/Safari parse safely.
+  const prefixRe = /(^|[\s\n*+>-])(ACTION|READ|UI)\s*:\s*/g;
   let afterDirectives = "";
   let cursor = 0;
   let pm: RegExpExecArray | null;
   while ((pm = prefixRe.exec(text)) !== null) {
-    const kind = pm[1] as "ACTION" | "READ" | "UI";
+    const lead = pm[1];
+    const kind = pm[2] as "ACTION" | "READ" | "UI";
+    const keywordStart = pm.index + lead.length;
     const afterPrefix = pm.index + pm[0].length;
     const braceStart = text.indexOf("{", afterPrefix);
     if (braceStart === -1 || text.slice(afterPrefix, braceStart).trim().length > 0) {
@@ -772,15 +775,14 @@ export function filterAssistantReply(
     if (!balanced) {
       // Cut-off directive -> strip from prefix to end.
       hadToolMarkup = true;
-      afterDirectives += text.slice(cursor, pm.index);
+      afterDirectives += text.slice(cursor, keywordStart);
       cursor = text.length;
       recordIssue(`Incomplete ${kind} directive was removed.`);
       break;
     }
     hadToolMarkup = true;
     // Also remove any list bullet prefix on the same line right before ACTION:/READ:/UI:.
-    let sliceEnd = pm.index;
-    const prefixBefore = text.slice(cursor, sliceEnd);
+    const prefixBefore = text.slice(cursor, keywordStart);
     const bulletTrimmed = prefixBefore.replace(/(?:^|\n)[ \t]*(?:[-*>+]|\d+[.)])[ \t]*$/, (m) =>
       m.startsWith("\n") ? "\n" : ""
     );
