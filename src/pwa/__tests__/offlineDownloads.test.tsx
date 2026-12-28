@@ -11,7 +11,8 @@ import {
   TRANSFORMERS_CACHE_NAME,
 } from "../../ai/local/modelCache";
 import type { LocalModelSpec } from "../../ai/local/models";
-import OfflineDownloadsBar from "../../components/OfflineDownloadsBar";
+import UpdateAvailableBanner from "../../components/UpdateAvailableBanner";
+import { ConfirmDialogHost } from "../../components/ui";
 import {
   OFFLINE_DOWNLOADS_STORAGE_KEY,
   getOfflineDownloads,
@@ -19,6 +20,7 @@ import {
   removeOfflineDownload,
   upsertOfflineDownload,
 } from "../offlineDownloads";
+import { __resetPwaUpdateStateForTests, __setPwaUpdateStateForTests } from "../autoReload";
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -92,7 +94,7 @@ async function settle(ms = 25) {
   });
 }
 
-describe("Background offline downloads persistence", () => {
+describe("Background offline downloads & Downloads screen", () => {
   let host: HTMLDivElement;
   let root: Root;
   let fakeCache: ReturnType<typeof installFakeCaches>;
@@ -134,7 +136,7 @@ describe("Background offline downloads persistence", () => {
     if (origStorage) Object.defineProperty(navigator, "storage", origStorage);
   });
 
-  it("keeps a custom local model download running and updates the shared downloads registry", async () => {
+  it("keeps a download running across route unmounts and updates the shared registry", async () => {
     let releaseWeights!: () => void;
     const weightsGate = new Promise<void>((resolve) => {
       releaseWeights = resolve;
@@ -164,25 +166,35 @@ describe("Background offline downloads persistence", () => {
       })
     );
 
+    // Mount on /downloads, start download, then unmount & navigate away to /tasks.
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/home"]}>
-          <OfflineDownloadsBar />
+        <MemoryRouter initialEntries={["/downloads"]}>
+          <div />
         </MemoryRouter>
       );
     });
 
     const task = startBackgroundLocalModelDownload(CUSTOM_MODEL_A);
-    await settle(40);
+    await settle(30);
 
-    // Download MUST stay alive in the shared registry with progress persisted.
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/tasks"]}>
+          <div />
+        </MemoryRouter>
+      );
+    });
+    await settle(15);
+
+    // Download MUST stay alive with no global download bar rendered.
     const active = getOfflineDownloads().filter(
       (d) => d.kind === "assistant" && d.id === CUSTOM_MODEL_A.id
     );
     expect(active).toHaveLength(1);
     expect(active[0].status).toBe("downloading");
     expect(active[0].percent).toBeGreaterThan(0);
-    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).not.toBeNull();
+    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).toBeNull();
 
     releaseWeights();
     await act(async () => {
@@ -232,13 +244,11 @@ describe("Background offline downloads persistence", () => {
     expect(configFetches).toBe(1);
     expect(fakeCache.getUrls()).toHaveLength(1);
 
-    // Retry reuses cached config.json without re-fetching it.
     shouldFail = false;
     const out = await downloadLocalModel(CUSTOM_MODEL_A, { preserveCompletedFiles: true });
     expect(out.urls).toHaveLength(2);
     expect(configFetches).toBe(1);
 
-    // Explicit Cancel on an in-flight download clears the registry entry cleanly.
     vi.stubGlobal(
       "fetch",
       vi.fn(
@@ -257,7 +267,7 @@ describe("Background offline downloads persistence", () => {
     expect(getOfflineDownloads().filter((d) => d.id === CUSTOM_MODEL_B.id)).toHaveLength(0);
   });
 
-  it("restores an interrupted download after reload and shows Resume on the Downloads Assistant card", async () => {
+  it("renders Downloads with exactly two tabs (Files, Backups), three empty-hidden sections, single-section placement, and exact F3 wording", async () => {
     localStorage.setItem(
       OFFLINE_DOWNLOADS_STORAGE_KEY,
       JSON.stringify([
@@ -268,34 +278,28 @@ describe("Background offline downloads persistence", () => {
           label: CUSTOM_MODEL_A.label,
           status: "downloading",
           percent: 42,
-          fileName: "model_q4.onnx",
-          fileIndex: 2,
-          fileCount: 2,
-          route: "/downloads?tab=models&focus=assistant",
+          route: "/downloads?tab=files&focus=assistant",
           updatedAt: Date.now(),
         },
       ])
     );
-
     reloadOfflineDownloadsFromStorage();
-    const restored = getOfflineDownloads();
-    expect(restored).toHaveLength(1);
-    expect(restored[0].status).toBe("interrupted");
-    expect(restored[0].percent).toBe(42);
+    expect(getOfflineDownloads()[0].error).toBeNull();
 
-    // Seed an interrupted unified manifest pack snapshot and reload Downloads freshly.
+    // Seed one user-paused item; Downloading & Available must show, Downloaded must be hidden.
     localStorage.setItem(
       "panga-offline-pack-downloads-v1",
       JSON.stringify({
         "assistant-lfm": {
           packId: "assistant-lfm",
           capability: "assistant",
-          label: "Standard assistant",
-          state: "downloading",
+          label: "LFM2.5 350M",
+          state: "paused_user",
+          pausedByUser: true,
           bytesDone: 50 * 1024 * 1024,
-          bytesTotal: 283 * 1024 * 1024,
+          bytesTotal: 297118588,
           percent: 18,
-          currentFile: "config.json",
+          requiredFreeBytes: null,
           error: null,
           updatedAt: Date.now(),
         },
@@ -308,7 +312,7 @@ describe("Background offline downloads persistence", () => {
 
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/downloads?tab=models"]}>
+        <MemoryRouter initialEntries={["/downloads?tab=files"]}>
           <FreshDownloads />
           <ConfirmDialogHost />
         </MemoryRouter>
@@ -316,81 +320,73 @@ describe("Background offline downloads persistence", () => {
     });
     await settle();
 
-    const card = host.querySelector('[data-testid="capability-card-assistant"]')!;
-    expect(card).not.toBeNull();
-    expect(card.textContent).toContain("Paused");
-    expect(card.textContent).toContain("Resume");
+    // Exactly two tabs: Files and Backups.
+    const tabs = Array.from(host.querySelectorAll('[role="tab"]')).map((b) => b.textContent?.trim());
+    expect(tabs).toEqual(["Files", "Backups"]);
+
+    // Downloading & Available visible; Downloaded hidden because empty.
+    const downloadingSection = host.querySelector('[data-testid="downloads-section-downloading"]')!;
+    const downloadedSection = host.querySelector('[data-testid="downloads-section-downloaded"]');
+    const availableSection = host.querySelector('[data-testid="downloads-section-available"]')!;
+    expect(downloadingSection).not.toBeNull();
+    expect(downloadedSection).toBeNull();
+    expect(availableSection).not.toBeNull();
+
+    // assistant-lfm appears in Downloading ONCE and NOT in Available.
+    expect(downloadingSection.querySelectorAll('[data-testid="capability-card-assistant"]')).toHaveLength(1);
+    expect(availableSection.querySelectorAll('[data-testid="capability-card-assistant"]')).toHaveLength(0);
+    expect(downloadingSection.textContent).toContain("Paused · 18%");
+    expect(downloadingSection.textContent).toContain("Resume");
+    expect(downloadingSection.textContent).toContain("Cancel");
+
+    // No banned wording anywhere on the screen.
+    const text = host.textContent ?? "";
+    expect(text).not.toContain("Keep Panga open");
+    expect(text).not.toContain("open Panga to continue");
+    expect(text).not.toContain("onnx-community/");
+    expect(text).not.toContain("model_q4");
   });
 
-  it("renders slim OfflineDownloadsBar on non-downloads routes, hides it on /downloads, and supports Dismiss for paused/errors", async () => {
+  it("asks confirmation in UpdateAvailableBanner before reloading during an active download", async () => {
+    __setPwaUpdateStateForTests({ updateAvailable: true, dismissed: false, applying: false });
+    upsertOfflineDownload({
+      id: "voice-en",
+      kind: "speech",
+      label: "Voice typing",
+      status: "downloading",
+      transport: "streaming",
+      percent: 33,
+      route: "/downloads?tab=files&focus=voice",
+    });
+
     await act(async () => {
       root.render(
-        <MemoryRouter initialEntries={["/home"]}>
-          <OfflineDownloadsBar />
+        <MemoryRouter initialEntries={["/tasks"]}>
+          <UpdateAvailableBanner />
+          <ConfirmDialogHost />
         </MemoryRouter>
       );
     });
-    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).toBeNull();
+
+    const updateBtn = Array.from(host.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Update now"
+    )!;
+    expect(updateBtn).toBeDefined();
 
     await act(async () => {
-      upsertOfflineDownload({
-        id: "tiny.en",
-        kind: "speech",
-        label: "Speech · Tiny English",
-        status: "downloading",
-        percent: 55,
-        route: "/downloads?tab=models",
-      });
-      upsertOfflineDownload({
-        id: "dict-core",
-        kind: "files",
-        label: "English Dictionary",
-        status: "interrupted",
-        percent: 25,
-        route: "/downloads?tab=dictionaries",
-      });
+      updateBtn.click();
     });
+    await settle();
 
-    const bar = host.querySelector('[data-testid="offline-downloads-bar"]')!;
-    expect(bar).not.toBeNull();
-    expect(bar.textContent).toContain("Downloading Speech · Tiny English · 55% (+1)");
-    expect(bar.textContent).toContain("Downloads");
-    expect(bar.textContent).not.toContain("open to resume");
-
+    expect(document.body.textContent).toContain("Reload during download?");
+    const keepBtn = Array.from(document.body.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Keep downloading"
+    )!;
+    expect(keepBtn).toBeDefined();
     await act(async () => {
-      removeOfflineDownload("speech:tiny.en");
+      keepBtn.click();
     });
-    expect(bar.textContent).toContain("English Dictionary paused");
-    const dismissBtn = Array.from(bar.querySelectorAll("button")).find(
-      (b) => b.textContent?.trim() === "Dismiss"
-    );
-    expect(dismissBtn).toBeTruthy();
-    await act(async () => {
-      dismissBtn?.click();
-    });
-    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).toBeNull();
-
-    await act(async () => {
-      upsertOfflineDownload({
-        id: "dict-core",
-        kind: "files",
-        label: "English Dictionary",
-        status: "error",
-        percent: null,
-        route: "/downloads?tab=dictionaries",
-        error: "Network dropped",
-      });
-      root.unmount();
-    });
-    root = createRoot(host);
-    await act(async () => {
-      root.render(
-        <MemoryRouter initialEntries={["/downloads"]}>
-          <OfflineDownloadsBar />
-        </MemoryRouter>
-      );
-    });
-    expect(host.querySelector('[data-testid="offline-downloads-bar"]')).toBeNull();
+    __resetPwaUpdateStateForTests();
   });
 
   it("deduplicates concurrent Whisper loads and shares live progress across offlineDownloads", async () => {
@@ -445,7 +441,6 @@ describe("Background offline downloads persistence", () => {
     const p2 = preloadWhisperModel("tiny.en", (f) => seenB.push(f));
 
     await settle(15);
-    // Exactly ONE worker load message should be sent even with two concurrent callers.
     expect(posted).toHaveLength(1);
     expect(workerInstance).not.toBeNull();
 

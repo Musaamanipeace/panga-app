@@ -716,7 +716,7 @@ export function startBackgroundLocalModelDownload(
     percent: 0,
     loadedBytes: 0,
     totalBytes: model.sizeBytes,
-    route: "/downloads?tab=models&focus=assistant",
+    route: "/downloads?tab=files&focus=assistant",
     error: null,
   });
   refreshAndEmitBg();
@@ -742,10 +742,7 @@ export function startBackgroundLocalModelDownload(
           percent: p.percent,
           loadedBytes: p.loadedBytes,
           totalBytes: p.totalBytes,
-          fileName: p.fileName || undefined,
-          fileIndex: p.fileIndex || undefined,
-          fileCount: p.fileCount || undefined,
-          route: "/downloads?tab=models",
+          route: "/downloads?tab=files&focus=assistant",
           error: null,
         });
         refreshAndEmitBg();
@@ -780,8 +777,8 @@ export function startBackgroundLocalModelDownload(
           status: "error",
           transport: "streaming",
           percent: null,
-          route: "/downloads?tab=models",
-          error: msg,
+          route: "/downloads?tab=files&focus=assistant",
+          error: null,
         });
       }
     })
@@ -896,7 +893,7 @@ export function startBackgroundSpeechModelDownload(
       speechCompletedVersion += 1;
       refreshSpeechSnapshot();
       onDone?.();
-    } else if (snap.state === "error" && snap.error) {
+    } else if ((snap.state === "failed" || snap.state === "no_space") && snap.error) {
       speechBgErrors[modelKey] = snap.error;
       refreshSpeechSnapshot();
     }

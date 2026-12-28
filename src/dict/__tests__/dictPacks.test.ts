@@ -14,7 +14,13 @@ import { gzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { dictDb, getInstalledPackIds, setInstalledPackIds } from "../PangaDictDB";
 import { ChunkIntegrityError, sha256Hex } from "../installerCore";
-import { installPackFromManifest, removeInstalledPack } from "../packs";
+import {
+  __resetDictDownloadsForTests,
+  getDictStoreState,
+  installPackFromManifest,
+  removeInstalledPack,
+  resumePendingDictDownloads,
+} from "../packs";
 import type { DictPackManifest } from "../packTypes";
 import { lookupDictionary, searchDictionary } from "../../data/pangaApps";
 import { exportSnapshot } from "../../sync/snapshot";
@@ -86,6 +92,7 @@ describe("Offline dictionary packs (Phases 3 & 4)", () => {
   });
 
   afterEach(async () => {
+    __resetDictDownloadsForTests();
     await clearDictDb();
   });
 
@@ -260,5 +267,56 @@ describe("Offline dictionary packs (Phases 3 & 4)", () => {
 
     const medHit = await lookupDictionary("myocardium", { allowAi: false });
     expect(medHit?.packId).toBe("medicine-biology");
+  });
+
+  it("applies F1 rules to dictionary downloads: offline waits, mobile data pauses, user pause survives reload", async () => {
+    const { manifest } = await makeTwoChunkManifest("oewn-f1", "2024");
+    const origOnLine = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    const origConn = Object.getOwnPropertyDescriptor(navigator, "connection");
+
+    try {
+      // Offline -> waits in offline state without throwing
+      Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+      const offlineRes = await installPackFromManifest(manifest, { useWorker: false });
+      expect(offlineRes).toBeNull();
+      expect(getDictStoreState().activeDownloads["oewn-f1"]?.state).toBe("offline");
+
+      // Mobile data -> pauses with mobile_data without auto-resuming
+      Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+      Object.defineProperty(navigator, "connection", {
+        configurable: true,
+        value: { type: "cellular", saveData: false },
+      });
+      const mobileRes = await installPackFromManifest(manifest, { useWorker: false });
+      expect(mobileRes).toBeNull();
+      expect(getDictStoreState().activeDownloads["oewn-f1"]?.state).toBe("mobile_data");
+
+      // User pause persists across reload
+      Object.defineProperty(navigator, "connection", { configurable: true, value: undefined });
+      localStorage.setItem(
+        "panga_dict_download_prefs_v1",
+        JSON.stringify({
+          "oewn-f1": {
+            manifest,
+            state: "paused_user",
+            pausedByUser: true,
+            chunksDone: 1,
+            chunksTotal: 2,
+            bytesDone: 50,
+            bytesTotal: 100,
+            updatedAt: Date.now(),
+          },
+        }),
+      );
+      __resetDictDownloadsForTests();
+      expect(getDictStoreState().activeDownloads["oewn-f1"]?.state).toBe("paused_user");
+      resumePendingDictDownloads();
+      expect(getDictStoreState().activeDownloads["oewn-f1"]?.state).toBe("paused_user");
+    } finally {
+      if (origOnLine) Object.defineProperty(navigator, "onLine", origOnLine);
+      else delete (navigator as { onLine?: unknown }).onLine;
+      if (origConn) Object.defineProperty(navigator, "connection", origConn);
+      else delete (navigator as { connection?: unknown }).connection;
+    }
   });
 });

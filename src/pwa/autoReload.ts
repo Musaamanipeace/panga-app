@@ -89,6 +89,10 @@ export async function applyPwaUpdate(reload: () => void = () => window.location.
   reload();
 }
 
+export function __setPwaUpdateStateForTests(patch: Partial<PwaUpdateState>): void {
+  setUpdateState(patch);
+}
+
 export function __resetPwaUpdateStateForTests(): void {
   updateState = {
     updateAvailable: false,

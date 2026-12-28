@@ -21,7 +21,7 @@ import {
 function ManageModelsButton() {
   const inRouter = useInRouterContext();
   return inRouter ? <RouterManageModelsButton /> : (
-    <a className="btn-secondary btn-small clickable" href="/downloads?tab=models">
+    <a className="btn-secondary btn-small clickable" href="/downloads?tab=files&focus=assistant">
       Manage models in Downloads
     </a>
   );
@@ -33,7 +33,7 @@ function RouterManageModelsButton() {
     <button
       type="button"
       className="btn-secondary btn-small clickable"
-      onClick={() => navigate("/downloads?tab=models")}
+      onClick={() => navigate("/downloads?tab=files&focus=assistant")}
     >
       Manage models in Downloads
     </button>

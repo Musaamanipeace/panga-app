@@ -166,7 +166,7 @@ export default function VoiceProvider({ children, testEngine }: Props) {
             cancelLabel: "Not now",
           });
           if (go && typeof window !== "undefined") {
-            window.history.pushState(null, "", "/downloads?tab=models&focus=voice");
+            window.history.pushState(null, "", "/downloads?tab=files&focus=voice");
             window.dispatchEvent(new PopStateEvent("popstate"));
           }
           return;

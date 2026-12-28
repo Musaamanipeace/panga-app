@@ -112,12 +112,7 @@ function loadInitialEntries(): Record<string, OfflineDownloadEntry> {
         fileIndex: typeof obj.fileIndex === "number" ? obj.fileIndex : undefined,
         fileCount: typeof obj.fileCount === "number" ? obj.fileCount : undefined,
         route: obj.route,
-        error:
-          status === "interrupted"
-            ? obj.error || "Download stopped before finishing. Tap Resume to continue."
-            : typeof obj.error === "string"
-              ? obj.error
-              : null,
+        error: typeof obj.error === "string" ? obj.error : null,
         updatedAt: typeof obj.updatedAt === "number" ? obj.updatedAt : Date.now(),
       };
       out[entry.key] = entry;

@@ -210,12 +210,13 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
     });
     await settle();
 
-    // All tabs render cleanly.
+    // Two tabs render cleanly (Files and Backups).
+    const tabLabels = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).map(
+      (b) => b.textContent?.trim(),
+    );
+    expect(tabLabels).toEqual(["Files", "Backups"]);
     expect(host.textContent).toContain("Assistant");
     expect(host.textContent).toContain("Voice typing");
-    expect(host.textContent).toContain("Read aloud");
-    expect(host.textContent).toContain("Dictionaries");
-    expect(host.textContent).toContain("Workspaces & backups");
 
     // Large model (>400 MB) warns phone users before downloading.
     const largeCard = host.querySelector('[data-testid="pack-option-assistant-qwen"]')!;
@@ -235,12 +236,12 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
       cancelBtn.click();
     });
 
-    // Switching to Workspaces tab hides Models section.
-    const wsTab = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
-      (b) => b.textContent?.trim() === "Workspaces"
+    // Switching to Backups tab shows exports and hides Files groups.
+    const backupsTab = Array.from(host.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(
+      (b) => b.textContent?.trim() === "Backups"
     )!;
     await act(async () => {
-      wsTab.click();
+      backupsTab.click();
     });
     expect(host.textContent).toContain("Full account backup");
     expect(host.textContent).not.toContain("Voice typing");

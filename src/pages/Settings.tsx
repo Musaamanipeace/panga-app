@@ -668,7 +668,7 @@ export default function Settings() {
             <button
               type="button"
               className="btn-secondary btn-small clickable"
-              onClick={() => navigate("/downloads?tab=dictionaries")}
+              onClick={() => navigate("/downloads?tab=files&focus=dictionary")}
             >
               Manage dictionaries in Downloads
             </button>

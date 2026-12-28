@@ -1,5 +1,15 @@
 # NEXT.md — next phase
 
+## PLAN_DOWNLOADS_FOLLOWUP (2026-12-27)
+- [x] **F1–F3 implemented & verified**: uninterrupted engine/dictionary downloads with `pausedByUser`/offline/mobile-data rules and `UpdateAvailableBanner` confirmation, two-tab `/downloads` (`Files` | `Backups`) with empty-hidden sections and `OfflineDownloadsBar` removed, plain exact wording in `src/offline/strings.ts`, and `modelCache.ts` terminal-state fix. Verified `check:stack`, `lint`, production `build`, and `7/7` targeted Vitest files (`45/45` tests including `phase4BundleSize.test.tsx`). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)
+- [ ] **F4 — Owner Galaxy A07 phone tests (`Not run`)**:
+  - [ ] Start download, open Tasks/Notes/Settings, return → progress moved on.
+  - [ ] Switch to another app for a minute, return → still running or auto-resumes.
+  - [ ] Airplane mode on, then off → waits, then resumes.
+  - [ ] Close Panga, reopen → resumes from about same percentage.
+  - [ ] Pause, close, reopen → still paused.
+  - [ ] Check every other tab while downloading → no download bar or pop-up.
+
 ## Offline Production Plan (`PLAN_OFFLINE_PRODUCTION__1__f09ade7c.md`, 2026-12-27)
 - [x] **Steps 1–6 implemented & verified**: pinned manifest (`src/offline/manifest.json`), single-queue 16 MB resumable downloader (`src/offline/download.ts`, removed `backgroundFetch.ts`/`bg-fetch-sw.js`), single `"Ready"` definition (`src/offline/store.ts`), plain-language 3-card Downloads hub + 4-item Home banner + `?debug=1` gating, WASM `q8` cache-only Voice typing guard, Assistant manifest `revision`/90s timeout/Stop/B11 fix. Verified `check:stack`, `tsc -b`, `lint`, production `build`, and `116/116` Vitest files (`654/654` tests).
 - [ ] **Step 7 — Waiting for owner licence answer before touching `kokoro-js`**: eSpeak NG is GPL-3.0 while Panga is planned as MIT.

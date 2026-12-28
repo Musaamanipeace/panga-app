@@ -8463,8 +8463,6 @@ button.sk-card-body:focus-visible {
 :root[data-native-kb-open="true"] .home-section-nav,
 :root[data-panga-kb-open="true"] nav.pg-chips,
 :root[data-native-kb-open="true"] nav.pg-chips,
-:root[data-panga-kb-open="true"] .offline-downloads-bar,
-:root[data-native-kb-open="true"] .offline-downloads-bar,
 :root[data-panga-kb-open="true"] .pwa-update-banner,
 :root[data-native-kb-open="true"] .pwa-update-banner {
   display: none;
@@ -9979,60 +9977,6 @@ button.sk-card-body:focus-visible {
   gap: 12px;
 }
 
-/* ---- Slim global background offline downloads bar ---- */
-.offline-downloads-bar.is-slim {
-  position: fixed;
-  left: 12px;
-  right: 12px;
-  bottom: calc(68px + env(safe-area-inset-bottom, 0px));
-  z-index: 65;
-  max-width: 520px;
-  margin: 0 auto;
-  border: 1px solid var(--color-border-strong, var(--color-border));
-  border-radius: 12px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
-  overflow: hidden;
-  pointer-events: auto;
-}
-
-.offline-downloads-bar.is-slim.is-issue {
-  border-color: #d97706;
-}
-
-.offline-dl-slim-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 12px;
-  min-height: 44px;
-}
-
-.offline-dl-slim-text {
-  min-width: 0;
-  flex: 1;
-  font-size: 13px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.offline-dl-slim-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.offline-dl-slim-track {
-  height: 3px;
-  background: var(--color-bg-subtle);
-  width: 100%;
-}
 
 .offline-dl-slim-fill {
   height: 100%;
@@ -10178,7 +10122,22 @@ button.sk-card-body:focus-visible {
 .downloads-section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-border);
+}
+
+.downloads-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.downloads-group-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--color-text-muted);
 }
 
 .downloads-head-controls {

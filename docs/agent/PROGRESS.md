@@ -1,5 +1,22 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-27 — PLAN_DOWNLOADS_FOLLOWUP (Uninterrupted Downloads & Plain Wording)
+- **F1 — Uninterrupted downloads & dictionary parity (`src/offline/download.ts`, `src/dict/packs.ts`, `src/main.tsx`, `src/components/UpdateAvailableBanner.tsx`)**:
+  - Kept downloads running outside React across route/tab/workspace/Settings changes with `initOfflineDownloadListeners()` / `initDictDownloadListeners()` and `resumePendingPackDownloads()` / `resumePendingDictDownloads()` wired in `src/main.tsx` (`offline`, `online`, `pageshow`, `visibilitychange`).
+  - Persisted `pausedByUser` and `requiredFreeBytes` separately in `localStorage` (`panga-offline-pack-downloads-v1`, `panga_dict_download_prefs_v1`): user pauses stay paused across reloads; interrupted in-flight downloads auto-resume on reopen/return unless offline (`Waiting for internet · <pct>%`, auto-resumes on `online`) or on cellular/Data Saver (`Paused to save mobile data`).
+  - Mapped non-network failures to `Download failed` and low storage to `Needs <size> free` with `Try again`. Updated `UpdateAvailableBanner` to confirm before reloading during active pack or dictionary downloads, and fixed `src/ai/local/modelCache.ts` terminal-state check (`snap.state === "failed" || snap.state === "no_space"`).
+- **F2 — One place to see downloads (`src/pages/Downloads.tsx`, `src/components/AppShell.tsx`, `src/pwa/offlineSetup.ts`, `src/pages/PangaHome.tsx`, `src/styles/panga-ui.css`)**:
+  - Deleted `src/components/OfflineDownloadsBar.tsx` and removed it from `AppShell` and `panga-ui.css`; added `.downloads-group` / `.downloads-group-title` spacing and section divider rules.
+  - Rebuilt `/downloads` into **two tabs only**: **`Files`** and **`Backups`** (legacy `tab=models|dictionaries|all` map to `files`, `tab=workspaces` maps to `backups`). `Files` renders three empty-hidden sections (`Downloading`, `Downloaded`, `Available` grouped as **Assistant**, **Voice typing**, and **Dictionaries** with extras under **`More choices`**; omits Read aloud since no downloadable Read aloud pack exists), enforces single-section uniqueness per item, supports `?focus=assistant|voice|dictionary` scrolling, and preserves the crash-only alert (`downloads-crash-note`) and `>400 MB` phone download warning.
+  - Updated Settings/Voice/LocalAI/Install links to `/downloads?tab=files&focus=...` and updated `offlineSetup.ts` / `PangaHome.tsx` so the Home banner never asks for items already downloading.
+- **F3 — Plain exact wording (`src/offline/strings.ts`, `src/components/DictionaryPanel.tsx`, `src/pwa/offlineDownloads.ts`, `src/ai/local/modelCache.ts`)**:
+  - Centralized `UnifiedDownloadState`, status lines, display names, button labels/actions, and network helpers in `src/offline/strings.ts`; removed `KEEP_OPEN_MESSAGE` (`"Keep Panga open. If it closes, tap Resume."`), file names/counts, chunk counts, URLs, error codes, and `"open Panga to continue"`.
+- **Verification**:
+  - Passed `npm run check:stack && npm run lint && NODE_ENV=production npm run build` (exit `0`; `dist/` built in `1.60s`, PWA precache `148 entries` / `5265.93 KiB`).
+  - Passed targeted Vitest (`7/7` files, `45/45` tests): `downloadEngine.test.ts`, `offlineDownloads.test.tsx`, `offlineSetup.test.tsx`, `modelManager.test.tsx`, `dictPacks.test.ts`, `pwaLifecycle.test.tsx`, `phase4BundleSize.test.tsx`.
+  - Earlier full-suite run (`npx vitest run`) before the final `Downloads.tsx`/`pwaLifecycle.test.tsx`/`modelCache.ts` fixes passed `114/116` files (`655/658` tests); the 3 failures (`pwaLifecycle.test.tsx` x2, `moveNewFolder.test.tsx` flake) were fixed and re-verified passing (`3/3` files, `18/18` tests).
+  - Real-phone Galaxy A07 F4 checks remain **`Not run`** (see `docs/agent/NEXT.md`). Sandbox has no `.git` or `gh`, so branch/commit/PR steps could not run.
+
 ## 2026-12-27 — Offline Production Plan Steps 1–6 (`PLAN_OFFLINE_PRODUCTION__1__f09ade7c.md`)
 - **Steps 1–6 code & tests complete**:
   - **Step 1**: Built `tools/model-manifest/build.mjs`, pinned `src/offline/manifest.json` (6 HF commit-pinned packs + `onnxruntime-web 1.31.0-dev.20260914-8d85527a0`), and typed accessors in `src/offline/manifest.ts`.

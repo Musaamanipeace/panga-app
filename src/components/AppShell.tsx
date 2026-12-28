@@ -60,7 +60,6 @@ import {
 import { startReminderScheduler } from "../data/reminders";
 import GlobalWorkspacePrompt from "./GlobalWorkspacePrompt";
 import ReminderAlertBanner from "./alerts/ReminderAlertBanner";
-import OfflineDownloadsBar from "./OfflineDownloadsBar";
 import UpdateAvailableBanner from "./UpdateAvailableBanner";
 import { clearLastRoute, saveLastRoute } from "../pwa/lastRoute";
 import { shareApp } from "../utils/shareApp";
@@ -1149,7 +1148,6 @@ export default function AppShell() {
       <GlobalWorkspacePrompt />
       <ReminderAlertBanner />
       <UpdateAvailableBanner />
-      <OfflineDownloadsBar />
       <SelectionCopy />
       <ScreenLinkExtractOverlay />
       {drive.modalOpen && (

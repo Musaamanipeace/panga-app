@@ -1,9 +1,12 @@
 // src/components/UpdateAvailableBanner.tsx
 // Non-blocking prompt shown when a new app version is ready.
-// Never auto-reloads when hopping back from another app.
+// Never auto-reloads when hopping back from another app, and asks for
+// confirmation before reloading during an active pack or dictionary download.
 
 import { applyPwaUpdate, dismissPwaUpdate, usePwaUpdateState } from "../pwa/autoReload";
 import { useOfflineDownloads } from "../pwa/offlineDownloads";
+import { hasActivePackDownload } from "../offline/download";
+import { hasActiveDictDownload } from "../dict/packs";
 import { confirmAction } from "./ui";
 
 export default function UpdateAvailableBanner() {
@@ -16,13 +19,15 @@ export default function UpdateAvailableBanner() {
   if (!update.updateAvailable || update.dismissed) return null;
 
   const handleApply = async () => {
-    if (activeStreaming.length > 0) {
+    const hasActive =
+      activeStreaming.length > 0 || hasActivePackDownload() || hasActiveDictDownload();
+    if (hasActive) {
       const ok = await confirmAction({
         title: "Reload during download?",
         message:
           activeStreaming.length === 1
-            ? `${activeStreaming[0].label} is still downloading in this tab. Reloading now will pause it until you resume.`
-            : `${activeStreaming.length} downloads are still running in this tab. Reloading now will pause them until you resume.`,
+            ? `${activeStreaming[0].label} is still downloading. Reloading now will interrupt it and it will resume after reload.`
+            : "A download is still running. Reloading now will interrupt it and it will resume after reload.",
         confirmLabel: "Reload and update",
         cancelLabel: "Keep downloading",
       });

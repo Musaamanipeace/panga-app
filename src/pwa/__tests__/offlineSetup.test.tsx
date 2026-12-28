@@ -48,7 +48,17 @@ describe("offlineSetup helpers", () => {
     expect(partial.allReady).toBe(false);
     expect(partial.missingLabels).toEqual(["voice typing", "read aloud", "dictionary"]);
     expect(partial.nextItem?.buttonLabel).toBe("Get voice typing");
-    expect(partial.nextItem?.route).toBe("/downloads?tab=models&focus=voice");
+    expect(partial.nextItem?.route).toBe("/downloads?tab=files&focus=voice");
+
+    const skippingDownloading = evaluateOfflineChecklist({
+      assistantReady: false,
+      voiceModelReady: false,
+      readAloudReady: false,
+      dictPacksReady: 0,
+      assistantDownloading: true,
+      voiceModelDownloading: true,
+    });
+    expect(skippingDownloading.nextItem?.kind).toBe("read");
 
     const complete = evaluateOfflineChecklist({
       assistantReady: true,

@@ -14,7 +14,11 @@ import {
 } from "../pwa/offlineSetup";
 import { getAllManifestPacks } from "../offline/manifest";
 import { getAllPackStatuses } from "../offline/store";
-import { subscribePackDownloads } from "../offline/download";
+import {
+  getAllPackDownloadSnapshots,
+  subscribePackDownloads,
+} from "../offline/download";
+import { isDownloadInDownloadingSection } from "../offline/strings";
 import { getDictStoreState, refreshInstalledPacksState, subscribeDictStore } from "../dict/packs";
 import { useSyncIndicator } from "../sync/syncStatus";
 import { SectionShell, SkeletonCard } from "../components/skeleton";
@@ -158,15 +162,29 @@ export default function PangaHome() {
       const voiceModelReady = packs.some(
         (p) => p.capability === "voice" && statuses[p.id]?.ready,
       );
-      const dictPacksReady = Object.values(getDictStoreState().installed).filter(
+      const snaps = getAllPackDownloadSnapshots();
+      const assistantDownloading = snaps.some(
+        (s) => s.capability === "assistant" && isDownloadInDownloadingSection(s.state),
+      );
+      const voiceModelDownloading = snaps.some(
+        (s) => s.capability === "voice" && isDownloadInDownloadingSection(s.state),
+      );
+      const dictState = getDictStoreState();
+      const dictPacksReady = Object.values(dictState.installed).filter(
         (p) => p.status === "ready",
       ).length;
+      const dictDownloading = Object.values(dictState.activeDownloads).some((d) =>
+        isDownloadInDownloadingSection(d.state),
+      );
       setOfflineSummary(
         evaluateOfflineChecklist({
           assistantReady,
           voiceModelReady,
           readAloudReady: voiceRes.status.kind === "ready",
           dictPacksReady,
+          assistantDownloading,
+          voiceModelDownloading,
+          dictDownloading,
         }),
       );
     };

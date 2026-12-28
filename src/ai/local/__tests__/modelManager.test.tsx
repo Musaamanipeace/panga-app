@@ -127,19 +127,6 @@ async function unmountDownloads() {
   host = null;
 }
 
-function setInputValue(input: HTMLInputElement, value: string) {
-  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
-  setter.call(input, value);
-  input.dispatchEvent(new Event("input", { bubbles: true }));
-  input.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-function findButton(container: ParentNode, label: string): HTMLButtonElement | undefined {
-  return Array.from(container.querySelectorAll("button")).find(
-    (b) => b.textContent?.trim() === label
-  );
-}
-
 beforeEach(() => {
   localStorage.clear();
   originalCaches = Object.getOwnPropertyDescriptor(globalThis, "caches");
@@ -182,18 +169,15 @@ afterEach(async () => {
 });
 
 describe("Offline Downloads model manager", () => {
-  it("renders 3 plain-language cards (Assistant, Voice typing, Read aloud) without technical jargon", async () => {
-    await mountDownloads("/downloads?tab=models");
+  it("renders plain-language Available groups (Assistant, Voice typing) with More choices and no jargon", async () => {
+    await mountDownloads("/downloads?tab=files");
 
-    const assistantCard = host!.querySelector('[data-testid="capability-card-assistant"]')!;
-    const voiceCard = host!.querySelector('[data-testid="capability-card-voice"]')!;
-    const readCard = host!.querySelector('[data-testid="capability-card-read"]')!;
+    const assistantGroup = host!.querySelector('[data-testid="available-group-assistant"]')!;
+    const voiceGroup = host!.querySelector('[data-testid="available-group-voice"]')!;
 
-    expect(assistantCard).not.toBeNull();
-    expect(voiceCard).not.toBeNull();
-    expect(readCard).not.toBeNull();
+    expect(assistantGroup).not.toBeNull();
+    expect(voiceGroup).not.toBeNull();
 
-    // Remove closed <details> content to check visible copy.
     const visibleClone = host!.cloneNode(true) as HTMLElement;
     visibleClone.querySelectorAll("details").forEach((d) => {
       d.querySelectorAll("*:not(summary)").forEach((n) => n.remove());
@@ -202,7 +186,7 @@ describe("Offline Downloads model manager", () => {
 
     expect(visibleText).toContain("Assistant");
     expect(visibleText).toContain("Voice typing");
-    expect(visibleText).toContain("Read aloud");
+    expect(visibleText).not.toContain("Keep Panga open");
     expect(visibleText).not.toContain("onnx-community/");
     expect(visibleText).not.toContain("LiquidAI/");
     expect(visibleText).not.toMatch(/\bq4\b/i);
@@ -210,13 +194,11 @@ describe("Offline Downloads model manager", () => {
     expect(visibleText).not.toMatch(/\bWASM\b/i);
     expect(visibleText).not.toMatch(/\bWhisper\b/i);
 
-    // Extra options and licence sit inside closed <details>.
-    expect(assistantCard.querySelector("details.downloads-more-choices")).not.toBeNull();
-    expect(assistantCard.querySelector("details.downloads-about")).not.toBeNull();
-    expect(host!.querySelector("form.downloads-custom-form")).toBeNull();
+    expect(assistantGroup.querySelector("details.downloads-more-choices")).not.toBeNull();
+    expect(voiceGroup.querySelector("details.downloads-more-choices")).not.toBeNull();
   });
 
-  it("asks confirmation with mobile data warning on cellular and makes zero fetch calls on Cancel", async () => {
+  it("shows Paused to save mobile data without making fetch calls on cellular connection", async () => {
     Object.defineProperty(navigator, "connection", {
       configurable: true,
       value: { type: "cellular", saveData: false },
@@ -225,23 +207,21 @@ describe("Offline Downloads model manager", () => {
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
 
-    await mountDownloads("/downloads?tab=models");
+    const { startPackDownload, __resetOfflineDownloadsForTests } = await import(
+      "../../../offline/download"
+    );
+    __resetOfflineDownloadsForTests();
 
-    const assistantCard = host!.querySelector('[data-testid="capability-card-assistant"]')!;
-    await act(async () => {
-      findButton(assistantCard, "Download")!.click();
-    });
-    await settle();
-
-    const dialogText = document.body.textContent ?? "";
-    expect(dialogText.toLowerCase()).toContain("mobile data");
-    expect(dialogText).toContain("283");
-
-    await act(async () => {
-      findButton(document.body, "Cancel")!.click();
-    });
-    await settle();
+    const snap = await startPackDownload("assistant-lfm");
+    expect(snap.state).toBe("mobile_data");
     expect(fetchMock).not.toHaveBeenCalled();
+
+    await mountDownloads("/downloads?tab=files");
+    const downloading = host!.querySelector('[data-testid="downloads-section-downloading"]')!;
+    expect(downloading).not.toBeNull();
+    expect(downloading.textContent).toContain("Paused to save mobile data");
+    expect(downloading.textContent).toContain("Resume");
+    __resetOfflineDownloadsForTests();
   });
 
   it("reports a manifest pack as NOT ready when /ort/ runtime files or manifest files are missing", async () => {
@@ -323,73 +303,12 @@ describe("Offline Downloads model manager", () => {
     expect(getActiveLocalModelId()).toBeNull();
   });
 
-  it("displays device storage estimate and handles persistent storage request honestly", async () => {
-    await mountDownloads("/downloads?tab=models");
-
-    const storageBox = host!.querySelector('[data-testid="local-ai-storage"]')!;
-    expect(storageBox.textContent).toContain("120 MB");
-    expect(storageBox.textContent).toContain("1.00 GB");
-    expect(host!.querySelector('[data-testid="local-ai-persistence-state"]')!.textContent).toBe(
-      "Not persistent"
-    );
-
-    await act(async () => {
-      findButton(storageBox, "Keep storage safe")!.click();
-    });
-    await settle();
-
-    expect(host!.querySelector('[data-testid="local-ai-persistence-state"]')!.textContent).toBe(
-      "Persistent"
-    );
-
-    await unmountDownloads();
-    Object.defineProperty(navigator, "storage", {
-      configurable: true,
-      value: {
-        estimate: vi.fn(async () => ({ usage: 0, quota: 500 * 1024 * 1024 })),
-        persisted: vi.fn(async () => false),
-        persist: vi.fn(async () => false),
-      },
-    });
-    await mountDownloads("/downloads?tab=models");
-    await act(async () => {
-      findButton(host!, "Keep storage safe")!.click();
-    });
-    await settle();
-    expect(host!.textContent).toContain("Not granted by this browser.");
-  });
-
-  it("gates Add your own behind ?debug=1, validates custom repos, removes them, and preserves localModeEnabled (B11)", async () => {
+  it("validates custom Hugging Face repos and preserves localModeEnabled on removal (B11)", () => {
     expect(validateCustomHfRepo("http://evil").ok).toBe(false);
     expect(validateCustomHfRepo("bad").ok).toBe(false);
     expect(validateCustomHfRepo("org/../escape").ok).toBe(false);
     expect(validateCustomHfRepo("org/my-model-onnx")).toEqual({ ok: true, repo: "org/my-model-onnx" });
 
-    // Hidden without ?debug=1
-    await mountDownloads("/downloads?tab=models");
-    expect(host!.querySelector("form.downloads-custom-form")).toBeNull();
-    await unmountDownloads();
-
-    // Visible with ?debug=1
-    await mountDownloads("/downloads?tab=models&debug=1");
-    const input = host!.querySelector<HTMLInputElement>('input[aria-label="Repository ID"]')!;
-    const form = host!.querySelector("form.downloads-custom-form")!;
-
-    await act(async () => {
-      setInputValue(input, "http://evil");
-      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    });
-    await settle();
-    expect(host!.textContent).toContain("Paste only owner/repo");
-
-    await act(async () => {
-      setInputValue(input, "org/my-model-onnx");
-      form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-    });
-    await settle();
-    expect(host!.textContent).toContain("my-model-onnx");
-
-    // Enabling local mode must survive removing a custom model (B11 fix).
     setLocalAiModeEnabled(true);
     expect(isLocalAiModeEnabled()).toBe(true);
     removeCustomLocalModel("custom:org/my-model-onnx:q4");

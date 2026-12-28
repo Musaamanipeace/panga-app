@@ -1,12 +1,13 @@
 // src/offline/download.ts
 // Unified single-queue resumable downloader for all offline assistant and voice packs.
+// Lives outside React so route/tab/workspace/Settings changes never abort it.
 // Uses 16 MB Range chunks into panga-partials, verifies exact byte counts into
 // transformers-cache, caches the two browser /ort/ files into panga-speech-runtime,
-// requests persistent storage and wake lock, and never hands off to Background Fetch.
+// persists user-pause separately from other stops, and auto-resumes on online/return/reload
+// unless paused by user or on mobile data / Data Saver.
 
 import { useSyncExternalStore } from "react";
 import {
-  formatPackSize,
   getAllManifestPacks,
   getCanonicalPackFileUrl,
   getManifestPack,
@@ -32,6 +33,14 @@ import {
   TRANSFORMERS_CACHE_NAME,
 } from "./store";
 import {
+  DOWNLOAD_LABELS,
+  isBrowserOnline,
+  isDownloadActivelyRunning,
+  isNetworkError,
+  isOnMobileDataOrSaveData,
+  type UnifiedDownloadState,
+} from "./strings";
+import {
   clearOfflineDownloadControls,
   makeDownloadKey,
   registerOfflineDownloadControls,
@@ -41,16 +50,7 @@ import {
 } from "../pwa/offlineDownloads";
 import { clearCrashTrace, recordCrashTrace } from "../pwa/crashTrace";
 
-export const KEEP_OPEN_MESSAGE = "Keep Panga open. If it closes, tap Resume.";
-
-export type PackDownloadState =
-  | "not_downloaded"
-  | "queued"
-  | "downloading"
-  | "paused"
-  | "saving"
-  | "ready"
-  | "error";
+export type PackDownloadState = UnifiedDownloadState;
 
 export interface PackDownloadSnapshot {
   packId: OfflinePackId;
@@ -60,9 +60,15 @@ export interface PackDownloadSnapshot {
   bytesDone: number;
   bytesTotal: number;
   percent: number;
-  currentFile: string | null;
+  pausedByUser: boolean;
+  requiredFreeBytes: number | null;
   error: string | null;
   updatedAt: number;
+}
+
+export interface StartPackDownloadOptions {
+  /** Allow starting/resuming on mobile data or Data Saver when the user explicitly tapped a button. */
+  bypassNetworkCheck?: boolean;
 }
 
 const SNAPSHOT_KEY = "panga-offline-pack-downloads-v1";
@@ -73,10 +79,12 @@ const snapshots = new Map<OfflinePackId, PackDownloadSnapshot>();
 const queue: OfflinePackId[] = [];
 let activePackId: OfflinePackId | null = null;
 let activeController: AbortController | null = null;
+let activeAbortReason: "pause_user" | "offline" | "mobile_data" | "cancel" | null = null;
 let loadedFromStorage = false;
 let wakeLockSentinel: WakeLockSentinel | null = null;
 let cachedList: ReadonlyArray<PackDownloadSnapshot> = [];
 let persistRequested = false;
+let listenersAttached = false;
 
 function defaultSnapshot(pack: ManifestPack): PackDownloadSnapshot {
   return {
@@ -87,7 +95,8 @@ function defaultSnapshot(pack: ManifestPack): PackDownloadSnapshot {
     bytesDone: 0,
     bytesTotal: pack.totalBytes,
     percent: 0,
-    currentFile: null,
+    pausedByUser: false,
+    requiredFreeBytes: null,
     error: null,
     updatedAt: 0,
   };
@@ -109,20 +118,67 @@ function hydrateSnapshots(): void {
       rebuildList();
       return;
     }
-    const parsed = JSON.parse(raw) as Record<string, Partial<PackDownloadSnapshot>>;
+    const parsed = JSON.parse(raw) as Record<
+      string,
+      Partial<PackDownloadSnapshot> & { state?: string; pausedByUser?: boolean }
+    >;
+    const online = isBrowserOnline();
+    const onMobileData = isOnMobileDataOrSaveData();
     for (const pack of getAllManifestPacks()) {
       const entry = parsed?.[pack.id];
       if (!entry || typeof entry !== "object") continue;
-      let state = (entry.state ?? "not_downloaded") as PackDownloadState;
-      // After reload/restart, any in-flight state becomes paused so Resume picks up cleanly.
-      if (state === "downloading" || state === "queued" || state === "saving") {
-        state = "paused";
+
+      const rawState = String(entry.state ?? "not_downloaded");
+      const explicitUserPause =
+        entry.pausedByUser === true || rawState === "paused_user";
+
+      let state: PackDownloadState = "not_downloaded";
+      let pausedByUser = false;
+      let requiredFreeBytes: number | null =
+        typeof entry.requiredFreeBytes === "number" && Number.isFinite(entry.requiredFreeBytes)
+          ? entry.requiredFreeBytes
+          : null;
+
+      if (rawState === "ready") {
+        state = "ready";
+      } else if (explicitUserPause) {
+        // Explicit user pause always survives reload / online / app return.
+        state = "paused_user";
+        pausedByUser = true;
+      } else if (rawState === "no_space") {
+        state = "no_space";
+        if (!requiredFreeBytes) requiredFreeBytes = pack.totalBytes * 2;
+      } else if (rawState === "failed" || rawState === "error") {
+        state = "failed";
+      } else if (
+        rawState === "downloading" ||
+        rawState === "queued" ||
+        rawState === "saving" ||
+        rawState === "offline" ||
+        rawState === "mobile_data" ||
+        rawState === "paused"
+      ) {
+        if (!online) {
+          state = "offline";
+        } else if (onMobileData) {
+          state = "mobile_data";
+        } else {
+          // Interrupted by close/reload/OS kill -> queued so resumePendingPackDownloads() picks it up.
+          state = "queued";
+        }
       }
+
       const bytesDone =
         typeof entry.bytesDone === "number" && Number.isFinite(entry.bytesDone)
           ? Math.max(0, Math.min(pack.totalBytes, entry.bytesDone))
           : 0;
-      const percent = pack.totalBytes > 0 ? Math.min(100, Math.round((bytesDone / pack.totalBytes) * 100)) : 0;
+      const percent =
+        state === "ready"
+          ? 100
+          : pack.totalBytes > 0
+            ? Math.min(99, Math.round((bytesDone / pack.totalBytes) * 100))
+            : 0;
+
       snapshots.set(pack.id, {
         packId: pack.id,
         capability: pack.capability,
@@ -131,8 +187,9 @@ function hydrateSnapshots(): void {
         bytesDone,
         bytesTotal: pack.totalBytes,
         percent,
-        currentFile: null,
-        error: typeof entry.error === "string" ? entry.error : null,
+        pausedByUser,
+        requiredFreeBytes,
+        error: state === "failed" ? DOWNLOAD_LABELS.failed : null,
         updatedAt: typeof entry.updatedAt === "number" ? entry.updatedAt : Date.now(),
       });
     }
@@ -163,7 +220,7 @@ function kindForPack(capability: OfflinePackCapability): OfflineDownloadKind {
   return capability === "voice" ? "speech" : "assistant";
 }
 
-function syncGlobalBar(snap: PackDownloadSnapshot): void {
+function syncRegistry(snap: PackDownloadSnapshot): void {
   const kind = kindForPack(snap.capability);
   const key = makeDownloadKey(kind, snap.packId);
   if (snap.state === "not_downloaded" || snap.state === "ready") {
@@ -173,26 +230,24 @@ function syncGlobalBar(snap: PackDownloadSnapshot): void {
   }
   const route =
     snap.capability === "voice"
-      ? "/downloads?tab=models&focus=voice"
-      : "/downloads?tab=models&focus=assistant";
-  const mappedStatus =
-    snap.state === "downloading" || snap.state === "saving" || snap.state === "queued"
-      ? "downloading"
-      : snap.state === "paused"
-        ? "paused"
-        : "error";
+      ? "/downloads?tab=files&focus=voice"
+      : "/downloads?tab=files&focus=assistant";
+  const mappedStatus = isDownloadActivelyRunning(snap.state)
+    ? "downloading"
+    : snap.state === "paused_user" || snap.state === "offline" || snap.state === "mobile_data"
+      ? "paused"
+      : "error";
   upsertOfflineDownload({
     id: snap.packId,
     kind,
-    label: snap.label,
+    label: snap.capability === "voice" ? "Voice typing" : "Assistant",
     status: mappedStatus,
     transport: "streaming",
     percent: snap.percent,
     loadedBytes: snap.bytesDone,
     totalBytes: snap.bytesTotal,
-    fileName: snap.currentFile ?? undefined,
     route,
-    error: snap.error,
+    error: null,
   });
   registerOfflineDownloadControls(key, {
     onPause: () => pausePackDownload(snap.packId),
@@ -227,13 +282,14 @@ function setSnapshot(packId: OfflinePackId, patch: Partial<PackDownloadSnapshot>
   const next: PackDownloadSnapshot = {
     ...current,
     ...patch,
+    state: nextState,
     bytesDone,
     bytesTotal: pack.totalBytes,
     percent,
     updatedAt: Date.now(),
   };
   snapshots.set(packId, next);
-  syncGlobalBar(next);
+  syncRegistry(next);
   emit();
   return next;
 }
@@ -247,6 +303,14 @@ export function getPackDownloadSnapshot(packId: OfflinePackId): PackDownloadSnap
 export function getAllPackDownloadSnapshots(): ReadonlyArray<PackDownloadSnapshot> {
   hydrateSnapshots();
   return cachedList;
+}
+
+export function hasActivePackDownload(): boolean {
+  hydrateSnapshots();
+  for (const snap of snapshots.values()) {
+    if (isDownloadActivelyRunning(snap.state)) return true;
+  }
+  return false;
 }
 
 export function subscribePackDownloads(cb: Listener): () => void {
@@ -309,7 +373,9 @@ async function requestPersistentStorageOnce(): Promise<void> {
   }
 }
 
-async function checkFreeSpaceForPack(pack: ManifestPack): Promise<{ ok: true } | { ok: false; error: string }> {
+async function checkFreeSpaceForPack(
+  pack: ManifestPack,
+): Promise<{ ok: true } | { ok: false; requiredFreeBytes: number }> {
   if (typeof navigator === "undefined" || !navigator.storage?.estimate) {
     return { ok: true };
   }
@@ -321,10 +387,7 @@ async function checkFreeSpaceForPack(pack: ManifestPack): Promise<{ ok: true } |
       const free = Math.max(0, quota - usage);
       const required = pack.totalBytes * 2;
       if (free < required) {
-        return {
-          ok: false,
-          error: `Not enough free space. ${pack.label} needs at least ${formatPackSize(required)} free (${formatPackSize(free)} available). Delete unused downloads and try again.`,
-        };
+        return { ok: false, requiredFreeBytes: required };
       }
     }
   } catch {
@@ -360,7 +423,7 @@ async function writeFullStreamToCache(
     const buf = new Uint8Array(await response.arrayBuffer());
     if (buf.byteLength !== expectedSize) {
       await cache.delete(url).catch(() => {});
-      throw new Error("A downloaded file was incomplete. Tap Resume to try again.");
+      throw new Error("incomplete");
     }
     onDeltaBytes(buf.byteLength);
     await cache.put(url, makeSizedResponse(buf, expectedSize, contentType));
@@ -401,7 +464,7 @@ async function writeFullStreamToCache(
     const storedSize = await getCachedResponseSize(cache, url);
     if (written !== expectedSize || storedSize !== expectedSize) {
       await cache.delete(url).catch(() => {});
-      throw new Error("A downloaded file was incomplete. Tap Resume to try again.");
+      throw new Error("incomplete");
     }
   } catch (err) {
     await cache.delete(url).catch(() => {});
@@ -419,12 +482,12 @@ async function ensurePreferredOrtCached(signal: AbortSignal): Promise<void> {
     if (existing !== null && existing === file.size) continue;
     const res = await fetch(file.path, { signal });
     if (!res.ok) {
-      throw new Error(`Could not download runtime file ${file.path}.`);
+      throw new Error("runtime_fetch_failed");
     }
     const contentType = res.headers?.get?.("content-type") || "application/octet-stream";
     const buf = new Uint8Array(await res.arrayBuffer());
     if (buf.byteLength !== file.size) {
-      throw new Error(`Runtime file ${file.path} was incomplete.`);
+      throw new Error("runtime_incomplete");
     }
     await runtimeCache.put(file.path, makeSizedResponse(buf, file.size, contentType));
   }
@@ -456,7 +519,7 @@ async function assemblePartialsIntoCache(
       const partUrl = getPartialPartUrl(pack.id, filePath, partIdx);
       const partRes = await partialsCache.match(partUrl);
       if (!partRes) {
-        controller.error(new Error("A download part is missing. Tap Resume to fetch it again."));
+        controller.error(new Error("part_missing"));
         return;
       }
       const buf = new Uint8Array(await partRes.arrayBuffer());
@@ -471,7 +534,7 @@ async function assemblePartialsIntoCache(
     const storedSize = await getCachedResponseSize(cache, canonicalUrl);
     if (totalStreamed !== expectedSize || storedSize !== expectedSize) {
       await cache.delete(canonicalUrl).catch(() => {});
-      throw new Error("A downloaded file was incomplete. Tap Resume to try again.");
+      throw new Error("incomplete");
     }
     await deleteFilePartials(pack.id, filePath, expectedSize);
   } catch (err) {
@@ -485,14 +548,20 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
   await requestPersistentStorageOnce();
   const space = await checkFreeSpaceForPack(pack);
   if (!space.ok) {
-    setSnapshot(pack.id, { state: "error", error: space.error, currentFile: null });
+    setSnapshot(pack.id, {
+      state: "no_space",
+      pausedByUser: false,
+      requiredFreeBytes: space.requiredFreeBytes,
+      error: null,
+    });
     return;
   }
   if (!hasCacheApi()) {
     setSnapshot(pack.id, {
-      state: "error",
-      error: "Offline storage is not available in this browser.",
-      currentFile: null,
+      state: "failed",
+      pausedByUser: false,
+      requiredFreeBytes: null,
+      error: DOWNLOAD_LABELS.failed,
     });
     return;
   }
@@ -539,10 +608,16 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
     }
   }
 
+  if (signal.aborted) {
+    clearCrashTrace();
+    return;
+  }
+
   setSnapshot(pack.id, {
     state: "downloading",
     bytesDone,
-    currentFile: "Preparing offline engine…",
+    pausedByUser: false,
+    requiredFreeBytes: null,
     error: null,
   });
 
@@ -556,13 +631,6 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
       const fetchUrl = getPackFileUrl(pack, file.path);
       const canonicalUrl = getCanonicalPackFileUrl(pack, file.path);
       const fileBaseBytes = bytesDone;
-
-      setSnapshot(pack.id, {
-        state: "downloading",
-        bytesDone,
-        currentFile: file.path,
-        error: null,
-      });
 
       if (file.size > PARTIAL_CHUNK_BYTES) {
         const partCount = getPartCount(file.size);
@@ -580,9 +648,7 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
           });
 
           if (partRes.status === 200) {
-            // Server ignored Range header; stream whole file directly into transformers-cache.
             fallbackFullFile = true;
-            // Subtract any previously downloaded parts for this file before re-counting from zero.
             let prevFilePartBytes = 0;
             for (const prevIdx of doneSet) {
               prevFilePartBytes += getPartRange(file.size, prevIdx).size;
@@ -591,18 +657,18 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
             await deleteFilePartials(pack.id, file.path, file.size);
             await writeFullStreamToCache(cache, canonicalUrl, partRes, file.size, signal, (delta) => {
               bytesDone += delta;
-              setSnapshot(pack.id, { state: "downloading", bytesDone, currentFile: file.path });
+              setSnapshot(pack.id, { state: "downloading", bytesDone });
             });
             break;
           }
 
           if (partRes.status !== 206) {
-            throw new Error(`Could not download ${file.path} (HTTP ${partRes.status}).`);
+            throw new Error(`http_${partRes.status}`);
           }
 
           const chunk = new Uint8Array(await partRes.arrayBuffer());
           if (chunk.byteLength !== range.size) {
-            throw new Error(`A part of ${file.path} was incomplete. Tap Resume to retry.`);
+            throw new Error("part_incomplete");
           }
           await partialsCache.put(
             getPartialPartUrl(pack.id, file.path, i),
@@ -610,7 +676,7 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
           );
           doneSet.add(i);
           bytesDone += range.size;
-          setSnapshot(pack.id, { state: "downloading", bytesDone, currentFile: file.path });
+          setSnapshot(pack.id, { state: "downloading", bytesDone });
         }
 
         if (!fallbackFullFile) {
@@ -620,7 +686,7 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
             step: "saving",
             percent: pack.totalBytes > 0 ? Math.round((bytesDone / pack.totalBytes) * 100) : null,
           });
-          setSnapshot(pack.id, { state: "saving", bytesDone, currentFile: file.path });
+          setSnapshot(pack.id, { state: "saving", bytesDone });
           await assemblePartialsIntoCache(
             pack,
             file.path,
@@ -634,11 +700,11 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
       } else {
         const res = await fetch(fetchUrl, { signal });
         if (!res.ok) {
-          throw new Error(`Could not download ${file.path} (HTTP ${res.status}).`);
+          throw new Error(`http_${res.status}`);
         }
         await writeFullStreamToCache(cache, canonicalUrl, res, file.size, signal, (delta) => {
           bytesDone = Math.min(pack.totalBytes, fileBaseBytes + (bytesDone - fileBaseBytes) + delta);
-          setSnapshot(pack.id, { state: "downloading", bytesDone, currentFile: file.path });
+          setSnapshot(pack.id, { state: "downloading", bytesDone });
         });
       }
       completedFiles.add(file.path);
@@ -646,7 +712,7 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
 
     const status = await getPackStatus(pack.id);
     if (!status.ready) {
-      throw new Error("Some files were incomplete. Tap Resume to finish the download.");
+      throw new Error("verify_failed");
     }
 
     clearCrashTrace();
@@ -654,21 +720,31 @@ async function runSinglePackDownload(pack: ManifestPack, controller: AbortContro
       state: "ready",
       bytesDone: pack.totalBytes,
       percent: 100,
-      currentFile: null,
+      pausedByUser: false,
+      requiredFreeBytes: null,
       error: null,
     });
   } catch (err) {
+    clearCrashTrace();
     if (signal.aborted) {
-      clearCrashTrace();
-      // pausePackDownload or cancelPackDownload already updated the state.
+      // pausePackDownload, handleOfflineEvent, or cancelPackDownload already updated the state.
       return;
     }
-    const message =
-      err instanceof Error && err.message.trim()
-        ? err.message
-        : "Download failed. Check your connection and tap Resume.";
-    clearCrashTrace();
-    setSnapshot(pack.id, { state: "error", currentFile: null, error: message });
+    if (isNetworkError(err)) {
+      setSnapshot(pack.id, {
+        state: "offline",
+        pausedByUser: false,
+        requiredFreeBytes: null,
+        error: null,
+      });
+      return;
+    }
+    setSnapshot(pack.id, {
+      state: "failed",
+      pausedByUser: false,
+      requiredFreeBytes: null,
+      error: DOWNLOAD_LABELS.failed,
+    });
   }
 }
 
@@ -685,12 +761,14 @@ async function pumpQueue(): Promise<void> {
     return;
   }
   activePackId = nextId;
+  activeAbortReason = null;
   activeController = new AbortController();
   try {
     await runSinglePackDownload(pack, activeController);
   } finally {
     activePackId = null;
     activeController = null;
+    activeAbortReason = null;
     if (queue.length > 0) {
       void pumpQueue();
     } else {
@@ -699,21 +777,56 @@ async function pumpQueue(): Promise<void> {
   }
 }
 
+function isTerminalForStartPromise(state: PackDownloadState): boolean {
+  return (
+    state === "ready" ||
+    state === "paused_user" ||
+    state === "offline" ||
+    state === "mobile_data" ||
+    state === "failed" ||
+    state === "no_space" ||
+    state === "not_downloaded"
+  );
+}
+
 /**
  * Starts or resumes downloading a manifest pack.
- * Returns a Promise that resolves ONLY when that pack finishes (or pauses/cancels/errors).
+ * Returns a Promise that resolves when that pack reaches ready/paused/offline/mobile_data/failed/no_space/not_downloaded.
  */
-export function startPackDownload(packId: OfflinePackId): Promise<PackDownloadSnapshot> {
+export function startPackDownload(
+  packId: OfflinePackId,
+  options?: StartPackDownloadOptions,
+): Promise<PackDownloadSnapshot> {
   hydrateSnapshots();
   const pack = getManifestPack(packId);
   if (!pack) {
     return Promise.reject(new Error(`Unknown offline pack: ${packId}`));
   }
 
+  if (!isBrowserOnline()) {
+    const snap = setSnapshot(packId, {
+      state: "offline",
+      pausedByUser: false,
+      requiredFreeBytes: null,
+      error: null,
+    });
+    return Promise.resolve(snap);
+  }
+
+  if (isOnMobileDataOrSaveData() && !options?.bypassNetworkCheck) {
+    const snap = setSnapshot(packId, {
+      state: "mobile_data",
+      pausedByUser: false,
+      requiredFreeBytes: null,
+      error: null,
+    });
+    return Promise.resolve(snap);
+  }
+
   return new Promise((resolve) => {
     const checkDone = () => {
       const snap = getPackDownloadSnapshot(packId);
-      if (snap.state === "ready" || snap.state === "paused" || snap.state === "error" || snap.state === "not_downloaded") {
+      if (isTerminalForStartPromise(snap.state)) {
         unsub();
         resolve(snap);
       }
@@ -728,8 +841,9 @@ export function startPackDownload(packId: OfflinePackId): Promise<PackDownloadSn
     }
     setSnapshot(packId, {
       state: activePackId ? "queued" : "downloading",
+      pausedByUser: false,
+      requiredFreeBytes: null,
       error: null,
-      currentFile: activePackId ? "Waiting in queue" : "Preparing offline engine…",
     });
     void pumpQueue();
   });
@@ -740,12 +854,23 @@ export function pausePackDownload(packId: OfflinePackId): void {
   const qIdx = queue.indexOf(packId);
   if (qIdx >= 0) {
     queue.splice(qIdx, 1);
-    setSnapshot(packId, { state: "paused", currentFile: null });
+    setSnapshot(packId, { state: "paused_user", pausedByUser: true, error: null });
     return;
   }
   if (activePackId === packId && activeController) {
-    setSnapshot(packId, { state: "paused", currentFile: null });
+    activeAbortReason = "pause_user";
+    setSnapshot(packId, { state: "paused_user", pausedByUser: true, error: null });
     activeController.abort();
+    return;
+  }
+  const current = getPackDownloadSnapshot(packId);
+  if (
+    current.state === "offline" ||
+    current.state === "mobile_data" ||
+    current.state === "queued" ||
+    current.state === "downloading"
+  ) {
+    setSnapshot(packId, { state: "paused_user", pausedByUser: true, error: null });
   }
 }
 
@@ -756,6 +881,7 @@ export async function cancelPackDownload(packId: OfflinePackId): Promise<void> {
     queue.splice(qIdx, 1);
   }
   if (activePackId === packId && activeController) {
+    activeAbortReason = "cancel";
     activeController.abort();
   }
   await deletePackCache(packId);
@@ -763,13 +889,92 @@ export async function cancelPackDownload(packId: OfflinePackId): Promise<void> {
     state: "not_downloaded",
     bytesDone: 0,
     percent: 0,
-    currentFile: null,
+    pausedByUser: false,
+    requiredFreeBytes: null,
     error: null,
   });
 }
 
 export async function deletePack(packId: OfflinePackId): Promise<void> {
   await cancelPackDownload(packId);
+}
+
+/**
+ * Resumes any downloads that were interrupted (reload, OS kill, or offline)
+ * without touching user-paused downloads or downloading on mobile data / Data Saver.
+ */
+export function resumePendingPackDownloads(): void {
+  hydrateSnapshots();
+  const pending = Array.from(snapshots.values())
+    .filter((snap) => {
+      if (snap.pausedByUser) return false;
+      if (snap.state === "ready" || snap.state === "not_downloaded") return false;
+      if (snap.state === "failed" || snap.state === "no_space") return false;
+      if (activePackId === snap.packId || queue.includes(snap.packId)) return false;
+      return snap.state === "queued" || snap.state === "offline" || snap.state === "downloading" || snap.state === "saving";
+    })
+    .sort((a, b) => a.updatedAt - b.updatedAt);
+
+  if (pending.length === 0) return;
+
+  if (!isBrowserOnline()) {
+    for (const snap of pending) {
+      if (snap.state !== "offline") {
+        setSnapshot(snap.packId, { state: "offline", pausedByUser: false, error: null });
+      }
+    }
+    return;
+  }
+
+  if (isOnMobileDataOrSaveData()) {
+    for (const snap of pending) {
+      if (snap.state !== "mobile_data") {
+        setSnapshot(snap.packId, { state: "mobile_data", pausedByUser: false, error: null });
+      }
+    }
+    return;
+  }
+
+  for (const snap of pending) {
+    void startPackDownload(snap.packId, { bypassNetworkCheck: false });
+  }
+}
+
+function handleOfflineEvent(): void {
+  hydrateSnapshots();
+  const queuedIds = [...queue];
+  queue.length = 0;
+  for (const id of queuedIds) {
+    const snap = getPackDownloadSnapshot(id);
+    if (!snap.pausedByUser) {
+      setSnapshot(id, { state: "offline", pausedByUser: false, error: null });
+    }
+  }
+  if (activePackId && activeController && activeAbortReason === null) {
+    const id = activePackId;
+    activeAbortReason = "offline";
+    setSnapshot(id, { state: "offline", pausedByUser: false, error: null });
+    activeController.abort();
+  }
+}
+
+function handleOnlineOrReturnEvent(): void {
+  if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+    return;
+  }
+  resumePendingPackDownloads();
+}
+
+/** Attaches idempotent window listeners so offline/online/return resume automatically. */
+export function initOfflineDownloadListeners(): void {
+  if (listenersAttached || typeof window === "undefined") return;
+  listenersAttached = true;
+  window.addEventListener("offline", handleOfflineEvent);
+  window.addEventListener("online", handleOnlineOrReturnEvent);
+  window.addEventListener("pageshow", handleOnlineOrReturnEvent);
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", handleOnlineOrReturnEvent);
+  }
 }
 
 /** Syncs stored snapshot state against actual verified Cache Storage contents. */
@@ -785,16 +990,22 @@ export async function refreshAllPackStatuses(): Promise<void> {
           state: "ready",
           bytesDone: pack.totalBytes,
           percent: 100,
-          currentFile: null,
+          pausedByUser: false,
+          requiredFreeBytes: null,
           error: null,
         });
       }
     } else if (status.cachedBytes > 0) {
       if (current.state === "ready" || current.state === "not_downloaded") {
         setSnapshot(pack.id, {
-          state: "paused",
+          state: isBrowserOnline()
+            ? isOnMobileDataOrSaveData()
+              ? "mobile_data"
+              : "paused_user"
+            : "offline",
           bytesDone: status.cachedBytes,
-          currentFile: null,
+          pausedByUser: current.pausedByUser,
+          error: null,
         });
       }
     } else if (current.state === "ready") {
@@ -802,7 +1013,9 @@ export async function refreshAllPackStatuses(): Promise<void> {
         state: "not_downloaded",
         bytesDone: 0,
         percent: 0,
-        currentFile: null,
+        pausedByUser: false,
+        requiredFreeBytes: null,
+        error: null,
       });
     }
   }
@@ -838,12 +1051,23 @@ export async function abortLegacyBackgroundFetches(): Promise<void> {
 export function __resetOfflineDownloadsForTests(): void {
   queue.length = 0;
   if (activeController) {
+    activeAbortReason = "cancel";
     activeController.abort();
     activeController = null;
   }
   activePackId = null;
+  activeAbortReason = null;
   snapshots.clear();
   cachedList = [];
   loadedFromStorage = false;
   persistRequested = false;
+  if (listenersAttached && typeof window !== "undefined") {
+    window.removeEventListener("offline", handleOfflineEvent);
+    window.removeEventListener("online", handleOnlineOrReturnEvent);
+    window.removeEventListener("pageshow", handleOnlineOrReturnEvent);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", handleOnlineOrReturnEvent);
+    }
+    listenersAttached = false;
+  }
 }

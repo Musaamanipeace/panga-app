@@ -21,7 +21,7 @@ function ManageSpeechModelsButton() {
   const inRouter = useInRouterContext();
   if (!inRouter) {
     return (
-      <a className="btn-secondary btn-small clickable" href="/downloads?tab=models">
+      <a className="btn-secondary btn-small clickable" href="/downloads?tab=files&focus=voice">
         Manage speech models in Downloads
       </a>
     );
@@ -35,7 +35,7 @@ function RouterManageSpeechModelsButton() {
     <button
       type="button"
       className="btn-secondary btn-small clickable"
-      onClick={() => navigate("/downloads?tab=models")}
+      onClick={() => navigate("/downloads?tab=files&focus=voice")}
     >
       Manage speech models in Downloads
     </button>

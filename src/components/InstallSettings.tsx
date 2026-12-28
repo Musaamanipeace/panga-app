@@ -172,7 +172,7 @@ export default function InstallSettings() {
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
-                  onClick={() => navigate("/downloads?tab=models&focus=assistant")}
+                  onClick={() => navigate("/downloads?tab=files&focus=assistant")}
                 >
                   Get assistant
                 </button>
@@ -196,7 +196,7 @@ export default function InstallSettings() {
                 <button
                   type="button"
                   className="btn-secondary btn-small clickable"
-                  onClick={() => navigate("/downloads?tab=models&focus=voice")}
+                  onClick={() => navigate("/downloads?tab=files&focus=voice")}
                 >
                   Get voice typing
                 </button>
@@ -231,7 +231,7 @@ export default function InstallSettings() {
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
-                onClick={() => navigate("/downloads?tab=models&focus=read")}
+                onClick={() => navigate("/downloads?tab=files&focus=read")}
               >
                 Get read aloud
               </button>
@@ -254,7 +254,7 @@ export default function InstallSettings() {
               <button
                 type="button"
                 className="btn-secondary btn-small clickable"
-                onClick={() => navigate("/downloads?tab=dictionaries&focus=dictionary")}
+                onClick={() => navigate("/downloads?tab=files&focus=dictionary")}
               >
                 Get dictionary
               </button>

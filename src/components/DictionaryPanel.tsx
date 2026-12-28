@@ -21,6 +21,13 @@ import {
   type DictStoreSnapshot,
 } from "../dict/packs";
 import { DICT_DOMAINS, type DictDomain, type DictPackManifest } from "../dict/packTypes";
+import {
+  formatDownloadStatusLine,
+  getDownloadActions,
+  getDownloadButtonLabel,
+  type DownloadAction,
+  type UnifiedDownloadState,
+} from "../offline/strings";
 
 export interface DictionaryPanelProps {
   open: boolean;
@@ -113,10 +120,10 @@ export function DictionaryManagerContent({ onClose }: { onClose?: () => void }) 
   async function handleDownloadOrResume(pack: DictPackManifest) {
     setActionError(null);
     try {
-      await installPackFromManifest(pack);
+      await installPackFromManifest(pack, { bypassWifiCheck: true });
       void estimateDeviceStorage().then(setStorage);
-    } catch (err: unknown) {
-      setActionError(err instanceof Error ? err.message : "Could not download pack.");
+    } catch {
+      setActionError(null);
     }
   }
 
@@ -237,21 +244,54 @@ export function DictionaryManagerContent({ onClose }: { onClose?: () => void }) 
           const installed = store.installed[pack.id];
           const progress = store.activeDownloads[pack.id];
           const isReady = installed?.status === "ready";
-          const isDownloading = progress?.status === "downloading";
-          const isPaused =
-            progress?.status === "paused" ||
-            (!isDownloading && installed && installed.status === "paused");
           const hasUpdate =
             isReady &&
             pack.chunks.length > 0 &&
             installed.version !== pack.version;
           const canDownload = pack.chunks.length > 0;
+          const state: UnifiedDownloadState = progress
+            ? progress.state
+            : isReady
+              ? "ready"
+              : installed?.status === "paused"
+                ? "paused_user"
+                : "not_downloaded";
+          const bytesTotal = progress?.bytesTotal || pack.bytes || installed?.bytes || 0;
+          const bytesDone = progress?.bytesDone || 0;
           const pct =
-            progress && progress.bytesTotal > 0
-              ? Math.min(100, Math.round((progress.bytesDone / progress.bytesTotal) * 100))
+            bytesTotal > 0
+              ? Math.min(100, Math.round((bytesDone / bytesTotal) * 100))
               : progress && progress.chunksTotal > 0
                 ? Math.min(100, Math.round((progress.chunksDone / progress.chunksTotal) * 100))
                 : 0;
+          const statusLine = formatDownloadStatusLine({
+            state,
+            bytesDone,
+            bytesTotal,
+            percent: pct,
+            requiredFreeBytes: progress?.requiredFreeBytes,
+          });
+          const actions = getDownloadActions(state);
+          const showProgress =
+            state === "queued" ||
+            state === "downloading" ||
+            state === "saving" ||
+            state === "paused_user" ||
+            state === "offline" ||
+            state === "mobile_data" ||
+            state === "failed" ||
+            state === "no_space";
+          const handleAction = (action: DownloadAction) => {
+            if (action === "download" || action === "resume" || action === "retry") {
+              void handleDownloadOrResume(pack);
+            } else if (action === "pause") {
+              pausePackInstall(pack.id);
+            } else if (action === "cancel") {
+              void cancelPackInstall(pack.id);
+            } else if (action === "delete") {
+              void handleRemove(pack.id);
+            }
+          };
 
           return (
             <article key={pack.id} className="dict-pack-card" data-testid={`dict-pack-${pack.id}`}>
@@ -259,123 +299,42 @@ export function DictionaryManagerContent({ onClose }: { onClose?: () => void }) 
                 <div className="dict-pack-info">
                   <div className="dict-pack-title-row">
                     <h4 className="dict-pack-title">{pack.title}</h4>
-                    {isReady && (
-                      <span className="dict-pack-status-badge" data-status="ready">
-                        Installed
-                      </span>
-                    )}
                   </div>
                   <div className="dict-pack-meta">
-                    <span>{pack.license.name}</span>
-                    <span>·</span>
-                    <span>v{isReady ? installed.version : pack.version}</span>
-                    {(isReady ? installed.entries : pack.entries) > 0 && (
-                      <>
-                        <span>·</span>
-                        <span>
-                          {(isReady ? installed.entries : pack.entries).toLocaleString()} entries
-                        </span>
-                      </>
-                    )}
+                    <span>{statusLine}</span>
                   </div>
-                  {pack.bytes > 0 || (installed && installed.bytes > 0) ? (
-                    <div className="dict-pack-sizes">
-                      Download {formatBytes(pack.bytes || installed?.bytes || 0)} · On device{" "}
-                      {formatBytes(
-                        pack.installedBytes ||
-                          installed?.installedBytes ||
-                          Math.round((pack.bytes || installed?.bytes || 0) * 3)
-                      )}
-                    </div>
-                  ) : (
-                    <div className="dict-pack-sizes">
-                      Not published in catalog yet
-                    </div>
-                  )}
                 </div>
 
                 <div className="dict-pack-actions">
-                  {isDownloading ? (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => pausePackInstall(pack.id)}
-                      >
-                        Pause
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => void cancelPackInstall(pack.id)}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : isPaused ? (
-                    <>
-                      <button
-                        type="button"
-                        className="btn-primary btn-small clickable"
-                        disabled={!canDownload}
-                        onClick={() => void handleDownloadOrResume(pack)}
-                      >
-                        Resume
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => void cancelPackInstall(pack.id)}
-                      >
-                        Cancel
-                      </button>
-                    </>
-                  ) : isReady ? (
-                    <>
-                      {hasUpdate && (
-                        <button
-                          type="button"
-                          className="btn-primary btn-small clickable"
-                          onClick={() => void handleDownloadOrResume(pack)}
-                        >
-                          Update to {pack.version}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        disabled={busyRemoveId === pack.id}
-                        onClick={() => void handleRemove(pack.id)}
-                      >
-                        {busyRemoveId === pack.id ? "Removing…" : "Remove"}
-                      </button>
-                    </>
-                  ) : (
+                  {actions.map((action) => (
+                    <button
+                      key={action}
+                      type="button"
+                      className={`${action === "download" || action === "resume" || action === "retry" ? "btn-primary" : "btn-secondary"} btn-small clickable`}
+                      disabled={
+                        (action === "download" && !canDownload) ||
+                        (action === "delete" && busyRemoveId === pack.id)
+                      }
+                      onClick={() => handleAction(action)}
+                    >
+                      {getDownloadButtonLabel(action)}
+                    </button>
+                  ))}
+                  {isReady && hasUpdate && (
                     <button
                       type="button"
                       className="btn-primary btn-small clickable"
-                      disabled={!canDownload}
                       onClick={() => void handleDownloadOrResume(pack)}
                     >
-                      Download
+                      {getDownloadButtonLabel("download")}
                     </button>
                   )}
                 </div>
               </div>
 
-              {(isDownloading || isPaused || progress?.status === "error") && (
+              {showProgress && (
                 <div className="dict-pack-progress">
-                  <progress value={pct} max={100} aria-label={`${pack.title} download progress`} />
-                  <div className="dict-pack-progress-meta">
-                    <span>
-                      {progress
-                        ? `${formatBytes(progress.bytesDone)} / ${formatBytes(progress.bytesTotal)} (${progress.chunksDone}/${progress.chunksTotal} chunks)`
-                        : installed
-                          ? `Paused (${installed.chunksDone}/${installed.chunksTotal} chunks)`
-                          : "Paused"}
-                    </span>
-                    {progress?.error && <span className="dict-error-inline">{progress.error}</span>}
-                  </div>
+                  <progress value={pct} max={100} aria-label={pack.title} />
                 </div>
               )}
 

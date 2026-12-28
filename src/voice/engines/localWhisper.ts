@@ -138,7 +138,7 @@ class WhisperClient {
         status: phase === "loading" ? "loading" : "downloading",
         transport: "streaming",
         percent: pct,
-        route: "/downloads?tab=models",
+        route: "/downloads?tab=files&focus=voice",
         error: null,
       });
     }
@@ -271,7 +271,7 @@ class WhisperClient {
       status: initialPhase === "loading" ? "loading" : "downloading",
       transport: "streaming",
       percent: null,
-      route: "/downloads?tab=models",
+      route: "/downloads?tab=files&focus=voice",
       error: null,
     });
 
@@ -319,7 +319,7 @@ class WhisperClient {
               transport: "streaming",
               percent:
                 whisperDlState.progress === null ? null : Math.round(whisperDlState.progress * 100),
-              route: "/downloads?tab=models",
+              route: "/downloads?tab=files&focus=voice",
               error: message,
             });
           }

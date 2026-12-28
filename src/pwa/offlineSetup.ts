@@ -37,6 +37,9 @@ export interface OfflineChecklistInput {
   voiceModelReady: boolean;
   readAloudReady: boolean;
   dictPacksReady: number;
+  assistantDownloading?: boolean;
+  voiceModelDownloading?: boolean;
+  dictDownloading?: boolean;
   installed?: boolean;
   swReady?: boolean;
 }
@@ -125,21 +128,21 @@ export function evaluateOfflineChecklist(input: OfflineChecklistInput): OfflineC
   const voicePack = getManifestPack("voice-en");
 
   let nextItem: OfflineNextItem | null = null;
-  if (!assistantReady) {
+  if (!assistantReady && !input.assistantDownloading) {
     nextItem = {
       kind: "assistant",
       label: "Assistant",
       sizeLabel: assistantPack ? formatPackSize(assistantPack.totalBytes) : null,
       buttonLabel: "Get assistant",
-      route: "/downloads?tab=models&focus=assistant",
+      route: "/downloads?tab=files&focus=assistant",
     };
-  } else if (!voiceReady) {
+  } else if (!voiceReady && !input.voiceModelDownloading) {
     nextItem = {
       kind: "voice",
       label: "Voice typing",
       sizeLabel: voicePack ? formatPackSize(voicePack.totalBytes) : null,
       buttonLabel: "Get voice typing",
-      route: "/downloads?tab=models&focus=voice",
+      route: "/downloads?tab=files&focus=voice",
     };
   } else if (!readAloudReady) {
     nextItem = {
@@ -147,15 +150,15 @@ export function evaluateOfflineChecklist(input: OfflineChecklistInput): OfflineC
       label: "Read aloud",
       sizeLabel: null,
       buttonLabel: "Get read aloud",
-      route: "/downloads?tab=models&focus=read",
+      route: "/downloads?tab=files&focus=read",
     };
-  } else if (!dictionariesReady) {
+  } else if (!dictionariesReady && !input.dictDownloading) {
     nextItem = {
       kind: "dictionary",
       label: "Dictionary",
       sizeLabel: null,
       buttonLabel: "Get dictionary",
-      route: "/downloads?tab=dictionaries&focus=dictionary",
+      route: "/downloads?tab=files&focus=dictionary",
     };
   }
 
