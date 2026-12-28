@@ -1,5 +1,10 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-27 — Fix Missing Dictionary Selections on `/downloads`
+- **Root cause**: `src/pages/Downloads.tsx` stopped calling `fetchPackCatalog()` after replacing `DictionaryManagerContent`, so `dictStore.catalog` stayed at `DEFAULT_PACK_CATALOG` (`chunks: []`) and line 276 hid every dictionary pack — even though the live GitHub `dict-packs` catalog returns `HTTP 200` with all 6 downloadable packs.
+- **Fix (`src/pages/Downloads.tsx`)**: Auto-fetches `fetchPackCatalog()` when opening the `Files` tab without downloadable chunks (and retries on `online`), marks `oewn-en` as `recommended: true`, expands `More choices` automatically when arriving via `?focus=dictionary`, cleans up focus scrolling (prefers recommended item and guards `scrollIntoView`), and renders a clean loading / `"Couldn't load dictionaries"` + **Try again** fallback row when the catalog isn't loaded yet. Kept **Get dictionary** pointing to `/downloads?tab=files&focus=dictionary` (single Downloads hub; Vocabulary stays for lookup/use).
+- **Tests**: Added regression test in `src/pwa/__tests__/offlineDownloads.test.tsx`; passed `6/6` targeted files (`35/35` tests).
+
 ## 2026-12-27 — PLAN_DOWNLOADS_FOLLOWUP (Uninterrupted Downloads & Plain Wording)
 - **F1 — Uninterrupted downloads & dictionary parity (`src/offline/download.ts`, `src/dict/packs.ts`, `src/main.tsx`, `src/components/UpdateAvailableBanner.tsx`)**:
   - Kept downloads running outside React across route/tab/workspace/Settings changes with `initOfflineDownloadListeners()` / `initDictDownloadListeners()` and `resumePendingPackDownloads()` / `resumePendingDictDownloads()` wired in `src/main.tsx` (`offline`, `online`, `pageshow`, `visibilitychange`).

@@ -2,6 +2,7 @@
 
 ## PLAN_DOWNLOADS_FOLLOWUP (2026-12-27)
 - [x] **F1–F3 implemented & verified**: uninterrupted engine/dictionary downloads with `pausedByUser`/offline/mobile-data rules and `UpdateAvailableBanner` confirmation, two-tab `/downloads` (`Files` | `Backups`) with empty-hidden sections and `OfflineDownloadsBar` removed, plain exact wording in `src/offline/strings.ts`, and `modelCache.ts` terminal-state fix. Verified `check:stack`, `lint`, production `build`, and `7/7` targeted Vitest files (`45/45` tests including `phase4BundleSize.test.tsx`). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)
+- [x] **Downloads dictionary catalog fix (2026-12-27)**: `Downloads.tsx` now fetches the live `dict-packs` catalog on `Files`, marks `oewn-en` recommended, expands **More choices** on `?focus=dictionary`, and shows loading/retry if offline (`6/6` targeted Vitest files, `35/35` tests passed).
 - [ ] **F4 — Owner Galaxy A07 phone tests (`Not run`)**:
   - [ ] Start download, open Tasks/Notes/Settings, return → progress moved on.
   - [ ] Switch to another app for a minute, return → still running or auto-resumes.

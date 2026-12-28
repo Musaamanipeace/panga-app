@@ -347,6 +347,91 @@ describe("Background offline downloads & Downloads screen", () => {
     expect(text).not.toContain("model_q4");
   });
 
+  it("fetches and displays dictionary selections on /downloads?tab=files&focus=dictionary with retry on error", async () => {
+    let failCatalog = true;
+    const fetchSpy = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/catalog.json")) {
+        if (failCatalog) {
+          return new Response("Server error", { status: 503 });
+        }
+        return new Response(
+          JSON.stringify({
+            updatedAt: "2026-12-15T11:09:59.571Z",
+            packs: [
+              {
+                id: "kiswahili",
+                version: "2026.1",
+                title: "Kiswahili (Wiktionary)",
+                domain: "kiswahili",
+                lang: "sw",
+                entries: 21252,
+                bytes: 365367,
+                license: { name: "CC BY-SA 4.0", url: "https://example.com", attribution: "Wiktionary" },
+                chunks: [{ file: "kiswahili/chunk-0.ndjson.gz", bytes: 365367, sha256: "abc" }],
+              },
+              {
+                id: "oewn-en",
+                version: "2024",
+                title: "English (Open English WordNet)",
+                domain: "language",
+                lang: "en",
+                entries: 135222,
+                bytes: 6767961,
+                license: { name: "CC BY 4.0", url: "https://example.com", attribution: "OEWN" },
+                chunks: [{ file: "oewn-en/chunk-0.ndjson.gz", bytes: 6767961, sha256: "def" }],
+              },
+            ],
+          }),
+          { status: 200, headers: { "content-type": "application/json" } }
+        );
+      }
+      return new Response("Not found", { status: 404 });
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+
+    vi.resetModules();
+    const { __resetDictDownloadsForTests } = await import("../../dict/packs");
+    __resetDictDownloadsForTests();
+    const { default: FreshDownloads } = await import("../../pages/Downloads");
+
+    await act(async () => {
+      root.render(
+        <MemoryRouter initialEntries={["/downloads?tab=files&focus=dictionary"]}>
+          <FreshDownloads />
+        </MemoryRouter>
+      );
+    });
+    await settle(40);
+
+    // Failed fetch shows retry state instead of hiding dictionaries silently.
+    const dictGroupError = host.querySelector('[data-testid="available-group-dictionary"]')!;
+    expect(dictGroupError).not.toBeNull();
+    expect(dictGroupError.textContent).toContain("Couldn't load dictionaries");
+    const retryBtn = Array.from(dictGroupError.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "Try again"
+    )!;
+    expect(retryBtn).toBeDefined();
+
+    // Retrying loads both dictionary packs, puts English first, and expands More choices.
+    failCatalog = false;
+    await act(async () => {
+      retryBtn.click();
+    });
+    await settle(40);
+
+    const dictGroup = host.querySelector('[data-testid="available-group-dictionary"]')!;
+    const enCard = dictGroup.querySelector('[data-testid="dict-pack-oewn-en"]')!;
+    const swCard = dictGroup.querySelector('[data-testid="dict-pack-kiswahili"]')!;
+    expect(enCard).not.toBeNull();
+    expect(swCard).not.toBeNull();
+    expect(enCard.classList.contains("is-focused")).toBe(true);
+    expect(dictGroup.querySelector("details")?.open).toBe(true);
+    expect((enCard.querySelector("button") as HTMLButtonElement).disabled).toBe(false);
+    expect((swCard.querySelector("button") as HTMLButtonElement).disabled).toBe(false);
+    __resetDictDownloadsForTests();
+  });
+
   it("asks confirmation in UpdateAvailableBanner before reloading during an active download", async () => {
     __setPwaUpdateStateForTests({ updateAvailable: true, dismissed: false, applying: false });
     upsertOfflineDownload({

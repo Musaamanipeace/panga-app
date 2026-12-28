@@ -50,6 +50,7 @@ import { findConfiguredAIProvider } from "../data/settings";
 import { getVoicePrefs, setVoicePrefs } from "../voice/prefs";
 import {
   cancelPackInstall,
+  fetchPackCatalog,
   getDictStoreState,
   installPackFromManifest,
   pausePackInstall,
@@ -154,7 +155,18 @@ export default function Downloads() {
   const [exportTimes, setExportTimes] = useState<Record<string, number>>(() => readExportTimes());
   const [exportingId, setExportingId] = useState<string | null>(null);
   const [crashTrace, setCrashTrace] = useState<CrashTraceEntry | null>(() => getPendingCrashTrace());
+  const [openMoreGroups, setOpenMoreGroups] = useState<Record<string, boolean>>(
+    (): Record<string, boolean> => (focusParam === "dictionary" ? { dictionary: true } : {}),
+  );
+  const [lastFocusParam, setLastFocusParam] = useState<string | null>(focusParam);
   const phoneDevice = isPhoneDevice();
+
+  if (focusParam !== lastFocusParam) {
+    setLastFocusParam(focusParam);
+    if (focusParam === "dictionary") {
+      setOpenMoreGroups((prev) => (prev.dictionary ? prev : { ...prev, dictionary: true }));
+    }
+  }
 
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
 
@@ -190,6 +202,25 @@ export default function Downloads() {
       unsubCrash();
     };
   }, []);
+
+  // Load the live GitHub dict-packs catalog when opening Files so downloadable dictionaries appear.
+  useEffect(() => {
+    if (activeTab !== "files") return;
+    const ensureCatalog = () => {
+      const current = getDictStoreState();
+      const hasDownloadablePack = current.catalog.some(
+        (p) => Array.isArray(p.chunks) && p.chunks.length > 0,
+      );
+      if (!hasDownloadablePack && !current.catalogLoading) {
+        void fetchPackCatalog().catch(() => {});
+      }
+    };
+    ensureCatalog();
+    window.addEventListener("online", ensureCatalog);
+    return () => {
+      window.removeEventListener("online", ensureCatalog);
+    };
+  }, [activeTab]);
 
   const setTab = (tab: DownloadsTab) => {
     const next = new URLSearchParams(searchParams);
@@ -285,7 +316,7 @@ export default function Downloads() {
         bytesTotal,
         percent,
         requiredFreeBytes: dl?.requiredFreeBytes ?? null,
-        recommended: false,
+        recommended: pack.id === "oewn-en",
         canDownload: hasChunks,
         dictPack: pack,
       });
@@ -320,17 +351,26 @@ export default function Downloads() {
     [availableRows],
   );
 
+  const hasAnyDictionaryRow = useMemo(
+    () => allRows.some((r) => r.group === "dictionary"),
+    [allRows],
+  );
+  const showDictFallbackGroup =
+    !hasAnyDictionaryRow && (dictStore.catalogLoading || Boolean(dictStore.catalogError));
+
   // Scroll to focused item from Home banner / Settings links.
   useEffect(() => {
     if (activeTab !== "files" || !focusParam) return;
-    const match = allRows.find((r) => {
-      if (focusParam === "assistant") return r.group === "assistant" && (r.recommended || true);
-      if (focusParam === "voice") return r.group === "voice" && (r.recommended || true);
-      if (focusParam === "dictionary") return r.group === "dictionary";
-      return false;
-    });
+    const targetGroup =
+      focusParam === "assistant" || focusParam === "voice" || focusParam === "dictionary"
+        ? focusParam
+        : null;
+    if (!targetGroup) return;
+    const match =
+      allRows.find((r) => r.group === targetGroup && r.recommended) ??
+      allRows.find((r) => r.group === targetGroup);
     const el = match ? itemRefs.current[match.key] : null;
-    if (!el) return;
+    if (!el || typeof el.scrollIntoView !== "function") return;
     const id = window.setTimeout(() => {
       el.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 60);
@@ -549,19 +589,61 @@ export default function Downloads() {
     if (rows.length === 0) return null;
     const primary = rows.find((r) => r.recommended) ?? rows[0];
     const extras = rows.filter((r) => r.key !== primary.key);
+    const groupKey = primary.group;
     return (
-      <div className="downloads-group" data-testid={`available-group-${primary.group}`}>
+      <div className="downloads-group" data-testid={`available-group-${groupKey}`}>
         <h3 className="downloads-group-title">{title}</h3>
         <div className="downloads-list">
           {renderRow(primary)}
           {extras.length > 0 ? (
-            <details className="downloads-more-choices">
+            <details
+              className="downloads-more-choices"
+              open={Boolean(openMoreGroups[groupKey])}
+              onToggle={(e) => {
+                const isOpen = e.currentTarget.open;
+                setOpenMoreGroups((prev) =>
+                  prev[groupKey] === isOpen ? prev : { ...prev, [groupKey]: isOpen },
+                );
+              }}
+            >
               <summary>{DOWNLOAD_LABELS.moreChoices}</summary>
               <div className="downloads-more-list">
                 {extras.map((extra) => renderRow(extra))}
               </div>
             </details>
           ) : null}
+        </div>
+      </div>
+    );
+  };
+
+  const renderDictionaryFallbackGroup = () => {
+    if (!showDictFallbackGroup) return null;
+    const isError = !dictStore.catalogLoading && Boolean(dictStore.catalogError);
+    return (
+      <div className="downloads-group" data-testid="available-group-dictionary">
+        <h3 className="downloads-group-title">{DOWNLOAD_LABELS.groupDictionaries}</h3>
+        <div className="downloads-list">
+          <article className={`downloads-row${focusParam === "dictionary" ? " is-focused" : ""}`}>
+            <div className="downloads-row-head">
+              <div className="downloads-row-title-wrap">
+                <p className={`downloads-status${isError ? " is-error" : ""}`}>
+                  {dictStore.catalogLoading ? "Loading dictionaries…" : "Couldn't load dictionaries"}
+                </p>
+              </div>
+              {isError ? (
+                <div className="downloads-actions">
+                  <button
+                    type="button"
+                    className="btn-primary btn-small clickable"
+                    onClick={() => void fetchPackCatalog().catch(() => {})}
+                  >
+                    {DOWNLOAD_LABELS.btnRetry}
+                  </button>
+                </div>
+              ) : null}
+            </div>
+          </article>
         </div>
       </div>
     );
@@ -661,7 +743,7 @@ export default function Downloads() {
                 </section>
               )}
 
-              {availableRows.length > 0 && (
+              {(availableRows.length > 0 || showDictFallbackGroup) && (
                 <section
                   className="downloads-section"
                   aria-label={DOWNLOAD_LABELS.sectionAvailable}
@@ -672,7 +754,9 @@ export default function Downloads() {
                   </div>
                   {renderAvailableGroup(DOWNLOAD_LABELS.groupAssistant, availableAssistant)}
                   {renderAvailableGroup(DOWNLOAD_LABELS.groupVoice, availableVoice)}
-                  {renderAvailableGroup(DOWNLOAD_LABELS.groupDictionaries, availableDictionaries)}
+                  {availableDictionaries.length > 0
+                    ? renderAvailableGroup(DOWNLOAD_LABELS.groupDictionaries, availableDictionaries)
+                    : renderDictionaryFallbackGroup()}
                 </section>
               )}
             </>
