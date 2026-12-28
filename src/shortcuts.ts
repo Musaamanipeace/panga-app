@@ -6,6 +6,7 @@ export interface HomeTabDef {
 }
 
 export const HOME_TABS: readonly HomeTabDef[] = [
+  { id: "Assistant", description: "Assistant" },
   { id: "TaskFlow", description: "TaskFlow" },
   { id: "Notes", description: "Notes" },
   { id: "Thoughts", description: "Thoughts" },
@@ -28,6 +29,9 @@ export function normalizeHomeTabId(raw?: string | null): HomeTabId | null {
   const exact = HOME_TABS.find((t) => t.id === trimmed);
   if (exact) return exact.id;
   const lower = trimmed.toLowerCase();
+  if (lower === "assistant" || lower === "ai" || lower === "chat" || lower === "ai assistant") {
+    return "Assistant";
+  }
   if (lower === "task lists" || lower === "taskflow" || lower === "reminders") {
     return "TaskFlow";
   }

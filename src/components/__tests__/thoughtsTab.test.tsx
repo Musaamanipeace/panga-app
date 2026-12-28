@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 describe("Thoughts tab", () => {
-  it("renders inline in PangaHome without modal overlay or scroll lock, shows in tab scroller, and saves new thoughts", async () => {
+  it("renders Thoughts train header with inline Add button opening the editor (no permanent input row) and saves new thoughts", async () => {
     await addThought("Plan weekend hike");
     await addThought("Call dentist Monday");
 
@@ -59,6 +59,8 @@ describe("Thoughts tab", () => {
 
     expect(host.querySelector(".thought-panel-overlay")).toBeNull();
     expect(host.querySelector(".thoughts-tab-surface")).not.toBeNull();
+    expect(host.querySelector(".thought-input-row")).toBeNull();
+    expect(host.querySelector(".thought-tab-title-row h2")?.textContent).toBe("Thoughts train");
     expect(getModalScrollLockCountForTests()).toBe(0);
     expect(host.querySelector('[data-testid="tab-selector"] .sk-scroll-chip-active')?.textContent).toBe("Thoughts");
     expect(host.textContent).toContain("Plan weekend hike");
@@ -67,25 +69,32 @@ describe("Thoughts tab", () => {
     const counts = await collectHomeTabCounts();
     expect(counts.Thoughts).toBe(2);
 
-    // Add a new thought inline
-    const textarea = host.querySelector<HTMLTextAreaElement>('textarea[placeholder="What just crossed your mind?"]')!;
+    // Tapping Add next to the title immediately opens the editor sheet
+    const addBtn = host.querySelector<HTMLButtonElement>('.thought-tab-title-row button[aria-label="Add thought"]')!;
+    expect(addBtn).not.toBeNull();
+    await act(async () => {
+      addBtn.click();
+    });
+    await settle(40);
+    const textarea = host.querySelector<HTMLTextAreaElement>('.thought-editor-sheet textarea')!;
+    expect(textarea).not.toBeNull();
     const taSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     await act(async () => {
       taSetter.call(textarea, "Pack trail snacks");
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
-    const addBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
-      (b) => b.textContent?.trim() === "Add"
+    const saveBtn = [...host.querySelectorAll<HTMLButtonElement>(".thought-editor-sheet button")].find(
+      (b) => b.textContent?.trim() === "Add thought" || b.textContent?.trim() === "Save" || b.textContent?.trim() === "Add"
     )!;
     await act(async () => {
-      addBtn.click();
+      saveBtn.click();
     });
     await settle(80);
     const saved = await listThoughts();
     expect(saved.some((t) => t.text === "Pack trail snacks")).toBe(true);
   });
 
-  it("supports Work on this when free marking and Free now? filter with empty state", async () => {
+  it("replaces Work on this when free with a Star toggle button", async () => {
     await addThought("Learn shader math");
     await addThought("Buy milk");
 
@@ -103,49 +112,62 @@ describe("Thoughts tab", () => {
     });
     await settle(120);
 
-    // Filter to Free now? before marking anything -> helpful empty state
-    const freeTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
-      b.textContent?.includes("Free now? (0)")
-    )!;
-    expect(freeTab).toBeDefined();
-    await act(async () => {
-      freeTab.click();
-    });
-    expect(host.textContent).toContain("Nothing marked for your free time yet");
+    expect(host.textContent).not.toContain("Work on this when free");
+    expect(host.textContent).not.toContain("Free now?");
 
-    // Back to All, mark "Learn shader math"
-    const allTab = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
-      b.textContent?.includes("All (2)")
-    )!;
-    await act(async () => {
-      allTab.click();
-    });
     const rows = [...host.querySelectorAll<HTMLLIElement>(".thought-list-row")];
     const shaderRow = rows.find((r) => r.textContent?.includes("Learn shader math"))!;
-    const markBtn = [...shaderRow.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-      b.textContent?.includes("Work on this when free")
-    )!;
-    expect(markBtn.getAttribute("aria-pressed")).toBe("false");
+    const starBtn = shaderRow.querySelector<HTMLButtonElement>('button[aria-label="Star thought"]')!;
+    expect(starBtn).not.toBeNull();
+    expect(starBtn.getAttribute("aria-pressed")).toBe("false");
 
     await act(async () => {
-      markBtn.click();
+      starBtn.click();
     });
     await settle(80);
 
     const updated = await listThoughts();
-    expect(updated.find((t) => t.text === "Learn shader math")?.workWhenFree).toBe(true);
-    expect(updated.find((t) => t.text === "Buy milk")?.workWhenFree).toBeFalsy();
+    expect(updated.find((t) => t.text === "Learn shader math")?.starred).toBe(true);
+    expect(updated.find((t) => t.text === "Buy milk")?.starred).toBeFalsy();
 
-    // Switch to Free now? (1) -> shows only the marked thought
-    const freeTabOne = [...host.querySelectorAll<HTMLButtonElement>('button[role="tab"]')].find((b) =>
-      b.textContent?.includes("Free now? (1)")
+    const updatedShaderRow = [...host.querySelectorAll<HTMLLIElement>(".thought-list-row")].find((r) =>
+      r.textContent?.includes("Learn shader math")
+    )!;
+    const unstarBtn = updatedShaderRow.querySelector<HTMLButtonElement>('button[aria-label="Unstar thought"]')!;
+    expect(unstarBtn.getAttribute("aria-pressed")).toBe("true");
+
+    // Filter to Starred thoughts -> only "Learn shader math" shows
+    const starredFilterBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Starred thoughts"]')!;
+    expect(starredFilterBtn.textContent).toContain("Starred (1)");
+    await act(async () => {
+      starredFilterBtn.click();
+    });
+    await settle(40);
+    expect(starredFilterBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(1);
+    expect(host.textContent).toContain("Learn shader math");
+    expect(host.textContent).not.toContain("Buy milk");
+
+    // Unstarring while filtered shows the empty starred message
+    const activeUnstarBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Unstar thought"]')!;
+    await act(async () => {
+      activeUnstarBtn.click();
+    });
+    await settle(80);
+    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(0);
+    expect(host.textContent).toContain("No starred thoughts yet");
+
+    // Switching back to All shows both thoughts again
+    const allFilterBtn = [...host.querySelectorAll<HTMLButtonElement>(".thought-filter-bar button")].find(
+      (b) => b.textContent?.trim() === "All"
     )!;
     await act(async () => {
-      freeTabOne.click();
+      allFilterBtn.click();
     });
-    const freeRows = [...host.querySelectorAll<HTMLLIElement>(".thought-list-row")];
-    expect(freeRows).toHaveLength(1);
-    expect(freeRows[0].textContent).toContain("Learn shader math");
+    await settle(40);
+    expect(allFilterBtn.getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(2);
+    expect(host.textContent).toContain("Buy milk");
   });
 
   it("places caret after tapped word and reuses Notes formatting toolbar and Preview", async () => {
@@ -224,8 +246,8 @@ describe("Thoughts tab", () => {
     window.localStorage.removeItem("panga_note_toolbar_collapsed_v1");
   });
 
-  it("renders the newest 25 thoughts initially and reveals the rest via Show more", async () => {
-    for (let i = 1; i <= 30; i += 1) {
+  it("presents all workspace thoughts directly on the Thoughts tab (no 25 or 80 item cutoff) and keeps the editor scrollable behind the keyboard", async () => {
+    for (let i = 1; i <= 85; i += 1) {
       await addThought(`Thought entry number ${i}`);
     }
 
@@ -241,18 +263,14 @@ describe("Thoughts tab", () => {
         </MemoryRouter>
       );
     });
-    await settle(160);
+    await settle(220);
 
-    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(25);
-    const showMoreBtn = [...host.querySelectorAll<HTMLButtonElement>("button")].find((b) =>
-      b.textContent?.includes("Show more (5 left)")
-    );
-    expect(showMoreBtn).toBeDefined();
+    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(85);
+    expect(host.textContent).not.toContain("Show more");
 
-    await act(async () => {
-      showMoreBtn!.click();
-    });
-    expect(host.querySelectorAll(".thought-list-row")).toHaveLength(30);
+    const pangaCss = readFileSync(resolve(process.cwd(), "src/styles/panga-ui.css"), "utf8");
+    expect(pangaCss).toMatch(/\.thought-editor-sheet\s*\{[^}]*overflow-y:\s*auto;/);
+    expect(pangaCss).toMatch(/:root\[data-panga-kb-open="true"\]\s+\.thought-editor-sheet\s+\.thought-editor-body[\s\S]*?overflow:\s*visible;/);
   });
 
   it("keeps Thought train sections, filter bar, cards, and meta/actions clearly divided", async () => {

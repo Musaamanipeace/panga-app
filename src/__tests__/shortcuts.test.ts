@@ -10,6 +10,7 @@ import { HOME_TABS, homeTabRoute, normalizeHomeTabId, resolveHomeTab } from "../
 describe("home tabs & routes registry", () => {
   it("lists every Home tab and resolves canonical tab names and routes", () => {
     expect(HOME_TABS.map((t) => t.id)).toEqual([
+      "Assistant",
       "TaskFlow",
       "Notes",
       "Thoughts",
@@ -25,6 +26,7 @@ describe("home tabs & routes registry", () => {
     ]);
 
     expect(homeTabRoute("Home")).toBe("/home?tab=Home");
+    expect(homeTabRoute("Assistant")).toBe("/home?tab=Assistant");
     expect(homeTabRoute("TaskFlow")).toBe("/home?tab=TaskFlow");
     expect(homeTabRoute("Task lists")).toBe("/home?tab=TaskFlow");
     expect(homeTabRoute("Reminders")).toBe("/home?tab=TaskFlow&view=reminders");

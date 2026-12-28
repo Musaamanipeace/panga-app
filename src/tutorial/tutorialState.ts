@@ -49,16 +49,15 @@ export const TUTORIAL_STEPS: ReadonlyArray<TutorialStepDef> = [
     id: "capture_thought",
     order: 1,
     title: "Capture a thought",
-    instruction: "Type a quick thought in the box and tap Add.",
+    instruction: "Tap Add to open the thought box, write a thought, and save.",
     route: "/home?tab=Thoughts",
     routeLabel: "Open Thoughts",
     optional: false,
     action: "thought_added",
     targetSelectors: [
       '[data-tutorial-target="thought-add-btn"]',
-      ".thought-input-row textarea",
     ],
-    targetHint: "Look for the thought box and Add button on Thoughts.",
+    targetHint: "Look for the Add button next to Thoughts train.",
   },
   {
     id: "make_task",

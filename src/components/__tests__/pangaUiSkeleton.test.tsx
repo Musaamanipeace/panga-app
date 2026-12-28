@@ -227,7 +227,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(host.querySelectorAll(".sk-cal-day")).toHaveLength(7);
   });
 
-  it("groups open tasks in Priority view sorted by nearest due date and keeps No priority collapsed until toggled", async () => {
+  it("shows all open tasks in an ordered Priority playlist inside Tasks with high first and persistent Up/Down reordering", async () => {
     const list = await createTaskList({ title: "Backlog" });
     const now = new Date();
     const todayMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12, 0, 0).getTime();
@@ -242,25 +242,38 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
 
     await mountTasks(null, "priority");
 
-    expect(host.textContent).toContain("Overdue");
+    expect(host.querySelector(".tasks-priority-list")).not.toBeNull();
     expect(host.textContent).toContain("Overdue item");
-    expect(host.textContent).toContain("High");
-    expect(host.textContent).toContain("Medium");
+    expect(host.textContent).toContain("High sooner");
+    expect(host.textContent).toContain("Med task");
+    expect(host.textContent).toContain("Unranked chore");
     expect(host.textContent).not.toContain("Archived prio item");
 
-    // Nearest due date appears first inside High
-    const text = host.textContent ?? "";
-    expect(text.indexOf("High sooner")).toBeLessThan(text.indexOf("High later"));
+    // High priority tasks appear ahead of medium/low/unranked by default, nearest due first
+    const getTitles = () =>
+      [...host.querySelectorAll<HTMLElement>("[data-priority-row]")].map((el) =>
+        el.querySelector(".sk-card-title")?.textContent?.trim()
+      );
+    expect(getTitles()).toEqual([
+      "High sooner",
+      "High later",
+      "Med task",
+      "Overdue item",
+      "Unranked chore",
+    ]);
 
-    // No priority starts collapsed and expands on click
-    const noPrioToggle = [...host.querySelectorAll("button.sk-group-toggle-btn")].find((b) =>
-      b.textContent?.includes("No priority (1)")
-    )!;
-    expect(noPrioToggle.getAttribute("aria-expanded")).toBe("false");
-    expect(host.textContent).not.toContain("Unranked chore");
-    await click(noPrioToggle);
-    expect(noPrioToggle.getAttribute("aria-expanded")).toBe("true");
-    expect(host.textContent).toContain("Unranked chore");
+    // Drag handles exist on every row
+    expect(host.querySelectorAll(".priority-drag-handle")).toHaveLength(5);
+
+    // Move "Unranked chore" up once and confirm order persists in IndexedDB
+    const moveUpBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Move Unranked chore up"]')!;
+    await click(moveUpBtn);
+    await vi.waitFor(() => {
+      const titles = getTitles();
+      expect(titles.indexOf("Unranked chore")).toBe(3);
+    });
+    const stored = await listAllTasks();
+    expect(stored.find((t) => t.title === "Unranked chore")?.priorityRank).toBe(3);
   });
 
   it("renders summary count without inline SectionShell search button (Stage C moved search to header)", async () => {
@@ -336,7 +349,7 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     expect(restoredAll.find((t) => t.id === activeTask.id)?.archivedAt).toBeTypeOf("number");
   });
 
-  it("renders TaskFlow BottomNavBar with 4 tabs (Tasks, Calendar, Reminders, Priority), omits Settings, and switches to embedded Reminders in-place", async () => {
+  it("renders TaskFlow BottomNavBar with 3 tabs (Tasks, Calendar, Reminders), omits Priority/Settings, shows Priority button inside Tasks, and switches to embedded Reminders in-place", async () => {
     await createReminder({
       message: "Check fused reminders tab",
       triggerAt: Date.now() + 60_000,
@@ -358,8 +371,10 @@ describe("Panga UI skeleton, Tasks due dates, priorities, archive, Calendar & Pr
     const bottomTabs = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].map((b) =>
       b.textContent?.trim()
     );
-    expect(bottomTabs).toEqual(["Tasks", "Calendar", "Reminders", "Priority"]);
+    expect(bottomTabs).toEqual(["Tasks", "Calendar", "Reminders"]);
+    expect(bottomTabs).not.toContain("Priority");
     expect(bottomTabs).not.toContain("Settings");
+    expect(host.querySelector(".tasks-priority-btn")?.textContent).toContain("Priority");
 
     const remindersTabBtn = [...host.querySelectorAll<HTMLButtonElement>('.sk-bottom-bar [role="tab"]')].find(
       (b) => b.textContent?.trim() === "Reminders"

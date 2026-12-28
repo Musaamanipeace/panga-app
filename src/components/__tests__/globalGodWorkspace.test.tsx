@@ -425,20 +425,14 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
       expect(host.textContent).toContain("Client Alpha");
     });
 
-    // Click Expand button next to Add -> opens full-screen Thought editor in create mode
-    const draftBox = host.querySelector<HTMLTextAreaElement>('textarea[placeholder="What just crossed your mind?"]')!;
-    const taSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-    await act(async () => {
-      taSetter.call(draftBox, "Draft before expand");
-      draftBox.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const expandBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Expand thought editor"]')!;
-    expect(expandBtn).not.toBeNull();
-    await act(async () => expandBtn.click());
+    // ThoughtTrain shows Add button directly with no permanent text box
+    expect(host.querySelector(".thought-input-row")).toBeNull();
+    const addThoughtBtn = host.querySelector<HTMLButtonElement>('button[aria-label="Add thought"]')!;
+    expect(addThoughtBtn).not.toBeNull();
+    await act(async () => addThoughtBtn.click());
 
     const fullEditor = document.body.querySelector('[aria-label="New thought"] textarea') as HTMLTextAreaElement | null;
     expect(fullEditor).not.toBeNull();
-    expect(fullEditor!.value).toContain("Draft before expand");
 
     // Open Notes composer via + button, insert hypertext link token, and verify clickable Preview navigation
     await act(async () => document.body.querySelector<HTMLButtonElement>('button[aria-label="Add note"]')!.click());
@@ -448,6 +442,7 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
         ?.click();
     });
     const noteBody = host.querySelector<HTMLTextAreaElement>(".notes-body-input")!;
+    const taSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
     await act(async () => {
       taSetter.call(noteBody, `Review [[ref:list:${alphaList.id}|release checklist]] soon`);
       noteBody.dispatchEvent(new Event("input", { bubbles: true }));

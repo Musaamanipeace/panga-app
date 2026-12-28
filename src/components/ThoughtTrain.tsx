@@ -1,10 +1,9 @@
-import { lazy, Suspense, useState, useEffect, useCallback, useRef, useMemo } from "react";
+import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { confirmAction, showErrorToast, showToast } from "./ui";
 import { withHistory } from "../data/history";
 import ReadAloudButton from "./ReadAloudButton";
 import CardActionsBar from "./CardActionsBar";
-import { ProofreadTrigger } from "./ProofreadTrigger";
-import { listThoughts, addThought, type ThoughtEntry } from "../data/thoughts";
+import { listAllThoughts, addThought, type ThoughtEntry } from "../data/thoughts";
 import {
   collectGlobalThoughts,
   deleteThoughtInWorkspace,
@@ -24,20 +23,12 @@ import { moveItemToWorkspace } from "../data/workspaceMove";
 import { loadReferenceIndex, type ReferenceIndex } from "../data/referenceRoutes";
 import ThoughtReadingView from "./ThoughtReadingView";
 import ThoughtEditorSheet from "./ThoughtEditorSheet";
-import {
-  clearComposeTarget,
-  focusComposerSync,
-  publishComposeTarget,
-  setOverlayOpen,
-} from "./orb/orbCompose";
-import { spellCheckInputProps, useSpellCheckEnabled } from "../data/useSpellCheck";
+import { setOverlayOpen } from "./orb/orbCompose";
 import { isOrbUiTarget } from "./orb/orbUi";
 import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import { registerOpenEditor } from "../sync/openEditorHold";
 import { matchesRemoteApplied, PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 import { useModalScrollLock } from "../utils/modalScrollLock";
-
-const ResourceLinkPickerModal = lazy(() => import("./ResourceLinkPickerModal"));
 
 const INITIAL_VISIBLE_THOUGHTS = 25;
 const EXPLICIT_MARKUP_RE = /\[\[ref:|\]\(https?:\/\//i;
@@ -51,23 +42,14 @@ interface Props {
 
 export default function ThoughtTrain({ open, onClose, variant = "drawer", initialThoughtId = null }: Props) {
   const isTab = variant === "tab";
-  const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
-  const spellInput = spellCheckInputProps(spellCheckEnabled);
   const [entries, setEntries] = useState<GlobalThoughtEntry[]>([]);
   const [godMode, setGodMode] = useState(false);
   const [workspaceFilter, setWorkspaceFilter] = useState<string>("__all__");
-  const [freeFilter, setFreeFilter] = useState<"all" | "free">("all");
+  const [starredOnly, setStarredOnly] = useState(false);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_THOUGHTS);
   const [refIndex, setRefIndex] = useState<ReferenceIndex | null>(null);
   const [draft, setDraft] = useState("");
-  const [loading, setLoading] = useState(false);
   const [expandedCreate, setExpandedCreate] = useState(false);
-  const [inlineLinkPickerOpen, setInlineLinkPickerOpen] = useState(false);
-  const [inlineLinkSel, setInlineLinkSel] = useState<{
-    start: number;
-    end: number;
-    selectedText: string;
-  }>({ start: 0, end: 0, selectedText: "" });
   const [editingState, setEditingState] = useState<{
     thought: ThoughtEntry;
     workspaceId: string;
@@ -77,7 +59,6 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
   const [activeWorkspaceId, setActiveWorkspaceId] = useState<string>(() => getActiveWorkspaceId());
   const [movingEntry, setMovingEntry] = useState<GlobalThoughtEntry | null>(null);
   const [moveBusy, setMoveBusy] = useState(false);
-  const draftInputRef = useRef<HTMLTextAreaElement>(null);
 
   useModalScrollLock(open && !isTab);
 
@@ -89,7 +70,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
   const reload = useCallback(async () => {
     refreshWorkspaces();
     if (isGodWorkspaceMode()) {
-      const globalEntries = await collectGlobalThoughts(160);
+      const globalEntries = await collectGlobalThoughts(500);
       setGodMode(true);
       setEntries(globalEntries);
       return;
@@ -98,7 +79,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
     const workspacesList = listWorkspaces();
     const activeWs = workspacesList.find((w) => w.id === activeId);
     const label = activeWs ? formatWorkspaceLabel(activeWs, workspacesList) : "Main";
-    const rows = await listThoughts();
+    const rows = await listAllThoughts();
     setGodMode(false);
     setWorkspaceFilter("__all__");
     setEntries(
@@ -111,51 +92,21 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
     );
   }, [refreshWorkspaces]);
 
-  const submitRef = useRef<() => Promise<void>>(async () => {});
-
-  const openDraftLinkPicker = useCallback(() => {
-    const el = draftInputRef.current;
-    const curVal = el?.value ?? "";
-    const start = el?.selectionStart ?? curVal.length;
-    const end = el?.selectionEnd ?? start;
-    setInlineLinkSel({
-      start,
-      end,
-      selectedText: curVal.slice(start, end),
-    });
-    setInlineLinkPickerOpen(true);
-  }, []);
-
   useEffect(() => {
     if (!isTab) setOverlayOpen("thoughtTrain", open);
     if (open) {
       void reload();
-      const armTimer = window.setTimeout(() => {
-        if (!editingState && draftInputRef.current) {
-          publishComposeTarget(draftInputRef.current, "Thought", {
-            onAddLink: openDraftLinkPicker,
-            onSave: () => {
-              if (draftInputRef.current?.value.trim()) {
-                void submitRef.current();
-              }
-            },
-          });
-        }
-      }, 0);
       return () => {
-        window.clearTimeout(armTimer);
         if (!isTab) setOverlayOpen("thoughtTrain", false);
       };
     }
-    clearComposeTarget(draftInputRef.current);
     setEditingState(null);
     setExpandedCreate(false);
-    setInlineLinkPickerOpen(false);
     setMovingEntry(null);
     return () => {
       if (!isTab) setOverlayOpen("thoughtTrain", false);
     };
-  }, [open, isTab, reload, openDraftLinkPicker]);
+  }, [open, isTab, reload]);
 
   useEffect(() => {
     if (!open || isTab) return;
@@ -163,7 +114,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
       if (isScreenLinkExtractActive()) return;
       if (e.key === "Escape") {
         if (document.querySelector(".confirm-backdrop")) return;
-        if (editingState || expandedCreate || inlineLinkPickerOpen) return;
+        if (editingState || expandedCreate) return;
         if (movingEntry) {
           if (!moveBusy) setMovingEntry(null);
           return;
@@ -173,7 +124,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [open, isTab, onClose, editingState, expandedCreate, inlineLinkPickerOpen, movingEntry, moveBusy]);
+  }, [open, isTab, onClose, editingState, expandedCreate, movingEntry, moveBusy]);
 
   useEffect(() => {
     if (!editingState?.thought.id) return;
@@ -219,31 +170,13 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
       onClose();
       return;
     }
-    if (action === "write_thought") {
+    if (action === "write_thought" || action === "dictate_thought") {
       setEditingState(null);
-      window.setTimeout(() => {
-        focusComposerSync(draftInputRef.current, { caretToEnd: true, label: "Thought" });
-      }, 0);
-      return;
-    }
-    if (action === "dictate_thought") {
-      setEditingState(null);
-      window.setTimeout(() => {
-        const el = draftInputRef.current;
-        if (el) {
-          focusComposerSync(el, { caretToEnd: true, label: "Thought" });
-          window.dispatchEvent(new CustomEvent("panga-voice-toggle", { detail: { target: el } }));
-        }
-      }, 0);
+      setExpandedCreate(true);
       return;
     }
     if (action === "proofread") {
-      if (!draft.trim()) {
-        showToast("Write a thought draft first to proofread.", "info");
-        return;
-      }
-      const btn = document.querySelector<HTMLButtonElement>('.thought-panel .thought-input-row button[data-tip*="grammar"]');
-      btn?.click();
+      showToast("Tap Add or Edit to open the thought editor for Grammar & Spelling.", "info");
     }
   };
 
@@ -256,20 +189,6 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
     window.addEventListener("panga-context-action", onContextAction);
     return () => window.removeEventListener("panga-context-action", onContextAction);
   }, []);
-
-  async function submit() {
-    const t = (draftInputRef.current?.value ?? draft).trim();
-    if (!t) return;
-    setLoading(true);
-    try {
-      await addThought(t);
-      setDraft("");
-      await reload();
-    } finally {
-      setLoading(false);
-    }
-  }
-  submitRef.current = submit;
 
   function openEditorAt(entry: GlobalThoughtEntry, caretOffset: number) {
     setEditingState({
@@ -291,34 +210,27 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
     }
   }
 
-  function onKeyDown(e: React.KeyboardEvent) {
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      void submit();
-    }
-  }
-
-  const scopedEntries = useMemo(() => {
+  const workspaceEntries = useMemo(() => {
     if (!godMode || workspaceFilter === "__all__") return entries;
     return entries.filter((e) => e.workspaceId === workspaceFilter);
   }, [entries, godMode, workspaceFilter]);
 
-  const freeCount = useMemo(
-    () => scopedEntries.filter((e) => Boolean(e.thought.workWhenFree)).length,
-    [scopedEntries]
+  const starredCount = useMemo(
+    () => workspaceEntries.reduce((acc, e) => acc + (e.thought.starred ? 1 : 0), 0),
+    [workspaceEntries]
   );
 
-  const visibleEntries = useMemo(
-    () => (freeFilter === "free" ? scopedEntries.filter((e) => Boolean(e.thought.workWhenFree)) : scopedEntries),
-    [scopedEntries, freeFilter]
+  const scopedEntries = useMemo(
+    () => (starredOnly ? workspaceEntries.filter((e) => Boolean(e.thought.starred)) : workspaceEntries),
+    [workspaceEntries, starredOnly]
   );
 
   const renderedEntries = useMemo(
-    () => visibleEntries.slice(0, visibleCount),
-    [visibleEntries, visibleCount]
+    () => (isTab ? scopedEntries : scopedEntries.slice(0, visibleCount)),
+    [isTab, scopedEntries, visibleCount]
   );
 
-  const hiddenCount = Math.max(0, visibleEntries.length - renderedEntries.length);
+  const hiddenCount = isTab ? 0 : Math.max(0, scopedEntries.length - renderedEntries.length);
 
   const needsRefIndex = useMemo(
     () => renderedEntries.some((e) => EXPLICIT_MARKUP_RE.test(e.thought.text)),
@@ -336,10 +248,10 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
     };
   }, [open, needsRefIndex]);
 
-  async function toggleWorkWhenFree(entry: GlobalThoughtEntry) {
-    const next = !entry.thought.workWhenFree;
-    await updateThoughtInWorkspace(entry.workspaceId, entry.thought.id, { workWhenFree: next });
-    showToast(next ? "Marked for Free now?" : "Removed from Free now?", "info");
+  async function toggleStar(entry: GlobalThoughtEntry) {
+    const next = !entry.thought.starred;
+    await updateThoughtInWorkspace(entry.workspaceId, entry.thought.id, { starred: next });
+    showToast(next ? "Starred thought" : "Removed star", "info");
     await reload();
   }
 
@@ -401,21 +313,61 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
     <>
       <header className="thought-panel-header">
         <div className="thought-panel-header-main">
-          {!isTab && (
-            <div className="thought-panel-title-row">
-              <h2>Thought train</h2>
-              <button type="button" className="modal-close-x clickable" onClick={onClose} aria-label="Close">
-                ×
+          <div className="thought-tab-title-row">
+            <h2>Thoughts train</h2>
+            <div className="thought-tab-title-actions">
+              <button
+                type="button"
+                className="btn-primary btn-small clickable"
+                data-tutorial-target="thought-add-btn"
+                aria-label="Add thought"
+                onClick={() => {
+                  setEditingState(null);
+                  setExpandedCreate(true);
+                }}
+              >
+                Add
               </button>
+              {!isTab && (
+                <button type="button" className="modal-close-x clickable" onClick={onClose} aria-label="Close">
+                  ×
+                </button>
+              )}
             </div>
-          )}
+          </div>
           <p className="thought-panel-sub">
             {godMode
               ? "Showing thoughts across all workspaces. Tap any word to edit at that spot."
               : "Saved per workspace. Tap any word to edit at that spot."}
           </p>
         </div>
-        {godMode && (
+        <div className="thought-filter-row">
+          <div className="thought-filter-bar" role="group" aria-label="Filter thoughts">
+            <button
+              type="button"
+              className={`btn-secondary btn-small clickable thought-filter-btn${!starredOnly ? " is-active" : ""}`}
+              aria-pressed={!starredOnly}
+              onClick={() => {
+                setStarredOnly(false);
+                setVisibleCount(INITIAL_VISIBLE_THOUGHTS);
+              }}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              className={`btn-secondary btn-small clickable thought-filter-btn thought-filter-starred${starredOnly ? " is-active" : ""}`}
+              aria-pressed={starredOnly}
+              aria-label="Starred thoughts"
+              onClick={() => {
+                setStarredOnly(true);
+                setVisibleCount(INITIAL_VISIBLE_THOUGHTS);
+              }}
+            >
+              {starredOnly ? "★" : "☆"} Starred{starredCount > 0 ? ` (${starredCount})` : ""}
+            </button>
+          </div>
+          {godMode && (
             <div className="thought-panel-header-filter">
               <select
                 aria-label="Filter thoughts by workspace"
@@ -432,122 +384,60 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
               </select>
             </div>
           )}
-        </header>
-
-        <div className="thought-input-row">
-          <textarea
-            ref={draftInputRef}
-            value={draft}
-            onFocus={(e) =>
-              publishComposeTarget(e.currentTarget, "Thought", {
-                onAddLink: openDraftLinkPicker,
-                onSave: () => {
-                  if (draftInputRef.current?.value.trim()) {
-                    void submitRef.current();
-                  }
-                },
-              })
-            }
-            onChange={(e) => setDraft(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="What just crossed your mind?"
-            rows={3}
-            {...spellInput}
-          />
-          <div className="thought-input-actions">
-            <button
-              type="button"
-              className="btn-primary btn-small"
-              data-tutorial-target="thought-add-btn"
-              onClick={() => void submit()}
-              disabled={!draft.trim() || loading}
-            >
-              Add
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              aria-label="Expand thought editor"
-              title="Open full-screen editor"
-              onClick={() => setExpandedCreate(true)}
-            >
-              Expand
-            </button>
-            {draft.trim() && <ProofreadTrigger value={draft} onApply={setDraft} />}
-          </div>
         </div>
+      </header>
 
-        <div className="thought-free-filter" role="tablist" aria-label="Filter thoughts">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={freeFilter === "all"}
-            className={`btn-secondary btn-small clickable${freeFilter === "all" ? " chip-active" : ""}`}
-            onClick={() => setFreeFilter("all")}
-          >
-            All ({scopedEntries.length})
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={freeFilter === "free"}
-            className={`btn-secondary btn-small clickable${freeFilter === "free" ? " chip-active" : ""}`}
-            onClick={() => setFreeFilter("free")}
-          >
-            Free now? ({freeCount})
-          </button>
-        </div>
-
-        <ul className="thought-list">
-          {visibleEntries.length === 0 && (
-            <li style={{ color: "var(--color-text-muted)", border: "none" }}>
-              {freeFilter === "free"
-                ? "Nothing marked for your free time yet. Mark a thought with “Work on this when free”."
-                : "No thoughts yet — add one above."}
-            </li>
-          )}
-          {renderedEntries.map((entry) => {
-            const th = entry.thought;
-            const editingThis = editingState?.thought.id === th.id;
-            const isHighlighted = Boolean(initialThoughtId && initialThoughtId === th.id);
-            return (
-              <li
-                key={`${entry.workspaceId}:${th.id}`}
-                className={`thought-list-row${isHighlighted ? " sk-card-highlighted" : ""}`}
-                data-thought-id={th.id}
-              >
-                <ThoughtReadingView
-                  thoughtId={th.id}
-                  text={th.text}
-                  isEditing={editingThis}
-                  refIndex={refIndex}
-                  onOpenEditor={(offset) => openEditorAt(entry, offset)}
-                  onNavigateClose={isTab ? undefined : onClose}
-                />
-                <div className="thought-row-actions">
-                  <div className="thought-row-meta">
-                    {godMode && (
-                      <span className="thought-ws-label">{entry.workspaceLabel}</span>
-                    )}
-                    <time dateTime={new Date(th.createdAt).toISOString()}>
-                      {new Date(th.createdAt).toLocaleString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                      })}
-                    </time>
-                    {th.taskId && <span className="chip-small">In tasks</span>}
-                    <button
-                      type="button"
-                      className={`btn-secondary btn-small clickable${th.workWhenFree ? " chip-active" : ""}`}
-                      aria-pressed={Boolean(th.workWhenFree)}
-                      title="Show this thought in Free now? when you have spare time"
-                      onClick={() => void toggleWorkWhenFree(entry)}
-                    >
-                      Work on this when free
-                    </button>
-                  </div>
+      <ul className="thought-list">
+        {scopedEntries.length === 0 && (
+          <li style={{ color: "var(--color-text-muted)", border: "none" }}>
+            {starredOnly
+              ? "No starred thoughts yet — tap ☆ on any thought to star it."
+              : "No thoughts yet — tap Add to capture one."}
+          </li>
+        )}
+        {renderedEntries.map((entry) => {
+          const th = entry.thought;
+          const editingThis = editingState?.thought.id === th.id;
+          const isHighlighted = Boolean(initialThoughtId && initialThoughtId === th.id);
+          return (
+            <li
+              key={`${entry.workspaceId}:${th.id}`}
+              className={`thought-list-row${isHighlighted ? " sk-card-highlighted" : ""}`}
+              data-thought-id={th.id}
+            >
+              <ThoughtReadingView
+                thoughtId={th.id}
+                text={th.text}
+                isEditing={editingThis}
+                refIndex={refIndex}
+                onOpenEditor={(offset) => openEditorAt(entry, offset)}
+                onNavigateClose={isTab ? undefined : onClose}
+              />
+              <div className="thought-row-actions">
+                <div className="thought-row-meta">
+                  {godMode && (
+                    <span className="thought-ws-label">{entry.workspaceLabel}</span>
+                  )}
+                  <time dateTime={new Date(th.createdAt).toISOString()}>
+                    {new Date(th.createdAt).toLocaleString(undefined, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                  </time>
+                  {th.taskId && <span className="chip-small">In tasks</span>}
+                  <button
+                    type="button"
+                    className={`btn-icon btn-small clickable thought-star-btn${th.starred ? " is-starred" : ""}`}
+                    aria-pressed={Boolean(th.starred)}
+                    aria-label={th.starred ? "Unstar thought" : "Star thought"}
+                    title={th.starred ? "Remove star" : "Star thought"}
+                    onClick={() => void toggleStar(entry)}
+                  >
+                    {th.starred ? "★" : "☆"}
+                  </button>
+                </div>
                   <CardActionsBar
                     text={th.text}
                     workspaceId={entry.workspaceId}
@@ -620,6 +510,7 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
             onCreateSave={async (nextText) => {
               await addThought(nextText);
               setDraft("");
+              setStarredOnly(false);
               await reload();
             }}
             onClose={() => {
@@ -627,35 +518,6 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
               setEditingState(null);
             }}
           />
-        )}
-
-        {inlineLinkPickerOpen && (
-          <Suspense fallback={null}>
-            <ResourceLinkPickerModal
-              open={inlineLinkPickerOpen}
-              initialLabel={inlineLinkSel.selectedText}
-              onClose={() => setInlineLinkPickerOpen(false)}
-              onInsert={(tokenText) => {
-                const { start, end } = inlineLinkSel;
-                const before = draft.slice(0, start);
-                const after = draft.slice(end);
-                const padBefore = before && !/[\s(\n]$/.test(before) ? " " : "";
-                const padAfter = after && !/^[\s.,;:!?\n)]/.test(after) ? " " : "";
-                const insertion = `${padBefore}${tokenText}${padAfter}`;
-                const nextValue = `${before}${insertion}${after}`;
-                const nextCaret = before.length + insertion.length;
-                setDraft(nextValue);
-                setInlineLinkPickerOpen(false);
-                window.setTimeout(() => {
-                  const el = draftInputRef.current;
-                  if (el) {
-                    el.focus();
-                    el.setSelectionRange(nextCaret, nextCaret);
-                  }
-                }, 0);
-              }}
-            />
-          </Suspense>
         )}
 
         {!isTab && (

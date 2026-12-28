@@ -107,7 +107,7 @@ export async function addSubtask(parentId: string, title: string): Promise<Task>
 
 export async function updateTask(
   id: string,
-  changes: Partial<Pick<Task, "listId" | "title" | "notes" | "status" | "completed" | "dueDate" | "dueTime" | "recurrence" | "starred" | "priority" | "archivedAt" | "tags" | "completedAt">>
+  changes: Partial<Pick<Task, "listId" | "title" | "notes" | "status" | "completed" | "dueDate" | "dueTime" | "recurrence" | "starred" | "priority" | "priorityRank" | "archivedAt" | "tags" | "completedAt">>
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const updatedAt = now();

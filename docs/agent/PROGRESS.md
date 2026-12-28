@@ -1,5 +1,57 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-28: Add All / Starred filter to Thoughts train
+
+- Added an **All** / **Starred** filter bar (`role="group" aria-label="Filter thoughts"`) inside `src/components/ThoughtTrain.tsx` (both **tab** and **drawer** modes), showing the starred count when `> 0`, a clear empty message when no thoughts are starred (`"No starred thoughts yet — tap ☆ on any thought to star it."`), resetting pagination on toggle, and automatically returning to **All** after saving a new thought from **Add**.
+- Styled `.thought-filter-row`, `.thought-filter-bar`, `.thought-filter-btn`, and `.thought-filter-starred.is-active` in `src/styles/panga-ui.css` using the workspace slate grey-blue and warm orange tokens (`>= 8px` gaps, works cleanly alongside the `Global` workspace dropdown).
+- Extended `src/components/__tests__/thoughtsTab.test.tsx` to verify filtering to `Starred (1)`, unstarring while filtered (empty state), and switching back to `All`.
+- Verification: `compile_applet` passed, `lint_applet` passed (`0` errors, `261` warnings), `npm run check:stack` passed, and targeted Vitest (`thoughtsTab`, `thoughtEditor`, `thoughtEditAndMobile`, `thoughtMove`, `globalGodWorkspace`, `orbContextAndLarge`) passed (`6/6` files, `37/37` tests).
+
+## 2026-12-28: Remove inline text box from Thoughts drawer too (unified Thoughts train + Add)
+
+- **Root cause**: Although the **Thoughts** tab (`variant="tab"`) already replaced `.thought-input-row` with the `Thoughts train` header + **Add** button, `ThoughtTrain` in **`drawer` mode** (opened from the header **Thoughts** icon in `AppShell.tsx`, the Orb, or `?capture=1`) still rendered the permanent `.thought-input-row` textarea.
+- **Changes**:
+  - `src/components/ThoughtTrain.tsx`: Removed `.thought-input-row` and its inline capture code (`Expand`, inline link picker state/modal, `draftInputRef`, `loading`, `submit`, `submitRef`, `openDraftLinkPicker`, `onKeyDown`, and unused imports) in **both** `tab` and `drawer` modes. Both modes now show the unified `Thoughts train` header with the **Add** button (opening `ThoughtEditorSheet` in `"create"` mode; drawer adds its `×` close button alongside) and empty-state prompt `"No thoughts yet — tap Add to capture one."`. `contextActionRef` for `write_thought` / `dictate_thought` now opens `ThoughtEditorSheet` (`mode="create"`) in both modes; `draft` state is kept solely for `onCreateDraftChange` so closing the create sheet preserves unfinished drafts and clears on save.
+  - `src/styles/panga-ui.css`: Added `.thought-tab-title-actions` (`display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0;`).
+  - `src/tutorial/tutorialState.ts`: Updated `capture_thought` step copy, removed `.thought-input-row textarea` from `targetSelectors`, and updated `targetHint` to point to the **Add** button next to `Thoughts train`.
+  - Updated affected drawer tests: `src/components/__tests__/thoughtEditor.test.tsx`, `src/components/__tests__/globalGodWorkspace.test.tsx` (kept `taSetter` before `noteBody`), `src/components/orb/__tests__/orbContextAndLarge.test.tsx`, and `src/components/__tests__/thoughtEditAndMobile.test.tsx`.
+  - Left `src/components/home/ThoughtStream.tsx` and `.thought-input-row` CSS in `src/index.css` intact so existing `ThoughtStream` tests and the CSS check in `thoughtsTab.test.tsx` stay green.
+- **Verification**: `compile_applet` passed, `lint_applet` passed (`0` errors, `261` warnings), `npm run check:stack` passed, and targeted Vitest (`thoughtsTab`, `thoughtEditor`, `thoughtEditAndMobile`, `thoughtMove`, `globalGodWorkspace`, `orbContextAndLarge`, `tutorial`) passed (`7/7` files, `41/41` tests). Real-phone confirmation pending (see `docs/agent/NEXT.md`).
+
+## 2026-12-28: Thoughts tab shows all workspace thoughts & editor scrolls behind keyboard
+
+- Added `listAllThoughts()` in `src/data/thoughts.ts` (no silent 80-item limit) and wired `src/components/ThoughtTrain.tsx` to load all thoughts for the active workspace (raised `Global` cap to `500`) and render all of them directly when `variant === "tab"` (no 25-item `"Show more"` cutoff; drawer stays paginated).
+- Un-trapped scrolling inside `ThoughtEditorSheet` (`src/styles/panga-ui.css`): `.thought-editor-sheet` now uses `overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-y: contain; touch-action: pan-y;`, and while a text input, Panga keyboard, or native keyboard is open, `.thought-editor-body` and `.thought-editor-stage` switch to `overflow: visible; flex: 1 0 auto;` with `min-height: 240px` on `.thought-editor-textarea` and bottom scroll runway so the whole editor screen scrolls cleanly behind the keyboard.
+- Updated `src/components/__tests__/thoughtsTab.test.tsx` to verify 85 thoughts all render directly on the Thoughts tab and that `.thought-editor-sheet` / `.thought-editor-body` scroll rules are present.
+- Verification: `compile_applet` succeeded, `lint_applet` passed (`0` errors, `263` warnings), `npm run check:stack` passed, and targeted Vitest (`thoughtsTab`, `thoughtEditor`, `thoughtMove`, `thoughtEditAndMobile`, `keyboard`) passed (`5/5` files, `43/43` tests).
+
+## 2026-12-28: Remove pop-up window for last saved thought
+
+- Removed `emitGlobalItemPrompt({ kind: "thought", ... })` (and unused import) from `addThought()` in `src/data/thoughts.ts`, stopping the floating `GlobalWorkspacePrompt` banner (`"Saved thought ... in Global. File into a workspace?"`) after saving a thought. Manual **Move** on each thought card remains intact.
+- Updated `src/components/__tests__/thoughtEditAndMobile.test.tsx` to verify saving a thought in `Global` does not open `GlobalWorkspacePrompt` (and removed now-unused `PangaDB`/`getWorkspaceDbName` imports caught by `tsc -b`).
+- Logged the owner rule in `docs/agent/USER_RULES.md`.
+- Verification: `check:stack` passed; `thoughtEditAndMobile.test.tsx`, `thoughtsTab.test.tsx`, and `thoughtMove.test.tsx` passed (`17/17`); `compile_applet` and `lint_applet` re-run after removing unused imports.
+
+## 2026-12-28: `ERR-WORKER-004` fix, Assistant first tab, Thoughts train redesign, TaskFlow Priority playlist & workspace theme
+
+- **Referenced error rules**: `ERR-WORKER-002`, `ERR-WORKER-004` (new, confirmed on device screenshot), `ERR-UI-001`, `ERR-CI-004`, `ERR-CI-005`.
+- **`ERR-WORKER-004` (`GatherBlockQuantized(1)` / `ERROR_CODE: 9`) fixed (`src/offline/manifest.ts`, `src/ai/local/llm.worker.ts`, `src/voice/engines/whisper.worker.ts`, `src/ai/local/llmClient.ts`, `docs/agent/ERROR_REGISTRY.md`)**:
+  - Inspected all 4 `.wasm` binaries in `node_modules/onnxruntime-web/dist/` and proved `ort-wasm-simd-threaded.asyncify.wasm` (26.86 MB) and `.jspi.wasm` (16.81 MB) omit CPU `GatherBlockQuantized` kernels (`cpuUint8: false, cpuInt4: false`), while plain `ort-wasm-simd-threaded.wasm` (14.26 MB, already in `public/ort/`) includes them (`cpuUint8: true, cpuInt4: true`).
+  - Switched WASM/constrained devices to the plain 14 MB build in `getPreferredOrtFiles()`, `llm.worker.ts` (before first session init), and `whisper.worker.ts` (keeping `numThreads = 1` per `ERR-WORKER-002`), and added a plain-English `formatLocalModelError()` fallback.
+- **Assistant as first tab (`src/shortcuts.ts`, `src/components/home/HomeAssistantTab.tsx`, `src/components/assistant/ChatSheet.tsx`, `src/pages/PangaHome.tsx`)**: Added `Assistant` ahead of `TaskFlow` in `HOME_TABS` with inline `variant="tab"` layout (no backdrop/modal chrome/Orb overlap) and shortened header badge; updated `screenDropdowns.test.tsx` and `shortcuts.test.ts` (`ERR-CI-004`).
+- **Thoughts train redesign & Star button (`src/data/db.ts`, `src/data/thoughts.ts`, `src/data/globalWorkspace.ts`, `src/components/ThoughtTrain.tsx`, `src/styles/panga-ui.css`)**:
+  - Tab view now renders `Thoughts train` header + inline `Add` button opening `ThoughtEditorSheet` in `"create"` mode (no always-on `.thought-input-row` above the list; drawer keeps its quick-capture row).
+  - Removed `"Work on this when free"` button and `"Free now?"` filter in favor of `starred?: boolean` (`☆`/`★` toggle). Kept deprecated optional `workWhenFree?: boolean` for backward DB compatibility (no schema bump).
+  - Added stretch-scrolling runway (scroll-past-end bottom padding + `scroll-margin-top`) while preserving `data-text-input-open`, `--active-kb-height`, and `--text-overscroll-pad` rules.
+- **TaskFlow Priority playlist inside `Tasks` (`src/data/db.ts`, `src/data/tasks.ts`, `src/data/globalWorkspace.ts`, `src/components/home/TaskListsHome.tsx`, `src/styles/panga-ui.css`)**: Removed `"priority"` from `BottomNavBar` (`Tasks | Calendar | Reminders`), added **`Priority` / `Done arranging`** toggle inside `Tasks`, rewrote `TasksPriorityView` as one ordered list sorted by `priorityRank` → tier → `dueDate` → `order` → `createdAt` with pointer drag-and-drop `≡` handles plus `↑`/`↓` controls, and shaded rows with a dark-red progression.
+- **Grey-blue + orange workspace theme (`src/theme/theme.ts`, `src/styles/panga-ui.css`, `src/theme/__tests__/theme.test.tsx`)**: Updated light (`#edf1f5`/`#f7f9fc`/`#335c81`/`#c2410c`) and dark (`#0f1722`/`#172230`/`#1e2b3c`/`#3b6e9c`/`#fb923c`) workspace palettes while keeping `src/styles/landing.css` and `:root[data-theme="dark"] body:has(.landing)` purple.
+- **Verification**:
+  - `compile_applet`: passed (`Build succeeded - the applet is compiled`).
+  - `lint_applet`: passed (`0` errors, `263` warnings).
+  - `npm run check:stack && NODE_ENV=production npm run build`: passed (`index-DZBCL-Br.js` `651.29 kB` / `209.91 kB` gzip; PWA precache `150` entries / `5294.95 KiB`).
+  - Full Vitest (`npx vitest run --reporter=dot --maxWorkers=2`): `119/120` files (`679/680` tests) passed; fixed the 1 stale selector in `src/components/__tests__/thoughtsTab.test.tsx:87` (`"Add thought"`), then re-ran `thoughtsTab.test.tsx` (`5/5` passed), `compile_applet`, and `lint_applet` (`0` errors).
+  - Real-phone confirmation still needed (see `docs/agent/NEXT.md`). No `.git`/`gh` in sandbox.
+
 ## 2026-12-27: Assistant plan Stage 2 (common commands work every time)
 
 - **Referenced error rules**: Honored `ERR-PARSE-001`, `ERR-PARSE-002` (no regex lookbehinds), `ERR-RENDER-002`, `ERR-OOM-002`/`003`, `ERR-WORKER-002`/`003`; logged new `ERR-CI-006` (rule layer intercepting older mocked-model test prompts).

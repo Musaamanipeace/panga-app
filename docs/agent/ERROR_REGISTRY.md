@@ -61,6 +61,7 @@ Before implementing or modifying any feature that touches the same **files**, **
 | `ERR-WORKER-001` | `ERR-WORKER` | `src/offline/pinnedModelFetch.ts`, `llm.worker.ts`, `whisper.worker.ts` | Confirmed in code |
 | `ERR-WORKER-002` | `ERR-WORKER` | `src/ai/local/llm.worker.ts` | Likely — needs device confirmation |
 | `ERR-WORKER-003` | `ERR-WORKER` | `src/ai/local/llmClient.ts`, `src/pwa/crashTrace.ts` | Confirmed in code |
+| `ERR-WORKER-004` | `ERR-WORKER` | `src/ai/local/llm.worker.ts`, `src/voice/engines/whisper.worker.ts`, `src/offline/manifest.ts`, `src/ai/local/llmClient.ts` | Confirmed on device |
 | `ERR-CACHE-001` | `ERR-CACHE` | Fire-and-forget IndexedDB calls | Resolved |
 | `ERR-PARSE-001` | `ERR-PARSE` | `src/ai/replyFilter.ts`, `src/ai/local/llm.worker.ts` | Confirmed in code |
 | `ERR-PARSE-002` | `ERR-PARSE` | `src/ai/replyFilter.ts` | Confirmed in code |
@@ -162,6 +163,17 @@ Before implementing or modifying any feature that touches the same **files**, **
 - **Fix**: Imported `recordCrashTrace` and `clearCrashTrace` statically in `llmClient.ts` so breadcrumbs persist synchronously before spawning/posting to the worker.
 - **Prevention rule**: Crash-trace breadcrumbs on crash-prone paths (like launching ML workers) must be written synchronously before starting the risky operation — never behind a lazy `import()`.
 - **Verification**: Regression test in `src/ai/__tests__/crashGuards.test.ts`.
+
+### ERR-WORKER-004 — `GatherBlockQuantized(1)` `ERROR_CODE: 9` on WASM (`asyncify` build strips CPU kernel)
+- **Date**: 2026-12-28
+- **Classification**: `ERR-WORKER`
+- **Status**: Confirmed on device
+- **Area / Files**: `src/ai/local/llm.worker.ts`, `src/voice/engines/whisper.worker.ts`, `src/offline/manifest.ts`, `src/ai/local/llmClient.ts`
+- **Symptom**: Real-phone screenshot showed: `Local model error: Can't create a session. ERROR_CODE: 9, ERROR_MESSAGE: Could not find an implementation for GatherBlockQuantized(1) node with name '/model/embed_tokens/Gather_Quant'`.
+- **Root cause**: Binary inspection of `node_modules/onnxruntime-web/dist/*.wasm` (`1.31.0-dev.20260914-8d85527a0`) proved that `ort-wasm-simd-threaded.asyncify.wasm` (26.86 MB) and `.jspi.wasm` (16.81 MB) strip the CPU `GatherBlockQuantized` kernels (`cpuUint8: false, cpuInt4: false`, WebGPU only — matches `microsoft/onnxruntime#33961`), whereas the plain `ort-wasm-simd-threaded.wasm` (14.26 MB) **includes** both CPU kernels (`cpuUint8: true, cpuInt4: true`). Because `ERR-OOM-002` routes mobile phones to `device: "wasm"` while workers and `getPreferredOrtFiles()` unconditionally picked `.asyncify` on Chrome Android, every `q4` model using `GatherBlockQuantized` failed session creation.
+- **Fix**: Switched `llm.worker.ts`, `whisper.worker.ts`, and `getPreferredOrtFiles()` (`src/offline/manifest.ts`) to serve the plain CPU WASM build (`/ort/ort-wasm-simd-threaded.{mjs,wasm}`) on constrained mobile/low-RAM devices, browsers without WebGPU, and old Safari without WebGPU (and before desktop WASM fallback prior to first session init). Also capped `whisper.worker.ts` `numThreads = 1` on constrained devices (`ERR-WORKER-002`) and added a plain-English `formatLocalModelError()` branch for `gatherblockquantized` / `error_code: 9` / `could not find an implementation`.
+- **Prevention rule**: Whenever selecting an ONNX Runtime WASM artifact for CPU (`device: "wasm"`) inference, use the plain `ort-wasm-simd-threaded.wasm` build — not `.asyncify.wasm` — and keep `getPreferredOrtFiles()` in sync with both workers so offline packs cache the exact matching pair. Verify kernel presence directly in the `.wasm` binary when upgrading `onnxruntime-web`.
+- **Verification**: Binary symbol check confirmed `cpuUint8: true, cpuInt4: true` in `public/ort/ort-wasm-simd-threaded.wasm`; automated checks updated; real-phone verification pending after deploy/refresh.
 
 ---
 

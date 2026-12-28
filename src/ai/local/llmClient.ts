@@ -60,14 +60,25 @@ export function formatLocalModelError(raw: unknown): LocalModelError {
 
   if (
     lower.includes("webassembly") ||
-    lower.includes("wasm") && lower.includes("not supported") ||
+    (lower.includes("wasm") && lower.includes("not supported")) ||
     lower.includes("worker is not defined") ||
     lower.includes("sharedarraybuffer") ||
-    lower.includes("webgpu") && lower.includes("not supported")
+    (lower.includes("webgpu") && lower.includes("not supported"))
   ) {
     return new LocalModelError(
       "unsupported",
       "This browser cannot run local AI models. Try a newer browser (Chrome, Edge, or Firefox) or use slash commands like /task and /note."
+    );
+  }
+
+  if (
+    lower.includes("gatherblockquantized") ||
+    lower.includes("could not find an implementation") ||
+    lower.includes("error_code: 9")
+  ) {
+    return new LocalModelError(
+      "unsupported",
+      "This device's AI runtime cannot run that model format. Refresh the app while online so it fetches the updated runtime, pick another model in Settings → Local AI, or use slash commands like /task."
     );
   }
 

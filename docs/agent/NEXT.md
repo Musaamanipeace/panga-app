@@ -1,5 +1,21 @@
 # NEXT.md — next phase
 
+## `ERR-WORKER-004`, Assistant tab, Thoughts train, TaskFlow Priority & workspace theme (2026-12-28)
+- [x] Fixed `ERR-WORKER-004` (`GatherBlockQuantized(1)` / `ERROR_CODE: 9`) by switching WASM/constrained devices to plain `ort-wasm-simd-threaded.wasm` (14.26 MB, includes CPU `uint8`/`int4` quantized kernels) across `manifest.ts`, `llm.worker.ts`, and `whisper.worker.ts`, plus friendly error copy in `llmClient.ts` and entry in `docs/agent/ERROR_REGISTRY.md`.
+- [x] Added **Assistant** as the first tab before **TaskFlow** (`HOME_TABS`, inline `ChatSheet variant="tab"`).
+- [x] Redesigned **Thoughts** tab (`Thoughts train` header + inline `Add` button opening `ThoughtEditorSheet`, removed permanent input row in **both** `tab` and `drawer` modes, replaced `Work on this when free` / `Free now?` with Star toggle, added **All / Starred** filter bar with count & empty state, added scroll-past-end stretch scrolling runway, updated `tutorialState.ts` and drawer tests).
+- [x] Replaced TaskFlow's **Priority** sub-tab with a **Priority** playlist mode inside **Tasks** (three-line `≡` drag handles + `↑`/`↓` controls, persisted `priorityRank`, dark-red shading progression).
+- [x] Updated workspace light/dark palette to slate grey-blue + orange (`src/theme/theme.ts`, `src/styles/panga-ui.css`), keeping the Landing page purple (`src/styles/landing.css`).
+- [x] Verified `compile_applet`, `lint_applet` (`0` errors / `261` warnings), `npm run check:stack`, and `6/6` targeted Vitest files (`37/37` tests) after adding the **All / Starred** filter (earlier full run before latest edits: `NODE_ENV=production npm run build` with `150` precache entries and `119/120` Vitest files).
+- [ ] **Owner real-phone re-test (`Not run`)**:
+  - [ ] Refresh once while online so the phone fetches the updated plain 14 MB `/ort/ort-wasm-simd-threaded.wasm` runtime, then send a prompt in the **Assistant** tab to confirm `GatherBlockQuantized(1)` is resolved.
+  - [ ] Verify the **Assistant** tab sits first before **TaskFlow** with clean inline layout and no Orb/header overlap on 390px phone width.
+  - [ ] Verify **both** the **Thoughts** tab and the header **Thoughts** drawer show only `Thoughts train` + **Add** (no permanent text box until you tap **Add** or **Edit**), the **All / Starred** filter works, Star toggle works, and stretch scrolling lets you scroll edited text past distracting UI with keyboard open.
+  - [ ] Open **TaskFlow → Tasks → Priority**, drag rows via `≡` (and try `↑`/`↓`), confirm order persists after reload, and verify dark-red shading.
+  - [ ] Confirm workspace screens show grey-blue + orange while the Landing page stays purple.
+  - [ ] Save a thought while in `Global` and confirm no `"Saved thought ... in Global"` pop-up window appears (manual **Move** on each thought card still works).
+  - [ ] Open the **Thoughts** tab and confirm **all** thoughts for the workspace show right away (no 25 or 80 cutoff), **Add** and **Edit** both open the editor, and the editor screen (header, toolbar, text box) scrolls freely behind both Panga and native keyboards.
+
 ## Panga Assistant Plan (`public/assets/aistudio/panga-assistant-plan_cef24264.md`, 2026-12-27)
 - [x] **Stage 1**: Shared reply filter (`src/ai/replyFilter.ts`), streaming holdback, `skip_special_tokens: false`, plain retry UI.
 - [x] **Stage 2**: Deterministic everyday command rules (`src/ai/local/commonCommands.ts`) for tasks, notes, reminders, list items, links, search, open screen, and chat-vs-command separation (English + Kiswahili starter phrases), shortened local prompt + `chatOnly` mode, and `512`-token reply cap. Automated 30-phrase test suite passing (`commonCommands.test.ts`, `replyFilter.test.ts`, `localRuntime.test.tsx`, `crashGuards.test.ts`).

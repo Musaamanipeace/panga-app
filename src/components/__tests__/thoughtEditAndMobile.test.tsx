@@ -4,7 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { resetGuestSession } from "../../auth/session";
-import { db, PangaDB, getWorkspaceDbName, switchWorkspaceDb } from "../../data/db";
+import { db, switchWorkspaceDb } from "../../data/db";
 import { addThought, listThoughts, updateThought } from "../../data/thoughts";
 import { createWorkspace, switchWorkspace } from "../../data/workspaces";
 import { DEFAULT_WORKSPACE_ID, replaceWorkspaceEntries } from "../../data/workspaceState";
@@ -127,8 +127,8 @@ describe("Inline thought editing, workspace filing preservation, and mobile voic
     expect(items[0].text).toBe("Edited saved thought");
   });
 
-  it("ThoughtStream keeps GlobalWorkspacePrompt option to file new thoughts into a specific workspace", async () => {
-    const dev = await createWorkspace("Work Lab");
+  it("does not open GlobalWorkspacePrompt after saving a new thought in Global", async () => {
+    await createWorkspace("Work Lab");
     await switchWorkspace(DEFAULT_WORKSPACE_ID);
 
     await renderNode(
@@ -142,7 +142,7 @@ describe("Inline thought editing, workspace filing preservation, and mobile voic
 
     const capture = host!.querySelector<HTMLTextAreaElement>("#panga-capture-input")!;
     await act(async () => {
-      setNativeTextareaValue(capture, "File this thought to Work Lab");
+      setNativeTextareaValue(capture, "Keep this thought without popup");
     });
     const addBtn = [...host!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Add")!;
     await act(async () => {
@@ -152,27 +152,10 @@ describe("Inline thought editing, workspace filing preservation, and mobile voic
       await new Promise((r) => setTimeout(r, 50));
     });
 
-    const banner = host!.querySelector('[aria-label="Move item from Global workspace"]');
-    expect(banner).not.toBeNull();
-    const moveBtn = [...banner!.querySelectorAll("button")].find((b) => b.textContent?.trim() === "Move")!;
-    await act(async () => {
-      moveBtn.click();
-    });
-    await act(async () => {
-      await new Promise((r) => setTimeout(r, 80));
-    });
-
-    // Thought was moved to Work Lab DB and removed from Main DB
-    expect(await listThoughts()).toHaveLength(0);
-    const targetDb = new PangaDB(getWorkspaceDbName(dev.id));
-    await targetDb.open();
-    try {
-      const moved = await targetDb.trainOfThought.toArray();
-      expect(moved).toHaveLength(1);
-      expect(moved[0].text).toBe("File this thought to Work Lab");
-    } finally {
-      targetDb.close();
-    }
+    expect(host!.querySelector('[aria-label="Move item from Global workspace"]')).toBeNull();
+    const saved = await listThoughts();
+    expect(saved).toHaveLength(1);
+    expect(saved[0].text).toBe("Keep this thought without popup");
   });
 
   it("ThoughtTrain edits thoughts inline and Escape cancels editing without closing the drawer", async () => {
@@ -235,14 +218,16 @@ describe("Inline thought editing, workspace filing preservation, and mobile voic
 
     const header = host!.querySelector(".thought-panel-header");
     expect(header).not.toBeNull();
-    const titleRow = header!.querySelector(".thought-panel-title-row");
+    const titleRow = header!.querySelector(".thought-tab-title-row");
     expect(titleRow).not.toBeNull();
     const heading = titleRow!.querySelector("h2");
+    const addBtn = titleRow!.querySelector<HTMLButtonElement>('button[aria-label="Add thought"]');
     const closeBtn = titleRow!.querySelector<HTMLButtonElement>('button.modal-close-x[aria-label="Close"]');
-    expect(heading?.textContent).toBe("Thought train");
+    expect(heading?.textContent).toBe("Thoughts train");
+    expect(addBtn).not.toBeNull();
     expect(closeBtn).not.toBeNull();
-    expect(heading!.nextElementSibling).toBe(closeBtn);
     expect(header!.querySelectorAll('button.modal-close-x[aria-label="Close"]')).toHaveLength(1);
+    expect(host!.querySelector(".thought-input-row")).toBeNull();
 
     await act(async () => {
       closeBtn!.click();

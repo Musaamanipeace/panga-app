@@ -55,7 +55,7 @@ describe("custom free theme palettes", () => {
     expect(contrastRatio("#000000", "#ffffff")).toBeCloseTo(21, 1);
     expect(pickContrastOnAccent("#6d28d9")).toBe("#ffffff");
     expect(pickContrastOnAccent("#4ade80")).toBe("#111827");
-    expect(DEFAULT_THEME_PALETTES.light["--color-accent-primary"]).toBe("#5b21b6");
+    expect(DEFAULT_THEME_PALETTES.light["--color-accent-primary"]).toBe("#335c81");
     expect(contrastRatio(DEFAULT_THEME_PALETTES.light["--color-accent-primary"], "#ffffff")).toBeGreaterThanOrEqual(4.5);
   });
 

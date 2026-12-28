@@ -99,18 +99,26 @@ export function getOrtRuntimeInfo(): OrtRuntimeMeta {
 
 /**
  * Picks the two /ort/ runtime files (one .mjs, one .wasm) this browser uses.
- * Uses the asyncify build when available (matching transformers.js default);
- * older Safari without asyncify uses the plain build.
+ * Constrained mobile/low-RAM devices and browsers without WebGPU use the plain
+ * CPU WASM build (14 MB, includes CPU GatherBlockQuantized kernels that the
+ * asyncify WebGPU build strips out; see ERR-WORKER-004).
  */
 export function getPreferredOrtFiles(): ManifestFileEntry[] {
-  const isSafari =
-    typeof navigator !== "undefined" &&
-    /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent || "" : "";
+  const isSafari = /^((?!chrome|android).)*safari/i.test(ua);
   const safariMajor = isSafari
-    ? Number(navigator.userAgent.match(/Version\/(\d+)/i)?.[1] ?? "26")
+    ? Number(ua.match(/Version\/(\d+)/i)?.[1] ?? "26")
     : 26;
   const hasWebGpu = typeof navigator !== "undefined" && "gpu" in navigator;
-  const usePlain = isSafari && safariMajor < 26 && !hasWebGpu;
+  const mem =
+    typeof navigator !== "undefined"
+      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+      : undefined;
+  const isConstrained =
+    /Android|iPhone|iPad|iPod|Mobile/i.test(ua) ||
+    (typeof mem === "number" && mem <= 4);
+  const usePlain =
+    isConstrained || !hasWebGpu || (isSafari && safariMajor < 26 && !hasWebGpu);
   const prefix = usePlain
     ? "/ort/ort-wasm-simd-threaded."
     : "/ort/ort-wasm-simd-threaded.asyncify.";

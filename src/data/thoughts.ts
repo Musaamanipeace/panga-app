@@ -1,5 +1,4 @@
 import { db, notifyLocalDataMutated, type ThoughtEntry } from "./db";
-import { emitGlobalItemPrompt } from "./workspaceMove";
 import { emitTutorialAction } from "../tutorial/tutorialState";
 import { newId } from "./utils";
 
@@ -8,6 +7,11 @@ export type { ThoughtEntry };
 export async function listThoughts(limit = 80): Promise<ThoughtEntry[]> {
   if (!db.isOpen()) await db.open();
   return db.trainOfThought.orderBy("createdAt").reverse().limit(limit).toArray();
+}
+
+export async function listAllThoughts(): Promise<ThoughtEntry[]> {
+  if (!db.isOpen()) await db.open();
+  return db.trainOfThought.orderBy("createdAt").reverse().toArray();
 }
 
 export async function countThoughts(): Promise<number> {
@@ -27,7 +31,6 @@ export async function addThought(text: string, projectContext: string | null = n
   };
   await db.trainOfThought.add(entry);
   notifyLocalDataMutated();
-  emitGlobalItemPrompt({ kind: "thought", id: entry.id, title: entry.text.slice(0, 60) || "Thought" });
   emitTutorialAction("thought_added");
   window.dispatchEvent(new CustomEvent("panga-data-updated"));
   return entry;
@@ -49,7 +52,7 @@ export async function clearThoughts(): Promise<void> {
 
 export async function updateThought(
   id: string,
-  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId" | "workWhenFree">>,
+  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId" | "starred">>,
 ): Promise<void> {
   if (!db.isOpen()) await db.open();
   const next: Partial<ThoughtEntry> & { updatedAt: number } = { ...changes, updatedAt: Date.now() };

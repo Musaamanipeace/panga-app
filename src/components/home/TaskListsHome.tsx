@@ -367,12 +367,12 @@ export default function TaskListsHome({
     };
   }, [reload]);
 
-  const [tasksTab, setTasksTab] = useState<"tasks" | "calendar" | "reminders" | "priority">(() => {
+  const [tasksTab, setTasksTab] = useState<"tasks" | "calendar" | "reminders">(() => {
     if (initialReminderId || isRemindersViewParam(initialView)) return "reminders";
     if (initialView === "calendar") return "calendar";
-    if (initialView === "priority") return "priority";
     return "tasks";
   });
+  const [priorityMode, setPriorityMode] = useState<boolean>(() => initialView === "priority");
   const [activeReminderId, setActiveReminderId] = useState<string | null>(() => initialReminderId ?? null);
   const [remAddNonce, setRemAddNonce] = useState(0);
   const [remFoldersNonce, setRemFoldersNonce] = useState(0);
@@ -389,7 +389,6 @@ export default function TaskListsHome({
   });
   const [calSelectedDay, setCalSelectedDay] = useState<number>(() => startOfLocalDay(Date.now()));
   const [calExpandedMonth, setCalExpandedMonth] = useState(false);
-  const [priorityNoPriorityOpen, setPriorityNoPriorityOpen] = useState(false);
 
   const [viewArchived, setViewArchived] = useState<boolean>(() => initialView === "archived");
   const [showCompleted, setShowCompleted] = useState(true);
@@ -581,18 +580,22 @@ export default function TaskListsHome({
       setHighlightedTaskId(null);
     } else if (initialView === "archived") {
       setTasksTab("tasks");
+      setPriorityMode(false);
       setViewArchived(true);
       setHighlightedTaskId(null);
     } else if (initialView === "calendar") {
       setTasksTab("calendar");
+      setPriorityMode(false);
       setViewArchived(false);
       setHighlightedTaskId(null);
     } else if (initialView === "priority") {
-      setTasksTab("priority");
+      setTasksTab("tasks");
+      setPriorityMode(true);
       setViewArchived(false);
       setHighlightedTaskId(null);
     } else if (prev.view || prev.remId) {
       setTasksTab("tasks");
+      setPriorityMode(false);
       setActiveReminderId(null);
       setViewArchived(false);
       setHighlightedTaskId(null);
@@ -1065,17 +1068,13 @@ export default function TaskListsHome({
           remMap.set(k, { workspaceId: wsId, reminder: r });
         }
       }
-    } else if (tasksTab === "priority") {
-      const todayStart = startOfLocalDay(Date.now());
+    } else if (priorityMode) {
       for (const g of groups) {
         for (const t of g.tasks) {
           if (isTaskDone(t) && !settlingCompletedOrder[t.id]) continue;
           if (q && !t.title.toLowerCase().includes(q) && !t.notes.toLowerCase().includes(q)) {
             continue;
           }
-          const isOver = t.dueDate !== null && startOfLocalDay(t.dueDate) < todayStart;
-          const isNoPrio = !isOver && t.priority !== "high" && t.priority !== "medium" && t.priority !== "low";
-          if (isNoPrio && !priorityNoPriorityOpen) continue;
           const k = makeScopedTaskKey("task", g.workspaceId, t.id);
           keys.push(k);
           taskMap.set(k, { workspaceId: g.workspaceId, task: t });
@@ -1118,7 +1117,7 @@ export default function TaskListsHome({
     getSortDone,
     groups,
     isTaskDone,
-    priorityNoPriorityOpen,
+    priorityMode,
     q,
     reminders,
     searchQuery,
@@ -1155,7 +1154,7 @@ export default function TaskListsHome({
       ? null
       : tasksTab === "calendar"
         ? descriptorForHomeTabRoute("Calendar")
-        : tasksTab === "priority"
+        : priorityMode
           ? descriptorForHomeTabRoute("Priority")
           : viewArchived
             ? descriptorForHomeTabRoute("Archived")
@@ -1355,8 +1354,9 @@ export default function TaskListsHome({
       },
       { id: "cancel", label: "Cancel", onSelect: () => {} },
     ];
-  } else if (tasksTab === "priority") {
+  } else if (priorityMode && !viewArchived) {
     pageTitle = "Priority";
+    onPageBack = () => setPriorityMode(false);
     pageActions = [
       ...(selectMenuItem ? [selectMenuItem] : []),
       {
@@ -1584,23 +1584,6 @@ export default function TaskListsHome({
                   extractRoute: d.route,
                 };
               })(),
-              (() => {
-                const d = descriptorForHomeTabRoute("Priority");
-                return {
-                  id: "priority",
-                  label: "Priority",
-                  icon: <IconPriority />,
-                  active: tasksTab === "priority",
-                  onClick: () => {
-                    setTasksTab("priority");
-                    setViewArchived(false);
-                    setHighlightedTaskId(null);
-                  },
-                  extractToken: d.token,
-                  extractLabel: d.label,
-                  extractRoute: d.route,
-                };
-              })(),
             ]}
           />
         }
@@ -1676,33 +1659,6 @@ export default function TaskListsHome({
               onRemindersChanged={() => void reload()}
             />
           </Suspense>
-        ) : tasksTab === "priority" ? (
-          <TasksPriorityView
-            groups={groups}
-            godMode={godMode}
-            searchQuery={searchQuery}
-            noPriorityOpen={priorityNoPriorityOpen}
-            onToggleNoPriority={() => setPriorityNoPriorityOpen((v) => !v)}
-            isTaskDone={isTaskDone}
-            settlingCompletedOrder={settlingCompletedOrder}
-            selectMode={selectMode}
-            selectedKeys={selectedKeys}
-            onToggleTaskSelect={(wsId, t) => toggleKey(makeScopedTaskKey("task", wsId, t.id))}
-            onEnterTaskSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("task", wsId, t.id))}
-            onToggleTask={(wsId, t) => void handleToggleTaskInstant(wsId, t)}
-            onToggleStar={(wsId, t) => void handleToggleTaskStar(wsId, t)}
-            onEditTask={openEditTaskSheet}
-            onDueTask={openDueDateSheet}
-            onPriorityTask={openPrioritySheet}
-            onAddSubtask={openSubtaskSheet}
-            onArchiveTask={(wsId, t) => void handleArchiveTask(wsId, t, true)}
-            onMoveTask={(wsId, t) =>
-              setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
-            }
-            linkedReminderByTaskId={linkedReminderByTaskId}
-            onRemindTask={openBellSheet}
-            onDeleteTask={(wsId, t) => handleDeleteTaskWithUndo(wsId, t)}
-          />
         ) : viewArchived ? (
           <div className="sk-cards-stack">
             {archivedTotal === 0 ? (
@@ -1804,33 +1760,86 @@ export default function TaskListsHome({
             )}
           </div>
         ) : (
-          <TaskTree
-            groups={groups}
-            godMode={godMode}
-            showCompleted={showCompleted}
-            searchQuery={searchQuery}
-            highlightedTaskId={highlightedTaskId}
-            isTaskDone={isTaskDone}
-            getSortDone={getSortDone}
-            settlingCompletedOrder={settlingCompletedOrder}
-            selectMode={selectMode}
-            selectedKeys={selectedKeys}
-            onToggleSelect={(wsId, t) => toggleKey(makeScopedTaskKey("task", wsId, t.id))}
-            onEnterSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("task", wsId, t.id))}
-            onToggleTask={(wsId, t) => void handleToggleTaskInstant(wsId, t)}
-            onToggleStar={(wsId, t) => void handleToggleTaskStar(wsId, t)}
-            onEditTask={openEditTaskSheet}
-            onDueTask={openDueDateSheet}
-            onPriorityTask={openPrioritySheet}
-            onArchiveTask={(wsId, t) => void handleArchiveTask(wsId, t, !t.archivedAt)}
-            onAddSubtask={openSubtaskSheet}
-            onMoveTask={(wsId, t) =>
-              setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
-            }
-            linkedReminderByTaskId={linkedReminderByTaskId}
-            onRemindTask={openBellSheet}
-            onDeleteTask={(wsId, t) => handleDeleteTaskWithUndo(wsId, t)}
-          />
+          <div className="sk-cards-stack">
+            <div className="tasks-mode-bar">
+              <button
+                type="button"
+                className={`btn-secondary btn-small clickable tasks-priority-btn${priorityMode ? " is-active" : ""}`}
+                aria-pressed={priorityMode}
+                onClick={() => setPriorityMode((v) => !v)}
+              >
+                <IconPriority />
+                <span>{priorityMode ? "Done arranging" : "Priority"}</span>
+              </button>
+              {priorityMode && (
+                <span className="tasks-priority-hint">
+                  Drag ≡ to rank tasks. Top is highest priority.
+                </span>
+              )}
+            </div>
+            {priorityMode ? (
+              <TasksPriorityView
+                groups={groups}
+                godMode={godMode}
+                searchQuery={searchQuery}
+                isTaskDone={isTaskDone}
+                settlingCompletedOrder={settlingCompletedOrder}
+                selectMode={selectMode}
+                selectedKeys={selectedKeys}
+                onToggleTaskSelect={(wsId, t) => toggleKey(makeScopedTaskKey("task", wsId, t.id))}
+                onEnterTaskSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("task", wsId, t.id))}
+                onToggleTask={(wsId, t) => void handleToggleTaskInstant(wsId, t)}
+                onToggleStar={(wsId, t) => void handleToggleTaskStar(wsId, t)}
+                onEditTask={openEditTaskSheet}
+                onDueTask={openDueDateSheet}
+                onPriorityTask={openPrioritySheet}
+                onAddSubtask={openSubtaskSheet}
+                onArchiveTask={(wsId, t) => void handleArchiveTask(wsId, t, true)}
+                onMoveTask={(wsId, t) =>
+                  setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
+                }
+                onReorderTasks={async (ordered) => {
+                  await Promise.all(
+                    ordered.map((row, idx) =>
+                      updateTaskInWorkspace(row.workspaceId, row.task.id, { priorityRank: idx })
+                    )
+                  );
+                  await reload();
+                }}
+                linkedReminderByTaskId={linkedReminderByTaskId}
+                onRemindTask={openBellSheet}
+                onDeleteTask={(wsId, t) => handleDeleteTaskWithUndo(wsId, t)}
+              />
+            ) : (
+              <TaskTree
+                groups={groups}
+                godMode={godMode}
+                showCompleted={showCompleted}
+                searchQuery={searchQuery}
+                highlightedTaskId={highlightedTaskId}
+                isTaskDone={isTaskDone}
+                getSortDone={getSortDone}
+                settlingCompletedOrder={settlingCompletedOrder}
+                selectMode={selectMode}
+                selectedKeys={selectedKeys}
+                onToggleSelect={(wsId, t) => toggleKey(makeScopedTaskKey("task", wsId, t.id))}
+                onEnterSelect={(wsId, t) => enterSelectMode(makeScopedTaskKey("task", wsId, t.id))}
+                onToggleTask={(wsId, t) => void handleToggleTaskInstant(wsId, t)}
+                onToggleStar={(wsId, t) => void handleToggleTaskStar(wsId, t)}
+                onEditTask={openEditTaskSheet}
+                onDueTask={openDueDateSheet}
+                onPriorityTask={openPrioritySheet}
+                onArchiveTask={(wsId, t) => void handleArchiveTask(wsId, t, !t.archivedAt)}
+                onAddSubtask={openSubtaskSheet}
+                onMoveTask={(wsId, t) =>
+                  setMoveWorkspaceTarget({ kind: "task", id: t.id, label: t.title, workspaceId: wsId })
+                }
+                linkedReminderByTaskId={linkedReminderByTaskId}
+                onRemindTask={openBellSheet}
+                onDeleteTask={(wsId, t) => handleDeleteTaskWithUndo(wsId, t)}
+              />
+            )}
+          </div>
         )}
       </SectionShell>
 
@@ -3454,12 +3463,17 @@ function TasksCalendarView({
   );
 }
 
+function priorityTierScore(priority?: TaskPriority | null): number {
+  if (priority === "high") return 0;
+  if (priority === "medium") return 1;
+  if (priority === "low") return 2;
+  return 3;
+}
+
 function TasksPriorityView({
   groups,
   godMode,
   searchQuery,
-  noPriorityOpen,
-  onToggleNoPriority,
   isTaskDone,
   settlingCompletedOrder,
   selectMode,
@@ -3474,6 +3488,7 @@ function TasksPriorityView({
   onAddSubtask,
   onArchiveTask,
   onMoveTask,
+  onReorderTasks,
   linkedReminderByTaskId,
   onRemindTask,
   onDeleteTask,
@@ -3481,8 +3496,6 @@ function TasksPriorityView({
   groups: WorkspaceTaskGroup[];
   godMode: boolean;
   searchQuery: string;
-  noPriorityOpen: boolean;
-  onToggleNoPriority: () => void;
   isTaskDone: (t: Task) => boolean;
   settlingCompletedOrder: Record<string, true>;
   selectMode: boolean;
@@ -3497,67 +3510,84 @@ function TasksPriorityView({
   onAddSubtask: (wsId: string, parentTask: Task) => void;
   onArchiveTask: (wsId: string, task: Task) => void;
   onMoveTask: (wsId: string, task: Task) => void;
+  onReorderTasks: (ordered: TaggedTaskRow[]) => Promise<void>;
   linkedReminderByTaskId: Map<string, Reminder>;
   onRemindTask: (wsId: string, task: Task) => void;
   onDeleteTask: (wsId: string, task: Task) => Promise<void>;
 }) {
   const todayStart = startOfLocalDay(Date.now());
   const q = searchQuery.trim().toLowerCase();
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [overIndex, setOverIndex] = useState<number | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
 
-  const buckets = useMemo(() => {
-    const overdue: TaggedTaskRow[] = [];
-    const high: TaggedTaskRow[] = [];
-    const medium: TaggedTaskRow[] = [];
-    const low: TaggedTaskRow[] = [];
-    const none: TaggedTaskRow[] = [];
-
+  const sortedRows = useMemo(() => {
+    const out: TaggedTaskRow[] = [];
     for (const g of groups) {
       for (const t of g.tasks) {
         if (isTaskDone(t) && !settlingCompletedOrder[t.id]) continue;
         if (q && !t.title.toLowerCase().includes(q) && !t.notes.toLowerCase().includes(q)) {
           continue;
         }
-        const row: TaggedTaskRow = {
+        out.push({
           workspaceId: g.workspaceId,
           workspaceName: g.workspaceName,
           task: t,
-        };
-        if (t.dueDate !== null && startOfLocalDay(t.dueDate) < todayStart) {
-          overdue.push(row);
-        } else if (t.priority === "high") {
-          high.push(row);
-        } else if (t.priority === "medium") {
-          medium.push(row);
-        } else if (t.priority === "low") {
-          low.push(row);
-        } else {
-          none.push(row);
-        }
+        });
       }
     }
 
-    const byDueAsc = (a: TaggedTaskRow, b: TaggedTaskRow) =>
-      (a.task.dueDate ?? Infinity) - (b.task.dueDate ?? Infinity) ||
-      a.task.order - b.task.order ||
-      a.task.createdAt - b.task.createdAt;
+    out.sort((a, b) => {
+      const rankA = typeof a.task.priorityRank === "number" ? a.task.priorityRank : Infinity;
+      const rankB = typeof b.task.priorityRank === "number" ? b.task.priorityRank : Infinity;
+      if (rankA !== rankB) return rankA - rankB;
+      const tierDiff = priorityTierScore(a.task.priority) - priorityTierScore(b.task.priority);
+      if (tierDiff !== 0) return tierDiff;
+      return (
+        (a.task.dueDate ?? Infinity) - (b.task.dueDate ?? Infinity) ||
+        a.task.order - b.task.order ||
+        a.task.createdAt - b.task.createdAt
+      );
+    });
+    return out;
+  }, [groups, isTaskDone, q, settlingCompletedOrder]);
 
-    overdue.sort(byDueAsc);
-    high.sort(byDueAsc);
-    medium.sort(byDueAsc);
-    low.sort(byDueAsc);
-    none.sort(byDueAsc);
+  const [optimisticOrder, setOptimisticOrder] = useState<string[] | null>(null);
 
-    return { overdue, high, medium, low, none };
-  }, [groups, isTaskDone, q, settlingCompletedOrder, todayStart]);
+  const orderedRows = useMemo(() => {
+    if (!optimisticOrder) return sortedRows;
+    const byId = new Map(sortedRows.map((r) => [r.task.id, r]));
+    const next: TaggedTaskRow[] = [];
+    for (const id of optimisticOrder) {
+      const row = byId.get(id);
+      if (row) {
+        next.push(row);
+        byId.delete(id);
+      }
+    }
+    for (const row of byId.values()) next.push(row);
+    return next;
+  }, [optimisticOrder, sortedRows]);
 
-  const totalOpen =
-    buckets.overdue.length +
-    buckets.high.length +
-    buckets.medium.length +
-    buckets.low.length +
-    buckets.none.length;
+  const commitReorder = useCallback(
+    async (fromIdx: number, toIdx: number) => {
+      if (fromIdx === toIdx || fromIdx < 0 || toIdx < 0 || fromIdx >= orderedRows.length || toIdx >= orderedRows.length) {
+        return;
+      }
+      const next = orderedRows.slice();
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
+      setOptimisticOrder(next.map((r) => r.task.id));
+      try {
+        await onReorderTasks(next);
+      } finally {
+        setOptimisticOrder(null);
+      }
+    },
+    [onReorderTasks, orderedRows]
+  );
 
-  if (totalOpen === 0) {
+  if (orderedRows.length === 0) {
     return (
       <p className="tl-empty">
         {q ? "No matching open tasks." : "No open tasks. Tap + to add one."}
@@ -3565,139 +3595,197 @@ function TasksPriorityView({
     );
   }
 
-  const renderPriorityRow = (row: TaggedTaskRow) => {
-    const { task, workspaceId, workspaceName } = row;
-    const done = isTaskDone(task);
-    const isOver = Boolean(!done && task.dueDate && startOfLocalDay(task.dueDate) < todayStart);
-    const metaNodes: ReactElement[] = [];
-    if (godMode) metaNodes.push(<span key="ws">{workspaceName}</span>);
-    if (task.dueDate) {
-      metaNodes.push(
-        <span key="due" className={isOver ? "sk-meta-overdue" : undefined}>
-          Due {formatShortDate(task.dueDate)}{task.dueTime ? ` ${task.dueTime}` : ""}
-        </span>
-      );
-    } else if (task.dueTime) {
-      metaNodes.push(<span key="time">{task.dueTime}</span>);
+  const computeDropIndex = (clientY: number): number => {
+    const container = listRef.current;
+    if (!container) return 0;
+    const children = [...container.querySelectorAll<HTMLElement>("[data-priority-row]")];
+    for (let i = 0; i < children.length; i += 1) {
+      const rect = children[i].getBoundingClientRect();
+      if (clientY < rect.top + rect.height / 2) return i;
     }
-    if (task.recurrence) {
-      metaNodes.push(<span key="repeat">{describeRecurrence(task.recurrence)}</span>);
-    }
-    if (isOver && task.priority) {
-      metaNodes.push(
-        <span key="prio" className={priorityMetaClass(task.priority)}>
-          {formatPriorityLabel(task.priority)}
-        </span>
-      );
-    }
-    if (task.notes.trim()) metaNodes.push(<span key="note">Note</span>);
-    const stamp = formatDateTime(getResourceTimestamp(task));
-    if (stamp) metaNodes.push(<span key="stamp" className="sk-meta-date">{stamp}</span>);
-
-    const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
-    const menuItems: SkeletonMenuItem[] = [
-      { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(task.title) },
-      {
-        id: "extract-link",
-        label: "Extract link to clipboard",
-        onSelect: () => void extractTargetToClipboard(buildRefToken("task", task.id, task.title), task.title),
-      },
-      { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
-      { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
-      { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
-      { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(workspaceId, task) },
-      { id: "remind", label: linkedReminderByTaskId.has(task.id) ? "Edit reminder" : "Set reminder", onSelect: () => onRemindTask(workspaceId, task) },
-      ...(!task.parentId && canMoveAcrossWorkspaces()
-        ? [{ id: "move", label: "Move", onSelect: () => onMoveTask(workspaceId, task) }]
-        : []),
-      { id: "select", label: "Select multiple", onSelect: () => onEnterTaskSelect(workspaceId, task) },
-      { id: "archive", label: "Archive", onSelect: () => onArchiveTask(workspaceId, task) },
-      { id: "delete", label: "Delete", danger: true, onSelect: () => void onDeleteTask(workspaceId, task) },
-      { id: "cancel", label: "Cancel", onSelect: () => {} },
-    ];
-
-    return (
-      <SkeletonCard
-        key={task.id}
-        muted={done}
-        selectable={selectMode}
-        selected={selectedKeys.has(taskKey)}
-        selectAriaLabel={`Select ${task.title}`}
-        onToggleSelect={() => onToggleTaskSelect(workspaceId, task)}
-        leading={
-          <label className="sk-card-checkbox-wrap">
-            <input
-              type="checkbox"
-              className="sk-card-checkbox"
-              checked={done}
-              aria-label={`Tick off ${task.title}`}
-              onChange={() => onToggleTask(workspaceId, task)}
-            />
-          </label>
-        }
-        title={<span className={done ? "sk-card-title-done" : undefined}>{task.title}</span>}
-        subtitle={
-          metaNodes.length > 0 ? (
-            <>
-              {metaNodes.map((node, idx) => (
-                <span key={node.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-                  {idx > 0 && <span aria-hidden="true">·</span>}
-                  {node}
-                </span>
-              ))}
-            </>
-          ) : undefined
-        }
-        titleTrailing={renderTaskStarButton(task, (t) => onToggleStar(workspaceId, t))}
-        onCopy={() => void copyToClipboard(task.title)}
-        copyAriaLabel={`Copy ${task.title}`}
-        extractToken={buildRefToken("task", task.id, task.title)}
-        extractLabel={task.title}
-        extractRoute={`/home?tab=TaskFlow&view=priority&task=${encodeURIComponent(task.id)}`}
-        menuTriggerMode="card"
-        quickDelete
-        reminderActive={linkedReminderByTaskId.has(task.id)}
-        menuAriaLabel={`Actions for ${task.title}`}
-        menuItems={menuItems}
-      />
-    );
+    return Math.max(0, children.length - 1);
   };
 
-  const primaryGroups: Array<{ id: string; label: string; rows: TaggedTaskRow[]; danger?: boolean }> = [
-    { id: "overdue", label: "Overdue", rows: buckets.overdue, danger: true },
-    { id: "high", label: "High", rows: buckets.high },
-    { id: "medium", label: "Medium", rows: buckets.medium },
-    { id: "low", label: "Low", rows: buckets.low },
-  ];
-
   return (
-    <div className="sk-cards-stack">
-      {primaryGroups.map((grp) =>
-        grp.rows.length === 0 ? null : (
-          <div key={grp.id} className="sk-cards-stack">
-            <div className="sk-group-header">
-              <span className={grp.danger ? "sk-meta-overdue" : undefined}>{grp.label}</span>
-              <span>{grp.rows.length}</span>
-            </div>
-            {grp.rows.map(renderPriorityRow)}
-          </div>
-        )
-      )}
+    <div ref={listRef} className="sk-cards-stack tasks-priority-list" role="list" aria-label="Priority order">
+      {orderedRows.map((row, idx) => {
+        const { task, workspaceId, workspaceName } = row;
+        const done = isTaskDone(task);
+        const isOver = Boolean(!done && task.dueDate && startOfLocalDay(task.dueDate) < todayStart);
+        const heat = orderedRows.length <= 1 ? 1 : 1 - idx / (orderedRows.length - 1);
+        const heatPct = Math.round(heat * 100);
+        const metaNodes: ReactElement[] = [];
+        metaNodes.push(
+          <span key="rank" className="tasks-priority-rank">#{idx + 1}</span>
+        );
+        if (godMode) metaNodes.push(<span key="ws">{workspaceName}</span>);
+        if (task.priority) {
+          metaNodes.push(
+            <span key="prio" className={priorityMetaClass(task.priority)}>
+              {formatPriorityLabel(task.priority)}
+            </span>
+          );
+        }
+        if (task.dueDate) {
+          metaNodes.push(
+            <span key="due" className={isOver ? "sk-meta-overdue" : undefined}>
+              Due {formatShortDate(task.dueDate)}{task.dueTime ? ` ${task.dueTime}` : ""}
+            </span>
+          );
+        } else if (task.dueTime) {
+          metaNodes.push(<span key="time">{task.dueTime}</span>);
+        }
+        if (task.recurrence) {
+          metaNodes.push(<span key="repeat">{describeRecurrence(task.recurrence)}</span>);
+        }
+        if (task.notes.trim()) metaNodes.push(<span key="note">Note</span>);
+        const stamp = formatDateTime(getResourceTimestamp(task));
+        if (stamp) metaNodes.push(<span key="stamp" className="sk-meta-date">{stamp}</span>);
 
-      {buckets.none.length > 0 && (
-        <div className="sk-cards-stack">
-          <button
-            type="button"
-            className="sk-group-toggle-btn clickable"
-            aria-expanded={noPriorityOpen}
-            onClick={onToggleNoPriority}
+        const taskKey = makeScopedTaskKey("task", workspaceId, task.id);
+        const menuItems: SkeletonMenuItem[] = [
+          { id: "copy", label: "Copy", onSelect: () => void copyToClipboard(task.title) },
+          {
+            id: "extract-link",
+            label: "Extract link to clipboard",
+            onSelect: () => void extractTargetToClipboard(buildRefToken("task", task.id, task.title), task.title),
+          },
+          { id: "edit", label: "Edit", onSelect: () => onEditTask(workspaceId, task) },
+          { id: "due", label: "Due date", onSelect: () => onDueTask(workspaceId, task) },
+          { id: "priority", label: "Priority", onSelect: () => onPriorityTask(workspaceId, task) },
+          { id: "subtask", label: "Add subtask", onSelect: () => onAddSubtask(workspaceId, task) },
+          { id: "remind", label: linkedReminderByTaskId.has(task.id) ? "Edit reminder" : "Set reminder", onSelect: () => onRemindTask(workspaceId, task) },
+          ...(!task.parentId && canMoveAcrossWorkspaces()
+            ? [{ id: "move", label: "Move", onSelect: () => onMoveTask(workspaceId, task) }]
+            : []),
+          { id: "select", label: "Select multiple", onSelect: () => onEnterTaskSelect(workspaceId, task) },
+          { id: "archive", label: "Archive", onSelect: () => onArchiveTask(workspaceId, task) },
+          { id: "delete", label: "Delete", danger: true, onSelect: () => void onDeleteTask(workspaceId, task) },
+          { id: "cancel", label: "Cancel", onSelect: () => {} },
+        ];
+
+        const isDragging = draggingId === task.id;
+        const isDropTarget = draggingId !== null && overIndex === idx && !isDragging;
+
+        return (
+          <div
+            key={task.id}
+            role="listitem"
+            data-priority-row={task.id}
+            className={`priority-rank-row${isDragging ? " is-dragging" : ""}${isDropTarget ? " is-drop-target" : ""}`}
+            style={{ "--priority-heat": `${heatPct}%` } as React.CSSProperties}
           >
-            <span>No priority ({buckets.none.length})</span>
-            <span>{noPriorityOpen ? "▾" : "▸"}</span>
-          </button>
-          {noPriorityOpen && buckets.none.map(renderPriorityRow)}
-        </div>
-      )}
+            <SkeletonCard
+              muted={done}
+              selectable={selectMode}
+              selected={selectedKeys.has(taskKey)}
+              selectAriaLabel={`Select ${task.title}`}
+              onToggleSelect={() => onToggleTaskSelect(workspaceId, task)}
+              leading={
+                <div className="priority-row-leading">
+                  <button
+                    type="button"
+                    className="priority-drag-handle clickable"
+                    aria-label={`Drag to reorder ${task.title}`}
+                    title="Drag up or down to rank priority"
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.currentTarget.setPointerCapture?.(e.pointerId);
+                      setDraggingId(task.id);
+                      setOverIndex(idx);
+                    }}
+                    onPointerMove={(e) => {
+                      if (draggingId !== task.id) return;
+                      e.preventDefault();
+                      setOverIndex(computeDropIndex(e.clientY));
+                    }}
+                    onPointerUp={(e) => {
+                      if (draggingId !== task.id) return;
+                      const dropIdx = computeDropIndex(e.clientY);
+                      setDraggingId(null);
+                      setOverIndex(null);
+                      void commitReorder(idx, dropIdx);
+                    }}
+                    onPointerCancel={() => {
+                      setDraggingId(null);
+                      setOverIndex(null);
+                    }}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+                      <line x1="2" y1="4" x2="14" y2="4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                      <line x1="2" y1="8" x2="14" y2="8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                      <line x1="2" y1="12" x2="14" y2="12" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+                    </svg>
+                  </button>
+                  <label className="sk-card-checkbox-wrap">
+                    <input
+                      type="checkbox"
+                      className="sk-card-checkbox"
+                      checked={done}
+                      aria-label={`Tick off ${task.title}`}
+                      onChange={() => onToggleTask(workspaceId, task)}
+                    />
+                  </label>
+                </div>
+              }
+              title={<span className={done ? "sk-card-title-done" : undefined}>{task.title}</span>}
+              subtitle={
+                metaNodes.length > 0 ? (
+                  <>
+                    {metaNodes.map((node, i) => (
+                      <span key={node.key} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        {i > 0 && <span aria-hidden="true">·</span>}
+                        {node}
+                      </span>
+                    ))}
+                  </>
+                ) : undefined
+              }
+              titleTrailing={
+                <div className="priority-row-trailing">
+                  <div className="priority-step-btns">
+                    <button
+                      type="button"
+                      className="btn-icon btn-small clickable priority-step-btn"
+                      aria-label={`Move ${task.title} up`}
+                      disabled={idx === 0}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void commitReorder(idx, idx - 1);
+                      }}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-icon btn-small clickable priority-step-btn"
+                      aria-label={`Move ${task.title} down`}
+                      disabled={idx === orderedRows.length - 1}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void commitReorder(idx, idx + 1);
+                      }}
+                    >
+                      ↓
+                    </button>
+                  </div>
+                  {renderTaskStarButton(task, (t) => onToggleStar(workspaceId, t))}
+                </div>
+              }
+              onCopy={() => void copyToClipboard(task.title)}
+              copyAriaLabel={`Copy ${task.title}`}
+              extractToken={buildRefToken("task", task.id, task.title)}
+              extractLabel={task.title}
+              extractRoute={`/home?tab=TaskFlow&view=priority&task=${encodeURIComponent(task.id)}`}
+              menuTriggerMode="card"
+              quickDelete
+              reminderActive={linkedReminderByTaskId.has(task.id)}
+              menuAriaLabel={`Actions for ${task.title}`}
+              menuItems={menuItems}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }

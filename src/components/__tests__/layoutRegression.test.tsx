@@ -290,7 +290,7 @@ describe("Viewport, layout & z-index regressions", () => {
       const cases: Array<{ node: React.ReactNode; expectedLabels: RegExp[] }> = [
         {
           node: <TaskListsHome />,
-          expectedLabels: [/^Tasks$/, /^Calendar$/, /^Reminders$/, /^Priority$/],
+          expectedLabels: [/^Tasks$/, /^Calendar$/, /^Reminders$/],
         },
         {
           node: <NotesPanel />,

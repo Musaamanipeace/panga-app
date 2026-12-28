@@ -332,7 +332,7 @@ export async function addSubtaskInWorkspace(
 export async function updateTaskInWorkspace(
   workspaceId: string,
   taskId: string,
-  changes: Partial<Pick<Task, "listId" | "title" | "notes" | "status" | "completed" | "dueDate" | "dueTime" | "recurrence" | "starred" | "priority" | "archivedAt" | "tags" | "completedAt">>
+  changes: Partial<Pick<Task, "listId" | "title" | "notes" | "status" | "completed" | "dueDate" | "dueTime" | "recurrence" | "starred" | "priority" | "priorityRank" | "archivedAt" | "tags" | "completedAt">>
 ): Promise<void> {
   if (workspaceId === getActiveWorkspaceId()) {
     await updateTask(taskId, changes);
@@ -1234,7 +1234,7 @@ export async function addThoughtInWorkspace(
 export async function updateThoughtInWorkspace(
   workspaceId: string,
   thoughtId: string,
-  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId" | "workWhenFree">>
+  changes: Partial<Pick<ThoughtEntry, "text" | "taskId" | "noteId" | "starred">>
 ): Promise<void> {
   if (workspaceId === getActiveWorkspaceId()) {
     await updateThought(thoughtId, changes);

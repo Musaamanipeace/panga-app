@@ -60,9 +60,11 @@ interface Props {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   restoreFocusTo?: HTMLElement | null;
+  variant?: "sheet" | "tab";
 }
 
-export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props) {
+export default function ChatSheet({ open, onOpenChange, restoreFocusTo, variant = "sheet" }: Props) {
+  const isTab = variant === "tab";
   const [conversationId, setConversationId] = useState<string | null>(null);
   // A blank chat opened with "+"; the conversation is saved on the first send.
   const [draft, setDraft] = useState(false);
@@ -174,9 +176,9 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
     return () => window.clearTimeout(timer);
   }, [activeSnackbar]);
 
-  // Keyboard-aware sizing via visualViewport (skip inline overrides when CSS --active-kb-height is managing the inset).
+  // Keyboard-aware sizing via visualViewport (skip inline overrides for tab variant or when CSS --active-kb-height is managing the inset).
   useEffect(() => {
-    if (!open) {
+    if (!open || isTab) {
       setViewportStyle({});
       return;
     }
@@ -207,12 +209,13 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       vv.removeEventListener("scroll", updateViewport);
       window.removeEventListener("panga-kb-state", updateViewport);
     };
-  }, [open]);
+  }, [open, isTab]);
 
   const closeSheet = useCallback(() => {
+    if (isTab) return;
     setDragOffsetY(0);
     onOpenChange(false);
-  }, [onOpenChange]);
+  }, [isTab, onOpenChange]);
 
   const handleOpenReference = useCallback(
     async (target: ReferenceRouteTarget) => {
@@ -223,14 +226,20 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
         );
       }
       await navigateToReference(target, navigate, {
-        onBeforeNavigate: closeSheet,
+        onBeforeNavigate: isTab ? undefined : closeSheet,
       });
     },
-    [navigate, closeSheet]
+    [navigate, closeSheet, isTab]
   );
 
-  // Focus trap + Escape + restore focus on close.
+  // Focus trap + Escape + restore focus on close (modal sheet variant only).
   useEffect(() => {
+    if (isTab) {
+      if (!open) {
+        clearComposeTarget(composerInputRef.current);
+      }
+      return;
+    }
     setOverlayOpen("assistantChat", open);
     if (!open) {
       clearComposeTarget(composerInputRef.current);
@@ -283,7 +292,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       window.removeEventListener("keydown", onKeyDown);
       setOverlayOpen("assistantChat", false);
     };
-  }, [open, closeSheet, restoreFocusTo]);
+  }, [open, isTab, closeSheet, restoreFocusTo]);
 
   function recordUndoEntry(entry: UndoEntry) {
     setUndoEntries((prev) => [entry, ...pruneExpiredUndo(prev)]);
@@ -357,6 +366,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       contextActionRef.current(detail.action);
     };
     const onCloseOverlays = (e: Event) => {
+      if (isTab) return;
       const except = (e as CustomEvent<{ except?: string }>).detail?.except;
       if (except === "chat" || except === "assistant" || except === "this_screen") return;
       if (open) closeSheet();
@@ -367,7 +377,7 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
       window.removeEventListener("panga-context-action", onContextAction);
       window.removeEventListener("panga-close-overlays", onCloseOverlays);
     };
-  }, [open, closeSheet]);
+  }, [open, isTab, closeSheet]);
 
   async function runUndo(entry: UndoEntry) {
     if (Date.now() - entry.createdAt >= UNDO_EXPIRY_MS) {
@@ -679,92 +689,75 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
   const activeUndoEntries = pruneExpiredUndo(undoEntries);
   const routeKey = `${location.pathname}${location.search}`;
 
-  return (
+  const dragHandle = !isTab && (
     <div
-      id="assistant-panel"
-      className="drawer-backdrop assistant-sheet-backdrop"
-      onClick={(e) => {
-        if (e.target instanceof Element && e.target.closest("[data-orb-ui]")) return;
-        closeSheet();
+      className="assistant-drag-handle"
+      aria-hidden="true"
+      onPointerDown={(e) => {
+        dragStartYRef.current = e.clientY;
+        e.currentTarget.setPointerCapture?.(e.pointerId);
       }}
-      role="dialog"
-      aria-modal="true"
-      aria-label="Assistant"
+      onPointerMove={(e) => {
+        if (dragStartYRef.current === null) return;
+        const dy = Math.max(0, e.clientY - dragStartYRef.current);
+        setDragOffsetY(dy);
+      }}
+      onPointerUp={(e) => {
+        if (dragStartYRef.current !== null && e.clientY - dragStartYRef.current >= 64) {
+          dragStartYRef.current = null;
+          closeSheet();
+          return;
+        }
+        dragStartYRef.current = null;
+        setDragOffsetY(0);
+      }}
+      onPointerCancel={() => {
+        dragStartYRef.current = null;
+        setDragOffsetY(0);
+      }}
     >
-      <div
-        ref={sheetRef}
-        tabIndex={-1}
-        className="drawer-panel assistant-panel assistant-sheet"
-        style={{
-          ...viewportStyle,
-          ...(dragOffsetY > 0 ? { transform: `translateY(${dragOffsetY}px)` } : {}),
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          className="assistant-drag-handle"
-          aria-hidden="true"
-          onPointerDown={(e) => {
-            dragStartYRef.current = e.clientY;
-            e.currentTarget.setPointerCapture?.(e.pointerId);
-          }}
-          onPointerMove={(e) => {
-            if (dragStartYRef.current === null) return;
-            const dy = Math.max(0, e.clientY - dragStartYRef.current);
-            setDragOffsetY(dy);
-          }}
-          onPointerUp={(e) => {
-            if (dragStartYRef.current !== null && e.clientY - dragStartYRef.current >= 64) {
-              dragStartYRef.current = null;
-              closeSheet();
-              return;
-            }
-            dragStartYRef.current = null;
-            setDragOffsetY(0);
-          }}
-          onPointerCancel={() => {
-            dragStartYRef.current = null;
-            setDragOffsetY(0);
-          }}
-        >
-          <span className="assistant-drag-pill" />
-        </div>
+      <span className="assistant-drag-pill" />
+    </div>
+  );
 
-        <header className="drawer-header assistant-header">
-          <div className="assistant-header-left">
-            <h2 className="assistant-header-title">Assistant</h2>
-            <span
-              className="assistant-workspace-chip"
-              title={`Reads all workspaces. New items save to Main unless you name another workspace (viewing: ${workspaceLabel})`}
-            >
-              {localMode ? "On-device · Default: Main" : "All workspaces · Default: Main"}
-            </span>
-          </div>
-          <div className="btn-row assistant-header-actions">
-            <button
-              type="button"
-              className={`btn-secondary btn-small clickable${showHistory ? " tab-btn-active" : ""}`}
-              aria-pressed={showHistory}
-              onClick={() => {
-                setDraft(false);
-                setConversationId(null);
-                setError(null);
-              }}
-              data-tip="View conversation history & undo activity"
-              data-tip-pos="bottom"
-            >
-              History
-            </button>
-            <button
-              type="button"
-              className="btn-secondary btn-small clickable"
-              onClick={() => void startNew()}
-              data-tip="Start a new conversation"
-              data-tip-pos="bottom"
-              data-tip-align="right"
-            >
-              New
-            </button>
+  const innerContent = (
+    <>
+      <header className={`drawer-header assistant-header${isTab ? " assistant-tab-header" : ""}`}>
+        <div className="assistant-header-left">
+          {!isTab && <h2 className="assistant-header-title">Assistant</h2>}
+          <span
+            className="assistant-workspace-chip"
+            title={`Reads all workspaces. New items save to Main unless you name another workspace (viewing: ${workspaceLabel})`}
+          >
+            {localMode ? "On-device · Main" : "All workspaces · Main"}
+          </span>
+        </div>
+        <div className="btn-row assistant-header-actions">
+          <button
+            type="button"
+            className={`btn-secondary btn-small clickable${showHistory ? " tab-btn-active" : ""}`}
+            aria-pressed={showHistory}
+            onClick={() => {
+              setDraft(false);
+              setConversationId(null);
+              setError(null);
+            }}
+            data-tip="View conversation history & undo activity"
+            data-tip-pos="bottom"
+          >
+            History
+          </button>
+          <button
+            type="button"
+            className="btn-secondary btn-small clickable"
+            onClick={() => void startNew()}
+            data-tip="Start a new conversation"
+            data-tip-pos="bottom"
+            data-tip-align="right"
+          >
+            New
+          </button>
+          {!isTab && (
             <button
               type="button"
               className="modal-close-x clickable"
@@ -773,10 +766,11 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
             >
               ×
             </button>
-          </div>
-        </header>
+          )}
+        </div>
+      </header>
 
-        <div className="drawer-body assistant-body">
+      <div className={`drawer-body assistant-body${isTab ? " assistant-tab-body" : ""}`}>
           {showHistory ? (
             <ConversationHistory
               onStartTyping={startTyping}
@@ -897,12 +891,49 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
               />
             </>
           )}
-        </div>
+      </div>
+      {!isTab && (
         <div className="panel-foot-row" style={{ padding: "8px 14px", marginTop: 0 }}>
           <button type="button" className="btn-secondary btn-small clickable" onClick={closeSheet}>
             Close
           </button>
         </div>
+      )}
+    </>
+  );
+
+  if (isTab) {
+    return (
+      <section className="pg-card assistant-tab-surface" aria-label="Assistant">
+        {innerContent}
+      </section>
+    );
+  }
+
+  return (
+    <div
+      id="assistant-panel"
+      className="drawer-backdrop assistant-sheet-backdrop"
+      onClick={(e) => {
+        if (e.target instanceof Element && e.target.closest("[data-orb-ui]")) return;
+        closeSheet();
+      }}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Assistant"
+    >
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        className="drawer-panel assistant-panel assistant-sheet"
+        style={{
+          ...viewportStyle,
+          ...(dragOffsetY > 0 ? { transform: `translateY(${dragOffsetY}px)` } : {}),
+        }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        {dragHandle}
+        {innerContent}
       </div>
     </div>
   );

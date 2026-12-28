@@ -116,6 +116,8 @@ export interface Task {
   recurrence?: ReminderRecurrence | null; // optional repeat rule (reuses reminder recurrence)
   starred?: boolean;          // Google Tasks star flag
   priority?: TaskPriority | null;
+  /** Manual rank in the ordered Priority list (0 = highest priority). */
+  priorityRank?: number | null;
   archivedAt?: number | null;
   order: number;              // sibling order under same parent / list
   tags: string[];
@@ -520,7 +522,9 @@ export interface ThoughtEntry {
   taskId?: string | null;
   /** Set once the thought has been turned into a note. */
   noteId?: string | null;
-  /** Marked "Work on this when free" so it appears in the "Free now?" list. */
+  /** Starred/bookmarked thought. */
+  starred?: boolean;
+  /** @deprecated Legacy field kept optional so older IndexedDB records load cleanly. */
   workWhenFree?: boolean;
   projectContext: string | null;
   createdAt: number;

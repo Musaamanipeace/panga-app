@@ -234,7 +234,7 @@ const origVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewpo
       closeBtn.click();
     });
     await act(async () => {
-      host!.querySelector<HTMLButtonElement>('button[aria-label="Expand thought editor"]')!.click();
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Add thought"]')!.click();
     });
     const createTa = host!.querySelector<HTMLTextAreaElement>(
       'section[aria-label="New thought"] textarea[aria-label="Edit thought text"]',
@@ -490,7 +490,7 @@ const origVisualViewport = Object.getOwnPropertyDescriptor(window, "visualViewpo
       closeBtn.click();
     });
     await act(async () => {
-      host!.querySelector<HTMLButtonElement>('button[aria-label="Expand thought editor"]')!.click();
+      host!.querySelector<HTMLButtonElement>('button[aria-label="Add thought"]')!.click();
     });
     const createSheet = host!.querySelector('section[aria-label="New thought"]')!;
     const createProofreadBtn = [...createSheet.querySelectorAll<HTMLButtonElement>(".thought-editor-header-actions button")].find(

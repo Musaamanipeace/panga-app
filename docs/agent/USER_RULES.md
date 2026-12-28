@@ -289,3 +289,13 @@ Every rule the user has given me, verbatim where possible, dated. Rules persist 
 - "The app crashes with a similar trouble loading this page error when i try to send a prompt. Try fix it and add to the docu.entation process that all reasons for error must be documented and refered to where a feature is being implemented and it covers similar processesnor files. So in the agent files i would expectbinstructiins to document all faced errors. And the fixes thereof. Classificatiin even."
 - All faced errors/crashes/CI failures must be classified and documented in `docs/agent/ERROR_REGISTRY.md` (category `ERR-*`, honest confidence status, root cause, fix, prevention rule, verification) and referenced whenever implementing or editing features covering similar processes or files.
 
+## 2026-12-28 — Assistant First Tab, Thoughts Train Redesign, Star, Stretch Scrolling, Playlist Priority & Grey-Blue Workspace Theme
+- **Assistant first tab**: Make AI Assistant chat a tab and place it FIRST before `TaskFlow` (not awkward Orb-only access).
+- **Thoughts train tab**: Header title **`Thoughts train`** with an **`Add`** button right next to it that immediately opens the thought editor box (no permanent always-on new-thought composer covering edits). Remove useless layout code without clashing with typing/keyboard rules. Remove `"Work on this when free"` and `"Free now?"` filter in exchange for a **Star** button.
+- **Stretch scrolling**: Allow scrolling/pushing distracting components out of the way so the active text box owns the viewport (standard *scroll-past-end / overscroll runway* pattern).
+- **Priority inside Tasks**: Remove the `Priority` sub-tab from TaskFlow (`Tasks | Calendar | Reminders` only). Put a **`Priority`** button inside `Tasks` that lists all tasks in one ordered playlist-style list (high priority first by default) with three-line drag handles (`≡`) to drag up/down and **dark red** shading fading from top to bottom.
+- **Workspace theme**: Keep the Landing page purple theme; switch the workspace screen to a blend of **grey-blue + a dash of orange**, adjusting major action buttons alike.
+
+## 2026-12-28 — Remove Pop-Up Window for Last Saved Thought
+- "Remove the pop up window for the last saved thiught. I dont need it."
+- Saving a thought in `Global` must not trigger the `GlobalWorkspacePrompt` pop-up banner (thoughts can still be moved manually via the card **Move** button).

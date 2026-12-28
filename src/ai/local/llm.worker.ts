@@ -46,7 +46,23 @@ function isConstrainedDevice(): boolean {
   return typeof mem === "number" && mem <= 4;
 }
 
-const suffix = isOldSafari() ? "" : ".asyncify";
+function shouldUsePlainWasm(): boolean {
+  return (
+    isConstrainedDevice() ||
+    isOldSafari() ||
+    typeof navigator === "undefined" ||
+    !("gpu" in navigator)
+  );
+}
+
+function setOrtWasmPaths(plain: boolean): void {
+  const s = plain ? "" : ".asyncify";
+  onnxEnv.wasm.wasmPaths = {
+    mjs: `${self.location.origin}/ort/ort-wasm-simd-threaded${s}.mjs`,
+    wasm: `${self.location.origin}/ort/ort-wasm-simd-threaded${s}.wasm`,
+  };
+}
+
 env.allowLocalModels = false;
 env.useWasmCache = false;
 const host = import.meta.env.VITE_MODEL_HOST as string | undefined;
@@ -55,10 +71,7 @@ if (host) env.remoteHost = host.endsWith("/") ? host : `${host}/`;
 const onnxEnv = env.backends.onnx as unknown as {
   wasm: { wasmPaths: unknown; numThreads?: number; proxy?: boolean };
 };
-onnxEnv.wasm.wasmPaths = {
-  mjs: `${self.location.origin}/ort/ort-wasm-simd-threaded${suffix}.mjs`,
-  wasm: `${self.location.origin}/ort/ort-wasm-simd-threaded${suffix}.wasm`,
-};
+setOrtWasmPaths(shouldUsePlainWasm());
 onnxEnv.wasm.numThreads =
   !isConstrainedDevice() &&
   (self as unknown as { crossOriginIsolated?: boolean }).crossOriginIsolated
@@ -152,6 +165,9 @@ async function ensureModelLoaded(
     }
   }
 
+  if (!activeGenerator) {
+    setOrtWasmPaths(true);
+  }
   const gen = (await (pipeline as unknown as (...args: unknown[]) => Promise<GeneratorPipeline>)(
     "text-generation",
     repo,

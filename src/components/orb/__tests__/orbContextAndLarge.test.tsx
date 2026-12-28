@@ -347,71 +347,40 @@ describe("Phase 5: This screen context actions, Large controls, Remote-only mode
       await new Promise((r) => setTimeout(r, 20));
     });
 
-    // ThoughtTrain composer keeps Add and Expand below full-width textarea and removes redundant inline Add link
+    // ThoughtTrain shows Thoughts train header + Add button (no permanent inline textarea)
     const thoughtPanel = host.querySelector(".thought-panel")!;
-    const actionBtns = [...thoughtPanel.querySelectorAll<HTMLButtonElement>(".thought-input-actions button")].map(
-      (b) => b.textContent?.trim()
-    );
-    expect(actionBtns).toEqual(["Add", "Expand"]);
+    expect(thoughtPanel.querySelector(".thought-input-row")).toBeNull();
+    expect(thoughtPanel.querySelector('button[aria-label="Add thought"]')).not.toBeNull();
     expect(thoughtPanel.querySelector('button[aria-label="Add link to thought"]')).toBeNull();
-
-    // Typing shows Proofread only inside the bottom action row without changing textarea structure
-    const draftBox = thoughtPanel.querySelector<HTMLTextAreaElement>(".thought-input-row textarea")!;
-    const draftSetter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!;
-    await act(async () => {
-      draftSetter.call(draftBox, "Quick thought draft");
-      draftBox.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-    const typingActionBtns = [...thoughtPanel.querySelectorAll<HTMLButtonElement>(".thought-input-actions button")].map(
-      (b) => b.textContent?.trim()
-    );
-    expect(typingActionBtns).toContain("Add");
-    expect(typingActionBtns).toContain("Expand");
-    expect(typingActionBtns.some((t) => /grammar\s*&\s*spelling|proofread/i.test(t ?? ""))).toBe(true);
-    await act(async () => {
-      draftSetter.call(draftBox, "");
-      draftBox.dispatchEvent(new Event("input", { bubbles: true }));
-    });
-
-    const indexCss = fs.readFileSync(path.resolve(process.cwd(), "src/index.css"), "utf8");
-    const pangaCss = fs.readFileSync(path.resolve(process.cwd(), "src/styles/panga-ui.css"), "utf8");
-    expect(indexCss).toMatch(/\.thought-input-row\s*\{[^}]*flex-direction:\s*column;/);
-    expect(indexCss).toMatch(/\.thought-input-row textarea\s*\{[^}]*width:\s*100%;/);
-    expect(pangaCss).toMatch(/\.thought-input-actions button\s*\{[^}]*min-height:\s*max\(44px,/);
 
     await openOrbThisScreen();
     expect(document.body.querySelector('[role="dialog"][aria-label="This screen actions"]')).toBeNull();
     const ttScan = await stepHighlightUntil(() => false);
-    expect(ttScan.labels.some((l) => /What just crossed your mind/i.test(l))).toBe(true);
-    // Add starts disabled while draft is empty; Expand is enabled immediately
-    expect(ttScan.labels).not.toContain("Add");
-    expect(ttScan.labels).toContain("Expand thought editor");
+    expect(ttScan.labels).toContain("Add thought");
     expect(ttScan.labels.some((l) => /New note folder/i.test(l))).toBe(false);
 
-    // Escape exits highlight mode cleanly and re-opening restores it
+    // Escape exits highlight mode cleanly and re-opening lets Orb execute Add thought
     await act(async () => {
       window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
     });
     expect(document.body.querySelector('[aria-label="This screen highlights"]')).toBeNull();
     await openOrbThisScreen();
-    const ttDraftRes = await stepHighlightUntil(({ label }) => /What just crossed your mind/i.test(label));
-    expect(ttDraftRes.found).toBe(true);
+    const ttAddRes = await stepHighlightUntil(({ label }) => label === "Add thought");
+    expect(ttAddRes.found).toBe(true);
     await act(async () => {
       document.body.querySelector<HTMLButtonElement>('[data-testid="panga-orb-execute"]')!.click();
     });
     await act(async () => {
       await new Promise((r) => setTimeout(r, 20));
     });
-    const thoughtInput = host.querySelector<HTMLTextAreaElement>(".thought-input-row textarea")!;
-    expect(thoughtInput).not.toBeNull();
-    expect(document.activeElement).toBe(thoughtInput);
-    expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).toBeNull();
-    const ttKbBtn = document.body.querySelector<HTMLButtonElement>(".pg-orb-keyboard-btn")!;
-    expect(ttKbBtn).not.toBeNull();
+    const thoughtEditor = host.querySelector<HTMLElement>('.thought-editor-sheet[aria-label="New thought"]')!;
+    expect(thoughtEditor).not.toBeNull();
+    const ttCloseBtn = [...thoughtEditor.querySelectorAll<HTMLButtonElement>("button")].find(
+      (b) => b.textContent?.trim() === "Close"
+    )!;
     await act(async () => {
-      ttKbBtn.click();
+      ttCloseBtn.click();
     });
-    expect(document.body.querySelector('.pg-orb-typing-strip[aria-label="Orb typing assistant"]')).not.toBeNull();
 
     // ChatSheet open -> isolates highlights to Assistant sheet, and starting New highlights Composer
     await act(async () => root!.unmount());

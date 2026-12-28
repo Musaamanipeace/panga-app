@@ -33,6 +33,7 @@ import { PANGA_APPS_UPDATED_EVENT } from "../data/events";
 import { PANGA_REMOTE_APPLIED_EVENT } from "../sync/remoteEvents";
 import { skipTutorial, startTutorial, TUTORIAL_STEPS, useTutorialState } from "../tutorial/tutorialState";
 
+const HomeAssistantTab = lazy(() => import("../components/home/HomeAssistantTab"));
 const HomeLinksTab = lazy(() => import("../components/home/HomeLinksTab"));
 const NotesPanel = lazy(() => import("../components/home/NotesPanel"));
 const HomeThoughtsTab = lazy(() => import("../components/home/HomeThoughtsTab"));
@@ -46,7 +47,8 @@ const HomeTrackRecordTab = lazy(() => import("../components/home/HomeTrackRecord
 const PeopleTab = lazy(() => import("../cloud/PeopleTab"));
 
 const HOME_TAB_DESCRIPTIONS: Record<HomeTabId, string> = {
-  TaskFlow: "Tasks, calendar, reminders, and priority in one place.",
+  Assistant: "Chat with Panga AI, run commands, and review actions.",
+  TaskFlow: "Tasks, calendar, and reminders in one place.",
   Notes: "Notes, folders, proofreading, read-aloud, and export.",
   Thoughts: "Capture, edit, link, and organize quick thoughts.",
   Lists: "Reusable plain lists and quick-copy items.",
@@ -414,6 +416,7 @@ export default function PangaHome() {
       ) : (
         <div key={tab}>
           <Suspense fallback={<Loading label="Loading…" />}>
+            {tab === "Assistant" && <HomeAssistantTab />}
             {tab === "TaskFlow" && (
               <TaskListsHome
                 initialFolderId={isRemindersTarget ? null : folderId}

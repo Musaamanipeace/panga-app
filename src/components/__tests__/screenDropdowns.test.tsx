@@ -109,6 +109,7 @@ describe("Top-left Tabs selector", () => {
     const items = [...dialog.querySelectorAll<HTMLAnchorElement>(".sk-manage-jump-item")];
     expect(items.map((a) => a.textContent)).toEqual([
       "Home",
+      "Assistant",
       "TaskFlow",
       "Notes",
       "Thoughts",
