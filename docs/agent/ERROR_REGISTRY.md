@@ -76,6 +76,7 @@ Before implementing or modifying any feature that touches the same **files**, **
 | `ERR-CI-003` | `ERR-CI` | Multi-tab jsdom integration tests | Resolved |
 | `ERR-CI-004` | `ERR-CI` | `HOME_TABS` & `screenDropdowns.test.tsx` / `shortcuts.test.ts` | Resolved |
 | `ERR-CI-005` | `ERR-CI` | `dist/` & `phase4BundleSize.test.tsx` | Resolved |
+| `ERR-CI-006` | `ERR-CI` | `src/ai/local/commonCommands.ts`, `replyFilter.test.ts`, `localRuntime.test.tsx` | Resolved |
 
 ---
 
@@ -339,3 +340,15 @@ Before implementing or modifying any feature that touches the same **files**, **
 - **Symptom**: Bundle-size test failed with `> 1 MB` `dist/assets/index-*.js`.
 - **Root cause**: `compile_applet` overwrites `dist/` with an unminified build.
 - **Fix & prevention rule**: Always run `NODE_ENV=production npm run build` immediately before running `phase4BundleSize.test.tsx` or the full `npm test` suite.
+
+### ERR-CI-006 — Deterministic command rules intercepting older mocked-model test prompts
+- **Date**: 2026-12-27
+- **Classification**: `ERR-CI`
+- **Status**: Resolved
+- **Area / Files**: `src/ai/local/commonCommands.ts`, `src/ai/__tests__/replyFilter.test.ts`, `src/ai/local/__tests__/localRuntime.test.tsx`
+- **Symptom**: Adding Stage 2 `tryCommonCommand()` ahead of the model caused 3 assertions in `replyFilter.test.ts` and `localRuntime.test.tsx` to fail because their test prompts (`"add a task to buy tea"`, `"add a task to call mum"`) were now answered directly by rules without calling the mocked model.
+- **Root cause**: Older tests relied on simple command strings falling through to the mocked model layer.
+- **Fix**: Capitalized extracted task titles in `commonCommands.ts` (`"Call mum"`), and updated the mocked-streaming and validation-retry test prompts to phrasing outside Stage 2's direct rules so those tests still exercise the model path.
+- **Prevention rule**: Whenever adding deterministic shortcut/rule layers in front of `chatCompletion`, run the full `npm test` suite and update any model-mocking tests whose sample prompts are now handled directly by rules.
+- **Verification**: All 4 affected files (`26/26` tests) passed after fix; full suite previously `118/120` with only these 2 files failing.
+

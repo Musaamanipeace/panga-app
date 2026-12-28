@@ -206,7 +206,7 @@ describe("Stage 1: replyFilter (users never see code)", () => {
     });
 
     const res = await runAgentTurn(
-      [{ role: "user", content: "add a task to call mum" }],
+      [{ role: "user", content: "could you track calling mum as a task later this week" }],
       "/home",
       vi.fn(),
       { onToken: (_d, full) => seen.push(full) }

@@ -1,5 +1,20 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-27: Assistant plan Stage 2 (common commands work every time)
+
+- **Referenced error rules**: Honored `ERR-PARSE-001`, `ERR-PARSE-002` (no regex lookbehinds), `ERR-RENDER-002`, `ERR-OOM-002`/`003`, `ERR-WORKER-002`/`003`; logged new `ERR-CI-006` (rule layer intercepting older mocked-model test prompts).
+- **Added `src/ai/local/commonCommands.ts`** (no model call, approval cards + Undo for every write, English + Kiswahili starter phrases):
+  - Tasks (`add task ...`, `create a task to ...`, `todo: ...`, `I need to ...`, `ongeza kazi ...`, with `today`/`tomorrow`/`leo`/`kesho`/`YYYY-MM-DD` due dates and capitalized titles).
+  - Notes (`add note ...`, `write down ...`, `note: ...`, `ongeza dokezo ...`, optional `Title: body` split).
+  - Reminders (`remind me ...`, `set a reminder ...`, `nikumbushe ...`, relative `in N min/hours`, `today/tomorrow at HH:MM`, `kesho saa HH`, default `+1h`).
+  - List items (`add <item> to <list> list`, `put <item> on <list> list`, `ongeza <item> kwenye orodha ya <list>`).
+  - Links (`save link <url>`, `bookmark <url> as <title>`, `hifadhi kiungo <url>`).
+  - Search (reuses exported `runFindCommand` from `src/ai/local/slashCommands.ts`, plus `tafuta ...`).
+  - Open screen (covers all verified `HOME_TABS` + `Home`, `Reminders`, `Downloads`, `Settings`, `Profile`, `Customize Orb`, plus `fungua ...` / `nenda ...`).
+  - Chat-vs-command separation: instant friendly replies for greetings, thanks, bye, acknowledgements, and help (English + Kiswahili); `isConversationalPrompt()` routes chatty prompts to `chatOnly` mode without tool schemas.
+- **Shortened prompt & raised reply limit**: Wired `tryCommonCommand` + `chatOnly` into `src/ai/agent.ts`, shortened `buildLocalSystemPrompt()` in `src/ai/local/toolAdapters.ts`, and raised default local reply cap from `256` to `512` tokens in `src/ai/agent.ts`, `src/ai/local/llmClient.ts`, and `src/ai/local/llm.worker.ts`.
+- **Tests & verification**: Added `src/ai/local/__tests__/commonCommands.test.ts` (30 everyday English + Kiswahili phrases + `chatOnly` prompt test). Full suite caught `ERR-CI-006` (`118/120` passed, 3 assertions in `replyFilter.test.ts` and `localRuntime.test.tsx`); updated those prompts and capitalized rule task titles. Re-verified `compile_applet`, `lint_applet` (0 errors / 264 warnings), `npm run check:stack`, `npm run lint`, `NODE_ENV=production npm run build` (`index-BZaQhoWD.js` `651.01 kB` / `209.79 kB` gzip; PWA precache `148` entries / `5288.07 KiB`), and targeted Vitest (`4/4` files, `26/26` tests passed). Real-phone confirmation of the 30 phrases and the owner's preferred Kiswahili phrases are still needed before Stage 3.
+
 ## 2026-12-27: Crash-on-send hardening & classified error registry (`ERR-*`)
 
 - **Error documentation & workflow**: Created `docs/agent/ERROR_REGISTRY.md` (taxonomy `ERR-OOM`, `ERR-WORKER`, `ERR-CACHE`, `ERR-PARSE`, `ERR-RENDER`, `ERR-UI`, `ERR-SYNC`, `ERR-CI`; confidence statuses; seeded history of all Panga errors so far). Updated `AGENTS.md` (Session start checklist, mandatory **Error Documentation & Classification** workflow, Session end checklist, Non-negotiable rules) and `docs/agent/USER_RULES.md` (dated `2026-12-27` owner rule).

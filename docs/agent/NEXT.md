@@ -1,5 +1,11 @@
 # NEXT.md — next phase
 
+## Panga Assistant Plan (`public/assets/aistudio/panga-assistant-plan_cef24264.md`, 2026-12-27)
+- [x] **Stage 1**: Shared reply filter (`src/ai/replyFilter.ts`), streaming holdback, `skip_special_tokens: false`, plain retry UI.
+- [x] **Stage 2**: Deterministic everyday command rules (`src/ai/local/commonCommands.ts`) for tasks, notes, reminders, list items, links, search, open screen, and chat-vs-command separation (English + Kiswahili starter phrases), shortened local prompt + `chatOnly` mode, and `512`-token reply cap. Automated 30-phrase test suite passing (`commonCommands.test.ts`, `replyFilter.test.ts`, `localRuntime.test.tsx`, `crashGuards.test.ts`).
+- [ ] **Owner phone confirmation (`Not run`)**: Test the 30 everyday phrases on your phone, and share any extra Kiswahili phrases you want added verbatim.
+- [ ] **Next — Stage 3**: Read, write, and open everything (audit all screen/button actions, add missing named tools for Media, People, Track record, Daily insights, Wheel Typer, Downloads, keep deletes/clears confirmation-gated, mark off-limits actions like sign out / API keys / payments).
+
 ## PLAN_DOWNLOADS_FOLLOWUP (2026-12-27)
 - [x] **F1–F3 implemented & verified**: uninterrupted engine/dictionary downloads with `pausedByUser`/offline/mobile-data rules and `UpdateAvailableBanner` confirmation, two-tab `/downloads` (`Files` | `Backups`) with empty-hidden sections and `OfflineDownloadsBar` removed, plain exact wording in `src/offline/strings.ts`, and `modelCache.ts` terminal-state fix. Verified `check:stack`, `lint`, production `build`, and `7/7` targeted Vitest files (`45/45` tests including `phase4BundleSize.test.tsx`). (Git/PR flow blocked: sandbox has no `.git` or `gh`.)
 - [x] **Downloads dictionary catalog fix (2026-12-27)**: `Downloads.tsx` now fetches the live `dict-packs` catalog on `Files`, marks `oewn-en` recommended, expands **More choices** on `?focus=dictionary`, and shows loading/retry if offline (`6/6` targeted Vitest files, `35/35` tests passed).

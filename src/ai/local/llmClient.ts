@@ -360,7 +360,7 @@ export async function runLocalModelWithWorker(
         dtype: model.dtype,
         ...(revision ? { revision } : {}),
         messages: workerMessages,
-        maxNewTokens: opts.maxOutputTokens ?? 256,
+        maxNewTokens: opts.maxOutputTokens ?? 512,
       });
     } catch (err) {
       pendingJobs.delete(id);

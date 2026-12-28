@@ -345,7 +345,7 @@ function buildFirstResult(match: TaskMatch): AgentTurnResult {
   });
 }
 
-async function runFindCommand(query: string): Promise<AgentTurnResult> {
+export async function runFindCommand(query: string): Promise<AgentTurnResult> {
   const q = query.trim().toLowerCase();
   if (!q) return replyText("Usage: `/find <text>` — example: `/find budget`");
 

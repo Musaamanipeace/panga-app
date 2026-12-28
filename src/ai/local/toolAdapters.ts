@@ -153,25 +153,26 @@ export function buildLocalSystemPrompt(opts: {
   activeWorkspaceLabel: string;
   tools: ReadonlyArray<ToolSpec>;
   nowDate?: Date;
+  chatOnly?: boolean;
 }): string {
-  const adapter = detectModelAdapterKind(opts.model);
   const today = localDateIso(opts.nowDate);
+  if (opts.chatOnly || opts.tools.length === 0) {
+    return `You are Panga's helpful offline assistant. Today is ${today}. Answer briefly in plain words. Do not output code or tool calls.`;
+  }
+
+  const adapter = detectModelAdapterKind(opts.model);
   const toolLines = opts.tools.slice(0, MAX_LOCAL_TOOLS).map(compactSchemaLine).join("\n");
 
   const formatHint =
-    adapter === "qwen3"
-      ? 'Output a call as:\n<tool_call>{"name":"create_task","arguments":{"title":"Call mum","dueDate":"YYYY-MM-DD"}}</tool_call>'
+    adapter === "qwen3" || adapter === "smollm2"
+      ? 'Format: <tool_call>{"name":"create_task","arguments":{"title":"..."}}</tool_call>'
       : adapter === "lfm2"
-        ? 'Output a call as:\n<|tool_call_start|>[create_task(title="Call mum", dueDate="YYYY-MM-DD")]<|tool_call_end|>'
-        : adapter === "smollm2"
-          ? 'Output a call as:\n<tool_call>{"name":"create_task","arguments":{"title":"Call mum","dueDate":"YYYY-MM-DD"}}</tool_call>'
-          : 'Output a call as:\nACTION:{"type":"create_task","description":"Add task","data":{"title":"Call mum","dueDate":"YYYY-MM-DD"}}';
+        ? 'Format: <|tool_call_start|>[create_task(title="...")]<|tool_call_end|>'
+        : 'Format: ACTION:{"type":"create_task","description":"...","data":{"title":"..."}}';
 
   return [
-    `You are Panga's offline assistant. Today is ${today}. Default workspace: ${opts.activeWorkspaceLabel}.`,
-    `Only propose actions using the listed tools. Never invent definitions; use lookup_dictionary for words.`,
-    `Keep replies brief. If unclear, ask one short question.`,
-    `Tools (max ${MAX_LOCAL_TOOLS}):`,
+    `Panga offline assistant. Today is ${today}. Workspace: ${opts.activeWorkspaceLabel}.`,
+    `Use only these tools (max ${MAX_LOCAL_TOOLS}). Be brief; if unclear, ask one question. Never invent word definitions.`,
     toolLines,
     formatHint,
   ].join("\n");

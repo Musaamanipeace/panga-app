@@ -263,7 +263,7 @@ describe("Local AI runtime (Stage 3)", () => {
     };
 
     const failedTurn = await runAgentTurn(
-      [{ role: "user", content: "add a task to buy tea" }],
+      [{ role: "user", content: "could you make sure buying tea is tracked as a task" }],
       "/home",
       () => {}
     );
@@ -289,7 +289,7 @@ describe("Local AI runtime (Stage 3)", () => {
     };
 
     const recoveredTurn = await runAgentTurn(
-      [{ role: "user", content: "add a task to buy tea" }],
+      [{ role: "user", content: "could you make sure buying tea is tracked as a task" }],
       "/home",
       () => {}
     );

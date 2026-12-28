@@ -221,7 +221,7 @@ ctx.onmessage = async (event) => {
   }
 
   if (msg.type === "generate") {
-    const { id, repo, dtype, revision, messages, maxNewTokens = 256 } = msg;
+    const { id, repo, dtype, revision, messages, maxNewTokens = 512 } = msg;
     const stopper = new InterruptableStoppingCriteria();
     stopCriteriaByJob.set(id, stopper);
     stoppedJobs.delete(id);

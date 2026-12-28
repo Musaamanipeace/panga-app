@@ -74,6 +74,7 @@ import {
   type ToolGroup,
 } from "./toolRegistry";
 import { trySlashCommand } from "./local/slashCommands";
+import { isConversationalPrompt, tryCommonCommand } from "./local/commonCommands";
 import {
   ensureAiOutputLabel,
   isBrainstormPrompt,
@@ -857,6 +858,8 @@ export async function runAgentTurn(
     if (slashResult) return slashResult;
     const appSkillResult = await tryLocalAppSkill(latestUserText, currentRoute);
     if (appSkillResult) return appSkillResult;
+    const commonResult = await tryCommonCommand(latestUserText, navigate);
+    if (commonResult) return commonResult;
     const localShortcut = await tryLocalAgentShortcut(latestUserText, navigate);
     if (localShortcut) return localShortcut;
   }
@@ -874,7 +877,8 @@ export async function runAgentTurn(
 
   if (isLocalAiModeEnabled()) {
     const activeLocalModel = getActiveLocalModel();
-    const localTools = selectLocalTools(currentRoute, latestUserText);
+    const chatOnly = isConversationalPrompt(latestUserText);
+    const localTools = chatOnly ? [] : selectLocalTools(currentRoute, latestUserText);
     const allowedToolNames = new Set(localTools.map((t) => t.name));
     const localSystem = buildLocalSystemPrompt({
       model: activeLocalModel,
@@ -885,6 +889,7 @@ export async function runAgentTurn(
         }
       ),
       tools: localTools,
+      chatOnly,
     });
     const localMessages: ChatMessage[] = [...recentMessages];
     let localUiSummaries: string[] = [];
@@ -899,7 +904,7 @@ export async function runAgentTurn(
         provider: "local",
         system: localSystem,
         task: "assistant",
-        maxOutputTokens: 256,
+        maxOutputTokens: 512,
         ...(opts?.signal ? { signal: opts.signal } : {}),
         ...(safeOnToken ? { onToken: safeOnToken } : {}),
       });
