@@ -86,6 +86,12 @@ import {
   selectLocalTools,
 } from "./local/toolAdapters";
 import {
+  filterAssistantReply,
+  filterStreamingPreview,
+  UNUSABLE_REPLY_MESSAGE,
+  userAskedForJson,
+} from "./replyFilter";
+import {
   addGreengoCase,
   addGreengoOption,
   addSusArgument,
@@ -613,83 +619,30 @@ ${matchedSections.join("\n\n")}
 `;
 }
 
-export function parseAgentReply(reply: string): {
+export function parseAgentReply(
+  reply: string,
+  opts?: { allowJson?: boolean }
+): {
   cleanText: string;
   reads: ReadCall[];
   uiCalls: UiCall[];
   actions: AgentAction[];
   clarify: { question: string; options: string[] } | null;
+  invalidIssues: string[];
+  hadToolMarkup: boolean;
 } {
-  const trimmed = reply.trim();
-  if (trimmed.startsWith("CLARIFY:")) {
-    const parts = trimmed.slice("CLARIFY:".length).split("||");
-    return {
-      cleanText: "",
-      reads: [],
-      uiCalls: [],
-      actions: [],
-      clarify: {
-        question: (parts[0] ?? "").trim(),
-        options: parts.slice(1).map((p) => p.trim()).filter(Boolean),
-      },
-    };
-  }
-
-  const reads: ReadCall[] = [];
-  const uiCalls: UiCall[] = [];
-  const actions: AgentAction[] = [];
-  const kept: string[] = [];
-
-  for (const rawLine of reply.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    const readMatch = line.match(/^(?:[-*>+]|\d+[.)])?\s*READ:\s*(\{.*\})$/);
-    if (readMatch) {
-      try {
-        const obj = JSON.parse(readMatch[1]);
-        if (obj && typeof obj.tool === "string") {
-          reads.push(obj as ReadCall);
-          continue;
-        }
-      } catch {
-        /* keep line if malformed */
-      }
-    }
-
-    const uiMatch = line.match(/^(?:[-*>+]|\d+[.)])?\s*UI:\s*(\{.*\})$/);
-    if (uiMatch) {
-      try {
-        const obj = JSON.parse(uiMatch[1]);
-        if (obj && typeof obj.tool === "string") {
-          uiCalls.push(obj as UiCall);
-          continue;
-        }
-      } catch {
-        /* keep line if malformed */
-      }
-    }
-
-    const actMatch = line.match(/^(?:[-*>+]|\d+[.)])?\s*ACTION:\s*(\{.*\})$/);
-    if (actMatch) {
-      try {
-        const obj = JSON.parse(actMatch[1]);
-        if (obj && ACTION_TYPES.has(obj.type) && typeof obj.data === "object" && obj.data !== null) {
-          actions.push({
-            type: obj.type as AgentActionType,
-            description: String(obj.description || obj.type),
-            data: obj.data,
-          });
-          continue;
-        }
-      } catch {
-        /* keep line if malformed */
-      }
-    }
-
-    kept.push(rawLine);
-  }
-
-  const cleanText = kept.join("\n").replace(/```(?:json)?\s*```/g, "").trim();
-  return { cleanText, reads, uiCalls, actions, clarify: null };
+  const filtered = filterAssistantReply(reply, {
+    allowJson: opts?.allowJson,
+  });
+  return {
+    cleanText: filtered.cleanText,
+    reads: filtered.reads,
+    uiCalls: filtered.uiCalls,
+    actions: filtered.actions.filter((a) => ACTION_TYPES.has(a.type)),
+    clarify: filtered.clarify,
+    invalidIssues: filtered.invalidIssues,
+    hadToolMarkup: filtered.hadToolMarkup,
+  };
 }
 
 function actionOrderRank(type: AgentActionType): number {
@@ -766,6 +719,8 @@ export interface AgentTurnResult {
   readSummaries?: string[];
   actions: AgentAction[];
   clarify: { question: string; options: string[] } | null;
+  needsRetry?: boolean;
+  retryMessage?: string;
 }
 
 const MAX_READ_STEPS = 2;
@@ -906,6 +861,14 @@ export async function runAgentTurn(
     if (localShortcut) return localShortcut;
   }
 
+  const allowJson = userAskedForJson(latestUserText);
+  const safeOnToken = opts?.onToken
+    ? (delta: string, fullText: string) => {
+        const preview = filterStreamingPreview(fullText, { allowJson });
+        opts.onToken!(delta, preview);
+      }
+    : undefined;
+
   if (isLocalAiModeEnabled()) {
     const activeLocalModel = getActiveLocalModel();
     const localTools = selectLocalTools(currentRoute, latestUserText);
@@ -935,12 +898,18 @@ export async function runAgentTurn(
         task: "assistant",
         maxOutputTokens: 256,
         ...(opts?.signal ? { signal: opts.signal } : {}),
-        ...(opts?.onToken ? { onToken: opts.onToken } : {}),
+        ...(safeOnToken ? { onToken: safeOnToken } : {}),
       });
       const reply = result.text;
       if (!reply) throw new Error("Empty response received from the local model.");
 
-      const parsed = parseLocalModelReply(reply, activeLocalModel, allowedToolNames);
+      const parsed = parseLocalModelReply(reply, activeLocalModel, allowedToolNames, { allowJson });
+
+      const nothingUsable =
+        !parsed.cleanText &&
+        parsed.actions.length === 0 &&
+        parsed.reads.length === 0 &&
+        parsed.uiCalls.length === 0;
 
       if (parsed.invalidIssues.length > 0 && parsed.actions.length === 0 && parsed.reads.length === 0 && parsed.uiCalls.length === 0) {
         if (!retriedInvalid) {
@@ -958,9 +927,11 @@ export async function runAgentTurn(
           ...(localReadSummaries.length ? { readSummaries: localReadSummaries } : {}),
           actions: [],
           clarify: {
-            question: `The local model produced an invalid tool call (${parsed.invalidIssues[0]}). Could you rephrase, or pick a slash command?`,
+            question: "I couldn't turn that reply into a safe action. Try rephrasing, or pick a quick command.",
             options: ["/task", "/note", "/find", "/help"],
           },
+          needsRetry: true,
+          retryMessage: UNUSABLE_REPLY_MESSAGE,
         };
       }
 
@@ -977,6 +948,18 @@ export async function runAgentTurn(
           content: `[Tool results]\n${toolResults}\n\nNow answer briefly or propose an action.`,
         });
         continue;
+      }
+
+      if (nothingUsable && localUiSummaries.length === 0) {
+        return {
+          cleanText: "",
+          uiSummaries: localUiSummaries,
+          ...(localReadSummaries.length ? { readSummaries: localReadSummaries } : {}),
+          actions: [],
+          clarify: null,
+          needsRetry: true,
+          retryMessage: UNUSABLE_REPLY_MESSAGE,
+        };
       }
 
       const labelledText =
@@ -999,6 +982,7 @@ export async function runAgentTurn(
       ...(localReadSummaries.length ? { readSummaries: localReadSummaries } : {}),
       actions: [],
       clarify: null,
+      ...(localUiSummaries.length === 0 ? { needsRetry: true, retryMessage: UNUSABLE_REPLY_MESSAGE } : {}),
     };
   }
 
@@ -1024,7 +1008,7 @@ export async function runAgentTurn(
     const reply = result.text;
     if (!reply) throw new Error("Empty response received from the assistant.");
 
-    const parsed = parseAgentReply(reply);
+    const parsed = parseAgentReply(reply, { allowJson });
 
     if (parsed.clarify) {
       return {
@@ -1069,6 +1053,18 @@ export async function runAgentTurn(
       continue;
     }
 
+    if (!parsed.cleanText && uiSummaries.length === 0 && parsed.actions.length === 0) {
+      return {
+        cleanText: "",
+        uiSummaries,
+        ...(readSummaries.length ? { readSummaries } : {}),
+        actions: [],
+        clarify: null,
+        needsRetry: true,
+        retryMessage: UNUSABLE_REPLY_MESSAGE,
+      };
+    }
+
     return {
       cleanText: parsed.cleanText,
       uiSummaries,
@@ -1084,6 +1080,7 @@ export async function runAgentTurn(
     ...(readSummaries.length ? { readSummaries } : {}),
     actions: [],
     clarify: null,
+    ...(uiSummaries.length === 0 ? { needsRetry: true, retryMessage: UNUSABLE_REPLY_MESSAGE } : {}),
   };
 }
 

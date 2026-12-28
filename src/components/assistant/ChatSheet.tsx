@@ -510,6 +510,21 @@ export default function ChatSheet({ open, onOpenChange, restoreFocusTo }: Props)
 
       if (turn.clarify) {
         setClarifying(turn.clarify);
+        if (turn.needsRetry && userMessageId) {
+          setFailedMessages((prev) => ({
+            ...prev,
+            [userMessageId!]: turn.retryMessage || "Couldn't get a usable reply. Please try again.",
+          }));
+        }
+        return;
+      }
+
+      if (turn.needsRetry) {
+        const msg = turn.retryMessage || "Couldn't get a usable reply. Please try again.";
+        if (userMessageId) {
+          setFailedMessages((prev) => ({ ...prev, [userMessageId!]: msg }));
+        }
+        setError(msg);
         return;
       }
 

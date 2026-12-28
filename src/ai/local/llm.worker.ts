@@ -221,7 +221,9 @@ ctx.onmessage = async (event) => {
       const streamer = gen.tokenizer
         ? new TextStreamer(gen.tokenizer as ConstructorParameters<typeof TextStreamer>[0], {
             skip_prompt: true,
-            skip_special_tokens: true,
+            // Keep tool markers (<|tool_call_start|>, <|tool_call_end|>, <tool_call>) for the parser.
+            // Non-tool special tokens are stripped by replyFilter before anything reaches the screen.
+            skip_special_tokens: false,
             callback_function: (chunk: string) => {
               if (!chunk || stoppedJobs.has(id)) return;
               streamed += chunk;

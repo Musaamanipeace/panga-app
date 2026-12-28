@@ -1,5 +1,14 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-28: Assistant plan Stage 1 (users never see code)
+
+- Added shared reply filter (`src/ai/replyFilter.ts`) used by both `parseLocalModelReply` and `parseAgentReply`: runs recognised tool calls (`ACTION:`, `READ:`, `UI:`, `<tool_call>`, `<|tool_call_start|>`, fenced/bare JSON, OpenAI wrappers, bracketed and standalone Pythonic calls), unwraps `{"response": ...}` envelopes, hides malformed/unknown/cut-off tool markup and non-tool special tokens, and keeps JSON intact when the user asks for JSON.
+- Held back code-like output during streaming (`filterStreamingPreview` in `runAgentTurn` `onToken`).
+- Updated `src/ai/local/llm.worker.ts` `TextStreamer` to `skip_special_tokens: false` so tool markers survive decoding while non-tool special tokens are stripped before display.
+- Returned plain-word retry feedback (`needsRetry: true`) when filtering leaves nothing usable, wired into `ChatSheet.tsx`.
+- Added `src/ai/__tests__/replyFilter.test.ts` covering all 5 table cases plus streaming holdback, requested JSON, special tokens, and retry fallback.
+- Verification: `compile_applet`, `lint_applet`, `npm run check:stack`, `npm run lint`, `NODE_ENV=production npm run build`, and `npm test` all passed (118/118 test files, 673/673 tests). Real-device confirmation of `skip_special_tokens: false` still needed.
+
 ## 2026-12-28: Offline model load, chat composer, keyboard and scroll fixes
 
 - Offline models: workers now write the pinned revision into `remotePathTemplate` (transformers.js#1893) and answer 404 for uncached files (`src/offline/pinnedModelFetch.ts`).
