@@ -2024,7 +2024,8 @@ body {
 
 /* Smooth slide transitions for panels */
 .slide-enter {
-  animation: slideUp 0.28s ease both;
+  /* "backwards" leaves no transform behind. A leftover transform makes fixed children (the thought editor) size to this panel. */
+  animation: slideUp 0.28s ease backwards;
 }
 
 @keyframes fadeIn {

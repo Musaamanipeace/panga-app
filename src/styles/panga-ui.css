@@ -2677,7 +2677,8 @@ button.header-menu-profile-slot:hover {
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
-  flex-shrink: 0;
+  flex-shrink: 1;
+  min-width: 0;
 }
 .thought-font-btn {
   min-width: 36px;
