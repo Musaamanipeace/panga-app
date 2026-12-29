@@ -5,6 +5,7 @@ import Orb from "./orb/Orb";
 import { setOrbHidden, useOrbPrefs } from "./orb/orbPrefs";
 import { isOrbUiTarget } from "./orb/orbUi";
 import InstallButton from "./InstallButton";
+import AppUpdateButton from "./AppUpdateButton";
 import SelectionCopy from "./SelectionCopy";
 import PangaLogo from "./PangaLogo";
 import { IconBack, IconMenu, IconSearch, IconThoughts } from "./skeleton/SkeletonIcons";
@@ -921,6 +922,7 @@ export default function AppShell() {
                           </span>
                         </button>
                         <InstallButton variant="menu" onAfterClick={() => setMenuOpen(false)} />
+                        <AppUpdateButton variant="menu" onAfterClick={() => setMenuOpen(false)} />
                         <button
                           type="button"
                           className="header-menu-item clickable"

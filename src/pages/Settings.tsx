@@ -31,6 +31,7 @@ import {
 } from "../ai/gateway";
 import VoiceSettings from "../voice/VoiceSettings";
 import InstallSettings from "../components/InstallSettings";
+import AppUpdateButton from "../components/AppUpdateButton";
 import AccountPanel from "../components/AccountPanel";
 import ReadAloudSettings from "../speech/ReadAloudSettings";
 import { showToast } from "../components/ui";
@@ -318,6 +319,7 @@ export default function Settings() {
           g.keywords.includes(q)
       )
     : SETTINGS_GROUPS;
+  const showUpdateCard = !q || "app updates check for updates refresh version new".includes(q);
 
   const activeGroup = openGroup ? SETTINGS_GROUPS.find((g) => g.id === openGroup) ?? null : null;
 
@@ -714,25 +716,40 @@ export default function Settings() {
       >
         {activeGroup ? (
           renderActiveGroup()
-        ) : filteredGroups.length === 0 ? (
+        ) : filteredGroups.length === 0 && !showUpdateCard ? (
           <p className="empty-state">No matching settings.</p>
         ) : (
-          <div className="sk-cards-stack">
-            {filteredGroups.map((g) => {
-              const d = descriptorForSettingsSection(g.id);
-              return (
-                <SkeletonCard
-                  key={g.id}
-                  testId={`settings-group-${g.id}`}
-                  title={g.label}
-                  subtitle={g.description}
-                  onPress={() => selectGroup(g.id)}
-                  extractToken={d.token}
-                  extractLabel={d.label}
-                  extractRoute={d.route}
-                />
-              );
-            })}
+          <div className="settings-home-sections">
+            {filteredGroups.length > 0 && (
+              <div className="sk-cards-stack">
+                {filteredGroups.map((g) => {
+                  const d = descriptorForSettingsSection(g.id);
+                  return (
+                    <SkeletonCard
+                      key={g.id}
+                      testId={`settings-group-${g.id}`}
+                      title={g.label}
+                      subtitle={g.description}
+                      onPress={() => selectGroup(g.id)}
+                      extractToken={d.token}
+                      extractLabel={d.label}
+                      extractRoute={d.route}
+                    />
+                  );
+                })}
+              </div>
+            )}
+            {showUpdateCard && (
+              <section className="settings-update-card" aria-label="App updates">
+                <div className="settings-update-copy">
+                  <h3>App updates</h3>
+                  <p className="settings-help">
+                    Check for a newer version of Panga and reload when you are ready.
+                  </p>
+                </div>
+                <AppUpdateButton variant="button" />
+              </section>
+            )}
           </div>
         )}
       </SectionShell>

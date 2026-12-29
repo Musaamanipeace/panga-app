@@ -1,5 +1,18 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-28: Manual update button in menu and Settings
+
+- Added `checking` state, `ManualUpdateCheckResult`, and real Service Worker `checkForPwaUpdate()` to `src/pwa/autoReload.ts` (checks `waiting`, calls `registration.update()`, waits up to 12s for an installing worker to finish, and handles offline/unsupported/error states cleanly).
+- Added shared `src/components/AppUpdateButton.tsx` (exports `applyPwaUpdateWithConfirm()` reused by `src/components/UpdateAvailableBanner.tsx` so reload confirmation during active downloads lives in one place).
+- Placed `<AppUpdateButton variant="menu" />` inside the **App** section of the header menu (`src/components/AppShell.tsx`) and a search-aware **App updates** card with `<AppUpdateButton variant="button" />` directly on the main **Settings** screen (`src/pages/Settings.tsx`), styled in `src/styles/panga-ui.css`.
+- Added unit tests in `src/pwa/__tests__/pwaLifecycle.test.tsx`.
+- Verification: `compile_applet` passed, `lint_applet` passed (`0` errors, `262` warnings), `npm run check:stack` passed (`397` files, `0` warnings), and targeted Vitest (`pwaLifecycle.test.tsx`, `screenDropdowns.test.tsx`) passed (`2/2` files, `18/18` tests).
+
+## 2026-12-28: Thought editor collapse & Add thought cutoff fix (`panga-thought-editor-fix_7e6c291a.md`)
+
+- Applied the exact two CSS changes requested: `.slide-enter` in `src/index.css` switched from `animation: slideUp 0.28s ease both;` to `backwards` (so no leftover `transform` traps fixed children), and `.thought-editor-header-actions` in `src/styles/panga-ui.css` changed from `flex-shrink: 0;` to `flex-shrink: 1; min-width: 0;`.
+- Verification: `compile_applet` passed and `lint_applet` passed (`0` errors, `261` warnings).
+
 ## 2026-12-28: Add All / Starred filter to Thoughts train
 
 - Added an **All** / **Starred** filter bar (`role="group" aria-label="Filter thoughts"`) inside `src/components/ThoughtTrain.tsx` (both **tab** and **drawer** modes), showing the starred count when `> 0`, a clear empty message when no thoughts are starred (`"No starred thoughts yet — tap ☆ on any thought to star it."`), resetting pagination on toggle, and automatically returning to **All** after saving a new thought from **Add**.

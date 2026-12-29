@@ -3,37 +3,16 @@
 // Never auto-reloads when hopping back from another app, and asks for
 // confirmation before reloading during an active pack or dictionary download.
 
-import { applyPwaUpdate, dismissPwaUpdate, usePwaUpdateState } from "../pwa/autoReload";
-import { useOfflineDownloads } from "../pwa/offlineDownloads";
-import { hasActivePackDownload } from "../offline/download";
-import { hasActiveDictDownload } from "../dict/packs";
-import { confirmAction } from "./ui";
+import { dismissPwaUpdate, usePwaUpdateState } from "../pwa/autoReload";
+import { applyPwaUpdateWithConfirm } from "./AppUpdateButton";
 
 export default function UpdateAvailableBanner() {
   const update = usePwaUpdateState();
-  const downloads = useOfflineDownloads();
-  const activeStreaming = downloads.filter(
-    (d) => d.status === "downloading" && d.transport !== "background_fetch"
-  );
 
   if (!update.updateAvailable || update.dismissed) return null;
 
   const handleApply = async () => {
-    const hasActive =
-      activeStreaming.length > 0 || hasActivePackDownload() || hasActiveDictDownload();
-    if (hasActive) {
-      const ok = await confirmAction({
-        title: "Reload during download?",
-        message:
-          activeStreaming.length === 1
-            ? `${activeStreaming[0].label} is still downloading. Reloading now will interrupt it and it will resume after reload.`
-            : "A download is still running. Reloading now will interrupt it and it will resume after reload.",
-        confirmLabel: "Reload and update",
-        cancelLabel: "Keep downloading",
-      });
-      if (!ok) return;
-    }
-    await applyPwaUpdate();
+    await applyPwaUpdateWithConfirm();
   };
 
   return (

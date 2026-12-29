@@ -4,10 +4,13 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import UpdateAvailableBanner from "../../components/UpdateAvailableBanner";
+import AppUpdateButton from "../../components/AppUpdateButton";
 import Downloads from "../../pages/Downloads";
 import { ConfirmDialogHost } from "../../components/ui";
 import {
   __resetPwaUpdateStateForTests,
+  __setPwaUpdateStateForTests,
+  checkForPwaUpdate,
   dismissPwaUpdate,
   getPwaUpdateState,
   setupAutoUpdateReload,
@@ -372,5 +375,76 @@ describe("Production PWA lifecycle, Downloads hub, crash traces & keyboard heigh
     expect(host.textContent).toContain("Clear app cache & reload");
     expect(host.textContent).toContain("Copy details");
     errSpy.mockRestore();
+  });
+
+  it("checks for updates manually via checkForPwaUpdate and updates AppUpdateButton labels", async () => {
+    const origSw = Object.getOwnPropertyDescriptor(navigator, "serviceWorker");
+    const origOnLine = Object.getOwnPropertyDescriptor(navigator, "onLine");
+    const updateMock = vi.fn(async () => {});
+    const fakeReg = {
+      waiting: null as ServiceWorker | null,
+      installing: null as ServiceWorker | null,
+      update: updateMock,
+    };
+
+    try {
+      // Unsupported when no serviceWorker
+      Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: undefined });
+      delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+      expect(await checkForPwaUpdate()).toEqual({ status: "unsupported" });
+
+      // Offline guard
+      Object.defineProperty(navigator, "serviceWorker", {
+        configurable: true,
+        value: {
+          controller: {},
+          getRegistration: vi.fn(async () => fakeReg),
+          addEventListener: vi.fn(),
+          removeEventListener: vi.fn(),
+        },
+      });
+      Object.defineProperty(navigator, "onLine", { configurable: true, value: false });
+      expect(await checkForPwaUpdate()).toEqual({ status: "offline" });
+
+      // Up to date
+      Object.defineProperty(navigator, "onLine", { configurable: true, value: true });
+      await act(async () => {
+        root.render(
+          <div>
+            <AppUpdateButton variant="menu" />
+            <AppUpdateButton variant="button" />
+          </div>,
+        );
+      });
+      const menuBtn = host.querySelector<HTMLButtonElement>('button[role="menuitem"]')!;
+      const settingsBtn = host.querySelector<HTMLButtonElement>('[data-testid="settings-update-btn"]')!;
+      expect(menuBtn.textContent).toContain("Check for updates");
+      expect(settingsBtn.textContent).toContain("Check for updates");
+
+      await act(async () => {
+        settingsBtn.click();
+      });
+      await settle(25);
+      expect(updateMock).toHaveBeenCalledTimes(1);
+      expect(host.textContent).toContain("Panga is up to date.");
+
+      // Waiting worker found -> shows Update now + Ready
+      fakeReg.waiting = {} as ServiceWorker;
+      await act(async () => {
+        menuBtn.click();
+      });
+      await settle(25);
+      expect(getPwaUpdateState().updateAvailable).toBe(true);
+      expect(menuBtn.textContent).toContain("Update now");
+      expect(menuBtn.textContent).toContain("Ready");
+      expect(settingsBtn.textContent).toContain("Update now");
+
+      __setPwaUpdateStateForTests({ updateAvailable: false, checking: false, applying: false });
+    } finally {
+      if (origSw) Object.defineProperty(navigator, "serviceWorker", origSw);
+      else delete (navigator as { serviceWorker?: unknown }).serviceWorker;
+      if (origOnLine) Object.defineProperty(navigator, "onLine", origOnLine);
+      else delete (navigator as { onLine?: unknown }).onLine;
+    }
   });
 });
