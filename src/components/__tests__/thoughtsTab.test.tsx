@@ -84,7 +84,7 @@ describe("Thoughts tab", () => {
       textarea.dispatchEvent(new Event("input", { bubbles: true }));
     });
     const saveBtn = [...host.querySelectorAll<HTMLButtonElement>(".thought-editor-sheet button")].find(
-      (b) => b.textContent?.trim() === "Add thought" || b.textContent?.trim() === "Save" || b.textContent?.trim() === "Add"
+      (b) => b.textContent?.trim() === "Save"
     )!;
     await act(async () => {
       saveBtn.click();

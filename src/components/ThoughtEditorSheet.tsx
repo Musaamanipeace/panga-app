@@ -579,7 +579,7 @@ export default function ThoughtEditorSheet({
               disabled={saving || !draft.trim()}
               onClick={() => void handleSave()}
             >
-              {saving ? (isCreateMode ? "Adding…" : "Saving…") : isCreateMode ? "Add thought" : "Save"}
+              {saving ? "Saving…" : "Save"}
             </button>
           </div>
         </header>

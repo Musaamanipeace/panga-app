@@ -1,5 +1,10 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-30: Replace "Add thought" button text with "Save"
+
+- Changed the submit button in `src/components/ThoughtEditorSheet.tsx` from `"Add thought"` / `"Adding…"` to `"Save"` / `"Saving…"` in create mode (matching edit mode), and tightened the selector in `src/components/__tests__/thoughtsTab.test.tsx`.
+- Verification: `compile_applet` passed, `lint_applet` passed (`0` errors, `262` warnings), `npm run check:stack` passed (`397` files, `0` warnings), and `thoughtsTab.test.tsx` + `thoughtEditor.test.tsx` passed (`2/2` files, `14/14` tests).
+
 ## 2026-12-28: Manual update button in menu and Settings
 
 - Added `checking` state, `ManualUpdateCheckResult`, and real Service Worker `checkForPwaUpdate()` to `src/pwa/autoReload.ts` (checks `waiting`, calls `registration.update()`, waits up to 12s for an installing worker to finish, and handles offline/unsupported/error states cleanly).
