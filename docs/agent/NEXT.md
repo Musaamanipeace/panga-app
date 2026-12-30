@@ -1,5 +1,10 @@
 # NEXT.md — next phase
 
+## Text box scroll jump fix (`ERR-UI-002`, 2026-12-30)
+- [x] Replaced character-count caret estimates in `ThoughtEditorSheet.tsx` and `PangaKeyboard.tsx` with measured mirror-element `revealCaret()` in `src/utils/caretPosition.ts`.
+- [x] Added `src/utils/__tests__/caretPosition.test.ts`, recorded `ERR-UI-002` in `docs/agent/ERROR_REGISTRY.md`, and verified full CI (`check:stack`, `lint`, production `build`, `121/121` Vitest files / `684/684` tests, `compile_applet`, `lint_applet` `0` errors).
+- [ ] **Owner real-phone re-test (`Not run`)**: Open a long note and a long thought, tap in the middle, and hold Backspace with both the Panga keyboard and your phone's own keyboard to confirm the text box no longer jumps.
+
 ## `ERR-WORKER-004`, Assistant tab, Thoughts train, TaskFlow Priority & workspace theme (2026-12-28)
 - [x] Fixed `ERR-WORKER-004` (`GatherBlockQuantized(1)` / `ERROR_CODE: 9`) by switching WASM/constrained devices to plain `ort-wasm-simd-threaded.wasm` (14.26 MB, includes CPU `uint8`/`int4` quantized kernels) across `manifest.ts`, `llm.worker.ts`, and `whisper.worker.ts`, plus friendly error copy in `llmClient.ts` and entry in `docs/agent/ERROR_REGISTRY.md`.
 - [x] Added **Assistant** as the first tab before **TaskFlow** (`HOME_TABS`, inline `ChatSheet variant="tab"`).

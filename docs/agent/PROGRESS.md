@@ -1,5 +1,13 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-30: Fix text box scroll jumps on Backspace (`ERR-UI-002`)
+
+- **Referenced error rules**: `ERR-UI-001`, `ERR-UI-002` (new, `Likely — needs device confirmation`), `ERR-CI-005`.
+- Created `src/utils/caretPosition.ts` with `measureCaretLine()` and `revealCaret()` using a temporary mirrored element matching textarea typography/wrapping (excluding borders and scrollbar via `clientWidth`) and scrolling only when the caret's line is actually clipped.
+- Replaced character-count estimates (`fontSize * 0.56`) in `src/components/ThoughtEditorSheet.tsx` and `src/keyboard/PangaKeyboard.tsx` with `revealCaret()`.
+- Added unit tests in `src/utils/__tests__/caretPosition.test.ts` and logged `ERR-UI-002` in `docs/agent/ERROR_REGISTRY.md`.
+- Verification: `npm run check:stack`, `npm run lint`, `NODE_ENV=production npm run build`, full Vitest (`121/121` files, `684/684` tests), `compile_applet`, and `lint_applet` (`0` errors, `264` warnings) all passed.
+
 ## 2026-12-30: Replace "Add thought" button text with "Save"
 
 - Changed the submit button in `src/components/ThoughtEditorSheet.tsx` from `"Add thought"` / `"Adding…"` to `"Save"` / `"Saving…"` in create mode (matching edit mode), and tightened the selector in `src/components/__tests__/thoughtsTab.test.tsx`.

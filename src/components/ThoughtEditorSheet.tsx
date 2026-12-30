@@ -15,6 +15,7 @@ import { isScreenLinkExtractActive } from "../data/routeLinkExtractor";
 import ResourceLinkPickerModal from "./ResourceLinkPickerModal";
 import { ProofreadTrigger } from "./ProofreadTrigger";
 import { NoteRichEditor, type NoteEditorMode } from "./home/NoteRichEditor";
+import { revealCaret } from "../utils/caretPosition";
 import { useModalScrollLock } from "../utils/modalScrollLock";
 import { KEYBOARD_STATE_EVENT } from "../keyboard/keyboardInputMode";
 
@@ -89,52 +90,6 @@ export function clearThoughtDraft(thoughtId: string): void {
   } catch {
     /* ignore storage errors */
   }
-}
-
-function estimateLineTop(
-  value: string,
-  caretPos: number,
-  fontSize: number,
-  clientWidth: number,
-): number {
-  const before = value.slice(0, caretPos);
-  const lineHeightPx = fontSize * 1.6;
-  const paddingTop = 14;
-  const segments = before.split("\n");
-  const charsPerLine =
-    clientWidth > 48 ? Math.max(12, Math.floor((clientWidth - 32) / (fontSize * 0.56))) : Infinity;
-
-  let visualLine = 0;
-  for (let i = 0; i < segments.length; i++) {
-    const segLen = segments[i].length;
-    if (i > 0) visualLine += 1;
-    if (Number.isFinite(charsPerLine) && segLen > 0) {
-      visualLine += Math.floor(segLen / charsPerLine);
-    }
-  }
-  return paddingTop + visualLine * lineHeightPx;
-}
-
-function scrollCaretIntoView(
-  textarea: HTMLTextAreaElement,
-  caretPos: number,
-  fontSize: number,
-): number {
-  const lineHeightPx = fontSize * 1.6;
-  const lineTopPx = estimateLineTop(textarea.value, caretPos, fontSize, textarea.clientWidth);
-
-  const margin = Math.max(36, Math.round(lineHeightPx * 1.5));
-  if (textarea.clientHeight > 0 && textarea.scrollHeight > textarea.clientHeight + 2) {
-    const lineBottom = lineTopPx + lineHeightPx;
-    const maxScroll = Math.max(0, textarea.scrollHeight - textarea.clientHeight);
-    if (lineTopPx < textarea.scrollTop + margin) {
-      textarea.scrollTop = Math.max(0, Math.min(maxScroll, lineTopPx - margin));
-    } else if (lineBottom > textarea.scrollTop + textarea.clientHeight - margin) {
-      textarea.scrollTop = Math.max(0, Math.min(maxScroll, lineBottom - textarea.clientHeight + margin));
-    }
-  }
-
-  return lineTopPx;
 }
 
 export default function ThoughtEditorSheet({
@@ -226,7 +181,7 @@ export default function ThoughtEditorSheet({
     setCaret(targetPos);
     registerComposeHandlers(el, { preferredCaret: targetPos });
     recordComposeSnapshot(el, expectedText, targetPos);
-    const lineTop = scrollCaretIntoView(el, targetPos, fontSize);
+    const lineTop = revealCaret(el, targetPos)?.top ?? null;
     setActiveLineTop((prev) => (prev === lineTop ? prev : lineTop));
     setScrollOffset((prev) => (prev === el.scrollTop ? prev : el.scrollTop));
   }, [hasTarget, draft, fontSize]);
@@ -294,7 +249,7 @@ export default function ThoughtEditorSheet({
       scrollRafRef.current = requestAnimationFrame(() => {
         scrollRafRef.current = null;
         if (!el.isConnected) return;
-        const lineTop = scrollCaretIntoView(el, pos, fontSize);
+        const lineTop = revealCaret(el, pos)?.top ?? null;
         const scrollTop = el.scrollTop;
         setActiveLineTop((prev) => (prev === lineTop ? prev : lineTop));
         setScrollOffset((prev) => (prev === scrollTop ? prev : scrollTop));
@@ -313,7 +268,7 @@ export default function ThoughtEditorSheet({
       el.focus();
       el.setSelectionRange(s, e);
       setCaret(e);
-      const lineTop = scrollCaretIntoView(el, e, fontSize);
+      const lineTop = revealCaret(el, e)?.top ?? null;
       setActiveLineTop((prev) => (prev === lineTop ? prev : lineTop));
       setScrollOffset((prev) => (prev === el.scrollTop ? prev : el.scrollTop));
     },

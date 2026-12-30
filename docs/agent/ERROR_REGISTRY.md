@@ -68,6 +68,7 @@ Before implementing or modifying any feature that touches the same **files**, **
 | `ERR-RENDER-001` | `ERR-RENDER` | `src/pages/Downloads.tsx` | Resolved |
 | `ERR-RENDER-002` | `ERR-RENDER` | `src/ai/agent.ts`, `src/components/assistant/ChatSheet.tsx` | Confirmed in code |
 | `ERR-UI-001` | `ERR-UI` | `src/keyboard/keyboardInputMode.ts` | Resolved |
+| `ERR-UI-002` | `ERR-UI` | `src/utils/caretPosition.ts`, `src/keyboard/PangaKeyboard.tsx`, `src/components/ThoughtEditorSheet.tsx` | Likely — needs device confirmation |
 | `ERR-SYNC-001` | `ERR-SYNC` | `src/voice/engines/localWhisper.ts` | Resolved |
 | `ERR-SYNC-002` | `ERR-SYNC` | `src/data/referenceRoutes.ts` | Resolved |
 | `ERR-SYNC-003` | `ERR-SYNC` | `src/App.tsx` | Resolved |
@@ -256,6 +257,17 @@ Before implementing or modifying any feature that touches the same **files**, **
 - **Fix**: Gated `scheduleEnsureVisible()` on actual `nativeInset` changes, stopped scrolling `window` behind fixed overlays, and avoided double-shrinking sheets when `data-panga-kb-open` or `data-native-kb-open` is active.
 - **Prevention rule**: Never run `scrollIntoView` from `visualViewport.scroll` unless the keyboard inset changed, and never mix `height: 100dvh` with `--active-kb-height` bottom offsets on the same overlay.
 - **Verification**: `keyboard.test.tsx`, `thoughtEditor.test.tsx`, Playwright `390×844` checks.
+
+### ERR-UI-002 — Text box scroll jumps on Backspace
+- **Date**: 2026-12-30
+- **Classification**: `ERR-UI`
+- **Status**: Likely — needs device confirmation
+- **Area / Files**: `src/keyboard/PangaKeyboard.tsx`, `src/components/ThoughtEditorSheet.tsx`, `src/utils/caretPosition.ts`
+- **Symptom**: Editing in the middle of a long text moved the text box's scroll position.
+- **Root cause**: Both editors estimated the caret line from a character count (`fontSize * 0.56` per character) and wrote `scrollTop` from that estimate. Word wrap and proportional fonts make the estimate drift further the longer the text is.
+- **Fix**: `revealCaret()` measures the real caret line with a mirror element and scrolls only when that line is cut off.
+- **Prevention rule**: Never derive a caret position from character counts. Use `src/utils/caretPosition.ts`.
+- **Verification**: `src/utils/__tests__/caretPosition.test.ts` + full CI (`check:stack`, `lint`, `NODE_ENV=production npm run build`, `121/121` Vitest files / `684/684` tests, `compile_applet`, `lint_applet` `0` errors / `264` warnings); real-phone confirmation still needed.
 
 ---
 

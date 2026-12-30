@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadPack, predict, type Language, type Learned, type Pack } from "../wheel/predict";
 import { learnWord, loadLearned } from "../wheel/storage";
 import { prevWordOffset } from "../components/thoughtTokens";
+import { revealCaret } from "../utils/caretPosition";
 import { showToast } from "../components/ui";
 import {
   applyComposeAction,
@@ -366,34 +367,11 @@ export default function PangaKeyboard() {
 
         // Inside a textarea, keep the exact caret line visible inside the textarea AND the viewport.
         if (el instanceof HTMLTextAreaElement) {
-          const style = window.getComputedStyle(el);
-          const fontSize = Number.parseFloat(style.fontSize) || 15;
-          const rawLh = Number.parseFloat(style.lineHeight);
-          const lineHeight = Number.isFinite(rawLh) && rawLh > 0 ? rawLh : fontSize * 1.5;
-          const padTop = Number.parseFloat(style.paddingTop) || 0;
-          const padX = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
-          const innerWidth = Math.max(80, el.clientWidth - padX);
-          const charsPerLine = Math.max(10, Math.floor(innerWidth / (fontSize * 0.56)));
-          const caretEnd = getCaretRange(el).end;
-          const lines = el.value.slice(0, caretEnd).split("\n");
-          let visualLine = 0;
-          for (let i = 0; i < lines.length; i += 1) {
-            if (i > 0) visualLine += 1;
-            const len = lines[i].length;
-            if (len > 0) visualLine += Math.floor(len / charsPerLine);
+          const caret = revealCaret(el, getCaretRange(el).end);
+          if (caret) {
+            targetTop = elRect.top + el.clientTop + caret.top - el.scrollTop;
+            targetBottom = targetTop + caret.height;
           }
-          const lineTopInEl = padTop + visualLine * lineHeight;
-          const lineBottomInEl = lineTopInEl + lineHeight;
-          const innerMargin = Math.min(lineHeight * 0.75, Math.max(0, (el.clientHeight - lineHeight) / 2));
-          if (el.clientHeight > 0) {
-            if (lineTopInEl < el.scrollTop + innerMargin) {
-              el.scrollTop = Math.max(0, lineTopInEl - innerMargin);
-            } else if (lineBottomInEl > el.scrollTop + el.clientHeight - innerMargin) {
-              el.scrollTop = Math.max(0, lineBottomInEl - el.clientHeight + innerMargin);
-            }
-          }
-          targetTop = elRect.top + (lineTopInEl - el.scrollTop);
-          targetBottom = elRect.top + (lineBottomInEl - el.scrollTop);
         }
 
         let delta = 0;
