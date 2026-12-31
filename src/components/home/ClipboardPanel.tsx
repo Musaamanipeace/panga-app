@@ -605,16 +605,15 @@ export default function ClipboardPanel({
             {filteredGroups.map((g) => (
               <div key={g.workspaceId} className="sk-cards-stack">
                 <div className="sk-group-header">
-                  <span>{g.workspaceName}</span>
-                  {!g.isMain && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      onClick={() => void switchWorkspace(g.workspaceId)}
-                    >
-                      Open workspace
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="sk-group-ws-link clickable"
+                    aria-label={`Open ${g.workspaceName} workspace`}
+                    onClick={() => void switchWorkspace(g.workspaceId)}
+                  >
+                    {g.workspaceName}
+                  </button>
+                  <span>{g.clips.length}</span>
                 </div>
                 {g.clips.map((c) => renderClipCard(c, g.workspaceId))}
               </div>

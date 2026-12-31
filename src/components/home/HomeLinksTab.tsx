@@ -921,16 +921,15 @@ export default function HomeLinksTab({
               {allViewGroups.map(({ group, folderNames, items }) => (
                 <div key={group.workspaceId} className="sk-cards-stack">
                   <div className="sk-group-header">
-                    <span>{group.workspaceName}</span>
-                    {!group.isMain && (
-                      <button
-                        type="button"
-                        className="btn-secondary btn-small clickable"
-                        onClick={() => void switchWorkspace(group.workspaceId)}
-                      >
-                        Open workspace
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="sk-group-ws-link clickable"
+                      aria-label={`Open ${group.workspaceName} workspace`}
+                      onClick={() => void switchWorkspace(group.workspaceId)}
+                    >
+                      {group.workspaceName}
+                    </button>
+                    <span>{items.length}</span>
                   </div>
                   {items.map((link) => {
                     const linkKey = `link::${group.workspaceId}::${link.id}`;

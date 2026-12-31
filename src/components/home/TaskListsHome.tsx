@@ -36,6 +36,7 @@ import {
 } from "../../data/reminders";
 import { describeRecurrence, occurrencesBetween } from "../../data/recurrence";
 import { getActiveWorkspaceId } from "../../data/workspaceState";
+import { switchWorkspace } from "../../data/workspaces";
 import { ProofreadTrigger } from "../ProofreadTrigger";
 import {
   Loading,
@@ -1674,7 +1675,14 @@ export default function TaskListsHome({
                   <div key={g.workspaceId} className="sk-cards-stack">
                     {godMode && (
                       <div className="sk-group-header">
-                        <span>{g.workspaceName}</span>
+                        <button
+                          type="button"
+                          className="sk-group-ws-link clickable"
+                          aria-label={`Open ${g.workspaceName} workspace`}
+                          onClick={() => void switchWorkspace(g.workspaceId)}
+                        >
+                          {g.workspaceName}
+                        </button>
                         <span>{matchTasks.length}</span>
                       </div>
                     )}
@@ -2682,7 +2690,14 @@ function TaskTree({
           <div key={group.workspaceId} className="sk-cards-stack">
             {godMode && (
               <div className="sk-group-header">
-                <span>{group.workspaceName}</span>
+                <button
+                  type="button"
+                  className="sk-group-ws-link clickable"
+                  aria-label={`Open ${group.workspaceName} workspace`}
+                  onClick={() => void switchWorkspace(group.workspaceId)}
+                >
+                  {group.workspaceName}
+                </button>
                 <span>{roots.length}</span>
               </div>
             )}
@@ -3156,7 +3171,22 @@ function TasksCalendarView({
     const isOver = Boolean(!done && task.dueDate && startOfLocalDay(task.dueDate) < todayStart);
     const prioLabel = formatPriorityLabel(task.priority);
     const metaNodes: ReactElement[] = [];
-    if (godMode) metaNodes.push(<span key="ws">{workspaceName}</span>);
+    if (godMode) {
+      metaNodes.push(
+        <button
+          key="ws"
+          type="button"
+          className="sk-meta-ws-link clickable"
+          aria-label={`Open ${workspaceName} workspace`}
+          onClick={(e) => {
+            e.stopPropagation();
+            void switchWorkspace(workspaceId);
+          }}
+        >
+          {workspaceName}
+        </button>
+      );
+    }
     if (isOver && task.dueDate) {
       metaNodes.push(
         <span key="due" className="sk-meta-overdue">
@@ -3618,7 +3648,22 @@ function TasksPriorityView({
         metaNodes.push(
           <span key="rank" className="tasks-priority-rank">#{idx + 1}</span>
         );
-        if (godMode) metaNodes.push(<span key="ws">{workspaceName}</span>);
+        if (godMode) {
+          metaNodes.push(
+            <button
+              key="ws"
+              type="button"
+              className="sk-meta-ws-link clickable"
+              aria-label={`Open ${workspaceName} workspace`}
+              onClick={(e) => {
+                e.stopPropagation();
+                void switchWorkspace(workspaceId);
+              }}
+            >
+              {workspaceName}
+            </button>
+          );
+        }
         if (task.priority) {
           metaNodes.push(
             <span key="prio" className={priorityMetaClass(task.priority)}>

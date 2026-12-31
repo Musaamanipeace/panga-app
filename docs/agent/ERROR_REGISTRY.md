@@ -69,6 +69,7 @@ Before implementing or modifying any feature that touches the same **files**, **
 | `ERR-RENDER-002` | `ERR-RENDER` | `src/ai/agent.ts`, `src/components/assistant/ChatSheet.tsx` | Confirmed in code |
 | `ERR-UI-001` | `ERR-UI` | `src/keyboard/keyboardInputMode.ts` | Resolved |
 | `ERR-UI-002` | `ERR-UI` | `src/utils/caretPosition.ts`, `src/keyboard/PangaKeyboard.tsx`, `src/components/ThoughtEditorSheet.tsx` | Likely — needs device confirmation |
+| `ERR-UI-003` | `ERR-UI` | `src/proofread/prompt.ts`, `src/components/Proofread.tsx` | Likely — needs device confirmation |
 | `ERR-SYNC-001` | `ERR-SYNC` | `src/voice/engines/localWhisper.ts` | Resolved |
 | `ERR-SYNC-002` | `ERR-SYNC` | `src/data/referenceRoutes.ts` | Resolved |
 | `ERR-SYNC-003` | `ERR-SYNC` | `src/App.tsx` | Resolved |
@@ -268,6 +269,17 @@ Before implementing or modifying any feature that touches the same **files**, **
 - **Fix**: `revealCaret()` measures the real caret line with a mirror element and scrolls only when that line is cut off.
 - **Prevention rule**: Never derive a caret position from character counts. Use `src/utils/caretPosition.ts`.
 - **Verification**: `src/utils/__tests__/caretPosition.test.ts` + full CI (`check:stack`, `lint`, `NODE_ENV=production npm run build`, `121/121` Vitest files / `684/684` tests, `compile_applet`, `lint_applet` `0` errors / `264` warnings); real-phone confirmation still needed.
+
+### ERR-UI-003 — Offline proofreading stalls on "Checking…" with no Stop or online switch
+- **Date**: 2026-12-30
+- **Classification**: `ERR-UI`
+- **Status**: Likely — needs device confirmation
+- **Area / Files**: `src/proofread/prompt.ts`, `src/components/Proofread.tsx`, `src/styles/panga-ui.css`
+- **Symptom**: Running Grammar & spelling with the on-device model stayed on `"Checking…"` too long, with no way to stop or switch to an online model right away.
+- **Root cause**: `Proofread.tsx` always sent the full ~3,000-character (~750-token) `PROOFREAD_PROMPT` even to small local models, passed no `AbortSignal`, blocked offline even in local mode, and offered no inline control to switch to an online model.
+- **Fix**: Added compact `buildLocalProofreadSystemPrompt(mode)` for on-device runs, allowed local proofreading when `navigator.onLine === false`, added `AbortController` + monotonic `runTokenRef` with a `Stop` button and elapsed timer, and added explicit user-triggered `Switch to online` / `Use on-device` controls that cancel and immediately retry online only when a key is saved (never auto-falling back).
+- **Prevention rule**: Send compact prompts to small on-device models, wire `AbortSignal` + monotonic run tokens to every AI action with a visible `Stop` button, and keep any local-to-online switch strictly user-initiated.
+- **Verification**: `src/proofread/__tests__/proofread.test.tsx` + full CI (`check:stack`, `lint`, `NODE_ENV=production npm run build`, `121/121` Vitest files / `689/689` tests); real-phone confirmation still needed.
 
 ---
 

@@ -20,6 +20,7 @@ import {
   type WorkspaceInfo,
 } from "../data/workspaceState";
 import { moveItemToWorkspace } from "../data/workspaceMove";
+import { switchWorkspace } from "../data/workspaces";
 import { loadReferenceIndex, type ReferenceIndex } from "../data/referenceRoutes";
 import ThoughtReadingView from "./ThoughtReadingView";
 import ThoughtEditorSheet from "./ThoughtEditorSheet";
@@ -416,7 +417,14 @@ export default function ThoughtTrain({ open, onClose, variant = "drawer", initia
               <div className="thought-row-actions">
                 <div className="thought-row-meta">
                   {godMode && (
-                    <span className="thought-ws-label">{entry.workspaceLabel}</span>
+                    <button
+                      type="button"
+                      className="thought-ws-label sk-meta-ws-link clickable"
+                      aria-label={`Open ${entry.workspaceLabel} workspace`}
+                      onClick={() => void switchWorkspace(entry.workspaceId)}
+                    >
+                      {entry.workspaceLabel}
+                    </button>
                   )}
                   <time dateTime={new Date(th.createdAt).toISOString()}>
                     {new Date(th.createdAt).toLocaleString(undefined, {

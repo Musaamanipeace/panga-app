@@ -1,8 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { chatCompletion, type ChatMessage } from "../ai/chat";
 import { ModelNotFoundError } from "../ai/providers";
+import { findConfiguredAIProvider, type AIProviderId } from "../data/settings";
+import { isLocalAiModeEnabled, setLocalAiModeEnabled } from "../ai/local/models";
 import {
+  buildLocalProofreadSystemPrompt,
   buildProofreadSystemPrompt,
   parseProofreadReply,
   type ProofreadMode,
@@ -32,6 +35,13 @@ interface ClarifyState {
   history: ChatMessage[];
 }
 
+function isAbortErr(err: unknown): boolean {
+  return (
+    (err instanceof DOMException && err.name === "AbortError") ||
+    (err instanceof Error && err.name === "AbortError")
+  );
+}
+
 export default function Proofread({ initialText = "", onApply, onClose }: Props) {
   const { enabled: spellCheckEnabled } = useSpellCheckEnabled();
   const spellInput = spellCheckInputProps(spellCheckEnabled);
@@ -40,6 +50,8 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
   const [hasResult, setHasResult] = useState(false);
   const [copied, setCopied] = useState(false);
   const [busyMode, setBusyMode] = useState<ProofreadMode | null>(null);
+  const [busyUsingLocal, setBusyUsingLocal] = useState(false);
+  const [elapsedSec, setElapsedSec] = useState(0);
   const [waitSeconds, setWaitSeconds] = useState<number | null>(null);
   const [lastMode, setLastMode] = useState<ProofreadMode>("grammar");
   const [error, setError] = useState<string | null>(null);
@@ -47,10 +59,55 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
   const [clarify, setClarify] = useState<ClarifyState | null>(null);
   const [customAnswer, setCustomAnswer] = useState("");
   const [offlineNote, setOfflineNote] = useState<string | null>(null);
+  const [localMode, setLocalMode] = useState(() => isLocalAiModeEnabled());
+  const [switchedToOnline, setSwitchedToOnline] = useState(false);
+
+  const abortRef = useRef<AbortController | null>(null);
+  const runTokenRef = useRef(0);
 
   useEffect(() => {
     void primeOfflineSpellVocabulary();
   }, []);
+
+  useEffect(() => {
+    const syncLocalMode = () => setLocalMode(isLocalAiModeEnabled());
+    window.addEventListener("panga-local-ai-mode-updated", syncLocalMode);
+    window.addEventListener("panga-settings-updated", syncLocalMode);
+    return () => {
+      window.removeEventListener("panga-local-ai-mode-updated", syncLocalMode);
+      window.removeEventListener("panga-settings-updated", syncLocalMode);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (busyMode === null) {
+      setElapsedSec(0);
+      return;
+    }
+    const started = Date.now();
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      setElapsedSec(Math.floor((Date.now() - started) / 1000));
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [busyMode]);
+
+  useEffect(() => {
+    return () => {
+      runTokenRef.current += 1;
+      abortRef.current?.abort();
+      abortRef.current = null;
+    };
+  }, []);
+
+  function stopCurrentRun() {
+    runTokenRef.current += 1;
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setBusyMode(null);
+    setBusyUsingLocal(false);
+    setWaitSeconds(null);
+  }
 
   function runOfflineSpellFix() {
     if (!text.trim() || locked) return;
@@ -72,14 +129,26 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     }
   }
 
-  async function runProofread(mode: ProofreadMode) {
-    if (!text.trim() || busyMode) return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setError("You are offline. Proofread needs an internet connection and your AI key in Settings.");
+  async function runProofread(mode: ProofreadMode, opts?: { forceProvider?: AIProviderId }) {
+    if (!text.trim() || (busyMode && !opts?.forceProvider)) return;
+
+    const useLocal = !opts?.forceProvider && isLocalAiModeEnabled();
+    if (!useLocal && typeof navigator !== "undefined" && navigator.onLine === false) {
+      setError("You are offline. Connect to the internet to use the online model, or tap Fix spelling (Offline).");
       return;
     }
 
+    if (opts?.forceProvider && abortRef.current) {
+      abortRef.current.abort();
+      abortRef.current = null;
+    }
+
+    const token = ++runTokenRef.current;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    abortRef.current = ctrl;
+
     setBusyMode(mode);
+    setBusyUsingLocal(useLocal);
     setLastMode(mode);
     setWaitSeconds(null);
     setError(null);
@@ -88,15 +157,23 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
 
     const originalText = text;
     const messages: ChatMessage[] = [{ role: "user", content: originalText }];
+    const systemPrompt = useLocal
+      ? buildLocalProofreadSystemPrompt(mode)
+      : buildProofreadSystemPrompt(mode);
 
     try {
       const res = await chatCompletion(messages, {
-        system: buildProofreadSystemPrompt(mode),
+        system: systemPrompt,
         task: "proofread",
         inputTokens: Math.ceil(originalText.length / 4),
-        cacheKey: `${mode}:${originalText}`,
-        onCountdown: (sec) => setWaitSeconds(sec),
+        cacheKey: useLocal ? undefined : `${mode}:${originalText}`,
+        signal: ctrl?.signal,
+        ...(opts?.forceProvider ? { provider: opts.forceProvider } : {}),
+        onCountdown: (sec) => {
+          if (runTokenRef.current === token) setWaitSeconds(sec);
+        },
       });
+      if (runTokenRef.current !== token) return;
       setWaitSeconds(null);
       if (!res.text.trim()) {
         throw new Error("Empty response returned by the AI model.");
@@ -116,23 +193,70 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         setHasResult(true);
       }
     } catch (e) {
+      if (runTokenRef.current !== token || isAbortErr(e)) return;
       setWaitSeconds(null);
       setIsModelError(e instanceof ModelNotFoundError);
       setError(reportUserError(e, { action: "proofread this text", area: "ai", scope: "Proofread.run" }));
     } finally {
-      setBusyMode(null);
+      if (runTokenRef.current === token) {
+        abortRef.current = null;
+        setBusyMode(null);
+        setBusyUsingLocal(false);
+      }
     }
+  }
+
+  async function switchToOnlineAndRun(modeToRun: ProofreadMode) {
+    const wasRunning = busyMode !== null;
+    stopCurrentRun();
+    setError(null);
+    setIsModelError(false);
+
+    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+      setError("You are offline. Connect to the internet to use the online model.");
+      return;
+    }
+
+    const configured = await findConfiguredAIProvider().catch(() => null);
+    if (!configured) {
+      setError("No online AI key is saved yet. Add one in Settings → AI assistant.");
+      return;
+    }
+
+    setLocalAiModeEnabled(false);
+    setLocalMode(false);
+    setSwitchedToOnline(true);
+
+    if ((wasRunning || error) && !locked && text.trim()) {
+      void runProofread(modeToRun, { forceProvider: configured });
+    }
+  }
+
+  function switchBackToLocal() {
+    stopCurrentRun();
+    setError(null);
+    setIsModelError(false);
+    setLocalAiModeEnabled(true);
+    setLocalMode(true);
+    setSwitchedToOnline(false);
   }
 
   async function submitClarification(answer: string) {
     const clean = answer.trim();
     if (!clean || !clarify || busyMode) return;
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
-      setError("You are offline. Proofread needs an internet connection and your AI key in Settings.");
+
+    const useLocal = isLocalAiModeEnabled();
+    if (!useLocal && typeof navigator !== "undefined" && navigator.onLine === false) {
+      setError("You are offline. Connect to the internet to use the online model.");
       return;
     }
 
+    const token = ++runTokenRef.current;
+    const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    abortRef.current = ctrl;
+
     setBusyMode(clarify.mode);
+    setBusyUsingLocal(useLocal);
     setWaitSeconds(null);
     setError(null);
     setIsModelError(false);
@@ -144,13 +268,19 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
 
     try {
       const res = await chatCompletion(messages, {
-        system: buildProofreadSystemPrompt(clarify.mode),
+        system: useLocal
+          ? buildLocalProofreadSystemPrompt(clarify.mode)
+          : buildProofreadSystemPrompt(clarify.mode),
         task: "proofread",
         inputTokens: Math.ceil(
           messages.reduce((acc, m) => acc + m.content.length, 0) / 4
         ),
-        onCountdown: (sec) => setWaitSeconds(sec),
+        signal: ctrl?.signal,
+        onCountdown: (sec) => {
+          if (runTokenRef.current === token) setWaitSeconds(sec);
+        },
       });
+      if (runTokenRef.current !== token) return;
       setWaitSeconds(null);
       if (!res.text.trim()) {
         throw new Error("Empty response returned by the AI model.");
@@ -173,11 +303,16 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         setCustomAnswer("");
       }
     } catch (e) {
+      if (runTokenRef.current !== token || isAbortErr(e)) return;
       setWaitSeconds(null);
       setIsModelError(e instanceof ModelNotFoundError);
       setError(reportUserError(e, { action: "finish proofreading", area: "ai", scope: "Proofread.clarify" }));
     } finally {
-      setBusyMode(null);
+      if (runTokenRef.current === token) {
+        abortRef.current = null;
+        setBusyMode(null);
+        setBusyUsingLocal(false);
+      }
     }
   }
 
@@ -190,10 +325,11 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
     }
   }
 
-  const missingKey = error && /API key|model selected/i.test(error);
+  const missingKey = error && /API key|AI key|model selected/i.test(error);
   const showChooseModel = Boolean(
     error && (isModelError || /Choose a different model|was not found/i.test(error))
   );
+  const showModeBar = localMode || switchedToOnline;
 
   return (
     <form
@@ -230,6 +366,49 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         }}
       />
 
+      {showModeBar && (
+        <div className="proofread-mode-bar" role="status" aria-live="polite">
+          <span>
+            {localMode
+              ? busyMode !== null && busyUsingLocal
+                ? elapsedSec >= 3
+                  ? `On-device model is checking… (${elapsedSec}s)`
+                  : "Using on-device model"
+                : "Using on-device model"
+              : "Using online model"}
+          </span>
+          <div className="proofread-mode-actions">
+            {busyMode !== null && (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={stopCurrentRun}
+              >
+                Stop
+              </button>
+            )}
+            {localMode ? (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                onClick={() => void switchToOnlineAndRun(busyMode ?? lastMode)}
+              >
+                Switch to online
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn-secondary btn-small clickable"
+                disabled={busyMode !== null}
+                onClick={switchBackToLocal}
+              >
+                Use on-device
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {offlineNote && (
         <p className="pg-muted" role="status" style={{ margin: 0, fontSize: 12.5 }}>
           {offlineNote}
@@ -258,6 +437,15 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
             <Link to="/settings?section=ai" style={{ color: "var(--color-accent-primary)" }} onClick={onClose}>
               Open Settings
             </Link>
+          )}
+          {localMode && (
+            <button
+              type="button"
+              className="btn-secondary btn-small clickable"
+              onClick={() => void switchToOnlineAndRun(lastMode)}
+            >
+              Switch to online
+            </button>
           )}
           {!locked && text.trim() && (
             <button
@@ -364,6 +552,16 @@ export default function Proofread({ initialText = "", onApply, onClose }: Props)
         >
           {busyMode === "formatting" ? "Formatting…" : "Formatting"}
         </button>
+
+        {busyMode !== null && !showModeBar && (
+          <button
+            type="button"
+            className="btn-secondary clickable"
+            onClick={stopCurrentRun}
+          >
+            Stop
+          </button>
+        )}
 
         {hasResult && locked && (
           <>

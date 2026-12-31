@@ -307,9 +307,9 @@ describe("Vocabulary & Wheel Typer Home tabs (separate Panga apps removed)", () 
       expect((await listVocabEntries(workWs.id)).map((v) => v.word)).toContain("SLA");
       expect((await listVocabEntries(DEFAULT_WORKSPACE_ID)).map((v) => v.word)).not.toContain("SLA");
 
-      // Clicking "Open workspace" on Work switches to Work and hides Main's entries & the Global destination picker
+      // Clicking the "Work" workspace title switches to Work and hides Main's entries & the Global destination picker
       const openWorkBtn = [...host.querySelectorAll(".sk-group-header button")].find((b) =>
-        b.textContent?.includes("Open workspace")
+        b.textContent?.trim() === "Work"
       );
       await click(openWorkBtn);
       await settle(80);

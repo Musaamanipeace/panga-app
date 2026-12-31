@@ -1160,16 +1160,15 @@ export default function HomeMediaTab({
             {groupedEntries.map((g) => (
               <div key={g.workspaceId} className="sk-cards-stack">
                 <div className="sk-group-header">
-                  <span>{g.workspaceName}</span>
-                  {!g.isMain && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      onClick={() => void switchWorkspace(g.workspaceId)}
-                    >
-                      Open workspace
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="sk-group-ws-link clickable"
+                    aria-label={`Open ${g.workspaceName} workspace`}
+                    onClick={() => void switchWorkspace(g.workspaceId)}
+                  >
+                    {g.workspaceName}
+                  </button>
+                  <span>{g.entries.length}</span>
                 </div>
                 {g.entries.map((entry) => renderMediaCard(entry))}
               </div>

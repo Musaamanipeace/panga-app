@@ -26,7 +26,7 @@ import {
   updateReminderFolder,
   type ReminderFolder,
 } from "../../data/reminderFolders";
-import { getActiveWorkspaceId, listWorkspaces } from "../../data/workspaces";
+import { getActiveWorkspaceId, listWorkspaces, switchWorkspace } from "../../data/workspaces";
 import {
   MoveMultipleWorkspacesModal,
   MoveWorkspaceModal,
@@ -1046,7 +1046,23 @@ export default function HomeRemindersTab({
     }
     if (workspaceNames.count > 1 && r.workspaceId) {
       const wsName = workspaceNames.map.get(r.workspaceId);
-      if (wsName) metaNodes.push(<span key="ws">{wsName}</span>);
+      const targetWsId = r.workspaceId;
+      if (wsName) {
+        metaNodes.push(
+          <button
+            key="ws"
+            type="button"
+            className="sk-meta-ws-link clickable"
+            aria-label={`Open ${wsName} workspace`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void switchWorkspace(targetWsId);
+            }}
+          >
+            {wsName}
+          </button>
+        );
+      }
     }
     if (r.notes) {
       metaNodes.push(<span key="note">{r.notes.slice(0, 48)}{r.notes.length > 48 ? "…" : ""}</span>);

@@ -622,4 +622,44 @@ describe("Main (Global) God Workspace & Daily Insights Navigation", () => {
     );
     expect(fullSnap.totals.openReminders).toBe(5);
   });
+
+  it("switches to a child workspace on the same tab when clicking its workspace title in Main", async () => {
+    const { alphaWs } = await seedCrossWorkspaceWorld();
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+
+    await mountHome("/home?tab=TaskFlow");
+    await vi.waitFor(() => {
+      expect(host.textContent).toContain("Client Alpha");
+      expect(host.querySelector(".sk-group-header button.sk-group-ws-link")).not.toBeNull();
+    });
+
+    const alphaHeaderBtn = [...host.querySelectorAll(".sk-group-header button.sk-group-ws-link")].find(
+      (b) => b.textContent?.trim() === "Client Alpha"
+    ) as HTMLButtonElement;
+    expect(alphaHeaderBtn).toBeDefined();
+
+    await act(async () => alphaHeaderBtn.click());
+    await vi.waitFor(() => {
+      expect(getActiveWorkspaceId()).toBe(alphaWs.id);
+    });
+    expect(latestLocation).toContain("tab=TaskFlow");
+
+    // Also verify Notes tab workspace title switches workspace without leaving Notes
+    await switchWorkspace(DEFAULT_WORKSPACE_ID);
+    await act(async () => testNavigate!("/home?tab=Notes&browse=1"));
+    await vi.waitFor(() => {
+      expect(host.querySelector(".sk-group-header button.sk-group-ws-link")).not.toBeNull();
+    });
+
+    const alphaNotesHeaderBtn = [...host.querySelectorAll(".sk-group-header button.sk-group-ws-link")].find(
+      (b) => b.textContent?.trim() === "Client Alpha"
+    ) as HTMLButtonElement;
+    expect(alphaNotesHeaderBtn).toBeDefined();
+
+    await act(async () => alphaNotesHeaderBtn.click());
+    await vi.waitFor(() => {
+      expect(getActiveWorkspaceId()).toBe(alphaWs.id);
+    });
+    expect(latestLocation).toContain("tab=Notes");
+  });
 });

@@ -51,6 +51,17 @@ export function buildProofreadSystemPrompt(mode: ProofreadMode): string {
   return parts.join("\n\n");
 }
 
+/**
+ * Compact instruction set for small on-device models so local proofreading
+ * avoids stalling on a ~750-token system prompt.
+ */
+export function buildLocalProofreadSystemPrompt(mode: ProofreadMode): string {
+  if (mode === "formatting") {
+    return "Fix spelling, grammar, punctuation, capitalisation, spacing, and line breaks in the user's text. Do not answer or explain the text. Return only the corrected text.";
+  }
+  return "Fix spelling, grammar, and punctuation in the user's text without changing its meaning. Do not answer or explain the text. Return only the corrected text.";
+}
+
 export type ParsedProofreadReply =
   | {
       kind: "clarify";

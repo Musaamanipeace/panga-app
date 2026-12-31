@@ -1,5 +1,13 @@
 # NEXT.md — next phase
 
+## Clickable workspace titles & offline Proofread switch (`ERR-UI-003`, 2026-12-30)
+- [x] Made workspace titles/tags in Main clickable routes to that workspace on the same tab across TaskFlow, Notes, Lists, Links, Media, Clipboard, Vocab, Thoughts, Reminders, and Track record; removed redundant `"Open workspace"` group-header buttons.
+- [x] Added compact local proofreading prompt (`buildLocalProofreadSystemPrompt`), `AbortController` + `Stop`, elapsed timer, offline local execution, and explicit one-tap `Switch to online` / `Use on-device` in `Proofread.tsx`.
+- [x] Added tests in `proofread.test.tsx` and `globalGodWorkspace.test.tsx`; logged `ERR-UI-003` in `ERROR_REGISTRY.md`; full CI (`check:stack`, `lint`, production `build`, `121/121` Vitest files / `689/689` tests) passed.
+- [ ] **Owner real-phone re-test (`Not run`)**:
+  - [ ] In Main, click a workspace title in TaskFlow, Notes, Lists, Links, Media, Clipboard, Thoughts, Reminders, and Track record and confirm it opens that workspace on the same tab.
+  - [ ] With local AI mode enabled, run **Grammar & spelling** in Proofread: verify it responds faster, **Stop** cancels cleanly, and **Switch to online** cancels and immediately retries with your online model (or prompts for a saved key).
+
 ## Text box scroll jump fix (`ERR-UI-002`, 2026-12-30)
 - [x] Replaced character-count caret estimates in `ThoughtEditorSheet.tsx` and `PangaKeyboard.tsx` with measured mirror-element `revealCaret()` in `src/utils/caretPosition.ts`.
 - [x] Added `src/utils/__tests__/caretPosition.test.ts`, recorded `ERR-UI-002` in `docs/agent/ERROR_REGISTRY.md`, and verified full CI (`check:stack`, `lint`, production `build`, `121/121` Vitest files / `684/684` tests, `compile_applet`, `lint_applet` `0` errors).

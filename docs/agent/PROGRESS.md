@@ -1,5 +1,19 @@
 # PROGRESS.md — what has been done, by phase, newest first
 
+## 2026-12-30: Clickable workspace titles across Main tabs & Proofread online switch (`ERR-UI-003`)
+
+- **Referenced error rules**: `ERR-SYNC-001`, `ERR-UI-003` (new, `Likely — needs device confirmation`), `ERR-CI-002`, `ERR-CI-005`.
+- **Clickable workspace titles in Main (all tabs)**:
+  - Added `.sk-group-ws-link` and `.sk-meta-ws-link` in `src/styles/panga-ui.css` (with `gap: 8px` on `.sk-group-header`).
+  - Converted workspace group headers and inline workspace tags to `switchWorkspace(workspaceId)` buttons (staying on the current tab) across `TaskListsHome.tsx`, `NotesPanel.tsx`, `ListsHome.tsx`, `HomeLinksTab.tsx`, `HomeMediaTab.tsx`, `ClipboardPanel.tsx`, `VocabDictionaryPanel.tsx`, `ThoughtTrain.tsx`, `HomeRemindersTab.tsx`, and `HomeTrackRecordTab.tsx`.
+  - Removed redundant `"Open workspace"` buttons from `.sk-group-header` rows (`ui-no-redundancy`) and updated `src/pages/__tests__/PangaApps.test.tsx`.
+  - Added regression test in `src/components/__tests__/globalGodWorkspace.test.tsx` verifying clicking workspace titles in TaskFlow and Notes switches workspace while keeping the active tab.
+- **Offline grammar & spelling stall fix + instant online switch**:
+  - Added `buildLocalProofreadSystemPrompt(mode)` in `src/proofread/prompt.ts` (compact 2-sentence prompt instead of the full ~750-token prompt for small on-device models).
+  - Updated `src/components/Proofread.tsx` (and `.proofread-mode-bar` styles in `src/styles/panga-ui.css`) with `AbortController` + monotonic `runTokenRef`, elapsed timer (`On-device model is checking… (Xs)` after 3s), `Stop` button, one-tap `Switch to online` (checks online status and saved key via `findConfiguredAIProvider()`, disables local mode, and immediately retries online without auto-falling back), `Use on-device` toggle, and local-mode offline execution (no longer blocked when `navigator.onLine === false`).
+  - Added 4 unit tests in `src/proofread/__tests__/proofread.test.tsx` covering compact local prompt offline execution, `Stop` abort handling, instant `Switch to online` retry, and missing-key guidance.
+- **Verification**: `npm run check:stack`, `npm run lint`, `NODE_ENV=production npm run build`, and full Vitest (`121/121` files, `689/689` tests) all passed; real-phone confirmation still needed.
+
 ## 2026-12-30: Fix text box scroll jumps on Backspace (`ERR-UI-002`)
 
 - **Referenced error rules**: `ERR-UI-001`, `ERR-UI-002` (new, `Likely — needs device confirmation`), `ERR-CI-005`.

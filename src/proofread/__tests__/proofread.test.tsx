@@ -5,7 +5,10 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import Proofread from "../../components/Proofread";
 import * as chatMod from "../../ai/chat";
+import * as settingsMod from "../../data/settings";
+import { setLocalAiModeEnabled } from "../../ai/local/models";
 import {
+  buildLocalProofreadSystemPrompt,
   buildProofreadSystemPrompt,
   parseProofreadReply,
   PROOFREAD_FORMATTING_PARAGRAPH,
@@ -57,6 +60,9 @@ function getButton(label: string) {
 
 afterEach(async () => {
   vi.restoreAllMocks();
+  setLocalAiModeEnabled(false);
+  localStorage.clear();
+  Object.defineProperty(window.navigator, "onLine", { value: true, configurable: true });
   if (root) {
     await act(async () => root!.unmount());
     root = null;
@@ -180,5 +186,118 @@ describe("Proofread component", () => {
       getButton("Grammar & spelling")!.click();
     });
     expect(host!.textContent).toContain("No AI key");
+  });
+
+  it("uses the compact local prompt and runs while offline in local mode", async () => {
+    setLocalAiModeEnabled(true);
+    Object.defineProperty(window.navigator, "onLine", { value: false, configurable: true });
+    const spy = vi.spyOn(chatMod, "chatCompletion").mockResolvedValueOnce({
+      text: "This is corrected.",
+      provider: "local",
+      model: "local-test",
+    });
+
+    await mountProofread("this is corected");
+    expect(host!.textContent).toContain("Using on-device model");
+    await act(async () => {
+      getButton("Grammar & spelling")!.click();
+    });
+
+    expect(spy).toHaveBeenCalledWith(
+      [{ role: "user", content: "this is corected" }],
+      expect.objectContaining({
+        system: buildLocalProofreadSystemPrompt("grammar"),
+        task: "proofread",
+        cacheKey: undefined,
+      }),
+    );
+    expect(host!.querySelector("textarea")!.value).toBe("This is corrected.");
+  });
+
+  it("aborts a stalled local check cleanly when clicking Stop", async () => {
+    setLocalAiModeEnabled(true);
+    let capturedSignal: AbortSignal | undefined;
+    vi.spyOn(chatMod, "chatCompletion").mockImplementationOnce(async (_msgs, opts) => {
+      capturedSignal = opts?.signal;
+      return new Promise((_resolve, reject) => {
+        opts?.signal?.addEventListener("abort", () => {
+          reject(new DOMException("Aborted", "AbortError"));
+        });
+      });
+    });
+
+    await mountProofread("check me");
+    await act(async () => {
+      getButton("Grammar & spelling")!.click();
+    });
+    expect(getButton("Stop")).toBeTruthy();
+    expect(capturedSignal?.aborted).toBe(false);
+
+    await act(async () => {
+      getButton("Stop")!.click();
+    });
+    expect(capturedSignal?.aborted).toBe(true);
+    expect(getButton("Stop")).toBeUndefined();
+    expect(host!.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it("aborts local check, switches off local mode, and retries online immediately", async () => {
+    setLocalAiModeEnabled(true);
+    vi.spyOn(settingsMod, "findConfiguredAIProvider").mockResolvedValueOnce("openrouter");
+    let localSignal: AbortSignal | undefined;
+    const spy = vi
+      .spyOn(chatMod, "chatCompletion")
+      .mockImplementationOnce(async (_msgs, opts) => {
+        localSignal = opts?.signal;
+        return new Promise((_resolve, reject) => {
+          opts?.signal?.addEventListener("abort", () => {
+            reject(new DOMException("Aborted", "AbortError"));
+          });
+        });
+      })
+      .mockResolvedValueOnce({
+        text: "Fixed online.",
+        provider: "openrouter",
+        model: "online-test",
+      });
+
+    await mountProofread("fixed onlne");
+    await act(async () => {
+      getButton("Grammar & spelling")!.click();
+    });
+    expect(getButton("Switch to online")).toBeTruthy();
+
+    await act(async () => {
+      getButton("Switch to online")!.click();
+    });
+    await vi.waitFor(() => {
+      expect(host!.querySelector("textarea")!.value).toBe("Fixed online.");
+    });
+
+    expect(localSignal?.aborted).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1][1]).toEqual(
+      expect.objectContaining({
+        provider: "openrouter",
+        system: buildProofreadSystemPrompt("grammar"),
+      }),
+    );
+    expect(host!.textContent).toContain("Using online model");
+    expect(getButton("Use on-device")).toBeTruthy();
+  });
+
+  it("shows a helpful error and Settings link when switching online with no saved key", async () => {
+    setLocalAiModeEnabled(true);
+    vi.spyOn(settingsMod, "findConfiguredAIProvider").mockResolvedValueOnce(null);
+    await mountProofread("check me");
+
+    await act(async () => {
+      getButton("Switch to online")!.click();
+    });
+    await vi.waitFor(() => {
+      expect(host!.textContent).toContain("No online AI key is saved yet.");
+    });
+    const settingsLink = host!.querySelector('a[href="/settings?section=ai"]');
+    expect(settingsLink?.textContent).toContain("Open Settings");
   });
 });

@@ -26,6 +26,7 @@ import {
   formatWorkspaceLabel,
   getActiveWorkspaceId,
   listWorkspaces,
+  switchWorkspace,
   type WorkspaceInfo,
 } from "../../data/workspaces";
 import ReferenceText from "../ReferenceText";
@@ -678,7 +679,19 @@ export default function HomeTrackRecordTab({
                 {report.workspaceBreakdown.map((ws) => (
                   <SkeletonCard
                     key={ws.workspaceId}
-                    title={ws.workspaceName}
+                    title={
+                      <button
+                        type="button"
+                        className="sk-group-ws-link clickable"
+                        aria-label={`Open ${ws.workspaceName} workspace`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          void switchWorkspace(ws.workspaceId);
+                        }}
+                      >
+                        {ws.workspaceName}
+                      </button>
+                    }
                     subtitle={`${ws.completedTasks}/${ws.totalTasks} (${ws.completionRate}%)${ws.overdueActive > 0 ? ` · ${ws.overdueActive} overdue` : ""}`}
                     menuTriggerMode="card"
                     menuAriaLabel={`Actions for ${ws.workspaceName}`}

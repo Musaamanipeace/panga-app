@@ -918,16 +918,15 @@ export default function VocabDictionaryPanel({
             {visibleGroups.map((g) => (
               <div key={g.workspace.id} className="pa-form-stack">
                 <div className="sk-group-header">
-                  <span>{g.label}</span>
-                  {!g.isMain && (
-                    <button
-                      type="button"
-                      className="btn-secondary btn-small clickable"
-                      onClick={() => void switchWorkspace(g.workspace.id)}
-                    >
-                      Open workspace
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    className="sk-group-ws-link clickable"
+                    aria-label={`Open ${g.label} workspace`}
+                    onClick={() => void switchWorkspace(g.workspace.id)}
+                  >
+                    {g.label}
+                  </button>
+                  <span>{g.entries.length}</span>
                 </div>
                 {g.entries.map((entry) => renderEntryCard(g.workspace.id, entry))}
               </div>
